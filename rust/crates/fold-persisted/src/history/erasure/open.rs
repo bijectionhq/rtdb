@@ -1,0 +1,435 @@
+//! The erases of a database that its head still accounts for, one by one.
+//!
+//! A held read that misses one erase shows what it removed. So no erase leaves this list unseen: an entry that joins
+//! several erases, or closes, refuses the reads that stand below it. Verus area `told_erases`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The most entries. A further erase joins the newest one.
+pub(crate) const OPEN_ERASURES: usize = 1024;
+
+/// What an entry remembers of its erases.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Observation {
+    /// It is one erase, admitted at this time.
+    Admitted(i64),
+    /// It is every erase from its start through this position. Their own times are gone.
+    CompactedThrough(u64),
+}
+
+/// One erase, or a run of them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct Entry {
+    pub(crate) start: u64,
+    /// The earliest legal deadline among them.
+    pub(crate) deadline: i64,
+    pub(crate) observation: Observation,
+}
+
+/// The open entries in the order of the log, above a closed prefix.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+pub(crate) struct OpenErases {
+    entries: Vec<Entry>,
+    /// The last erase of the newest entry that closed.
+    closed: Option<u64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn floor(closed: Option<u64>) -> u64 {
+    match closed { Some(closed) => closed, None => 0 }
+}
+
+/// The entries stand in order above the closed prefix and do not overlap. No erase stands at zero.
+pub(crate) open spec fn well(line: Seq<Entry>, closed: Option<u64>) -> bool {
+    &&& closed != Some(0u64)
+    &&& forall|i: int| 0 <= i < line.len() ==>
+        floor(closed) < (#[trigger] line[i]).start && line[i].start <= line[i].last()
+    &&& forall|i: int, j: int| 0 <= i < j < line.len() ==> (#[trigger] line[i]).last() < (#[trigger] line[j]).start
+}
+
+/// The list holds the erase.
+pub(crate) open spec fn tells(told: Seq<(u64, i64)>, erase: u64) -> bool {
+    exists|t: int| 0 <= t < told.len() && (#[trigger] told[t]).0 == erase
+}
+
+impl Entry {
+    pub(crate) open spec fn last(self) -> u64 {
+        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }
+    }
+
+    pub(crate) open spec fn holds(self, erase: u64) -> bool { self.start <= erase <= self.last() }
+
+    /// Its deadline has not passed, or work that was in flight at its commit may still be answered.
+    pub(crate) open spec fn is_open(self, now: i64, inflight: i64) -> bool {
+        now <= self.deadline || (self.observation matches Observation::Admitted(at) && now <= at + inflight)
+    }
+}
+
+impl OpenErases {
+    pub(crate) closed spec fn line(self) -> Seq<Entry> { self.entries@ }
+
+    pub(crate) closed spec fn closed_at(self) -> Option<u64> { self.closed }
+
+    pub(crate) open spec fn wf(self) -> bool {
+        well(self.line(), self.closed_at()) && self.line().len() <= OPEN_ERASURES
+    }
+
+    pub(crate) open spec fn has_closed(self, erase: u64) -> bool {
+        self.closed_at() matches Some(closed) && erase <= closed
+    }
+
+    /// The erase is accounted for: it closed, or an entry holds it.
+    pub(crate) open spec fn knows(self, erase: u64) -> bool {
+        self.has_closed(erase) || exists|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).holds(erase)
+    }
+
+    pub(crate) open spec fn newest_erase(self) -> u64 {
+        if self.line().len() > 0 { self.line().last().last() } else { floor(self.closed_at()) }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Entry {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.last()))]
+    pub(crate) fn through(self) -> u64 {
+        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires 0 <= inflight, ensures out == self.is_open(now, inflight)))]
+    fn stays(self, now: i64, inflight: i64) -> bool {
+        if now <= self.deadline { return true; }
+        match self.observation {
+            Observation::Admitted(at) => match at.checked_add(inflight) { Some(until) => now <= until, None => true },
+            Observation::CompactedThrough(_) => false,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl OpenErases {
+    /// The stored list, or `None` where its entries are not in order, overlap or are too many.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(open) ==> open.wf() && open.line() == entries@ && open.closed_at() == closed,
+        well(entries@, closed) && entries@.len() <= OPEN_ERASURES ==> out is Some,
+    ))]
+    pub(crate) fn restored(closed: Option<u64>, entries: Vec<Entry>) -> Option<Self> {
+        if entries.len() > OPEN_ERASURES { return None; }
+        let mut through = match closed { Some(closed) => closed, None => 0 };
+        if closed.is_some() && through == 0 { return None; }
+        let mut n: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                n <= entries@.len(),
+                closed != Some(0u64),
+                through == if n == 0 { floor(closed) } else { entries@[n - 1].last() },
+                floor(closed) <= through,
+                forall|i: int| 0 <= i < n ==> floor(closed) < (#[trigger] entries@[i]).start
+                    && entries@[i].start <= entries@[i].last() && entries@[i].last() <= through,
+                forall|i: int, j: int| 0 <= i < j < n ==> (#[trigger] entries@[i]).last() < (#[trigger] entries@[j]).start,
+            decreases entries@.len() - n,
+        ))]
+        while n < entries.len() {
+            let entry = entries[n];
+            if entry.start <= through { return None; }
+            if let Observation::CompactedThrough(end) = entry.observation {
+                if end <= entry.start { return None; }
+            }
+            through = entry.through();
+            n += 1;
+        }
+        Some(Self { entries, closed })
+    }
+
+    /// The entries, oldest first.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.line()))]
+    pub(crate) fn entries(&self) -> &[Entry] { self.entries.as_slice() }
+
+    /// The last erase that closed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.closed_at()))]
+    pub(crate) fn closed(&self) -> Option<u64> { self.closed }
+
+    /// The newest erase, open or closed. Zero where there is none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.newest_erase()))]
+    pub(crate) fn newest(&self) -> u64 {
+        if self.entries.len() > 0 { return self.entries[self.entries.len() - 1].through(); }
+        match self.closed { Some(closed) => closed, None => 0 }
+    }
+
+    /// This list with the erase at `position`, committed at `now`. `None` where it holds that erase already.
+    ///
+    /// The oldest entries close first, up to one whose deadline has not passed or whose commit is less than `inflight` ago.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(), 0 <= inflight,
+        ensures
+            out is None <==> position <= self.newest_erase(),
+            out matches Some(next) ==> {
+                &&& next.wf()
+                &&& next.newest_erase() == position
+                &&& next.knows(position)
+                &&& forall|erase: u64| #[trigger] self.knows(erase) ==> next.knows(erase)
+                &&& !next.has_closed(position)
+                &&& forall|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).is_open(now, inflight)
+                    ==> !next.has_closed(self.line()[i].start)
+                &&& next.line().last().deadline <= deadline
+                &&& next.line().last().start == position ==> next.line().last()
+                    == (Entry { start: position, deadline, observation: Observation::Admitted(now) })
+                &&& next.line().last().start != position ==> self.line().len() > 0
+                    && next.line().last().start == self.line().last().start
+                    && next.line().last().deadline <= self.line().last().deadline
+            },
+    ))]
+    pub(crate) fn after(&self, position: u64, now: i64, deadline: i64, inflight: i64) -> Option<Self> {
+        if position <= self.newest() { return None; }
+        let count = self.entries.len();
+        let mut closed = self.closed;
+        let mut first: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.wf(), 0 <= inflight, count == self.entries@.len(), first <= count,
+                closed == if first == 0 { self.closed } else { Some(self.entries@[first - 1].last()) },
+                forall|i: int| 0 <= i < first ==> !(#[trigger] self.entries@[i]).is_open(now, inflight),
+            decreases count - first,
+        ))]
+        while first < count && !self.entries[first].stays(now, inflight) {
+            closed = Some(self.entries[first].through());
+            first += 1;
+        }
+        let mut entries = Vec::with_capacity(count - first + 1);
+        let mut n = first;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                count == self.entries@.len(), first <= n <= count,
+                entries@ == self.entries@.subrange(first as int, n as int),
+            decreases count - n,
+        ))]
+        while n < count {
+            entries.push(self.entries[n]);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(entries@ =~= self.entries@.subrange(first as int, n + 1)); }
+            n += 1;
+        }
+        let mut entry = Entry { start: position, deadline, observation: Observation::Admitted(now) };
+        if entries.len() >= OPEN_ERASURES {
+            if let Some(newest) = entries.pop() {
+                entry = Entry {
+                    start: newest.start,
+                    deadline: if newest.deadline < deadline { newest.deadline } else { deadline },
+                    observation: Observation::CompactedThrough(position),
+                };
+            }
+        }
+        entries.push(entry);
+        let next = Self { entries, closed };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let old = self.entries@;
+            let line = next.entries@;
+            let last = line.len() - 1;
+            assert forall|i: int| 0 <= i < last implies #[trigger] line[i] == old[first + i] by {}
+            assert(line[last] == entry);
+            assert(next.line().last() == entry && entry.last() == position);
+            assert(entry.start != position ==> old.len() == first + line.len() && entry.start == old[first + last].start);
+            assert(first > 0 ==> floor(self.closed) < old[first - 1].start && old[first - 1].start <= old[first - 1].last());
+            assert forall|i: int| 0 <= i < line.len() implies
+                floor(closed) < (#[trigger] line[i]).start && line[i].start <= line[i].last() by {
+                if first + i < old.len() && first > 0 { assert(old[first - 1].last() < old[first + i].start); }
+            }
+            assert forall|i: int, j: int| 0 <= i < j < line.len() implies
+                (#[trigger] line[i]).last() < (#[trigger] line[j]).start by {
+                if first + j < old.len() { assert(old[first + i].last() < old[first + j].start); }
+                if first + i < old.len() - 1 { assert(old[first + i].last() < old[old.len() - 1].start); }
+            }
+            assert forall|erase: u64| #[trigger] self.knows(erase) implies next.knows(erase) by {
+                if !self.has_closed(erase) {
+                    let i = choose|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).holds(erase);
+                    assert(old[i].holds(erase));
+                    if i < first {
+                        if i < first - 1 { assert(old[i].last() < old[first - 1].start); }
+                        assert(next.has_closed(erase));
+                    } else {
+                        if i < old.len() - 1 { assert(old[i].last() < old[old.len() - 1].start); }
+                        assert(next.line()[i - first].holds(erase));
+                    }
+                }
+            }
+            assert(next.line()[last].holds(position));
+            assert forall|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).is_open(now, inflight)
+                implies !next.has_closed(self.line()[i].start) by {
+                assert(old[i].is_open(now, inflight));
+                if first > 0 { assert(old[first - 1].last() < old[i].start); }
+            }
+        }
+        Some(next)
+    }
+
+    /// Every erase above `position` with the time it was admitted at, or `None` where one of them lost its own time or
+    /// closed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures out matches Some(told) ==> {
+            &&& forall|erase: u64| #[trigger] self.knows(erase) && position < erase ==> tells(told@, erase)
+            &&& forall|t: int| 0 <= t < told@.len() ==> position < (#[trigger] told@[t]).0 && self.knows(told@[t].0)
+        },
+    ))]
+    pub(crate) fn told_above(&self, position: u64) -> Option<Vec<(u64, i64)>> {
+        if let Some(closed) = self.closed {
+            if position < closed { return None; }
+        }
+        let mut told: Vec<(u64, i64)> = Vec::new();
+        let mut n: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.wf(), n <= self.entries@.len(),
+                forall|i: int| 0 <= i < n ==> (#[trigger] self.entries@[i]).last() <= position
+                    || (self.entries@[i].observation is Admitted && tells(told@, self.entries@[i].start)),
+                forall|t: int| 0 <= t < told@.len() ==> position < (#[trigger] told@[t]).0 && self.knows(told@[t].0),
+            decreases self.entries@.len() - n,
+        ))]
+        while n < self.entries.len() {
+            let entry = self.entries[n];
+            if position < entry.through() {
+                match entry.observation {
+                    Observation::Admitted(at) => {
+                        #[cfg(verus_keep_ghost)]
+                        proof_decl! { let ghost before = told@; }
+                        told.push((entry.start, at));
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert forall|erase: u64| #[trigger] tells(before, erase) implies tells(told@, erase) by {
+                                let t = choose|t: int| 0 <= t < before.len() && (#[trigger] before[t]).0 == erase;
+                                assert(told@[t].0 == erase);
+                            }
+                            assert(told@[before.len() as int].0 == entry.start);
+                            assert(self.line()[n as int].holds(entry.start));
+                            assert forall|t: int| 0 <= t < told@.len() implies
+                                position < (#[trigger] told@[t]).0 && self.knows(told@[t].0) by {
+                                if t < before.len() { assert(told@[t] == before[t]); }
+                            }
+                        }
+                    }
+                    Observation::CompactedThrough(_) => return None,
+                }
+            }
+            n += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|erase: u64| #[trigger] self.knows(erase) && position < erase implies tells(told@, erase) by {
+                let i = choose|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).holds(erase);
+                assert(self.entries@[i].holds(erase));
+            }
+        }
+        Some(told)
+    }
+
+    /// The deadline of the newest entry that starts at or below `position`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None ==> forall|i: int| 0 <= i < self.line().len() ==> position < (#[trigger] self.line()[i]).start,
+        out matches Some(deadline) ==> exists|i: int| 0 <= i < self.line().len()
+            && (#[trigger] self.line()[i]).start <= position && self.line()[i].deadline == deadline
+            && forall|j: int| i < j < self.line().len() ==> position < (#[trigger] self.line()[j]).start,
+    ))]
+    pub(crate) fn deadline_at(&self, position: u64) -> Option<i64> {
+        let mut n = self.entries.len();
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                n <= self.entries@.len(),
+                forall|j: int| n <= j < self.entries@.len() ==> position < (#[trigger] self.entries@[j]).start,
+            decreases n,
+        ))]
+        while n > 0 {
+            n -= 1;
+            if self.entries[n].start <= position {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(self.line()[n as int].start <= position); }
+                return Some(self.entries[n].deadline);
+            }
+        }
+        None
+    }
+
+    /// The earliest deadline of the entries that start below `position`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        forall|i: int| 0 <= i < self.line().len() && (#[trigger] self.line()[i]).start < position ==>
+            (out matches Some(earliest) && earliest <= self.line()[i].deadline),
+        out matches Some(earliest) ==> exists|i: int| 0 <= i < self.line().len()
+            && (#[trigger] self.line()[i]).start < position && self.line()[i].deadline == earliest,
+    ))]
+    pub(crate) fn earliest_below(&self, position: u64) -> Option<i64> {
+        let mut earliest: Option<i64> = None;
+        let mut n: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                n <= self.entries@.len(),
+                forall|i: int| 0 <= i < n && (#[trigger] self.line()[i]).start < position ==>
+                    (earliest matches Some(earliest) && earliest <= self.line()[i].deadline),
+                earliest matches Some(earliest) ==> exists|i: int| 0 <= i < n
+                    && (#[trigger] self.line()[i]).start < position && self.line()[i].deadline == earliest,
+            decreases self.entries@.len() - n,
+        ))]
+        while n < self.entries.len() {
+            let entry = self.entries[n];
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.line()[n as int] == entry); }
+            if entry.start < position {
+                let sooner = match earliest { Some(earliest) => entry.deadline < earliest, None => true };
+                if sooner { earliest = Some(entry.deadline); }
+            }
+            n += 1;
+        }
+        earliest
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    const HOUR: i64 = 60;
+
+    fn recorded(erases: &[(u64, i64, i64)]) -> OpenErases {
+        erases.iter().fold(OpenErases::default(), |open, &(at, now, deadline)| open.after(at, now, deadline, HOUR).unwrap())
+    }
+
+    #[test]
+    fn an_erase_closes_only_after_its_deadline_and_the_work_that_was_in_flight() {
+        let named = |now| recorded(&[(5, 100, 120), (9, now, 9_000)]).told_above(4);
+        assert_eq!(named(120), Some(vec![(5, 100), (9, 120)]));
+        assert_eq!(named(160), Some(vec![(5, 100), (9, 160)]));
+        assert_eq!(named(161), None);
+        assert_eq!(recorded(&[(5, 100, 120), (9, 161, 9_000)]).closed(), Some(5));
+    }
+
+    #[test]
+    fn a_full_list_joins_the_newest_erases_and_refuses_the_readers_among_them() {
+        let full = (1..=OPEN_ERASURES as u64).fold(OpenErases::default(), |open, at| open.after(at, 1, 50, HOUR).unwrap());
+        let joined = full.after(2_000, 1, 40, HOUR).unwrap();
+        assert_eq!(joined.entries().len(), OPEN_ERASURES);
+        assert_eq!((joined.deadline_at(2_000), joined.newest()), (Some(40), 2_000));
+        assert_eq!(joined.told_above(1_999), None);
+        assert_eq!(joined.told_above(2_000), Some(Vec::new()));
+        assert_eq!(joined.after(2_000, 1, 40, HOUR), None);
+    }
+
+    #[test]
+    fn a_stored_list_out_of_order_does_not_open() {
+        let one = |start| Entry { start, deadline: 9, observation: Observation::Admitted(1) };
+        let run = |start, end| Entry { start, deadline: 9, observation: Observation::CompactedThrough(end) };
+        assert!(OpenErases::restored(Some(3), vec![one(4), run(5, 8), one(9)]).is_some());
+        for (closed, entries) in [
+            (Some(0), vec![]), (Some(4), vec![one(4)]), (None, vec![one(0)]), (None, vec![run(4, 4)]),
+            (None, vec![run(4, 8), one(7)]), (None, vec![one(5), one(4)]),
+        ] {
+            assert_eq!(OpenErases::restored(closed, entries), None);
+        }
+    }
+}

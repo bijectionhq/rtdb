@@ -1,51 +1,43 @@
 {
-  "summary": "A held read is given every erase above its position, or a refusal. An entry that joins several erases cannot name them, and a closed erase is no longer listed. Premise: the persistent map lists its entries in key order.",
+  "summary": "The own erases that a head accounts for. Each recorded erase stays in the list or in its closed prefix, whatever closes or joins, and a held read learns every erase above its position or is refused. An entry closes only after its legal deadline and the in-flight window of its commit.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/erasure.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::told::Span::above": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-    "proof::told::is_closed_above": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-    "proof::laws::a_list_holds_every_erase_above": "verification/verus/told_erases/laws.rs",
-    "proof::laws::an_entry_before_the_last_one_below_is_behind": "verification/verus/told_erases/laws.rs",
-    "proof::laws::each_step_of_the_record_accounts_for_every_erase": "verification/verus/told_erases/laws.rs"
+    "proof::open::Entry::through": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::Entry::stays": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::restored": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::entries": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::closed": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::newest": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::after": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::told_above": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::deadline_at": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::open::OpenErases::earliest_below": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::laws::a_reader_learns_every_recorded_erase_above": "verification/verus/told_erases/laws.rs",
+    "proof::laws::an_open_erase_refuses_no_reader_below_it": "verification/verus/told_erases/laws.rs",
+    "proof::laws::a_repeated_erase_changes_nothing": "verification/verus/told_erases/laws.rs"
   },
   "controls": {
     "a_reader_inside_a_joined_entry_is_given_a_part": {
-      "defect": "A reader inside an entry of several erases is told only of the first one.",
+      "defect": "A reader inside an entry of several erases is told nothing of them and is not refused.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "find": "if self.single { Above::One(self.start) } else { Above::Unnamed }",
-          "replace": "Above::One(self.start)"
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Observation::CompactedThrough(_) => return None,",
+          "replace": "Observation::CompactedThrough(_) => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "function": "above",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_erase_that_ends_after_the_reader_is_passed_over": {
-      "defect": "An entry counts as seen although its last erase lies above the reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "find": "if self.through <= position { return Above::Nothing; }",
-          "replace": "if self.start <= position { return Above::Nothing; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "function": "above",
-          "category": "postcondition not satisfied"
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "told_above",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -53,16 +45,84 @@
       "defect": "A closed erase above the reader does not refuse the list.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "find": "Some(closed) => position < closed, None",
-          "replace": "Some(_) => false, None"
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "            if position < closed { return None; }\n",
+          "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
-          "function": "is_closed_above",
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "told_above",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_closes_while_its_work_is_in_flight": {
+      "defect": "An erase closes at its deadline although work that was in flight at its commit may still be answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Some(until) => now <= until, None => true",
+          "replace": "Some(_) => false, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_entry_ends_before_the_new_erase": {
+      "defect": "A full list joins the new erase but keeps the end of the older ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "observation: Observation::CompactedThrough(position),",
+          "replace": "observation: newest.observation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_entry_takes_the_later_deadline": {
+      "defect": "A joined entry shows the later deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "if newest.deadline < deadline { newest.deadline } else { deadline }",
+          "replace": "if newest.deadline < deadline { deadline } else { newest.deadline }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overlapping_stored_entry_opens": {
+      "defect": "A stored list whose entries overlap is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "            if entry.start <= through { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "restored",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/history/erasure/told.rs"]
-pub mod told;
+#[path = "../../../rust/crates/fold-persisted/src/history/erasure/open.rs"]
+pub mod open;
 
 mod laws;
 

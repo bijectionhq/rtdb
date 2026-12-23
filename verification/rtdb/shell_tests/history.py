@@ -741,8 +741,8 @@ class HistoryShellTests(ShellCase):
              'TransactState::captured(state)?.with_legal_erasure_bound(self.database.options.legal_erasure_bound);',
              ('TransactState::captured(state)?;',)),
             ("an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)",
-             'self.deadlines.insert(position, Due { deadline: erase_by, observation: Observation::Admitted(now) });',
-             ('self.deadlines.insert(position, Due { deadline: rtdb_history::erasure_time::legal_erase_by(now), observation: Observation::Admitted(now) });',)),
+             'self.open.after(head.basis.position(), head.system_time.0, erase_by.0, INFLIGHT)',
+             ('self.open.after(head.basis.position(), head.system_time.0, rtdb_history::erasure_time::legal_erase_by(head.system_time).0, INFLIGHT)',)),
             ("a staged erase records the deadline its record's receipt stated (K11)",
              'Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(erase_by()?)?,',
              ('Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(rtdb_history::erasure_time::legal_erase_by(cut.system_time))?,',)),
@@ -3239,8 +3239,8 @@ class HistoryShellTests(ShellCase):
             "lapse::before(cutoff, witnessed_upper)", ("witnessed_upper <= cutoff",),
         )
         self.check_rejected_replacements(
-            shell, "closed and straddling spans refuse delivery", "due.span(start).above(position)",
-            ("due.span(start).above(start)", "Above::One(start)"),
+            shell, "closed and straddling spans refuse delivery", "self.open.told_above(position)",
+            ("self.open.told_above(u64::MAX)",),
         )
         self.check_rejected_replacements(
             shell, "the exact ledger admission supplies the bound or refuses",
@@ -3314,8 +3314,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery",
-            "if is_closed_above(self.closed_through, position) { return Err(incomplete()); }",
-            ("",),
+            ".ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",
+            (".unwrap_or_default(); let _ = (|| Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",),
         )
         self.check_rejected_replacements(
             shell, "duplicate records preserve the earlier in-flight deadline", "*recorded = (*recorded).min(until);",

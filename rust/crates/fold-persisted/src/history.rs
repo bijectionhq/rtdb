@@ -924,7 +924,7 @@ impl IndexHead {
             return Err(invalid("The witness, lineage or erasure snapshot differs from the history bound to the head cut"));
         }
         let erasure: Erasure = snapshot(snapshots)?;
-        if erasure.last_erase().is_some_and(|last| last > cut.basis.position()) {
+        if erasure.last_erase() > cut.basis.position() {
             return Err(invalid("The erasure snapshot extends beyond the recorded head"));
         }
         let text_epochs: TextEpochs = match snapshots.decode_section()? {

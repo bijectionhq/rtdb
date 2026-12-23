@@ -34,7 +34,7 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
-use super::erasure::{Due, Observation, OPEN_ERASURES};
+use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::EvictedRestore;
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
 
@@ -437,15 +437,15 @@ impl Schema for Erasure {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::ErasureSnapshot {
-            deadlines: self.deadlines.iter().map(|(at, due)| proto::EraseDeadlineEntry {
-                at: Some(*at),
-                deadline: Some(due.deadline.0),
-                observation: Some(match due.observation {
-                    Observation::Admitted(time) => proto::erase_deadline_entry::Observation::Admitted(time.0),
+            deadlines: self.open.entries().iter().map(|entry| proto::EraseDeadlineEntry {
+                at: Some(entry.start),
+                deadline: Some(entry.deadline),
+                observation: Some(match entry.observation {
+                    Observation::Admitted(time) => proto::erase_deadline_entry::Observation::Admitted(time),
                     Observation::CompactedThrough(end) => proto::erase_deadline_entry::Observation::CompactedThrough(end),
                 }),
             }).collect(),
-            closed_through: self.closed_through,
+            closed_through: self.open.closed(),
             applied_lineage_erases: self.applied_lineage_erases.iter().map(|((issuer, through), at)| proto::LineageMaskEntry {
                 database_id: Some(issuer.to_vec()),
                 position: Some(*through),
@@ -470,25 +470,16 @@ impl Schema for Erasure {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ErasureSnapshot::decode(bytes).map_err(malformed)?;
-        let mut deadlines = Map::new();
-        if snapshot.closed_through == Some(0) { return Err(invalid("Genesis cannot close an erase")); }
-        let mut through = snapshot.closed_through.unwrap_or(0);
-        if snapshot.deadlines.len() > OPEN_ERASURES { return Err(invalid("Too many open erase deadlines")); }
-        for entry in snapshot.deadlines {
-            let at = required(entry.at, "an erase's position")?;
-            let deadline = Timestamp(required(entry.deadline, "an erase's deadline")?);
-            let observation = match required(entry.observation, "an erase's observation")? {
-                proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(Timestamp(time)),
-                proto::erase_deadline_entry::Observation::CompactedThrough(end) => {
-                    if end <= at { return Err(invalid("A compacted erase span must advance")); }
-                    Observation::CompactedThrough(end)
-                }
-            };
-            if at <= through { return Err(invalid("Erase spans must advance without overlap")); }
-            let due = Due { deadline, observation };
-            through = due.through(at);
-            deadlines.insert(at, due);
-        }
+        let entries = snapshot.deadlines.into_iter().map(|entry| Ok(OpenEntry {
+            start: required(entry.at, "an erase's position")?,
+            deadline: required(entry.deadline, "an erase's deadline")?,
+            observation: match required(entry.observation, "an erase's observation")? {
+                proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(time),
+                proto::erase_deadline_entry::Observation::CompactedThrough(end) => Observation::CompactedThrough(end),
+            },
+        })).collect::<Result<Vec<_>>>()?;
+        let open = OpenErases::restored(snapshot.closed_through, entries)
+            .ok_or_else(|| invalid("The open erases must advance without overlap, above the closed ones and within their cap"))?;
         let mut applied_lineage_erases = Map::new();
         let mut previous: Option<(([u8; 16], u64), Version)> = None;
         for entry in snapshot.applied_lineage_erases {
@@ -541,7 +532,7 @@ impl Schema for Erasure {
             }
         }
         Ok(Self {
-            deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, settled_events,
+            open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events,
             settled_corrections, held_copies: super::held_copies::HeldCopiesRegister::of_entries(snapshot.held_copies)?,
         })
     }
@@ -1374,8 +1365,8 @@ mod tests {
         assert_eq!(decoded.closed, retention.closed);
 
         let mut erasure = Erasure::default();
-        erasure.deadlines.insert(4, Due { deadline: Timestamp(400), observation: Observation::Admitted(Timestamp(100)) });
-        erasure.closed_through = Some(2);
+        let entry = OpenEntry { start: 4, deadline: 400, observation: Observation::Admitted(100) };
+        erasure.open = Arc::new(OpenErases::restored(Some(2), vec![entry]).unwrap());
         erasure.record_lineage_masks(Version(11), &[([5; 16], 7)]);
         for (at, step) in [(5, HeldCopiesStep::Written { copies: 2 }), (6, HeldCopiesStep::Finished { copies: 2 })] {
             erasure.held_copies.step(at, [6; 32], step)?;
@@ -1384,8 +1375,8 @@ mod tests {
         erasure.held_copies.step(10, [7; 32], HeldCopiesStep::Removed { part: 0, more: true })?;
         let decoded = Erasure::try_decode(&erasure.encode()?)?;
         assert_eq!(decoded.held_copies, erasure.held_copies);
-        assert_eq!((decoded.deadlines, decoded.closed_through, decoded.applied_lineage_erases),
-            (erasure.deadlines.clone(), erasure.closed_through, erasure.applied_lineage_erases.clone()));
+        assert_eq!((decoded.open, decoded.applied_lineage_erases),
+            (erasure.open.clone(), erasure.applied_lineage_erases.clone()));
 
         let witness = HeadWitness(Some(Timestamp(800)));
         assert_eq!(HeadWitness::try_decode(&witness.encode()?)?, witness);

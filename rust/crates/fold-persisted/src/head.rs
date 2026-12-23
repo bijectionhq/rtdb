@@ -911,7 +911,7 @@ impl HeadState {
     pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.cut().basis.database, self.live(), self.catalog(), cut) }
 
     pub fn has_erase_above(&self, position: u64) -> bool {
-        self.meta.erasure().last_erase().is_some_and(|last| last > position)
+        self.meta.erasure().last_erase() > position
     }
 
     /// Whether an erase took effect on this history above `position`: an own one, or an issuer's that a lineage mask applied.

@@ -1,8 +1,10 @@
-//! The legal deadline of each erase whose deadline has not yet passed.
+//! The erases of a database as its head records them: their legal deadlines, the counts they keep and what they settled.
 
-mod told;
+pub(super) mod open;
 
-use told::{Above, Span, is_closed_above};
+use std::sync::Arc;
+
+use open::{Observation, OpenErases};
 use rtdb_value::coord::HOME_OWNER;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
@@ -15,51 +17,15 @@ use crate::{history::DbHead, meta::Map};
 /// The kept counts of some logical places, keyed as a head holds them: projection section, place and admission coordinate.
 pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>;
 
-pub(super) const OPEN_ERASURES: usize = 1024;
+/// How long after its commit an erase is named at least, in microseconds. Work that was in flight then may be answered for
+/// as long. The deadline of an erase that was asked for long ago can lie before that work ends, or before the commit.
+const INFLIGHT: i64 = rtdb_fold_core::erasure::EraseInflight::MAX.as_micros() as i64;
 
-/// A compacted span retains its last position, since readers inside it can miss later erases.
-/// Its minimum legal deadline cannot supply the individual in-flight bounds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Observation {
-    Admitted(Timestamp),
-    CompactedThrough(u64),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Due {
-    pub(super) deadline: Timestamp,
-    pub(super) observation: Observation,
-}
-
-impl Due {
-    pub(super) fn through(self, start: u64) -> u64 {
-        match self.observation {
-            Observation::Admitted(_) => start,
-            Observation::CompactedThrough(end) => end,
-        }
-    }
-
-    fn span(self, start: u64) -> Span {
-        Span { start, through: self.through(start), single: matches!(self.observation, Observation::Admitted(_)) }
-    }
-
-    /// Whether the erase is still named at `now`: until its deadline passed, and for as long as work that was in flight when
-    /// it committed may be answered. The deadline of an erase that was asked for long ago can lie before that work ends, or
-    /// before the commit itself.
-    fn open(self, now: Timestamp) -> bool {
-        const INFLIGHT: i64 = rtdb_fold_core::erasure::EraseInflight::MAX.as_micros() as i64;
-        self.deadline >= now
-            || matches!(self.observation, Observation::Admitted(at) if at.0.saturating_add(INFLIGHT) >= now.0)
-    }
-}
-
-/// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
+/// The erases that the fold recorded, and the counts and copies that they left.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Erasure {
-    /// By the erase's position.
-    pub(super) deadlines: Map<u64, Due>,
-    /// The newest erase dropped from `deadlines` once the head passed its deadline.
-    pub(crate) closed_through: Option<u64>,
+    /// The database's own erases with their legal deadlines.
+    pub(super) open: Arc<OpenErases>,
     /// Each issuer's reflected ledger prefixes and the receiving log version that took each one.
     pub(crate) applied_lineage_erases: Map<([u8; 16], u64), Version>,
     /// The signed summary residue, indexed by projection, logical place and admission time.
@@ -460,32 +426,19 @@ impl Erasure {
     }
 
     fn record(&mut self, head: Cut, erase_by: Timestamp) {
-        let (position, now) = (head.basis.position(), head.system_time);
-        if self.last_erase().is_some_and(|last| position <= last) { return; }
-        while let Some((oldest, due)) = self.deadlines.get_min().map(|(at, due)| (*at, *due)) {
-            if due.open(now) { break; }
-            self.deadlines.remove(&oldest);
-            self.closed_through = Some(due.through(oldest));
-        }
-        if self.deadlines.len() >= OPEN_ERASURES && let Some(&(newest, previous)) = self.deadlines.get_max() {
-            self.deadlines.insert(newest, Due {
-                deadline: previous.deadline.min(erase_by),
-                observation: Observation::CompactedThrough(position),
-            });
-        } else {
-            self.deadlines.insert(position, Due { deadline: erase_by, observation: Observation::Admitted(now) });
+        if let Some(next) = self.open.after(head.basis.position(), head.system_time.0, erase_by.0, INFLIGHT) {
+            self.open = Arc::new(next);
         }
     }
 
-    pub(crate) fn last_erase(&self) -> Option<u64> {
-        self.deadlines.get_max().map(|(start, due)| due.through(*start)).or(self.closed_through)
-    }
+    /// The newest own erase, zero where there is none.
+    pub(crate) fn last_erase(&self) -> u64 { self.open.newest() }
 
-    /// The erases above `after` and through `through` that are still named: not the ones whose deadline has passed, nor those
+    /// The erases above `after` and through `through` that are still named: not the closed ones, nor those
     /// inside a compacted span.
     pub fn named_erases(&self, after: u64, through: u64) -> Vec<u64> {
-        let mut named: Vec<u64> = self.deadlines.iter()
-            .flat_map(|(&start, due)| [start, due.through(start)])
+        let mut named: Vec<u64> = self.open.entries().iter()
+            .flat_map(|entry| [entry.start, entry.through()])
             .filter(|&at| after < at && at <= through).collect();
         named.dedup();
         named
@@ -494,13 +447,13 @@ impl Erasure {
     /// Include the closed prefix and every live observation, even after the first closure.
     pub(crate) fn fingerprint_into(&self, digest: &mut sha2::Sha256) {
         use sha2::Digest;
-        digest.update(self.closed_through.unwrap_or(0).to_be_bytes());
-        for (start, due) in self.deadlines.iter() {
-            digest.update(start.to_be_bytes());
-            match due.observation {
+        digest.update(self.open.closed().unwrap_or(0).to_be_bytes());
+        for entry in self.open.entries() {
+            digest.update(entry.start.to_be_bytes());
+            match entry.observation {
                 Observation::Admitted(time) => {
                     digest.update([0]);
-                    digest.update(time.0.to_be_bytes());
+                    digest.update(time.to_be_bytes());
                 }
                 Observation::CompactedThrough(end) => {
                     digest.update([1]);
@@ -512,33 +465,21 @@ impl Erasure {
 
     /// The legal deadline, tightened to the earliest in a compacted span.
     pub fn erase_by(&self, position: u64) -> EraseBy {
-        if self.closed_through.is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
-        match self.deadlines.range(..=position).next_back() {
-            Some((_, due)) => EraseBy::Due(due.deadline),
-            None => EraseBy::Unknown,
-        }
+        if self.open.closed().is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
+        self.open.deadline_at(position).map_or(EraseBy::Unknown, |deadline| EraseBy::Due(Timestamp(deadline)))
     }
 
-    /// One predecessor can straddle the held position. Never issue a partial list of admissions.
+    /// The own erases above `position` with their admission times, all of them or a refusal.
     pub(crate) fn erases_above(&self, position: u64) -> Result<Vec<(u64, Timestamp)>> {
-        let incomplete = || Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
-            "The held read predates a closed or compacted erase. Re-open it");
-        if is_closed_above(self.closed_through, position) { return Err(incomplete()); }
-        let mut own = Vec::new();
-        for (&start, &due) in self.deadlines.range(..position).next_back().into_iter().chain(self.deadlines.range(position..)) {
-            match (due.span(start).above(position), due.observation) {
-                (Above::Nothing, _) => {}
-                (Above::One(erase), Observation::Admitted(time)) => own.push((erase, time)),
-                (Above::One(_) | Above::Unnamed, _) => return Err(incomplete()),
-            }
-        }
-        Ok(own)
+        let own = self.open.told_above(position).ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+            "The held read predates a closed or compacted erase. Re-open it"))?;
+        Ok(own.into_iter().map(|(erase, admitted)| (erase, Timestamp(admitted))).collect())
     }
 
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
     /// there.
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> {
-        self.deadlines.range(..position).map(|(_, due)| due.deadline).min()
+        self.open.earliest_below(position).map(Timestamp)
     }
 
     pub fn applied_erase_mask(&self, issuer: [u8; 16]) -> Option<u64> {
@@ -825,7 +766,7 @@ mod tests {
             history.fingerprint_into(&mut digest);
             digest.finalize()
         };
-        let held = OPEN_ERASURES as u64;
+        let held = open::OPEN_ERASURES as u64;
         for at in 1..=held { history.record(cut(at), Timestamp(5000)); }
         let retained = history.clone();
         let before = fingerprint(&history);
@@ -837,7 +778,7 @@ mod tests {
         history.record(cut(held + 3), Timestamp(5100));
         assert_ne!(next, fingerprint(&history));
         let mut restored = Erasure::try_decode(&history.encode()?)?;
-        assert_eq!(restored.deadlines.len(), OPEN_ERASURES);
+        assert_eq!(restored.open.entries().len(), open::OPEN_ERASURES);
         assert_eq!(fingerprint(&restored), fingerprint(&history));
         for position in [0, held - 1, held, held + 1, held + 2] {
             assert_eq!(restored.erases_above(position).unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
@@ -846,7 +787,7 @@ mod tests {
         assert_eq!(restored.erase_by(held + 3), EraseBy::Due(Timestamp(4900)));
         let day = i64::try_from(rtdb_fold_core::erasure::EraseInflight::MAX.as_micros()).unwrap();
         restored.record(Cut { basis: Basis::new(INC, 6000), system_time: Timestamp(2 * day) }, Timestamp(3 * day));
-        assert_eq!(restored.closed_through, Some(held + 3));
+        assert_eq!(restored.open.closed(), Some(held + 3));
         assert!(restored.erases_above(held).is_err());
         assert_eq!(restored.erases_above(held + 3)?, vec![(6000, Timestamp(2 * day))]);
         Ok(())

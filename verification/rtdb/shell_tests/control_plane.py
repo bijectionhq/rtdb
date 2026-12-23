@@ -2791,7 +2791,7 @@ class ControlPlaneShellTests(ShellCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             "fold-subfolds", "closed erasure positions never regress and open coalescing can only tighten",
-            "previous.deadline.min(erase_by)", ("previous.deadline.max(erase_by)",),
+            "erase_by.0, INFLIGHT)", ("i64::MAX, INFLIGHT)", "erase_by.0, 0)"),
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):

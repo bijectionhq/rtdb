@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "restore binds the erase section to the recorded head": "(?s)let witness = Framed::encode\\(&self\\.witness\\)\\?;.*?HeadCut::anchored\\(self\\.cut, witness\\.bytes\\(\\), lineage\\.bytes\\(\\), erasure\\.bytes\\(\\)\\).*?let witness = snapshots\\.section\\(HeadWitness::NAME\\).*?let erase_section = snapshots\\.section\\(Erasure::NAME\\).*?if HeadCut::anchored\\(cut, witness\\.bytes\\(\\), section\\.bytes\\(\\), erase_section\\.bytes\\(\\)\\) != anchor \\{\\s*return Err\\(invalid\\(.*?if erasure\\.last_erase\\(\\)\\.is_some_and\\(\\|last\\| last > cut\\.basis\\.position\\(\\)\\) \\{\\s*return Err\\(invalid\\("
+        "restore binds the erase section to the recorded head": "(?s)let witness = Framed::encode\\(&self\\.witness\\)\\?;.*?HeadCut::anchored\\(self\\.cut, witness\\.bytes\\(\\), lineage\\.bytes\\(\\), erasure\\.bytes\\(\\)\\).*?let witness = snapshots\\.section\\(HeadWitness::NAME\\).*?let erase_section = snapshots\\.section\\(Erasure::NAME\\).*?if HeadCut::anchored\\(cut, witness\\.bytes\\(\\), section\\.bytes\\(\\), erase_section\\.bytes\\(\\)\\) != anchor \\{\\s*return Err\\(invalid\\(.*?if erasure\\.last_erase\\(\\) > cut\\.basis\\.position\\(\\) \\{\\s*return Err\\(invalid\\("
       }
     },
     {
@@ -86,7 +86,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "closed and straddling spans refuse delivery": "(?s)if is_closed_above\\(self\\.closed_through, position\\) \\{ return Err\\(incomplete\\(\\)\\); \\}.*?self\\.deadlines\\.range\\(\\.\\.position\\)\\.next_back\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.deadlines\\.range\\(position\\.\\.\\)\\) \\{\\s*match \\(due\\.span\\(start\\)\\.above\\(position\\), due\\.observation\\) \\{\\s*\\(Above::Nothing, _\\) => \\{\\}\\s*\\(Above::One\\(erase\\), Observation::Admitted\\(time\\)\\) => own\\.push\\(\\(erase, time\\)\\),\\s*\\(Above::One\\(_\\) \\| Above::Unnamed, _\\) => return Err\\(incomplete\\(\\)\\),"
+        "closed and straddling spans refuse delivery": "let own = self\\.open\\.told_above\\(position\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
