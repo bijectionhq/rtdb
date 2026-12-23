@@ -36,6 +36,30 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   Every one of them runs inside the crate sweep in §6 or the gates in §4.
 - 710 entries carried no runnable check; the standing ones are in §1, §3, §7, §8 and §9, and the rest were historical notes (landing records, review summaries, superseded rulings).
 
+## The plan of the final pass
+
+`python3 -I verification/verify_queue.py --plan` lists it, and `--shard k/N --emit-commands > run.sh` writes the script of machine k of N; add `--offline` where S3 cannot be read.
+For `3ddcfd3bb3` it holds 1,490 checks in this order: 2 of the preflight, 86 crates, 718 Lean modules, 476 Verus units, 11 TLA+ suites, 165 Link areas and 32 gates.
+No recorded pass fits its inputs on the machine that planned it, which asked S3 nothing.
+Verus is 94 percent of the estimated weight, and four machines get equal shares of it.
+`rtdb-value` comes first among the larger crates: 93 checks need it.
+
+In the plan and not in this ledger, so the final pass must take them from the plan:
+
+- all 11 TLA+ suites and all 32 gates, which the ledger names by their scripts alone;
+- the crate `rtdb-layout`;
+- 16 Verus units, among them `fork_admission`, `recovery_fence`, `floor_raise`, `staged_payload` and `retained_store_delivery`;
+- 52 Link areas, among them `reclaim_kernel`, `append_settlement`, `replica_publication`, `feed_delivery` and `after_erase`.
+
+In this ledger and not in the plan, so a finished plan does not discharge them:
+
+- the Terraform formatting, validation and tests of `aws/terraform`;
+- Clippy (§5), and the ignored and environment-gated tests (§3), which `cargo test` leaves out;
+- every run against real AWS, S3 or DynamoDB, the simulation sweeps, the benchmarks and the deployment checks (§7);
+- the shell rules over the pinned Logkeeper, the axiom audit of the whole package, and the native replays of `verification/run.py`;
+- the files to generate before any check can pass: the two register policies (Run first) and `tools/crate-graph/persisted-names.json` (`tools/crate-graph/persisted.py --write`);
+- 425 entries under Incoming that name no check of the plan: tests still to write, qualifications, and questions for a person.
+
 ## Run first
 
 - [ ] **No pool process starts from the checked-in register policies.** Both files are older than the code that renders them, since 2026-12-14. Control may not create the `domain-media` record, and every pool process needs it. No release may ship them.
