@@ -31,6 +31,8 @@ use sha2::{Digest, Sha256};
 
 use rtdb_cell_records::name::DatabaseName;
 
+use super::caller_step::{CallerStep, Stand, caller_step};
+
 mod genesis;
 pub use genesis::{GenesisCreator, GenesisDatabase};
 use rtdb_cell_records::standing::ReceiptKey;
@@ -66,11 +68,16 @@ impl CallerScope {
         }
     }
 
-    pub fn admits_pool(&self, pool: &Pool) -> bool {
-        match self {
-            Self::Control { .. } => true,
-            Self::Pool { pool: allowed, .. } => allowed == pool,
-        }
+    /// Whether this caller may give an order that acts in `pool`, under `receipt` if the order has a retry key.
+    fn in_pool(&self, pool: &Pool, receipt: Option<&ReceiptKey>) -> CallerStep {
+        self.stands(receipt, Stand::Pool { in_pool: matches!(self, Self::Pool { pool: own, .. } if own == pool) })
+    }
+
+    fn as_control(&self, receipt: Option<&ReceiptKey>) -> CallerStep { self.stands(receipt, Stand::Control) }
+
+    fn stands(&self, receipt: Option<&ReceiptKey>, stand: Stand) -> CallerStep {
+        let own_receipt = receipt.is_none_or(|receipt| receipt.principal == self.principal());
+        caller_step(matches!(self, Self::Control { .. }), own_receipt, stand)
     }
 }
 

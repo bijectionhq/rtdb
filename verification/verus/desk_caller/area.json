@@ -1,0 +1,71 @@
+{
+  "summary": "The lifecycle desk takes an order only from a caller of the pool that the order acts in, or from an operator of the cell, and only under a retry key of the caller's own.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk.rs",
+    "rust/crates/cell/src/lifecycle/desk/admission.rs",
+    "rust/crates/cell/src/lifecycle/desk/operations.rs",
+    "rust/crates/cell/src/lifecycle/desk/loss.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::caller_step::caller_step": "rust/crates/cell/src/lifecycle/caller_step.rs",
+    "proof::laws::a_pool_caller_stays_in_its_pool": "verification/verus/desk_caller/laws.rs",
+    "proof::laws::a_retry_key_serves_only_its_principal": "verification/verus/desk_caller/laws.rs",
+    "proof::laws::only_control_orders_for_the_cell": "verification/verus/desk_caller/laws.rs"
+  },
+  "controls": {
+    "an_order_in_another_pool": {
+      "defect": "A caller of one pool gives an order in another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "find": "if in_pool { CallerStep::Held } else { CallerStep::AnotherPool }",
+          "replace": "CallerStep::Held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "function": "caller_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_key_of_another_principal": {
+      "defect": "An order runs under the retry key of another principal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "find": "    if !own_receipt {\n        return CallerStep::AnotherReceipt;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "function": "caller_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_caller_orders_for_the_cell": {
+      "defect": "A caller of a pool gives an order that only an operator may give.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "find": "Stand::Control => CallerStep::ControlOnly",
+          "replace": "Stand::Control => CallerStep::Held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/caller_step.rs",
+          "function": "caller_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

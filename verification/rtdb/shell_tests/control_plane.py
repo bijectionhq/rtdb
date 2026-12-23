@@ -1060,7 +1060,7 @@ class ControlPlaneShellTests(ShellCase):
             ("History opening checks a continuous chain of trust revisions",
              "|| revision.predecessor != predecessor", ("|| false",)),
             ("Founder settlement requires current Control authority for the founder and ownership of the retry key",
-             "|| receipt.principal != caller.principal()", ("|| false",)),
+             "caller.as_control(Some(receipt)) != CallerStep::Held", ("caller.as_control(None) != CallerStep::Held",)),
             ("a stale-work raise only changes the bound and advances the one revision by exactly one",
              "let mut next = current.clone();",
              ("let mut next = FounderAuthority::birth(current.cell.clone(), current.founder, current.stale_work_bound)?;",)),
@@ -1606,7 +1606,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (
             ("fork attachment is owned by the original reservation",
-             "if reservation_receipt.principal != caller.principal() {", ("if false {",)),
+             "if caller.in_pool(pool, Some(reservation_receipt)) != CallerStep::Held {", ("if caller.in_pool(pool, None) != CallerStep::Held {",)),
             ("fork attachment is owned by the original reservation",
              "if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience",
              ("if prior.name.as_deref() == route_name && prior.audience == *audience",
@@ -4378,7 +4378,7 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
         for original, replacement in (
-            ("let LifecycleReadRequest { name, pool, read } = request;\n        if !caller.admits_pool(&pool) {",
+            ("let LifecycleReadRequest { name, pool, read } = request;\n        if caller.in_pool(&pool, None) != CallerStep::Held {",
              "let LifecycleReadRequest { name, pool, read } = request;\n        if false {"),
             ("if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {", "if false {"),
         ):

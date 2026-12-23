@@ -36,7 +36,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, request: LifecycleReadRequest, budget: &DispatchBudget,
     ) -> Result<LifecycleReadAnswer> {
         let LifecycleReadRequest { name, pool, read } = request;
-        if !caller.admits_pool(&pool) {
+        if caller.in_pool(&pool, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
         }
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {
@@ -50,7 +50,7 @@ impl LifecycleDesk {
     pub async fn decide_loss_holds(
         &self, caller: &CallerScope, pool: &Pool, loss: LossNamed, decision: LossHoldDecision,
     ) -> Result<LossHoldsAnswer> {
-        if !caller.admits_pool(pool) {
+        if caller.in_pool(pool, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(Db(loss.database)), LifecycleVerb::DecideLossHolds).await? {
@@ -122,7 +122,7 @@ impl LifecycleDesk {
     pub(crate) async fn move_named(
         &self, caller: &CallerScope, name: DatabaseName, destination: Pool, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<(Pool, RouteGeneration)> {
-        if !caller.admits_pool(&destination) {
+        if caller.in_pool(&destination, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
         }
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await? {
@@ -342,7 +342,7 @@ impl LifecycleDesk {
         placement: &Pool,
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
     ) -> Result<()> {
-        if reservation_receipt.principal != caller.principal() {
+        if caller.in_pool(pool, Some(reservation_receipt)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
         let route_name = name.map(DatabaseName::as_str);

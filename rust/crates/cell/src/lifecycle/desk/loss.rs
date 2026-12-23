@@ -107,7 +107,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, retry_key: &[u8; 32], now_millis: i64, declaration: LossDeclaration,
         locate: impl Future<Output = Result<Option<(Pool, Db)>>> + Send, budget: &DispatchBudget,
     ) -> Result<Option<LifecycleOutcome>> {
-        if !matches!(caller, CallerScope::Control { .. })
+        if caller.as_control(None) != CallerStep::Held
             || !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&declaration.name), LifecycleVerb::DeclareLost).await?
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to declare a loss"));

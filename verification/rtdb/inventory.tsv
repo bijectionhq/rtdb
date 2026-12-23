@@ -4046,6 +4046,17 @@ verification/verus/timeline_overwrite/laws.rs	-	verus	keep	r-w2-fold	what the ce
 verification/verus/timeline_overwrite/laws.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
 verification/verus/timeline_overwrite/proof.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
 verification/verus/timeline_overwrite/proof.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after a write	design	active
+rust/crates/cell/src/lifecycle/caller_step.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+rust/crates/cell/src/lifecycle/desk.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+rust/crates/cell/src/lifecycle/desk/admission.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+rust/crates/cell/src/lifecycle/desk/operations.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+rust/crates/cell/src/lifecycle/desk/loss.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/area.json	-	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/area.json	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/laws.rs	-	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/laws.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/proof.rs	-	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
+verification/verus/desk_caller/proof.rs	desk_caller	verus	keep	r-w1-core	A lifecycle order comes from its own pool or from the cell, under a retry key of its own caller [rtdb-cell]	design	active
 rust/crates/typed/src/filter/unmet.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	-	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
