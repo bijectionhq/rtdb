@@ -138,10 +138,10 @@ impl SeatLifecycle<'_> {
 }
 
 impl WriteView<'_> {
-    /// Raises an incident where this suspended writer keeps the records through `end` near the deadline of an erase it holds
-    /// open. Only the drop of their segment destroys the key that still opens the erased plaintext.
+    /// Raises an incident where this suspended writer keeps the records through `end` near or past the deadline of an erase that is
+    /// still owed. Only the drop of their segment destroys the key that still opens the erased plaintext.
     async fn page_kept_records(&self, end: Lsn) -> Result<()> {
-        let Some(erase_by) = self.database.require_prefix()?.transactions.head().meta.earliest_erase_by(u64::MAX) else {
+        let Some(erase_by) = self.database.erasure().earliest_owed_deadline().await? else {
             return Ok(());
         };
         let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;

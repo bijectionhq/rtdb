@@ -672,6 +672,9 @@ rule FamilyReadAdmitsCommittedErase {
 -- A Flight statement on an analytical reader node reads a cut view that never advances, so each of its frames makes the same judgment through the view it was captured from (ViewedQueryDelivery).
 -- The fold holds up to 1024 open deadline entries in position order.
 -- An entry closes at a later erase once its legal deadline passed and work that was in flight at its commit has ended (EraseInflight::MAX after the commit), whichever is later.
+-- A closed entry says nothing about the physical erasure. The due report of the issuer, and the incident for a segment that a suspended writer keeps, ask the erase ledger for the closed erases.
+-- So the oldest closed erase without a published receipt stays due at its own legal deadline until it settles, and an overdue erase never leaves the report because a later erase closed it.
+-- Where the ledger does not answer, the closed erases count as due at once.
 -- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
 -- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.
 -- A basis below a closed or compacted endpoint refuses ErasedSinceBasis before any partial admission list can authorize delivery.

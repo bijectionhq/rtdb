@@ -434,6 +434,8 @@ impl Erasure {
     /// The newest own erase, zero where there is none.
     pub(crate) fn last_erase(&self) -> u64 { self.open.newest() }
 
+    pub(crate) fn closed_erase(&self) -> Option<Version> { self.open.closed().map(Version) }
+
     /// The erases above `after` and through `through` whose positions the head still has, oldest first.
     pub(crate) fn named_erases(&self, after: u64, through: u64) -> Vec<u64> { self.open.named(after, through) }
 

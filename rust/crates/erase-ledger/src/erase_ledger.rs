@@ -308,11 +308,13 @@ pub struct MaskingMarks {
     clock: Arc<dyn LeaseClock>,
     /// Each database's mark as last read, with the end of its lease.
     held: Arc<std::sync::Mutex<BTreeMap<Uuid, (MaskingMark, Duration)>>>,
+    /// Through which erase each database is known to have settled every one. A published receipt is final, so this only rises.
+    settled: Arc<std::sync::Mutex<BTreeMap<Uuid, u64>>>,
 }
 
 impl MaskingMarks {
     pub fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
-        Self { registers, domain, clock, held: Arc::default() }
+        Self { registers, domain, clock, held: Arc::default(), settled: Arc::default() }
     }
 
     pub fn purge_archive(&self, store: &UnitStore) -> super::purge_archive::PurgeArchive<'_> {
@@ -371,6 +373,28 @@ impl MaskingMarks {
         let positions = committed_prefix(positions, issuer, mark, retired)?;
         let prepared = positions.len() < count;
         Ok((positions, prepared))
+    }
+
+    /// The legal deadline of `issuer`'s oldest erase through `through` that has not settled: its entry stands and no receipt of
+    /// it is published. `None` where each of them settled.
+    pub async fn oldest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Option<Timestamp>> {
+        let known = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&issuer).copied().unwrap_or(0);
+        if through.0 <= known { return Ok(None); }
+        let archive = self.purge_archive(store);
+        let (positions, _) = self.purge_positions(store, issuer).await?;
+        let (mut settled, mut owed) = (known, None);
+        for position in positions.into_iter().filter(|&at| known < at && at <= through.0) {
+            if archive.read(issuer, position).await?.is_none() {
+                owed = Some(entry(store, &self.domain, issuer, position).await?.erase_by);
+                break;
+            }
+            settled = position;
+        }
+        if owed.is_none() { settled = through.0; }
+        let mut held = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = held.entry(issuer).or_default();
+        *held = settled.max(*held);
+        Ok(owed)
     }
 
     /// Admits the entry of `db`'s erase at `position`, which follows the one at `after`, and gives `db` a mark at no position
@@ -1991,6 +2015,36 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn the_oldest_erase_without_a_published_receipt_is_the_one_that_is_owed() {
+        use crate::purge_archive::tests::{entry, receipt};
+
+        let store = rtdb_unit_store::memory::writer();
+        let (issuer, registers) = (Uuid::from_u128(117), Registers::in_memory());
+        let marks = MaskingMarks::new(registers.clone(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let register = MaskingMarkRegisters::new(registers.objects());
+        register.open_masking_mark("test", Db(issuer)).await.unwrap();
+        let mut after = None;
+        for (number, position, erase_by) in [(1, 8, 200), (2, 9, 150), (3, 12, 120)] {
+            let mut bytes = ENTRY.to_vec();
+            ciborium::into_writer(&Entry { number, erase_by: Timestamp(erase_by), ..entry(issuer) }, &mut bytes).unwrap();
+            put_unit(store.as_ref(), entry_key("test", issuer, position).unwrap(), Bytes::from(bytes)).await.unwrap();
+            register.advance_masking_mark("test", Db(issuer), position, after, number).await.unwrap();
+            after = Some(position);
+        }
+        let owed = async |through| marks.oldest_unsettled(store.as_ref(), issuer, Version(through)).await.unwrap();
+        assert_eq!(owed(7).await, None);
+        assert_eq!(owed(9).await, Some(Timestamp(200)));
+
+        let archive = marks.purge_archive(store.as_ref());
+        archive.prepare(issuer, 8, &entry(issuer), receipt(issuer, 8)).await.unwrap();
+        assert_eq!(owed(8).await, Some(Timestamp(200)), "a proposal settles nothing");
+        archive.publish(issuer, 8, &entry(issuer)).await.unwrap().unwrap();
+        assert_eq!(owed(8).await, None);
+        assert_eq!(owed(9).await, Some(Timestamp(150)));
+        assert_eq!(owed(12).await, Some(Timestamp(150)), "a later erase does not hide an older one");
+    }
 
     #[tokio::test]
     async fn an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused() {

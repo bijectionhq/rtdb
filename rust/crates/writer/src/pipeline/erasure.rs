@@ -863,6 +863,27 @@ impl ErasureView<'_> {
         ))
     }
 
+    /// The earliest legal deadline of the own erases that still owe their physical erasure, `None` where none does.
+    ///
+    /// The head closes an erase at its deadline and forgets when that was. So the ledger is asked for the closed ones, and an
+    /// overdue one counts until its receipt is published. Where the ledger does not answer, the closed ones count as owed: the
+    /// head's time is past each of their deadlines.
+    pub(super) async fn earliest_owed_deadline(&self) -> Result<Option<Timestamp>> {
+        let head = self.database.require_prefix()?.transactions.head();
+        let open = head.meta.earliest_erase_by(u64::MAX);
+        let options = &self.database.options;
+        let (Some(closed), Some(marks)) = (head.meta.closed_own_erase(), options.masking_marks.as_ref()) else { return Ok(open) };
+        let overdue = match marks.oldest_unsettled(self.database.store.as_ref(), options.database, closed).await {
+            Ok(overdue) => overdue,
+            Err(error) => {
+                tracing::warn!(code = %error.code, database = %options.database,
+                    "The erase ledger did not show whether the closed erases settled, so they count as owed");
+                Some(head.meta.head().system_time)
+            }
+        };
+        Ok(open.into_iter().chain(overdue).min())
+    }
+
     /// Derives this database's whole [`crate::due::DueSet`] at its folded head via Pass D's pure
     /// [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`).
     pub async fn due_report(
@@ -875,11 +896,7 @@ impl ErasureView<'_> {
         let writer_epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         let meta = &state.transactions.head().meta;
         let database = self.database.options.database;
-        let owed_erases = meta
-            .earliest_erase_by(u64::MAX)
-            .map(|due| (database, due))
-            .into_iter()
-            .collect();
+        let owed_erases = self.earliest_owed_deadline().await?.map(|due| (database, due)).into_iter().collect();
         let collection_pending = root_moved || match (meta.raised_floor(), self.database.db_log.seat()) {
             (None, _) => false,
             (Some(_), None) => true,

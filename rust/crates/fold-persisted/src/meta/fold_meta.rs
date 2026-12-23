@@ -919,6 +919,8 @@ impl DbHead {
         self.index.retention.scoped_hold(id, owner)
     }
 
+    /// The earliest legal deadline of the erases before `position` that are still open in this head. A closed one may be owed
+    /// still ([`Self::closed_own_erase`]).
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.index.erasure.earliest_erase_by(position) }
 
     pub fn erase_by(&self, position: u64) -> EraseBy { self.index.erasure.erase_by(position) }
@@ -934,6 +936,9 @@ impl DbHead {
     pub fn newest_own_erase(&self) -> Option<Version> {
         Some(self.index.erasure.last_erase()).filter(|&at| at > self.born()).map(Version)
     }
+
+    /// The last own erase that closed. Its legal deadline and those of the ones before it have passed, whether they settled or not.
+    pub fn closed_own_erase(&self) -> Option<Version> { self.index.erasure.closed_erase().filter(|at| at.0 > self.born()) }
 
     fn born(&self) -> u64 { self.index.lineage.ancestors.first().map_or(0, |parent| parent.forked_at) }
 

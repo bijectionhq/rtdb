@@ -306,6 +306,38 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first, second, third]);
 }
 
+/// The second erase closes the first in the head, whose physical erasure never ran. The first stays the earliest due.
+#[tokio::test]
+async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
+    use crate::due::{Disposition, DueKey, DuePurpose};
+    use rtdb_fold_core::erasure::EraseInflight;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let first = writer.state().transactions.head().meta.earliest_erase_by(u64::MAX).unwrap();
+    drop(writer);
+
+    let closes = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
+    cell.at(2_000 + 2 * i64::try_from(closes.as_micros()).unwrap());
+    let mut writer = cell.writer(DATABASE, 2).await;
+    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    let head = writer.state().transactions.head();
+    assert!(head.meta.closed_own_erase().is_some() && head.meta.earliest_erase_by(u64::MAX) > Some(first));
+
+    let due = async |disposition| writer.erasure().due_report(false, disposition).await.unwrap().1.by_key().get(&DueKey::Erase).cloned();
+    assert_eq!(due(Disposition::Serving).await, Some(DuePurpose::Erase { due_at_micros: Some(first.0) }));
+    let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[0])).unwrap();
+    cell.store.delete(&entry).await.unwrap();
+    let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a damaged ledger hides no due") };
+    assert!(at <= head.cut().system_time.0, "it is due at once");
+}
+
 /// The mark and the entry of the first erase are gone. The writer cannot decide, however often it tries, and says so once.
 /// With the entry back it decides by itself.
 #[tokio::test]

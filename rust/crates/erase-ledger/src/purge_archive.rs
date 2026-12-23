@@ -250,13 +250,13 @@ impl<'a> PurgeArchive<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rtdb_log::terminal_register::Registers;
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState};
     use rtdb_value::coord::Cut;
 
-    fn entry(issuer: Uuid) -> Entry {
+    pub(crate) fn entry(issuer: Uuid) -> Entry {
         Entry {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
             scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
@@ -265,7 +265,7 @@ mod tests {
         }
     }
 
-    fn receipt(issuer: Uuid, position: u64) -> ArchivedPurge {
+    pub(crate) fn receipt(issuer: Uuid, position: u64) -> ArchivedPurge {
         let database = DatabaseId::from_uuid(issuer);
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
