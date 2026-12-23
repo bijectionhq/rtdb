@@ -1025,6 +1025,7 @@ def main():
         "rust/crates/sql-indexes/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/plan/src/optimize.rs",
+        "rust/crates/plan/src/rules.rs",
         "rust/crates/lang/src/functions/search.rs",
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/point_read.rs",

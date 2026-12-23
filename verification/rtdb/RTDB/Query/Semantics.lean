@@ -27,7 +27,7 @@ optimizer rule needs one local law and no proof about the plan around it.
 
 The rows are typed: a column list is a type, and a predicate reads a row.
 Scalar evaluation is total here. A rule that changes which rows an expression reads must separately show that the
-expression neither fails nor is volatile, as `rtdb-plan` `optimize.rs` checks before it applies one.
+expression neither fails nor is volatile, as `rtdb-plan` `rules.rs` checks before it applies one.
 Grouping and `DISTINCT` compare keys by `=`, so a key stands for its class under SQL equality
 (`Relational.via_eq`), such as one zero for both.
 -/
@@ -399,7 +399,7 @@ end Inner
 One statement for all four row-keeping joins. A `WHERE` conjunct on one side moves below the join exactly when
 `pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `conditionPushesInto` does, which is
 `pushesInto` for the *other* side. They are the decisions of Rust `join_push::pushes_into` and
-`join_push::condition_pushes_into` (Verus area and link area `join_push`), which `optimize.rs` `select_at` and `join`
+`join_push::condition_pushes_into` (Verus area and link area `join_push`), which `rules.rs` `select_below_join` and `condition_below_join`
 ask by join kind (`joined` below). -/
 
 section Kept
@@ -2448,7 +2448,7 @@ theorem slice_append (offset : Nat) (fetch : Option Nat) (page rest : List α) :
       (page.drop offset).take count ++ (rest.drop (offset - page.length)).take (count - (page.length - offset))
     rw [List.drop_append, List.take_append, List.length_drop]
 
-/-- A projection moves past a slice, which is why a slice reaches a sort below one (`optimize.rs` `fuse_bounds`). -/
+/-- A projection moves past a slice, which is why a slice reaches a sort below one (`rules.rs` `bound_below_projection`). -/
 theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : List α) :
     slice offset fetch (rows.map f) = (slice offset fetch rows).map f := by
   cases fetch with
@@ -2463,7 +2463,7 @@ theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : Li
 Rust `row_need::bounds_fuse`. -/
 def boundsFuse (outer inner counted : Bool) : Bool := !counted && !(outer && inner)
 
-/-- Such bounds are the one bound with the offset that one of them has and the outer count, as `optimize.rs`
+/-- Such bounds are the one bound with the offset that one of them has and the outer count, as `rules.rs`
 `fuse_bounds` builds it. -/
 theorem fused_bounds (outer inner fetch count : Option Nat)
     (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (rows : List α) :

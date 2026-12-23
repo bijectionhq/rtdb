@@ -52,6 +52,7 @@ pub mod pushdown;
 mod rewrite;
 mod row_estimate;
 mod row_need;
+mod rules;
 pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};

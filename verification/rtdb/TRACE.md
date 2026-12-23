@@ -800,10 +800,10 @@ The table says what is registered. A run record says what passed.
 | [`packet_cover`](dependencies/packet_cover/area.json) | 175 | 166 | `rust/crates/history/src/writer_evidence/check.rs`, `rust/crates/history/src/writer_evidence/commit.rs`, `rust/crates/history/src/writer_evidence/path.rs`, `rust/crates/log/src/clock_envelope.rs`, `rust/crates/log/src/seal_pack/cuts.rs`, `rust/crates/log/src/seal_pack/header.rs`, `rust/crates/log/src/seal_pack/seek.rs`, `rust/crates/log/src/seal_pack/window.rs`, `rust/crates/log/src/seat/selection.rs`, `rust/crates/log/src/segment_continuity/carried.rs`, `rust/crates/log/src/segment_log/cover.rs`, `rust/crates/log/src/writer_seal/codec.rs`, `rust/crates/pool-feed/src/advance.rs` |
 | [`receipt_lifetime`](dependencies/receipt_lifetime/area.json) | 261 | 171 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/history/src/frame_header/restored.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/lapse/deadline.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/varint.rs` |
 | [`restore_pages`](dependencies/restore_pages/area.json) | 37 | 25 | `rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs`, `rust/crates/cell-records/src/seal_history/restore_walk.rs`, `rust/crates/history/src/frame_header/restored.rs` |
-| [`segment_collection`](dependencies/segment_collection/area.json) | 495 | 364 | `rust/crates/fold-persisted/src/durable_roots/retained/selection.rs`, `rust/crates/log-release/src/trim_cut.rs`, `rust/crates/log/src/head_annex/collection.rs`, `rust/crates/log/src/head_annex/control.rs`, `rust/crates/log/src/released_record.rs`, `rust/crates/log/src/restorable_floor/release.rs`, `rust/crates/log/src/scoped_head/annex_step.rs`, `rust/crates/log/src/scoped_head/cut.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/restore.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/time/deadline.rs`, `rust/crates/reclaim-ledger/src/collection/basis.rs`, `rust/crates/reclaim-ledger/src/collection/boundary.rs`, `rust/crates/reclaim-ledger/src/collection/codec.rs`, `rust/crates/reclaim-ledger/src/collection/edit.rs`, `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/readback.rs`, `rust/crates/reclaim-ledger/src/collection/register.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim-ledger/src/collection/validation.rs`, `rust/crates/reclaim-ledger/src/collection/winners.rs`, `rust/crates/reclaim-ledger/src/root_history/coverage.rs`, `rust/crates/reclaim-ledger/src/root_history/projection.rs`, `rust/crates/reclaim-ledger/src/root_history/publication.rs`, `rust/crates/reclaim-ledger/src/root_history/search.rs`, `rust/crates/reclaim-ledger/src/seal_archive/kept.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/lapse/deadline.rs` |
+| [`segment_collection`](dependencies/segment_collection/area.json) | 499 | 365 | `rust/crates/fold-persisted/src/durable_roots/retained/selection.rs`, `rust/crates/log-release/src/trim_cut.rs`, `rust/crates/log/src/head_annex/collection.rs`, `rust/crates/log/src/head_annex/control.rs`, `rust/crates/log/src/released_record.rs`, `rust/crates/log/src/restorable_floor/release.rs`, `rust/crates/log/src/scoped_head/annex_step.rs`, `rust/crates/log/src/scoped_head/cut.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/restore.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/time/deadline.rs`, `rust/crates/reclaim-ledger/src/collection/basis.rs`, `rust/crates/reclaim-ledger/src/collection/boundary.rs`, `rust/crates/reclaim-ledger/src/collection/codec.rs`, `rust/crates/reclaim-ledger/src/collection/edit.rs`, `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/readback.rs`, `rust/crates/reclaim-ledger/src/collection/register.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim-ledger/src/collection/validation.rs`, `rust/crates/reclaim-ledger/src/collection/winners.rs`, `rust/crates/reclaim-ledger/src/root_history/coverage.rs`, `rust/crates/reclaim-ledger/src/root_history/projection.rs`, `rust/crates/reclaim-ledger/src/root_history/publication.rs`, `rust/crates/reclaim-ledger/src/root_history/search.rs`, `rust/crates/reclaim-ledger/src/seal_archive/kept.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/lapse/deadline.rs` |
 | [`account_state`](../verus/account_state/area.json) | 3 | 1 | `rust/crates/adapter-server/src/admin/account_state_step.rs` |
 | [`actor_passes`](../verus/actor_passes/area.json) | 3 | 3 | `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
-| [`adapter_submit_judge`](../verus/adapter_submit_judge/area.json) | 157 | 134 | `rust/crates/index/src/kept_total/coverage.rs`, `rust/crates/typed/src/bound/exposure.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/typed/src/bound/scope.rs`, `rust/crates/typed/src/bound/timeline/span.rs`, `rust/crates/typed/src/filter/instants.rs`, `rust/crates/typed/src/judge/bounds/debits.rs`, `rust/crates/typed/src/judge/bounds/prefix.rs`, `rust/crates/typed/src/judge/bounds/rows.rs`, `rust/crates/typed/src/judge/bounds/verdict.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/typed/src/judge/unchanged.rs`, `rust/crates/typed/src/judge/unique.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/typed/src/submit/fit.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs` |
+| [`adapter_submit_judge`](../verus/adapter_submit_judge/area.json) | 157 | 139 | `rust/crates/index/src/kept_total/coverage.rs`, `rust/crates/typed/src/bound/exposure.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/typed/src/bound/scope.rs`, `rust/crates/typed/src/bound/timeline/span.rs`, `rust/crates/typed/src/filter/instants.rs`, `rust/crates/typed/src/judge/bounds/debits.rs`, `rust/crates/typed/src/judge/bounds/prefix.rs`, `rust/crates/typed/src/judge/bounds/rows.rs`, `rust/crates/typed/src/judge/bounds/verdict.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/typed/src/judge/unchanged.rs`, `rust/crates/typed/src/judge/unique.rs`, `rust/crates/typed/src/submit/erasure.rs`, `rust/crates/typed/src/submit/fit.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs` |
 | [`admission_step`](../verus/admission_step/area.json) | 9 | 6 | `rust/crates/cell/src/residency/admission_step.rs` |
 | [`after_erase`](../verus/after_erase/area.json) | 5 | 3 | `rust/crates/typed/src/changes/after_erase.rs` |
 | [`age`](../verus/age/area.json) | 1 | 3 | `rust/crates/value/src/calendar/age.rs` |
@@ -834,7 +834,7 @@ The table says what is registered. A run record says what passed.
 | [`birth_step`](../verus/birth_step/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
 | [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 3 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/value/src/word_bits.rs` |
 | [`bit_laws`](../verus/bit_laws/area.json) | 5 | 2 | - |
-| [`bit_run`](../verus/bit_run/area.json) | 12 | 8 | `rust/crates/columnar/src/builders/bit_run.rs` |
+| [`bit_run`](../verus/bit_run/area.json) | 12 | 9 | `rust/crates/columnar/src/builders/bit_run.rs` |
 | [`bit_stream`](../verus/bit_stream/area.json) | 16 | 5 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/value/src/word_bits.rs` |
 | [`blob_lease`](../verus/blob_lease/area.json) | 3 | 2 | `rust/crates/blob/src/read_lease/verdict.rs` |
 | [`block_dates`](../verus/block_dates/area.json) | 10 | 5 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs` |
@@ -842,10 +842,10 @@ The table says what is registered. A run record says what passed.
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`burst_step`](../verus/burst_step/area.json) | 31 | 17 | `rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs`, `rust/crates/writer/src/pipeline/writer/submission/burst_step.rs` |
-| [`byte_budget`](../verus/byte_budget/area.json) | 20 | 15 | `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
+| [`byte_budget`](../verus/byte_budget/area.json) | 20 | 18 | `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/value/src/byte_difference.rs` |
 | [`byte_fields`](../verus/byte_fields/area.json) | 20 | 5 | `rust/crates/format/src/field.rs` |
-| [`byte_sum`](../verus/byte_sum/area.json) | 8 | 3 | `rust/crates/value/src/byte_sum.rs` |
+| [`byte_sum`](../verus/byte_sum/area.json) | 8 | 6 | `rust/crates/value/src/byte_sum.rs` |
 | [`cadence`](../verus/cadence/area.json) | 3 | 2 | `rust/crates/cell/src/passes/cadence.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 17 | 6 | `rust/crates/value/src/codec.rs` |
 | [`cap_settlement`](../verus/cap_settlement/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/history/settlement/decision.rs` |
@@ -856,9 +856,9 @@ The table says what is registered. A run record says what passed.
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 2 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`census_tree`](../verus/census_tree/area.json) | 7 | 5 | `rust/crates/fold-persisted/src/catalog/pages/census_shape.rs` |
 | [`change_images`](../verus/change_images/area.json) | 35 | 16 | `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed/src/judge/row_history.rs`, `rust/crates/typed/src/liveness.rs` |
-| [`change_posting`](../verus/change_posting/area.json) | 17 | 11 | `rust/crates/typed/src/seek/posting.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/place/key.rs` |
+| [`change_posting`](../verus/change_posting/area.json) | 17 | 13 | `rust/crates/typed/src/seek/posting.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/place/key.rs` |
 | [`change_reach`](../verus/change_reach/area.json) | 22 | 15 | `rust/crates/typed/src/seek/reach.rs`, `rust/crates/typed/src/seek/row_postings.rs`, `rust/crates/typed/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
-| [`civil_date`](../verus/civil_date/area.json) | 10 | 8 | `rust/crates/value/src/calendar/civil_date.rs` |
+| [`civil_date`](../verus/civil_date/area.json) | 10 | 9 | `rust/crates/value/src/calendar/civil_date.rs` |
 | [`claim_cut`](../verus/claim_cut/area.json) | 5 | 3 | `rust/crates/tx/src/transact/cut_step.rs` |
 | [`claim_step`](../verus/claim_step/area.json) | 7 | 4 | `rust/crates/tx/src/claim_step.rs`, `rust/crates/typed/src/liveness.rs` |
 | [`client_write`](../verus/client_write/area.json) | 17 | 14 | `rust/crates/typed/src/client_write/gate.rs` |
@@ -868,11 +868,11 @@ The table says what is registered. A run record says what passed.
 | [`compaction_heap`](../verus/compaction_heap/area.json) | 9 | 6 | `rust/crates/maintenance/src/merge/row_heap.rs` |
 | [`compaction_step`](../verus/compaction_step/area.json) | 89 | 61 | `rust/crates/catalog/src/account.rs`, `rust/crates/catalog/src/rebuild_account.rs`, `rust/crates/fold-core/src/erasure/mask_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/fold-persisted/src/catalog/pages/publication_step.rs`, `rust/crates/maintenance/src/compact/decision_step.rs`, `rust/crates/maintenance/src/compact/fate_step.rs`, `rust/crates/maintenance/src/compact/horizon_step.rs`, `rust/crates/maintenance/src/compact/kept_date.rs`, `rust/crates/maintenance/src/compact/row_fate.rs`, `rust/crates/maintenance/src/compact/same_time_step.rs` |
 | [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
-| [`contributor_page`](../verus/contributor_page/area.json) | 35 | 48 | `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/lex.rs` |
+| [`contributor_page`](../verus/contributor_page/area.json) | 35 | 51 | `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/lex.rs` |
 | [`control_order`](../verus/control_order/area.json) | 5 | 6 | `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 7 | 4 | `rust/crates/cell-records/src/settlement.rs` |
 | [`counted_row`](../verus/counted_row/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/counted_row.rs` |
-| [`counter`](../verus/counter/area.json) | 5 | 1 | `rust/crates/value/src/counter.rs` |
+| [`counter`](../verus/counter/area.json) | 5 | 3 | `rust/crates/value/src/counter.rs` |
 | [`covered_drop`](../verus/covered_drop/area.json) | 3 | 3 | `rust/crates/log/src/segment_log/drop_step.rs` |
 | [`cow_range`](../verus/cow_range/area.json) | 7 | 4 | `rust/crates/format/src/cow_page/page_range.rs` |
 | [`cow_split`](../verus/cow_split/area.json) | 12 | 8 | `rust/crates/cow-tree/src/split_step.rs` |
@@ -890,7 +890,7 @@ The table says what is registered. A run record says what passed.
 | [`decimal_join`](../verus/decimal_join/area.json) | 2 | 2 | `rust/crates/value/src/logical/decimal_join.rs` |
 | [`decimal_order`](../verus/decimal_order/area.json) | 24 | 9 | `rust/crates/value/src/decimal_order.rs` |
 | [`decision_clearance`](../verus/decision_clearance/area.json) | 9 | 8 | `rust/crates/typed/src/filter/places.rs`, `rust/crates/value/src/labels/clearance.rs` |
-| [`decision_encoding`](../verus/decision_encoding/area.json) | 38 | 12 | `rust/crates/typed/src/submit/decision/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
+| [`decision_encoding`](../verus/decision_encoding/area.json) | 38 | 18 | `rust/crates/typed/src/submit/decision/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
 | [`declared_line`](../verus/declared_line/area.json) | 13 | 4 | `rust/crates/fold-persisted/src/history/declared_line.rs` |
 | [`decode_charge`](../verus/decode_charge/area.json) | 6 | 2 | `rust/crates/format/src/timeseries/decode_charge.rs` |
 | [`definition_line`](../verus/definition_line/area.json) | 16 | 13 | `rust/crates/fold-persisted/src/history/definitions/line.rs` |
@@ -920,10 +920,10 @@ The table says what is registered. A run record says what passed.
 | [`ended_label_step`](../verus/ended_label_step/area.json) | 5 | 3 | `rust/crates/tx/src/ended_label_step.rs` |
 | [`ended_name`](../verus/ended_name/area.json) | 7 | 3 | `rust/crates/cell-records/src/ended_name.rs` |
 | [`ended_slices`](../verus/ended_slices/area.json) | 4 | 4 | `rust/crates/index/src/derive/ended.rs` |
-| [`entity_handle`](../verus/entity_handle/area.json) | 5 | 3 | `rust/crates/value/src/id/handle.rs` |
+| [`entity_handle`](../verus/entity_handle/area.json) | 5 | 4 | `rust/crates/value/src/id/handle.rs` |
 | [`entry`](../verus/entry/area.json) | 73 | 37 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/value/src/schema/frame.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/varint.rs` |
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 2 | `rust/crates/cell/src/residency/entry_step.rs` |
-| [`epoch_step`](../verus/epoch_step/area.json) | 16 | 7 | `rust/crates/value/src/epochs/advance_step.rs` |
+| [`epoch_step`](../verus/epoch_step/area.json) | 16 | 11 | `rust/crates/value/src/epochs/advance_step.rs` |
 | [`equal_columns`](../verus/equal_columns/area.json) | 2 | 2 | `rust/crates/plan/src/equal_columns.rs` |
 | [`erase_audits`](../verus/erase_audits/area.json) | 21 | 8 | `rust/crates/erasure/src/audits.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`erase_deadline`](../verus/erase_deadline/area.json) | 7 | 4 | `rust/crates/erasure/src/passes/erasure/deadline.rs` |
@@ -935,19 +935,19 @@ The table says what is registered. A run record says what passed.
 | [`erase_only`](../verus/erase_only/area.json) | 3 | 5 | `rust/crates/typed/src/submit/erase_only.rs` |
 | [`erase_part`](../verus/erase_part/area.json) | 4 | 5 | `rust/crates/tx/src/transact/adapter_resolve/part_room.rs` |
 | [`erase_turn`](../verus/erase_turn/area.json) | 4 | 3 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
-| [`error_codes`](../verus/error_codes/area.json) | 5 | 4 | `rust/crates/value/src/error/code.rs` |
+| [`error_codes`](../verus/error_codes/area.json) | 7 | 5 | `rust/crates/value/src/error/code.rs` |
 | [`event_page`](../verus/event_page/area.json) | 12 | 6 | `rust/crates/format/src/batch/legs.rs`, `rust/crates/format/src/frame_step.rs`, `rust/crates/unit-store/src/digest_step.rs`, `rust/crates/value/src/time/position_bytes.rs` |
-| [`event_time`](../verus/event_time/area.json) | 27 | 14 | `rust/crates/value/src/time/event_position.rs`, `rust/crates/value/src/time/interval.rs`, `rust/crates/value/src/time/log_cutoff.rs`, `rust/crates/value/src/time/origin_bytes.rs`, `rust/crates/value/src/timestamp.rs` |
-| [`exact_sum`](../verus/exact_sum/area.json) | 66 | 10 | `rust/crates/value/src/exact_sum/answer.rs`, `rust/crates/value/src/exact_sum/digits.rs`, `rust/crates/value/src/exact_sum/magnitude.rs`, `rust/crates/value/src/exact_sum/nearest.rs`, `rust/crates/value/src/exact_sum/ratio.rs`, `rust/crates/value/src/exact_sum/state.rs`, `rust/crates/value/src/limbs.rs` |
+| [`event_time`](../verus/event_time/area.json) | 27 | 16 | `rust/crates/value/src/time/event_position.rs`, `rust/crates/value/src/time/interval.rs`, `rust/crates/value/src/time/log_cutoff.rs`, `rust/crates/value/src/time/origin_bytes.rs`, `rust/crates/value/src/timestamp.rs` |
+| [`exact_sum`](../verus/exact_sum/area.json) | 66 | 17 | `rust/crates/value/src/exact_sum/answer.rs`, `rust/crates/value/src/exact_sum/digits.rs`, `rust/crates/value/src/exact_sum/magnitude.rs`, `rust/crates/value/src/exact_sum/nearest.rs`, `rust/crates/value/src/exact_sum/ratio.rs`, `rust/crates/value/src/exact_sum/state.rs`, `rust/crates/value/src/limbs.rs` |
 | [`expiry_invitation`](../verus/expiry_invitation/area.json) | 8 | 5 | `rust/crates/writer/src/pipeline/expiry/invitation_step.rs` |
 | [`extremum`](../verus/extremum/area.json) | 1 | 2 | `rust/crates/value/src/extremum.rs` |
-| [`feed_delivery`](../verus/feed_delivery/area.json) | 93 | 53 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
+| [`feed_delivery`](../verus/feed_delivery/area.json) | 93 | 55 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
 | [`feed_following`](../verus/feed_following/area.json) | 3 | 3 | `rust/crates/effects/src/actor/exclusive.rs`, `rust/crates/pool-feed/src/following.rs` |
 | [`feed_freshness`](../verus/feed_freshness/area.json) | 23 | 12 | `rust/crates/pool-feed/src/head_read.rs` |
 | [`feed_hold`](../verus/feed_hold/area.json) | 5 | 3 | `rust/crates/typed/src/changes/feed_hold_step.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 6 | `rust/crates/database/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
 | [`fence_claims`](../verus/fence_claims/area.json) | 4 | 3 | `rust/crates/typed/src/judge/fence/claims.rs` |
-| [`fence_mark`](../verus/fence_mark/area.json) | 13 | 7 | `rust/crates/typed/src/fence/mark.rs`, `rust/crates/typed/src/fence/spans.rs` |
+| [`fence_mark`](../verus/fence_mark/area.json) | 13 | 8 | `rust/crates/typed/src/fence/mark.rs`, `rust/crates/typed/src/fence/spans.rs` |
 | [`fence_premise`](../verus/fence_premise/area.json) | 4 | 6 | `rust/crates/tx/src/transact/fence_premise.rs` |
 | [`fence_turn`](../verus/fence_turn/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/history/fence_edits/turn.rs` |
 | [`field_shape`](../verus/field_shape/area.json) | 9 | 4 | `rust/crates/adapter-server/src/protocol/fields/shape_step.rs` |
@@ -955,11 +955,11 @@ The table says what is registered. A run record says what passed.
 | [`filter_meaning`](../verus/filter_meaning/area.json) | 31 | 22 | `rust/crates/typed/src/filter/kind.rs`, `rust/crates/typed/src/filter/mask.rs`, `rust/crates/typed/src/filter/meaning.rs` |
 | [`finished_erase`](../verus/finished_erase/area.json) | 19 | 11 | `rust/crates/erase-ledger/src/finished.rs` |
 | [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
-| [`first_expiry`](../verus/first_expiry/area.json) | 6 | 3 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
+| [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
 | [`floor_raise`](../verus/floor_raise/area.json) | 5 | 4 | `rust/crates/log/src/restorable_floor/raise.rs` |
 | [`floor_raise_step`](../verus/floor_raise_step/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/floor_raise/raise_step.rs` |
 | [`flow_step`](../verus/flow_step/area.json) | 13 | 10 | `rust/crates/writer/src/pipeline/flow/flow_step.rs` |
-| [`fold`](../verus/fold/area.json) | 221 | 190 | `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/segment_log/packet.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/segment_log/retained/reading.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/checkpoint.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
+| [`fold`](../verus/fold/area.json) | 221 | 193 | `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/segment_log/packet.rs`, `rust/crates/log/src/segment_log/replay_order.rs`, `rust/crates/log/src/segment_log/retained/reading.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/checkpoint.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`fold_encoder`](../verus/fold_encoder/area.json) | 8 | 2 | `rust/crates/fold-persisted/src/sections/catalog/encoder.rs` |
 | [`footprint_cover`](../verus/footprint_cover/area.json) | 16 | 11 | `rust/crates/index-witness/src/count.rs`, `rust/crates/index-witness/src/cover.rs` |
 | [`footprint_touch`](../verus/footprint_touch/area.json) | 8 | 8 | `rust/crates/index-witness/src/touch.rs`, `rust/crates/typed/src/filter/places.rs` |
@@ -967,7 +967,7 @@ The table says what is registered. A run record says what passed.
 | [`fork_catalog`](../verus/fork_catalog/area.json) | 3 | 4 | `rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs` |
 | [`fork_list_step`](../verus/fork_list_step/area.json) | 1 | 2 | `rust/crates/cell/src/lifecycle/fork_list_step.rs` |
 | [`fork_step`](../verus/fork_step/area.json) | 18 | 18 | `rust/crates/cell-records/src/records/fork_step.rs` |
-| [`fork_wire`](../verus/fork_wire/area.json) | 38 | 9 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
+| [`fork_wire`](../verus/fork_wire/area.json) | 38 | 12 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
 | [`format_tag`](../verus/format_tag/area.json) | 4 | 3 | `rust/crates/value/src/format_tag.rs` |
 | [`forwarded_part`](../verus/forwarded_part/area.json) | 4 | 3 | `rust/crates/tx/src/transact/peer/part.rs` |
 | [`frame_bound`](../verus/frame_bound/area.json) | 12 | 7 | `rust/crates/erasure/src/passes/erasure/frame_bound.rs` |
@@ -980,9 +980,9 @@ The table says what is registered. A run record says what passed.
 | [`group_filter`](../verus/group_filter/area.json) | 3 | 2 | `rust/crates/plan/src/group_filter.rs` |
 | [`group_member`](../verus/group_member/area.json) | 15 | 8 | `rust/crates/writer/src/pipeline/writer/decisions/member_step.rs` |
 | [`group_steps`](../verus/group_steps/area.json) | 10 | 3 | `rust/crates/fold-persisted/src/history/group_steps.rs` |
-| [`hash_split`](../verus/hash_split/area.json) | 29 | 13 | `rust/crates/query-operators/src/hash_split.rs` |
+| [`hash_split`](../verus/hash_split/area.json) | 29 | 15 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_round`](../verus/head_round/area.json) | 3 | 3 | `rust/crates/log/src/segment_log/round_step.rs` |
-| [`header_commitment`](../verus/header_commitment/area.json) | 17 | 6 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
+| [`header_commitment`](../verus/header_commitment/area.json) | 17 | 8 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
 | [`held_copies`](../verus/held_copies/area.json) | 10 | 4 | `rust/crates/fold-persisted/src/history/held_copies_step.rs` |
 | [`held_seat`](../verus/held_seat/area.json) | 3 | 3 | `rust/crates/cell/src/residency/held_step.rs` |
 | [`held_tail`](../verus/held_tail/area.json) | 2 | 3 | `rust/crates/log/src/ended/tail_step.rs` |
@@ -999,7 +999,7 @@ The table says what is registered. A run record says what passed.
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`interval_intersection`](../verus/interval_intersection/area.json) | 8 | 5 | `rust/crates/value/src/interval_step.rs` |
 | [`join_push`](../verus/join_push/area.json) | 11 | 12 | `rust/crates/plan/src/join_push.rs` |
-| [`join_sides`](../verus/join_sides/area.json) | 8 | 9 | `rust/crates/query-operators/src/join_sides.rs` |
+| [`join_sides`](../verus/join_sides/area.json) | 8 | 10 | `rust/crates/query-operators/src/join_sides.rs` |
 | [`joined_page`](../verus/joined_page/area.json) | 9 | 3 | `rust/crates/typed/src/maintained/joined_page.rs`, `rust/crates/typed/src/query/join_mode.rs` |
 | [`junction`](../verus/junction/area.json) | 1 | 3 | `rust/crates/value/src/junction.rs` |
 | [`kek_rotation`](../verus/kek_rotation/area.json) | 6 | 4 | `rust/crates/cell/src/control/kek_rotation.rs` |
@@ -1039,7 +1039,7 @@ The table says what is registered. A run record says what passed.
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
 | [`loss_evidence`](../verus/loss_evidence/area.json) | 7 | 5 | `rust/crates/log/src/lost_end/evidence.rs` |
 | [`loss_step`](../verus/loss_step/area.json) | 6 | 4 | `rust/crates/reclaim-ledger/src/collection/loss_step.rs` |
-| [`maintained_total`](../verus/maintained_total/area.json) | 47 | 18 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
+| [`maintained_total`](../verus/maintained_total/area.json) | 47 | 28 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
 | [`masked_row`](../verus/masked_row/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/live/state/masked_row.rs` |
 | [`member_hash`](../verus/member_hash/area.json) | 3 | 2 | `rust/crates/query-operators/src/keys/member_hash.rs` |
 | [`membership_step`](../verus/membership_step/area.json) | 27 | 16 | `rust/crates/cell-membership/src/membership/renew_step.rs`, `rust/crates/cell-membership/src/membership/snapshot_step.rs` |
@@ -1051,8 +1051,8 @@ The table says what is registered. A run record says what passed.
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 2 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_table`](../verus/one_table/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/keyed.rs` |
 | [`open_units`](../verus/open_units/area.json) | 3 | 2 | `rust/crates/typed/src/erase/open_units.rs` |
-| [`ordered_selection`](../verus/ordered_selection/area.json) | 105 | 39 | `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/lex.rs` |
-| [`outcome`](../verus/outcome/area.json) | 23 | 12 | `rust/crates/value/src/ending.rs`, `rust/crates/value/src/outcome.rs` |
+| [`ordered_selection`](../verus/ordered_selection/area.json) | 105 | 41 | `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/lex.rs` |
+| [`outcome`](../verus/outcome/area.json) | 23 | 14 | `rust/crates/value/src/ending.rs`, `rust/crates/value/src/outcome.rs` |
 | [`overlooked_erase`](../verus/overlooked_erase/area.json) | 7 | 5 | `rust/crates/erasure/src/overlooked.rs` |
 | [`owed_end`](../verus/owed_end/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs` |
 | [`owner_counter_step`](../verus/owner_counter_step/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/history/owner_counters/step.rs` |
@@ -1065,8 +1065,8 @@ The table says what is registered. A run record says what passed.
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 6 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 4 | 2 | `rust/crates/format/src/run_index/page_leaves.rs` |
 | [`page_range`](../verus/page_range/area.json) | 6 | 3 | `rust/crates/format/src/iid_native.rs`, `rust/crates/query-scan/src/page_range.rs` |
-| [`page_reach`](../verus/page_reach/area.json) | 175 | 124 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/erasure/src/passes/collection/catalog_candidates.rs`, `rust/crates/fold-persisted/src/catalog/pages/address.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/unit-store/src/retirement/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs`, `rust/crates/value/src/ordered_hex/fixed.rs` |
-| [`page_room`](../verus/page_room/area.json) | 8 | 6 | `rust/crates/typed/src/read/page_room.rs` |
+| [`page_reach`](../verus/page_reach/area.json) | 176 | 125 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/erasure/src/passes/collection/catalog_candidates.rs`, `rust/crates/fold-persisted/src/catalog/pages/address.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/fold-persisted/src/catalog/readback.rs`, `rust/crates/unit-store/src/retirement/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs`, `rust/crates/value/src/ordered_hex/fixed.rs` |
+| [`page_room`](../verus/page_room/area.json) | 8 | 8 | `rust/crates/typed/src/read/page_room.rs` |
 | [`page_skip`](../verus/page_skip/area.json) | 12 | 8 | `rust/crates/query-scan/src/page_skip.rs` |
 | [`page_step`](../verus/page_step/area.json) | 4 | 4 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 4 | `rust/crates/format/src/trie/summary_step.rs` |
@@ -1076,7 +1076,7 @@ The table says what is registered. A run record says what passed.
 | [`parked_step`](../verus/parked_step/area.json) | 6 | 7 | `rust/crates/cell-records/src/standing/parked_step.rs` |
 | [`parquet_tail`](../verus/parquet_tail/area.json) | 2 | 2 | `rust/crates/format/src/parquet/tail.rs` |
 | [`patch_groups`](../verus/patch_groups/area.json) | 3 | 2 | `rust/crates/resolve/src/resolver/patch_groups.rs` |
-| [`patch_timeline`](../verus/patch_timeline/area.json) | 5 | 3 | `rust/crates/query-operators/src/patch/timeline.rs` |
+| [`patch_timeline`](../verus/patch_timeline/area.json) | 5 | 5 | `rust/crates/query-operators/src/patch/timeline.rs` |
 | [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/value/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_read_index`](../verus/peer_read_index/area.json) | 5 | 3 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
@@ -1090,20 +1090,20 @@ The table says what is registered. A run record says what passed.
 | [`placed_address`](../verus/placed_address/area.json) | 5 | 3 | `rust/crates/value/src/id/placed.rs` |
 | [`placed_caller`](../verus/placed_caller/area.json) | 9 | 6 | `rust/crates/cell/src/lifecycle/placed_step.rs` |
 | [`plaintext_hold`](../verus/plaintext_hold/area.json) | 4 | 4 | `rust/crates/effects/src/plaintext_hold.rs` |
-| [`plan_properties`](../verus/plan_properties/area.json) | 76 | 48 | `rust/crates/typed/src/algebra/evidence.rs`, `rust/crates/typed/src/algebra/properties.rs`, `rust/crates/typed/src/planning/checked.rs`, `rust/crates/typed/src/planning/disclosed.rs` |
+| [`plan_properties`](../verus/plan_properties/area.json) | 76 | 68 | `rust/crates/typed/src/algebra/evidence.rs`, `rust/crates/typed/src/algebra/properties.rs`, `rust/crates/typed/src/planning/checked.rs`, `rust/crates/typed/src/planning/disclosed.rs` |
 | [`point_announcement`](../verus/point_announcement/area.json) | 4 | 3 | `rust/crates/erasure/src/passes/collection/announcement.rs` |
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 6 | 4 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 6 | `rust/crates/identity/src/pool_role.rs` |
 | [`primary_walk`](../verus/primary_walk/area.json) | 78 | 31 | `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs` |
 | [`publication_turn`](../verus/publication_turn/area.json) | 14 | 7 | `rust/crates/writer/src/pipeline/writer/publication_turn.rs` |
-| [`puncture_cover`](../verus/puncture_cover/area.json) | 11 | 6 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
+| [`puncture_cover`](../verus/puncture_cover/area.json) | 11 | 7 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
 | [`purge_window`](../verus/purge_window/area.json) | 5 | 3 | `rust/crates/erasure/src/receipt/window.rs` |
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 10 | 12 | `rust/crates/cell/src/lifecycle/dispute.rs`, `rust/crates/cell/src/lifecycle/quarantine_bound.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/value/src/index_key/cut.rs` |
 | [`ranked_answer`](../verus/ranked_answer/area.json) | 21 | 6 | `rust/crates/typed/src/maintained/ranked_answer/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
 | [`ranked_plan`](../verus/ranked_plan/area.json) | 5 | 5 | `rust/crates/typed/src/maintained/ranked_plan.rs`, `rust/crates/typed/src/request_limit.rs` |
 | [`ranked_prior`](../verus/ranked_prior/area.json) | 3 | 7 | `rust/crates/typed/src/maintained/prior.rs` |
-| [`ranked_window`](../verus/ranked_window/area.json) | 13 | 6 | `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
+| [`ranked_window`](../verus/ranked_window/area.json) | 21 | 16 | `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
 | [`reaction_debt_counts`](../verus/reaction_debt_counts/area.json) | 8 | 9 | `rust/crates/typed/src/submit/reaction/debt.rs` |
 | [`reaction_key`](../verus/reaction_key/area.json) | 10 | 6 | `rust/crates/typed/src/submit/reaction/key.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 3 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
@@ -1119,12 +1119,12 @@ The table says what is registered. A run record says what passed.
 | [`receipt_f2`](../verus/receipt_f2/area.json) | 4 | 7 | `rust/crates/trust/src/receipt_namespace/f2/preimage.rs` |
 | [`receipt_span`](../verus/receipt_span/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs` |
 | [`receipt_step`](../verus/receipt_step/area.json) | 18 | 10 | `rust/crates/cell/src/lifecycle/receipt_step.rs` |
-| [`receipt_visibility`](../verus/receipt_visibility/area.json) | 182 | 152 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/varint.rs` |
+| [`receipt_visibility`](../verus/receipt_visibility/area.json) | 182 | 156 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/judge/judge_step.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/id/place.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/time/event_order.rs`, `rust/crates/value/src/varint.rs` |
 | [`reclaim_kernel`](../verus/reclaim_kernel/area.json) | 110 | 90 | `rust/crates/reclaim-ledger/src/collection/frontier.rs`, `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/retirement.rs`, `rust/crates/reclaim/src/history.rs`, `rust/crates/s3/src/version_step.rs` |
-| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 117 | 93 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
+| [`reclaim_kernel_step`](../verus/reclaim_kernel_step/area.json) | 119 | 94 | `rust/crates/reclaim/src/condemned.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/reclaim/src/reading_order.rs`, `rust/crates/reclaim/src/unneeded.rs` |
 | [`record_field`](../verus/record_field/area.json) | 3 | 2 | `rust/crates/value/src/record_field.rs` |
-| [`record_nesting`](../verus/record_nesting/area.json) | 2 | 2 | `rust/crates/tx/src/family/nesting.rs` |
-| [`recovery_bucket`](../verus/recovery_bucket/area.json) | 9 | 4 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |
+| [`record_nesting`](../verus/record_nesting/area.json) | 2 | 3 | `rust/crates/tx/src/family/nesting.rs` |
+| [`recovery_bucket`](../verus/recovery_bucket/area.json) | 9 | 5 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 2 | `rust/crates/keys/src/family_head/recovery/fence_step.rs` |
 | [`recovery_tail`](../verus/recovery_tail/area.json) | 9 | 5 | `rust/crates/writer/src/recovery/step.rs`, `rust/crates/writer/src/recovery/tail.rs` |
 | [`refusal_effect`](../verus/refusal_effect/area.json) | 36 | 14 | `rust/crates/adapter-server/src/protocol/status/class.rs`, `rust/crates/adapter-server/src/protocol/status/effect.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
@@ -1139,28 +1139,28 @@ The table says what is registered. A run record says what passed.
 | [`reservation_grants`](../verus/reservation_grants/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/history/reservation/grants.rs` |
 | [`restore_cut`](../verus/restore_cut/area.json) | 3 | 3 | `rust/crates/fold-persisted/src/history/restore/restore_cut.rs` |
 | [`restore_spans`](../verus/restore_spans/area.json) | 209 | 111 | `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/feed_page.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/history/src/basis/interval.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/log/src/ends.rs`, `rust/crates/log/src/scoped_head/evidence.rs`, `rust/crates/log/src/scoped_head/marks.rs`, `rust/crates/log/src/scoped_head/restore_debt.rs`, `rust/crates/log/src/scoped_head/revision.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
-| [`restore_step`](../verus/restore_step/area.json) | 12 | 21 | `rust/crates/cell-records/src/records/restore_step.rs` |
+| [`restore_step`](../verus/restore_step/area.json) | 13 | 23 | `rust/crates/cell-records/src/records/restore_step.rs` |
 | [`retained_images`](../verus/retained_images/area.json) | 7 | 7 | `rust/crates/erasure/src/passes/erasure/retained.rs` |
 | [`retained_rows`](../verus/retained_rows/area.json) | 5 | 3 | `rust/crates/tx/src/replay/rows_below.rs` |
 | [`retained_store_delivery`](../verus/retained_store_delivery/area.json) | 4 | 2 | `rust/crates/database/src/delivery/egress/gate.rs` |
-| [`retained_watch_ack`](../verus/retained_watch_ack/area.json) | 233 | 365 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/seat/held.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/tx/src/family/request/canonical.rs`, `rust/crates/tx/src/model/identity.rs`, `rust/crates/tx/src/model/receipt.rs`, `rust/crates/tx/src/model/slot_order.rs`, `rust/crates/tx/src/replay/batch.rs`, `rust/crates/tx/src/replay/staged.rs`, `rust/crates/tx/src/transact/judged.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/writer/src/acknowledged.rs`, `rust/crates/writer/src/pipeline/cut_evidence/packs.rs`, `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/writer/cut_action.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/stages/answer.rs`, `rust/crates/writer/src/pipeline/writer/stages/binding.rs`, `rust/crates/writer/src/pipeline/writer/stages/publish_order.rs`, `rust/crates/writer/src/pipeline/writer/stages/queue.rs`, `rust/crates/writer/src/pipeline/writer/stages/reply.rs`, `rust/crates/writer/src/pipeline/writer/stages/sparse.rs`, `rust/crates/writer/src/pipeline/writer/submitted.rs`, `rust/crates/writer/src/pipeline/writer/witness_time.rs`, `rust/crates/writer/src/speculation/adoption.rs`, `rust/crates/writer/src/speculation/applied.rs`, `rust/crates/writer/src/speculation/order.rs`, `rust/crates/writer/src/speculation/promotion.rs` |
+| [`retained_watch_ack`](../verus/retained_watch_ack/area.json) | 235 | 371 | `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/log/src/seat/held.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/tx/src/family/request/canonical.rs`, `rust/crates/tx/src/model/identity.rs`, `rust/crates/tx/src/model/receipt.rs`, `rust/crates/tx/src/model/slot_order.rs`, `rust/crates/tx/src/replay/batch.rs`, `rust/crates/tx/src/replay/staged.rs`, `rust/crates/tx/src/transact/judged.rs`, `rust/crates/tx/src/transaction_api/settlement.rs`, `rust/crates/typed/src/submit/reply_cut.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/cut_selection.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/position/key.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/retry_identity/slot.rs`, `rust/crates/writer/src/acknowledged.rs`, `rust/crates/writer/src/pipeline/cut_evidence/packs.rs`, `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/writer/cut_action.rs`, `rust/crates/writer/src/pipeline/writer/recovery/failure.rs`, `rust/crates/writer/src/pipeline/writer/stages/answer.rs`, `rust/crates/writer/src/pipeline/writer/stages/binding.rs`, `rust/crates/writer/src/pipeline/writer/stages/publish_order.rs`, `rust/crates/writer/src/pipeline/writer/stages/queue.rs`, `rust/crates/writer/src/pipeline/writer/stages/reply.rs`, `rust/crates/writer/src/pipeline/writer/stages/sparse.rs`, `rust/crates/writer/src/pipeline/writer/submitted.rs`, `rust/crates/writer/src/pipeline/writer/witness_time.rs`, `rust/crates/writer/src/speculation/adoption.rs`, `rust/crates/writer/src/speculation/applied.rs`, `rust/crates/writer/src/speculation/order.rs`, `rust/crates/writer/src/speculation/promotion.rs` |
 | [`retention_floor`](../verus/retention_floor/area.json) | 10 | 7 | `rust/crates/writer/src/retention/floor_step.rs` |
-| [`retired_floor`](../verus/retired_floor/area.json) | 7 | 6 | `rust/crates/keys/src/family_head/retired_floor.rs` |
+| [`retired_floor`](../verus/retired_floor/area.json) | 7 | 7 | `rust/crates/keys/src/family_head/retired_floor.rs` |
 | [`retracted_rows`](../verus/retracted_rows/area.json) | 9 | 5 | `rust/crates/format/src/timeseries/retracted_rows.rs` |
-| [`retraction_cut`](../verus/retraction_cut/area.json) | 24 | 10 | `rust/crates/format/src/timeseries/retraction_cut.rs`, `rust/crates/format/src/timeseries/retraction_frame.rs` |
+| [`retraction_cut`](../verus/retraction_cut/area.json) | 26 | 14 | `rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs`, `rust/crates/format/src/timeseries/retraction_cut.rs`, `rust/crates/format/src/timeseries/retraction_frame.rs` |
 | [`retry_identity`](../verus/retry_identity/area.json) | 101 | 74 | `rust/crates/fold-persisted/src/history/staging/custody.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/maintenance/src/jobs/receipt.rs`, `rust/crates/session/src/txn/budget.rs`, `rust/crates/tx/src/publication/address.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/retry_identity/ledger.rs`, `rust/crates/value/src/timestamp.rs`, `rust/crates/writer/src/flush_cut/receipt.rs`, `rust/crates/writer/src/publication/stock.rs` |
 | [`roll_step`](../verus/roll_step/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/seat/roll_step.rs` |
 | [`root_choice`](../verus/root_choice/area.json) | 17 | 8 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
 | [`root_cover`](../verus/root_cover/area.json) | 60 | 32 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
 | [`root_frame`](../verus/root_frame/area.json) | 14 | 6 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
-| [`row_chains`](../verus/row_chains/area.json) | 22 | 8 | `rust/crates/query-operators/src/row_chains.rs` |
+| [`row_chains`](../verus/row_chains/area.json) | 22 | 10 | `rust/crates/query-operators/src/row_chains.rs` |
 | [`row_estimate`](../verus/row_estimate/area.json) | 3 | 3 | `rust/crates/plan/src/row_estimate.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 2 | 2 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 5 | 5 | `rust/crates/plan/src/row_need.rs` |
 | [`row_placing`](../verus/row_placing/area.json) | 7 | 3 | `rust/crates/value/src/id/placing.rs` |
-| [`row_slice`](../verus/row_slice/area.json) | 8 | 5 | `rust/crates/query-operators/src/row_slice.rs` |
-| [`row_tiles`](../verus/row_tiles/area.json) | 14 | 7 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |
+| [`row_slice`](../verus/row_slice/area.json) | 8 | 6 | `rust/crates/query-operators/src/row_slice.rs` |
+| [`row_tiles`](../verus/row_tiles/area.json) | 14 | 14 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |
 | [`run_claim`](../verus/run_claim/area.json) | 4 | 2 | `rust/crates/index/src/derive/claim.rs` |
 | [`run_container`](../verus/run_container/area.json) | 14 | 10 | `rust/crates/format/src/bloom/low_values.rs`, `rust/crates/format/src/bloom/place_walk.rs`, `rust/crates/format/src/bloom/run_step.rs` |
 | [`run_starts`](../verus/run_starts/area.json) | 7 | 5 | `rust/crates/query-operators/src/run_starts.rs` |
@@ -1191,15 +1191,15 @@ The table says what is registered. A run record says what passed.
 | [`sketch_registers`](../verus/sketch_registers/area.json) | 6 | 4 | `rust/crates/format/src/hll/register_step.rs` |
 | [`slice_bound`](../verus/slice_bound/area.json) | 4 | 3 | `rust/crates/value/src/slice_bound.rs` |
 | [`slot_end`](../verus/slot_end/area.json) | 14 | 10 | `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
-| [`slot_table`](../verus/slot_table/area.json) | 24 | 10 | `rust/crates/query-operators/src/slot_table.rs` |
+| [`slot_table`](../verus/slot_table/area.json) | 24 | 14 | `rust/crates/query-operators/src/slot_table.rs` |
 | [`source_region`](../verus/source_region/area.json) | 4 | 2 | `rust/crates/erasure/src/settlement/source_region.rs` |
-| [`spatial_key`](../verus/spatial_key/area.json) | 34 | 13 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
+| [`spatial_key`](../verus/spatial_key/area.json) | 34 | 14 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`sql_ident`](../verus/sql_ident/area.json) | 15 | 12 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs` |
 | [`sql_key_order`](../verus/sql_key_order/area.json) | 7 | 4 | `rust/crates/value/src/float_bits.rs` |
 | [`sql_precedence`](../verus/sql_precedence/area.json) | 3 | 3 | `rust/crates/sql-syntax/src/precedence.rs` |
 | [`sql_resolution_candidate`](../verus/sql_resolution_candidate/area.json) | 13 | 7 | `rust/crates/typed/src/judge/bounded_add.rs` |
 | [`sql_scoping`](../verus/sql_scoping/area.json) | 1 | 2 | `rust/crates/sql/src/scoping.rs` |
-| [`stable_order`](../verus/stable_order/area.json) | 9 | 3 | `rust/crates/query-operators/src/sort/stable.rs` |
+| [`stable_order`](../verus/stable_order/area.json) | 9 | 4 | `rust/crates/query-operators/src/sort/stable.rs` |
 | [`staged_payload`](../verus/staged_payload/area.json) | 44 | 31 | `rust/crates/fold-persisted/src/history/staging/extensions.rs`, `rust/crates/fold-persisted/src/history/staging/pages.rs`, `rust/crates/format/src/cow_page/reference.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/varint.rs`, `rust/crates/writer/src/publication/balance.rs` |
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 3 | `rust/crates/log/src/segment_log/nomination_step.rs` |
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 5 | 7 | `rust/crates/erasure/src/receipt/standing.rs` |
@@ -1232,10 +1232,10 @@ The table says what is registered. A run record says what passed.
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 18 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
 | [`top_rows`](../verus/top_rows/area.json) | 3 | 3 | `rust/crates/query-operators/src/sort/top_rows.rs` |
 | [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/typed/src/total_rule.rs` |
-| [`transaction_basis`](../verus/transaction_basis/area.json) | 29 | 18 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |
+| [`transaction_basis`](../verus/transaction_basis/area.json) | 30 | 20 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/value/src/algebra/join.rs` |
 | [`trie_insert`](../verus/trie_insert/area.json) | 22 | 6 | `rust/crates/format/src/trie/insert_step.rs`, `rust/crates/format/src/trie/walk_step.rs` |
 | [`trie_leaf_merge`](../verus/trie_leaf_merge/area.json) | 9 | 17 | `rust/crates/format/src/trie/leaf_find_step.rs`, `rust/crates/format/src/trie/leaf_merge_step.rs`, `rust/crates/format/src/trie/leaf_sort_step.rs` |
-| [`truth_rows`](../verus/truth_rows/area.json) | 29 | 13 | `rust/crates/query-operators/src/truth_rows.rs` |
+| [`truth_rows`](../verus/truth_rows/area.json) | 29 | 25 | `rust/crates/query-operators/src/truth_rows.rs` |
 | [`ts_column`](../verus/ts_column/area.json) | 18 | 9 | `rust/crates/format/src/timeseries/block_frame.rs`, `rust/crates/format/src/timeseries/column_frame.rs` |
 | [`ts_value_tag`](../verus/ts_value_tag/area.json) | 2 | 3 | `rust/crates/format/src/timeseries/value_tag.rs` |
 | [`typed_steps`](../verus/typed_steps/area.json) | 6 | 7 | `rust/crates/typed/src/erase/dated_work/earliest_end.rs`, `rust/crates/typed/src/maintained/seed_tranche.rs`, `rust/crates/typed/src/query/join_chain/stage.rs`, `rust/crates/typed/src/query/tuple_expr/rescale.rs`, `rust/crates/typed/src/query/window/recharge.rs`, `rust/crates/typed/src/submit/global_changes/page_cut.rs` |
@@ -1245,11 +1245,11 @@ The table says what is registered. A run record says what passed.
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/typed/src/filter/unmet.rs` |
 | [`unseen_entry`](../verus/unseen_entry/area.json) | 9 | 8 | `rust/crates/erasure/src/passes/erasure/unseen.rs` |
 | [`valid_selection`](../verus/valid_selection/area.json) | 19 | 17 | `rust/crates/typed/src/filter/valid.rs`, `rust/crates/typed/src/model/valid_time.rs`, `rust/crates/typed/src/submit/instant.rs` |
-| [`value_columns`](../verus/value_columns/area.json) | 9 | 3 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
+| [`value_columns`](../verus/value_columns/area.json) | 9 | 5 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
 | [`value_line`](../verus/value_line/area.json) | 28 | 10 | `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
-| [`varint`](../verus/varint/area.json) | 29 | 16 | `rust/crates/value/src/varint.rs` |
-| [`visible_slices`](../verus/visible_slices/area.json) | 44 | 24 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/coverage.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs` |
+| [`varint`](../verus/varint/area.json) | 29 | 17 | `rust/crates/value/src/varint.rs` |
+| [`visible_slices`](../verus/visible_slices/area.json) | 44 | 26 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/coverage.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs` |
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 8 | `rust/crates/cell/src/residency/visit_step.rs` |
 | [`wake_step`](../verus/wake_step/area.json) | 8 | 4 | `rust/crates/cell/src/lifecycle/wake_step.rs` |
 | [`warm_prefix`](../verus/warm_prefix/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
@@ -1263,13 +1263,13 @@ The table says what is registered. A run record says what passed.
 | [`window_opening`](../verus/window_opening/area.json) | 4 | 2 | `rust/crates/tx/src/time_window/opening.rs` |
 | [`window_target`](../verus/window_target/area.json) | 7 | 9 | `rust/crates/query-operators/src/window_target.rs` |
 | [`witness_floor`](../verus/witness_floor/area.json) | 7 | 5 | `rust/crates/log/src/signed_time/witness_step.rs` |
-| [`witness_record`](../verus/witness_record/area.json) | 22 | 14 | `rust/crates/keys/src/family_head/recovery/witness/record_step.rs` |
+| [`witness_record`](../verus/witness_record/area.json) | 22 | 15 | `rust/crates/keys/src/family_head/recovery/witness/record_step.rs` |
 | [`witness_selection`](../verus/witness_selection/area.json) | 7 | 2 | `rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs` |
 | [`woken_reader`](../verus/woken_reader/area.json) | 3 | 3 | `rust/crates/typed/src/judge/woken.rs` |
-| [`work_counts`](../verus/work_counts/area.json) | 7 | 4 | `rust/crates/query-operators/src/join_spill/replay_stats.rs`, `rust/crates/query-scan/src/scan_counts.rs` |
+| [`work_counts`](../verus/work_counts/area.json) | 7 | 6 | `rust/crates/query-operators/src/join_spill/replay_stats.rs`, `rust/crates/query-scan/src/scan_counts.rs` |
 | [`write_discipline`](../verus/write_discipline/area.json) | 3 | 2 | `rust/crates/store/src/register/write_discipline.rs` |
 | [`write_gate`](../verus/write_gate/area.json) | 2 | 4 | `rust/crates/typed/src/judge/write_gate.rs` |
-| [`write_licence`](../verus/write_licence/area.json) | 14 | 9 | `rust/crates/tx/src/transact/adapter_resolve/licence.rs`, `rust/crates/typed/src/judge/own_write.rs` |
+| [`write_licence`](../verus/write_licence/area.json) | 14 | 10 | `rust/crates/tx/src/transact/adapter_resolve/licence.rs`, `rust/crates/typed/src/judge/own_write.rs` |
 | [`write_rights`](../verus/write_rights/area.json) | 13 | 6 | `rust/crates/trust/src/rights/grant_step.rs`, `rust/crates/trust/src/rights/write_step.rs` |
 | [`writer_access`](../verus/writer_access/area.json) | 18 | 10 | `rust/crates/adapter-server/src/data/writer_step.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`writer_continuation`](../verus/writer_continuation/area.json) | 2 | 5 | `rust/crates/cell-records/src/standing/continuation.rs` |

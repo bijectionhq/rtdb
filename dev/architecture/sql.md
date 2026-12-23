@@ -12,7 +12,11 @@ An operator or optimizer rule owes one local law: the two sides denote the same 
 Lean `RTDB.Query.Semantics` defines these three equalities (`Same`) and proves which operators carry each one upwards.
 Lean `RTDB.Query.Plan` gives a whole plan its meaning.
 A query without a total order has several answers, so a plan denotes the set of answers it allows (`Allows`).
-`Rule` lists rewrites with their conditions, and `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
+`Rule` lists the rewrites with their conditions.
+Rust `rtdb_plan::rules` holds one function for each, and only that module can construct a `Rewrite`, so the optimizer cannot make a rewrite that is not listed.
+`optimize.rs` chooses which rules to try and where, and its join order is a search that `rules::joins_reordered` checks and does not trust.
+Two rules cover a whole pass without one law: `without_unused_columns` and `decorrelated`.
+In Lean, `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
 `Physical.Sound` is what the planner and the executor owe: a scan that names every row the predicate can admit, and parts that keep matching rows together.
 Lean `RTDB.Query.Splits` states once when an operator may run part by part (`Divides`) and proves it for hash joins, `GROUP BY`, `DISTINCT` and the set operations.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.
@@ -23,7 +27,7 @@ The row-at-a-time fold `Operators.groupBy` has the groups of the denotation `gro
 `LIMIT` carries equality of sequences only (`slice_needs_order`), so a rule that reorders rows, such as a join reorder, is sound below a limit only under a sort by a total order (`IndexBounds.sort_same`).
 A `WHERE` conjunct on one side of a join moves below it exactly when `join_push::pushes_into` says so (`where_left_moves_iff`, `where_right_moves_iff`).
 An `ON` conjunct moves into a side exactly when `join_push::condition_pushes_into` says so (`on_left_moves_iff`, `on_right_moves_iff`): the join must not keep that side whole.
-`optimize.rs` asks both by join kind (`join_push::selection_moves`, `join_push::condition_moves`), and `Semantics.selection_on_left`, `selection_on_right`, `condition_on_left` and `condition_on_right` prove every move they allow.
+`rules.rs` asks both by join kind (`join_push::selection_moves`, `join_push::condition_moves`), and `Semantics.selection_on_left`, `selection_on_right`, `condition_on_left` and `condition_on_right` prove every move they allow.
 `join_push::extends_side` says which side a join kind extends with NULL: the output columns of that side are nullable, and a hash join keeps the rows of the other one (`Semantics.hash_join_is_joined`, for either build side).
 A probe row looks only at the build rows of its hash (`a_bucket_holds_the_matches`), and an index leads from a key to exactly its rows (Verus `row_chains`).
 Pages and morsels cut the probe side without changing the answer (`pieces_are_the_join`), and a spilled join answers the same rows part by part (`spilled_parts_are_the_join`).

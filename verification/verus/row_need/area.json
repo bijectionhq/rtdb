@@ -2,7 +2,8 @@
   "summary": "What the reader of a subplan needs of its rows decides which operators over them go: an order or a duplicate check unless the rows themselves are read, and a limit that takes some row only beneath an EXISTS with no selection between them. A bound over a bound is one bound where the inner one has no count and at most one of them an offset.",
   "caller_sources": [
     "rust/crates/plan/src/decorrelate.rs",
-    "rust/crates/plan/src/optimize.rs"
+    "rust/crates/plan/src/rules.rs",
+    "rust/crates/plan/src/rules/presence.rs"
   ],
   "flags": [
     "--no-external-by-default"

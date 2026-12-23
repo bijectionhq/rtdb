@@ -20,7 +20,7 @@ any of them. So a plan denotes the set of its allowed answers, `Allows q out`, a
 
 The rows are of one type and each operator reads whole rows, so `Join.make` builds an output row from the two sides, where
 an absent side is NULL. Scalar evaluation is total, as in `Semantics`: that a rewrite evaluates no expression on a row
-where it can fail is checked in Rust (`optimize.rs`) and stated nowhere here.
+where it can fail is checked in Rust (`rules.rs`) and stated nowhere here.
 -/
 
 namespace RTDB.Query.Plan
@@ -257,8 +257,79 @@ inductive Rule : Logical Row → Logical Row → Prop where
   | fuseSlices (outer inner fetch count : Option Nat)
       (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (q : Logical Row) :
       Rule (.slice ((outer.or inner).getD 0) fetch q) (.slice (outer.getD 0) fetch (.slice (inner.getD 0) count q))
+  /-- A predicate gives way to one that admits the same rows. -/
+  | restateSelection (p p' : Row → Truth) (same : ∀ r, admits (p r) = admits (p' r)) (q : Logical Row) :
+      Rule (.select p' q) (.select p q)
+  | swapSelections (p p' : Row → Truth) (q : Logical Row) :
+      Rule (.select p (.select p' q)) (.select p' (.select p q))
+  | selectAll (p : Row → Truth) (all : ∀ r, admits (p r) = true) (q : Logical Row) : Rule q (.select p q)
+  | selectNone (p : Row → Truth) (none : ∀ r, admits (p r) = false) (rows : List Row) :
+      Rule (.rows []) (.select p (.rows rows))
+  /-- A weaker selection below the projection drops only rows that the selection above refuses. -/
+  | restrictBelowProject (p weaker : Row → Truth) (f : Row → Row)
+      (kept : ∀ r, admits (p (f r)) = true → admits (weaker r) = true) (q : Logical Row) :
+      Rule (.select p (.project f (.select weaker q))) (.select p (.project f q))
+  /-- A selection over an inner join that says the same as one on each side, for the pairs the condition accepts. -/
+  | selectBelowInner (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (p left right : Row → Truth)
+      (splits : ∀ a b, admits (on a b) = true →
+        admits (p (make (some a, some b))) = (admits (left a) && admits (right b))) (l r : Logical Row) :
+      Rule (.join ⟨.inner, on, make⟩ (.select left l) (.select right r)) (.select p (.join ⟨.inner, on, make⟩ l r))
+  /-- The condition of a join gives way to one that accepts the same pairs. -/
+  | restateCondition (kind : JoinKind) (on on' : Row → Row → Truth) (same : ∀ a b, admits (on a b) = admits (on' a b))
+      (make : Option Row × Option Row → Row) (l r : Logical Row) :
+      Rule (.join ⟨kind, on', make⟩ l r) (.join ⟨kind, on, make⟩ l r)
+  | joinComm (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (l r : Logical Row) :
+      Rule (.join ⟨.inner, fun b a => on a b, fun x => make (x.2, x.1)⟩ r l) (.join ⟨.inner, on, make⟩ l r)
+  /-- Three inputs are joined from the other end, if both orders test the same and build the same row. -/
+  | joinAssoc (first second first' second' : Row → Row → Truth) (make outer make' outer' : Option Row × Option Row → Row)
+      (accepts : ∀ a b c, (admits (first a b) && admits (second (make (some a, some b)) c)) =
+        (admits (first' b c) && admits (second' a (make' (some b, some c)))))
+      (builds : ∀ a b c, outer' (some a, some (make' (some b, some c))) = outer (some (make (some a, some b)), some c))
+      (l m r : Logical Row) :
+      Rule (.join ⟨.inner, second', outer'⟩ l (.join ⟨.inner, first', make'⟩ m r))
+        (.join ⟨.inner, second, outer⟩ (.join ⟨.inner, first, make⟩ l m) r)
+  | fuseProjects (f g : Row → Row) (q : Logical Row) : Rule (.project (fun r => f (g r)) q) (.project f (.project g q))
+  /-- Whether a row has a partner, as a selection: `member` says so of the row alone. -/
+  | selectMembership (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (member : Row → Truth)
+      (list : List Row) (says : ∀ a, admits (member a) = RTDB.Query.OuterJoin.matched on a list) (l : Logical Row) :
+      Rule (.project (fun a => make (some a, none)) (.select member l)) (.join ⟨.semi, on, make⟩ l (.rows list))
   /-- A `DISTINCT` over a `DISTINCT`. -/
   | distinctOnce (q : Logical Row) : Rule (.distinct q) (.distinct (.distinct q))
+
+omit [DecidableEq Row] in
+private theorem pairs_of (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (r : List Row) :
+    ∀ l : List Row, ((RTDB.Query.Relational.join (fun x : Row × Row => on x.1 x.2) l r).map
+        fun x => (some x.1, some x.2)).map make =
+      l.flatMap fun a => (r.filter fun b => admits (on a b)).map fun b => make (some a, some b)
+  | [] => rfl
+  | a :: l => by
+    have rest := pairs_of on make r l
+    unfold RTDB.Query.Relational.join at rest ⊢
+    show List.map make (List.map _ (Relational.select _ (r.map (fun b => (a, b)) ++ cross l r))) = _
+    rw [select_append, List.map_append, List.map_append, rest, List.flatMap_cons]
+    congr 1
+    unfold Relational.select
+    rw [List.filter_map, List.map_map, List.map_map]
+    rfl
+
+omit [DecidableEq Row] in
+/-- The rows of an inner join, input row by input row. -/
+theorem inner_rows (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (l r : List Row) :
+    (joined .inner on l r).map make =
+      l.flatMap fun a => (r.filter fun b => admits (on a b)).map fun b => make (some a, some b) :=
+  pairs_of on make r l
+
+private theorem filter_flatMap {γ δ : Type} (keep : δ → Bool) (f : γ → List δ) :
+    ∀ l : List γ, (l.flatMap f).filter keep = l.flatMap fun a => (f a).filter keep
+  | [] => rfl
+  | a :: l => by rw [List.flatMap_cons, List.flatMap_cons, List.filter_append, filter_flatMap keep f l]
+
+private theorem flatMap_filter {γ δ : Type} (keep : γ → Bool) (f : γ → List δ) :
+    ∀ l : List γ, (l.filter keep).flatMap f = l.flatMap fun a => if keep a then f a else []
+  | [] => rfl
+  | a :: l => by
+    rw [List.filter_cons, List.flatMap_cons, ← flatMap_filter keep f l]
+    cases keep a <;> rfl
 
 /-- `Rule new old`: the rewrite puts `new` in the place of `old`, and `new` allows no other answer. -/
 theorem rule_refines {new old : Logical Row} (rule : Rule new old) : Refines new old := by
@@ -361,6 +432,124 @@ theorem rule_refines {new old : Logical Row} (rule : Rule new old) : Refines new
   | fuseSlices outer inner fetch count allowed q =>
     rintro out ⟨x, hx, rfl⟩
     exact ⟨_, ⟨x, hx, rfl⟩, (fused_bounds outer inner fetch count allowed x).symm⟩
+  | restateSelection p p' same q =>
+    rintro out ⟨x, hx, rfl⟩
+    exact ⟨x, hx, List.filter_congr fun r _ => (same r).symm⟩
+  | swapSelections p p' q =>
+    rintro out ⟨_, ⟨x, hx, rfl⟩, rfl⟩
+    refine ⟨_, ⟨x, hx, rfl⟩, ?_⟩
+    unfold Relational.select
+    rw [List.filter_filter, List.filter_filter]
+    exact List.filter_congr fun r _ => Bool.and_comm _ _
+  | selectAll p all q =>
+    intro out h
+    exact ⟨out, h, (List.filter_eq_self.mpr fun r _ => all r).symm⟩
+  | selectNone p none rows =>
+    intro out h
+    have empty : out = [] := List.Perm.eq_nil h
+    subst empty
+    exact ⟨rows, List.Perm.refl _, (List.filter_eq_nil_iff.mpr fun r _ => by rw [none r]; decide).symm⟩
+  | restrictBelowProject p weaker f kept q =>
+    rintro out ⟨_, ⟨_, ⟨x, hx, rfl⟩, rfl⟩, rfl⟩
+    refine ⟨x.map f, ⟨x, hx, rfl⟩, ?_⟩
+    rw [RTDB.Query.Operators.select_project, RTDB.Query.Operators.select_project]
+    unfold Relational.select
+    rw [List.filter_filter]
+    congr 1
+    refine List.filter_congr fun r _ => ?_
+    cases h : admits (p (f r)) with
+    | false => rfl
+    | true => rw [kept r h]; rfl
+  | selectBelowInner on make p left right splits l r =>
+    rintro out ⟨_, _, ⟨x, hx, rfl⟩, ⟨y, hy, rfl⟩, perm⟩
+    have moved : (joined .inner on (Relational.select left x) (Relational.select right y)).map make =
+        Relational.select p ((joined .inner on x y).map make) := by
+      rw [inner_rows, inner_rows]
+      unfold Relational.select
+      rw [filter_flatMap, flatMap_filter]
+      congr 1
+      funext a
+      rw [List.filter_map, List.filter_filter, List.filter_filter]
+      cases h : admits (left a) with
+      | false =>
+        have none : (y.filter fun b => ((fun r => admits (p r)) ∘ fun b => make (some a, some b)) b && admits (on a b)) = [] :=
+          List.filter_eq_nil_iff.mpr fun b _ => by
+            show ¬ (admits (p (make (some a, some b))) && admits (on a b)) = true
+            cases t : admits (on a b) with
+            | false => simp
+            | true => rw [splits a b t, h]; simp
+        rw [none]
+        rfl
+      | true =>
+        show List.map _ _ = List.map _ _
+        congr 1
+        refine List.filter_congr fun b _ => ?_
+        show (admits (on a b) && admits (right b)) = (admits (p (make (some a, some b))) && admits (on a b))
+        cases t : admits (on a b) with
+        | false => simp
+        | true => rw [splits a b t, h]; simp
+    rw [moved] at perm
+    obtain ⟨z, reordered, same⟩ := select_reorders p perm
+    exact ⟨z, ⟨x, y, hx, hy, reordered⟩, same⟩
+  | restateCondition kind on on' same make l r =>
+    rintro out ⟨x, y, hx, hy, perm⟩
+    refine ⟨x, y, hx, hy, ?_⟩
+    rw [joined_accepts kind on on' same]
+    exact perm
+  | joinComm on make l r =>
+    rintro out ⟨y, x, hy, hx, perm⟩
+    refine ⟨x, y, hx, hy, perm.trans ?_⟩
+    have swapped := (inner_comm (fun z : Row × Row => on z.1 z.2) x y : List.Perm _ _).map
+      fun z : Row × Row => make (some z.2, some z.1)
+    rw [List.map_map] at swapped
+    show (((RTDB.Query.Relational.join (fun z : Row × Row => on z.2 z.1) y x).map
+      fun z => (some z.1, some z.2)).map _).Perm (((RTDB.Query.Relational.join (fun z : Row × Row => on z.1 z.2) x y).map
+        fun z => (some z.1, some z.2)).map make)
+    rw [List.map_map, List.map_map]
+    exact swapped.symm
+  | joinAssoc first second first' second' make outer make' outer' accepts builds l m r =>
+    rintro out ⟨x, mr, hx, ⟨y, z, hy, hz, inner⟩, perm⟩
+    refine ⟨(joined .inner first x y).map make, z, ⟨x, y, hx, hy, List.Perm.refl _⟩, hz, ?_⟩
+    have moved : ((joined .inner second' x mr).map outer').Perm
+        ((joined .inner second' x ((joined .inner first' y z).map make')).map outer') := by
+      rw [inner_rows, inner_rows]
+      exact Splits.flatMap_perm x fun a _ => (inner.filter _).map _
+    refine perm.trans (moved.trans (List.Perm.of_eq ?_))
+    rw [inner_rows, inner_rows, inner_rows, inner_rows, List.flatMap_assoc]
+    congr 1
+    funext a
+    rw [filter_flatMap, List.map_flatMap, List.flatMap_map, flatMap_filter]
+    congr 1
+    funext b
+    rw [List.filter_map, List.filter_filter, List.map_map]
+    cases h : admits (first a b) with
+    | false =>
+      have none : (z.filter fun c => ((fun bc => admits (second' a bc)) ∘ fun c => make' (some b, some c)) c &&
+          admits (first' b c)) = [] :=
+        List.filter_eq_nil_iff.mpr fun c _ => by
+          show ¬ (admits (second' a (make' (some b, some c))) && admits (first' b c)) = true
+          rw [Bool.and_comm, ← accepts a b c, h]
+          simp
+      rw [none]
+      rfl
+    | true =>
+      have kept : (z.filter fun c => ((fun bc => admits (second' a bc)) ∘ fun c => make' (some b, some c)) c &&
+          admits (first' b c)) = z.filter fun c => admits (second (make (some a, some b)) c) :=
+        List.filter_congr fun c _ => by
+          show (admits (second' a (make' (some b, some c))) && admits (first' b c)) = _
+          rw [Bool.and_comm, ← accepts a b c, h, Bool.true_and]
+      rw [kept]
+      exact List.map_congr_left fun c _ => builds a b c
+  | fuseProjects f g q =>
+    rintro out ⟨x, hx, rfl⟩
+    exact ⟨x.map g, ⟨x, hx, rfl⟩, by rw [List.map_map]; rfl⟩
+  | selectMembership on make member list says l =>
+    rintro out ⟨_, ⟨x, hx, rfl⟩, rfl⟩
+    refine ⟨x, list, hx, List.Perm.refl _, List.Perm.of_eq ?_⟩
+    show _ = ((RTDB.Query.OuterJoin.semiJoin on x list).map fun a => (some a, none)).map make
+    unfold RTDB.Query.OuterJoin.semiJoin Relational.select
+    rw [List.map_map, List.filter_congr fun a _ => says a]
+    rfl
   | distinctOnce q =>
     rintro out ⟨x, hx, perm⟩
     exact ⟨Semantics.distinct x, ⟨x, hx, List.Perm.refl _⟩, perm.trans (distinct_idem x : List.Perm _ _).symm⟩
