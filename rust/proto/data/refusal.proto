@@ -302,9 +302,16 @@ message Refusal {
     CutCertificate certificate = 4;
   }
   enum GoneCause {
-    // Nothing that was read tells how the database ended, or that it ended.
+    // Nothing that was read tells how the database ended, or that it ended. A
+    // data read or a write that finds no database answers so, also for an id
+    // that never existed.
+    // Never read it as a drop, and delete nothing because of it. To learn the
+    // end, ask rtdb.cell.v1.Cell/Route at any node of any pool of the cell, with
+    // a grant that names the database id and the feed key it was born with.
+    // Route can answer so too, for an end that no record explains.
     GONE_CAUSE_UNSPECIFIED = 0;
-    // A drop of the requested database is recorded.
+    // A drop of the requested database is recorded. This cause alone proves that
+    // its data goes.
     GONE_CAUSE_DROPPED = 1;
     // A database that left its pool is refused Moved.
     reserved 2;
@@ -319,6 +326,8 @@ message Refusal {
     // over.
     GONE_CAUSE_ENDED = 5;
   }
+  // The database does not serve under this id or name any more. Without a cause
+  // (GONE_CAUSE_UNSPECIFIED), Cell/Route tells how it ended.
   message Gone {
     GoneCause cause = 1;
     Rescope rescope = 2;

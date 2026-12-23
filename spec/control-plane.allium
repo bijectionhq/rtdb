@@ -1468,6 +1468,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The End is read from the head, or from the record of a drop, a loss or a disposal, so a birth record that a waiting disposal keeps never makes an ended database retryable.
 -- An operator's drop also ends a database whose birth claimed the name and stopped before it bound it.
 -- An operator's act by name and a pool's read by name answer by that rule. A caller whom the birth or the capability does not admit gets the answer of an unknown name.
+-- A data read or a write that finds no database answers Gone without a cause, also for an id that never existed. That is no proof of an end, and the refusal's documentation sends the caller to Cell/Route.
+-- Cell/Route tells the end to a grant that names the id and the birth key, at any node of the cell and at any later time. Only Dropped proves a drop, and Unauthorized proves nothing.
+-- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
 -- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.

@@ -84,6 +84,13 @@ message WriterContinuationReply {
 // has seen: a lower one never replaces it. A database whose move has not
 // reached its route yet is refused Unavailable; a dropped, rebound or unknown
 // database Gone.
+//
+// Route is where a caller learns how a database ended. After a Gone without a
+// cause from a data verb, ask here with a grant that names the database id and
+// the feed key it was born with. GONE_CAUSE_DROPPED alone proves a drop. The
+// end is told for ever, also after disposal deleted the other records.
+// Unauthorized never proves an end: a database that was never born, one that is
+// closed to the caller and one that the grant does not cover all answer so.
 
 message RouteRequest {
   bytes database_id = 1;
