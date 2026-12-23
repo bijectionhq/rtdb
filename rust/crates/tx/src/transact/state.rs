@@ -14,7 +14,7 @@ use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use crate::index_derive::EpochRows;
-use crate::text_place_step::{Asked, Rows, rows_to_read};
+use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, whole_table,
@@ -1752,7 +1752,7 @@ impl TransactState {
             if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
-                    && (needs_legacy_typed_erase(tx, effect) || Rows::All == rows_to_read(Asked {
+                    && (needs_legacy_typed_erase(tx, effect) || text_place_step::Rows::All == rows_to_read(Asked {
                         held: derive::typed_held(self.head.meta.current_text_checkpoint(&target.key, &place, visibility)),
                         due: false,
                         forgets: begun.contains(&target.key)
