@@ -811,7 +811,8 @@ With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes 
 The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
 `rtdb-adapter-api::typed::append` owns the framing and decoded-row accounting shared by client measurement, Submit and publication-part admission.
 The server checks framing before decoding rows and charges each referenced row before lowering.
-Exceeding either bound refuses `AppendEnvelopeExceeded` with `NOT_APPLIED` and leaves the submit session open.
+Exceeding either bound refuses `AppendEnvelopeExceeded` with `MAY_HAVE_APPLIED`, because the key's receipt is not read yet, and sets `appended_nothing`.
+The submit session stays open.
 A submit within the envelope can still decide a record that no keeper append carries, because the record also holds what the decision derived.
 `StagedBatch::from_decision` measures a large record before it is staged and refuses `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 The refusal ends that submit alone: no other write of the burst is withdrawn and the writer does not recover.
@@ -1047,6 +1048,40 @@ It retains a sorted map of surviving puts, including a replacement at the larges
 The persisted fold applies masks to predecessor blocks before appending the survivors at the decision version.
 The memory store and staged selection use the same reduction.
 An unsettled submission still requires resolution through the original receipt.
+
+# What a commit's error says
+
+An error of a commit tells one of three outcomes: `NOT_APPLIED`, unknown (`MAY_HAVE_APPLIED`), or a receipt that records the refusal.
+`NOT_APPLIED` speaks of the send that it answers, and closes the key only with evidence that no earlier send applied (`spec/rtdb.allium` `NotAppliedHoldsForItsSend`).
+An error's kind gives the least that it says (`value/src/error/kind.rs:636`), and `with_write` (`value/src/error.rs:674`) and `with_prior_use_unknown` (`value/src/error.rs:662`) only raise it to unknown.
+A record that commits a refusal is a decision, so its receipt is told as any other.
+The table follows a request from its arrival to its reply.
+It is made by reading, and paths are below `rust/crates/`.
+The name of a function outlives its line.
+
+| Where the commit ends | What is proven | What is told | Where |
+| --- | --- | --- | --- |
+| Decoding, authorization, admission or routing refuses | This send reached no writer | Native: `NOT_APPLIED` of this send, but a request that does not decode is unknown. Adapter: unknown, with `appended_nothing` | `refusal` `native-api/src/grpc/request_codec.rs:26`, `transact` `session/src/admission.rs:360`, `submit` `adapter-server/src/data/service.rs:1941`, `unappended_write_status` `adapter-server/src/protocol/status.rs:343` |
+| The adapter cannot admit a decided submit | Nothing beyond what the writer was given | Unknown | `submit_decided` `adapter-server/src/data/adapter.rs:1246`, `indeterminate_submit` `adapter-server/src/protocol/status.rs:265` |
+| Publish or PublishPages fails before the comparison with the receipt | Nothing about the key | Unknown | `adapter-server/src/data/adapter/publication.rs:89` |
+| The writer's queue is closed, or its reply is lost | Before the queue, that this send reached no log. After it, nothing | Unknown by its kind before the queue, and `CompletionUnknown` after it | `order` `writer/src/pipeline/writer.rs:1168`, `interrupted` `writer/src/pipeline/writer.rs:4224` |
+| A premise of the request is stale: an order, a reservation, a fence register that cannot be read, or an expired key | Nothing about an earlier send | Unknown | `require_fresh_transaction_order` `writer/src/pipeline/writer/decisions.rs:1471`, `require_fresh_premises` `writer/src/pipeline/adapter_submit.rs:27`, `reservation_order_refusal` `tx/src/model.rs:312`, `tx/src/transact/fences.rs:30`, `expired_key` `tx/src/ledger.rs:151` |
+| The judge refuses and records nothing | The key is absent from the prefix that the judge read | `NOT_APPLIED` if that prefix is current evidence, unknown otherwise | `refused_after_miss` `writer/src/pipeline/replay.rs:164`, `open_judged` `writer/src/pipeline/replay.rs:182`, `resolve_missed_transaction` `writer/src/pipeline/writer/decisions.rs:1523` |
+| The decision makes a record that the log cannot hold or replay cannot read | The record was dropped before an append | `NOT_APPLIED` by its kind, under the evidence of the row above | `tx/src/transact/checked.rs:45`, `tx/src/index_settlement.rs:193` |
+| The batch ends before it is sent, or the log is proven to hold none of it | No record of this send exists | The refusal's own kind, `NotSent`; a write that was withdrawn is `NOT_APPLIED` | `writer/src/pipeline/writer/recovery/failure.rs:15`, `withdrawn` `writer/src/pipeline/writer/submission.rs:1036` |
+| The batch was sent and its append is not acknowledged, or its publication fails | The log may hold the record | Unknown | `commit_one` `writer/src/pipeline/writer/append.rs:1094`, `begin_write_recovery` `writer/src/pipeline/writer/recovery.rs:137` |
+| An earlier batch of the burst failed | What the end of this write's own batch proves | Withdrawn, so `NOT_APPLIED`, if it was not sent or no member holds it; unknown otherwise | `failed_behind` `writer/src/pipeline/writer/submission.rs:1028`, `abandon` `writer/src/pipeline/writer/submission.rs:1054`, `withdraw_unclaimed` `writer/src/pipeline/writer/submission.rs:1044` |
+| A stored receipt is found, and the request or the place differs | The key was used by another write | The conflict's kind: unknown for `RetryUnverifiable`, `RetryHistoryLost` and `RetryAnotherPlace` | `retry_conflict` `writer/src/pipeline/writer.rs:4099`, `another_place` `session/src/key_births.rs:50` |
+| A status lookup fails | Nothing | Unknown for every kind | `unread_status` `writer/src/speculation.rs:911`, `tx_status` `session/src/admission.rs:384`, `settle` `session/src/key_births.rs:83` |
+| The session sends again or gives up | What its sends proved together | Unknown once one send's fate was open; `NOT_APPLIED` only after the key was asked for and missed | `decide` `session/src/connection/write_retry.rs:160`, `failed_unsent` `session/src/connection/write_retry.rs:229`, `finish_cancelled` `session/src/txn.rs:347` |
+| The call is cancelled or reaches its deadline | The write may be with the writer | `MaybeHeld`, so unknown | `native-api/src/grpc/session_service.rs:411`, `flight_write` `grpc/src/router.rs:76`, `stopped_write` `session/src/connection/control.rs:1024`, `flight-sql/src/actions.rs:121`, `cancelled_at` `ffi/src/lib.rs:242` |
+| The task that ran the write stops | Nothing | A fault, so unknown | `ffi/src/errors.rs:82` |
+| The write is recorded, and what follows fails: a detached attachment, the disclosure of erased units, the encoding of the receipt, or the reply | The write applied | Unknown, and the key answers with the receipt | `confirm_transact_reply` `session/src/admission.rs:429`, `erased_late` `adapter-server/src/data/adapter.rs:1338`, `untold` `native-api/src/transact.rs:454`, `finish_submission` `session/src/session/state.rs:1023` |
+| A statement committed, and the rest of its response fails | The write applied | `Committed`, so unknown; the session drops its transaction without a refusal | `pgwire/src/protocol.rs:1054`, `pgwire/src/copy.rs:299`, `flight-sql/src/upload.rs:140`, `abandon` `session/src/session/state.rs:335` |
+
+Two rows say less than is proven.
+A write that found the queue closed, or whose response failed after its commit, is told as unknown.
+Its client asks for the key either way, and that answer is the exact one.
 
 # Requirements of the serving process
 
