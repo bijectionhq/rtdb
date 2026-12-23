@@ -60,6 +60,7 @@ pub use placement_values::PlacedRange;
 mod snapshots;
 mod witness;
 mod staging;
+mod stepped_line;
 pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;

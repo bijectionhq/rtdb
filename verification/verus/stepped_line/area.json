@@ -1,0 +1,111 @@
+{
+  "summary": "The last changes of a register that each change takes one step further. A cut reads the base with the changes that it reaches applied, or the head where it reaches all. A change that leaves a full line goes into the base, and then no cut that the line still answers reads another value.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stepped_line::reached_are_upto": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::new": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::restored": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::first_cut": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::changes": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::reach": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::joined": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::restate": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::stepped_line::SteppedLine::enter": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+    "proof::laws::first_in_base": "verification/verus/stepped_line/laws.rs",
+    "proof::laws::first_is_reached": "verification/verus/stepped_line/laws.rs",
+    "proof::laws::a_change_that_leaves_still_counts": "verification/verus/stepped_line/laws.rs",
+    "proof::laws::a_joined_change_adds_what_is_new": "verification/verus/stepped_line/laws.rs"
+  },
+  "controls": {
+    "a_full_line_keeps_its_first_cut": {
+      "defect": "A full line gives up its oldest change and still answers a cut below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "                self.since = through;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_leaves_unseen": {
+      "defect": "The oldest change leaves the line and the owner is not told, so its step is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "                left = Some(oldest);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_at_the_last_change_reads_less": {
+      "defect": "A cut at the newest change is answered by the head although it reaches one change less.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "if count == self.changes.entries().len() {",
+          "replace": "if count + 1 >= self.changes.entries().len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "reach",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_older_change_enters_beside_the_newest": {
+      "defect": "A change at the version of the newest one does not join it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "if at.0 <= newest.0.0 {",
+          "replace": "if at.0 < newest.0.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_line_answers_before_its_first_change": {
+      "defect": "A stored line without a change names a first cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "            if since.0 != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

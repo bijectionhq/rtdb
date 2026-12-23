@@ -20,7 +20,6 @@ use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 use prost::Message;
 use rtdb_value::{
-    budget::BoundedVec,
     coord::Version,
     error::{Anomaly, Result},
     schema::{Schema, SchemaId},
@@ -32,7 +31,7 @@ pub use rtdb_value::epochs::{
     StructuralEpochs, StructuralMask,
 };
 
-use super::snapshots::{invalid, malformed};
+use super::{snapshots::{invalid, malformed}, stepped_line::{Reach, SteppedLine}, value_line::ValueLine};
 use crate::{
     proto::{self, structural_epoch_history as wire},
     schemas::{STRUCTURAL_EPOCHS_ID, STRUCTURAL_EPOCHS_NAME},
@@ -47,11 +46,10 @@ pub struct StructuralEpochHistory(Arc<EpochLine>);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct EpochLine {
-    /// The epochs in force from `base_version` until the first kept change.
-    base_version: Version,
+    /// The epochs in force from the first cut that `changes` answers until its first change.
     base: StructuralEpochs,
-    /// Ascending, each at a version above the last. The oldest one folds into `base` when a new one needs its place.
-    changes: BoundedVec<(Version, StructuralMask), STRUCTURAL_HISTORY>,
+    /// The oldest one folds into `base` when a new one needs its place.
+    changes: SteppedLine<StructuralMask, STRUCTURAL_HISTORY>,
     head: StructuralEpochs,
 }
 
@@ -70,7 +68,7 @@ impl StructuralEpochView {
 
     /// Whether the bounded history has already truncated earlier epoch transitions.
     pub fn history_truncated(&self) -> bool {
-        self.history.0.base_version.0 > 0
+        self.history.0.changes.first_cut().0 > 0
     }
 
     /// Checks `expected` against the epochs in force at `version`, a cut this head answered ([`StructuralEpochs::check`]).
@@ -93,7 +91,7 @@ impl StructuralEpochView {
 impl StructuralEpochHistory {
     /// A history that starts at `epochs`, which a fork child takes from its parent.
     pub(crate) fn inherited(epochs: StructuralEpochs) -> Self {
-        Self(Arc::new(EpochLine { base_version: Version(0), head: epochs.clone(), base: epochs, changes: BoundedVec::new() }))
+        Self(Arc::new(EpochLine { head: epochs.clone(), base: epochs, changes: SteppedLine::new() }))
     }
 
     /// The epochs at the head.
@@ -105,20 +103,20 @@ impl StructuralEpochHistory {
     }
 
     /// The captured head already folds the base and every retained change, including after decode.
-    /// Only a cut before the last change can need a different register (RTDB.Read.EpochView.head_reuse).
+    /// Only a cut before the last change can need a different register (RTDB.Read.EpochView.head_reuse, Verus area `stepped_line`).
     fn select(&self, version: Version) -> Option<Cow<'_, StructuralEpochs>> {
         let line = &self.0;
-        if rtdb_value::cut_selection::cut_retired(line.base_version.0, version.0) {
-            return None;
+        match line.changes.reach(version) {
+            Reach::Retired => None,
+            Reach::Head => Some(Cow::Borrowed(&line.head)),
+            Reach::First(count) => {
+                let mut epochs = line.base.clone();
+                for (_, mask) in line.changes.changes().iter().take(count) {
+                    epochs.advance(mask);
+                }
+                Some(Cow::Owned(epochs))
+            }
         }
-        if line.changes.iter().next_back().is_none_or(|(at, _)| *at <= version) {
-            return Some(Cow::Borrowed(&line.head));
-        }
-        let mut epochs = line.base.clone();
-        for (_, mask) in line.changes.iter().take_while(|(at, _)| *at <= version) {
-            epochs.advance(mask);
-        }
-        Some(Cow::Owned(epochs))
     }
 
     /// The epochs in force at `version`, refused `CutRetired` once the history no longer reaches back to it.
@@ -135,18 +133,14 @@ impl StructuralEpochHistory {
             return;
         }
         let line = Arc::make_mut(&mut self.0);
-        match line.changes.back_mut() {
-            Some((at, folded)) if *at >= version => {
-                let fresh = mask.without(folded);
-                *folded = std::mem::take(folded).union(&mask);
-                line.head.advance(&fresh);
-            }
-            _ => {
-                line.head.advance(&mask);
-                if let Some((at, oldest)) = line.changes.push_evicting((version, mask)) {
-                    line.base.advance(&oldest);
-                    line.base_version = at;
-                }
+        if let Some(folded) = line.changes.joined(version) {
+            line.head.advance(&mask.without(folded));
+            let whole = folded.clone().union(&mask);
+            line.changes.restate(whole);
+        } else {
+            line.head.advance(&mask);
+            if let Some(oldest) = line.changes.enter(version, mask) {
+                line.base.advance(&oldest);
             }
         }
     }
@@ -157,7 +151,7 @@ impl StructuralEpochHistory {
         self.advance(version, mask);
     }
 
-    fn is_genesis(&self) -> bool { self.0.changes.is_empty() && self.0.base_version == Version(0) && self.0.base == StructuralEpochs::default() }
+    fn is_genesis(&self) -> bool { self.0.changes == SteppedLine::new() && self.0.base == StructuralEpochs::default() }
 }
 
 fn epochs_wire(epochs: &StructuralEpochs) -> wire::Epochs {
@@ -231,36 +225,37 @@ impl Schema for StructuralEpochHistory {
         }
         let line = &self.0;
         Ok(proto::StructuralEpochHistory {
-            base_version: line.base_version.0,
+            base_version: line.changes.first_cut().0,
             base: Some(epochs_wire(&line.base)),
-            changes: line.changes.iter().map(|(at, mask)| change_wire(*at, mask)).collect(),
+            changes: line.changes.changes().iter().map(|(at, mask)| change_wire(*at, mask)).collect(),
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let message = proto::StructuralEpochHistory::decode(bytes).map_err(malformed)?;
         let base = epochs_of_wire(message.base.ok_or_else(|| invalid("A structural epoch history requires its base"))?)?;
-        let base_version = Version(message.base_version);
-        let mut changes = BoundedVec::new();
+        if message.changes.len() > STRUCTURAL_HISTORY {
+            return Err(invalid("A structural epoch history keeps at most 128 changes"));
+        }
+        let unordered = || invalid("Structural epoch changes must ascend from their base");
+        let mut changes = ValueLine::new();
         let mut head = base.clone();
-        let mut newest = None;
         for change in message.changes {
             let at = Version(change.version);
-            if at < base_version || newest.is_some_and(|newest| at <= newest) {
-                return Err(invalid("Structural epoch changes must ascend from their base"));
-            }
-            newest = Some(at);
             let mask = change_of_wire(change)?;
             if mask.domains().any(|(name, advance)| head.domain(name).is_some_and(|epoch| epoch.shape() != advance.shape())) {
                 return Err(invalid("A structural epoch change advances a domain in another shape"));
             }
             head.advance(&mask);
-            changes.push((at, mask)).map_err(|_| invalid("A structural epoch history keeps at most 128 changes"))?;
+            if !changes.enter(at, mask) {
+                return Err(unordered());
+            }
         }
         if head.domains().count() > MAX_DOMAINS {
             return Err(invalid("Structural epochs hold at most 64 domains"));
         }
-        let history = Self(Arc::new(EpochLine { base_version, base, changes, head }));
+        let changes = SteppedLine::restored(Version(message.base_version), changes).ok_or_else(unordered)?;
+        let history = Self(Arc::new(EpochLine { base, changes, head }));
         if history.is_genesis() {
             return Err(invalid("A genesis structural epoch history must be absent"));
         }
@@ -348,7 +343,7 @@ mod tests {
             changes: (1..=changes).map(|at| change_wire(Version(at), &StructuralMask::CATALOG_ONLY)).collect(),
         }.encode_to_vec();
         let full = StructuralEpochHistory::try_decode(&stored(STRUCTURAL_HISTORY as u64)).unwrap();
-        assert_eq!((full.0.changes.len(), full.head().catalog), (STRUCTURAL_HISTORY, STRUCTURAL_HISTORY as u64));
+        assert_eq!((full.0.changes.changes().len(), full.head().catalog), (STRUCTURAL_HISTORY, STRUCTURAL_HISTORY as u64));
         assert!(StructuralEpochHistory::try_decode(&stored(STRUCTURAL_HISTORY as u64 + 1)).is_err());
     }
 
