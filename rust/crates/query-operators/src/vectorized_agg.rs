@@ -110,6 +110,7 @@ fn present_nulls(nulls: Option<&NullBuffer>) -> Option<&NullBuffer> { nulls.filt
 /// Gives `take` the row and the group of every row that the filter keeps and whose cell is present. Whether there is a
 /// filter, a null or a grouping is asked once and not for each row.
 #[inline]
+#[allow(clippy::indexing_slicing, reason = "A grouped page has one group number for each row.")]
 fn for_each_kept(
     len: usize,
     nulls: Option<&NullBuffer>,
@@ -162,6 +163,7 @@ fn for_each_where(
 
 /// Attempts to accumulate `COUNT(*)` or `COUNT(col)` directly over Arrow arrays
 /// and bitmaps. Returns `Ok(true)` if handled, or `Ok(false)` to fall back.
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 pub(crate) fn try_accumulate_counts(
     counts: &mut [i64],
     batch: &ColumnBatch,
@@ -401,7 +403,7 @@ impl VectorizedAccumulator {
     /// Sets the reservation to what the groups hold now.
     fn settle(&mut self) -> Result<()> {
         let bytes = self.storage_bytes_for(self.len())?;
-        let lease = Arc::get_mut(&mut self.reservation).expect("accumulator owns reservation");
+        let lease = crate::sole(&mut self.reservation)?;
         if bytes > lease.bytes() { lease.grow_to(bytes) } else { lease.shrink_to(bytes) }
     }
 
@@ -424,6 +426,7 @@ impl VectorizedAccumulator {
     /// holds those rows and the input row of the batch's first row. A parallel merge reads them to keep the first of
     /// two values the order ties.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
     fn try_accumulate_placed(
         &mut self,
         batch: &ColumnBatch,
@@ -521,7 +524,7 @@ impl VectorizedAccumulator {
                     }
                 }
             }
-            _ => unreachable!(),
+            _ => return Err(storage_mismatch()),
         }
         let _ = self.reservation;
         Ok(groups)
@@ -579,6 +582,7 @@ impl VectorizedAccumulator {
     /// `extremum::replaces`, so merging the parts answers what one fold over the whole input does (Lean
     /// `RTDB.Read.WholeAggregate.extremum_append`, `keep`). DOUBLE answers tracked with their rows order by the value
     /// and then by the row, the earlier row first, which is the serial fold's tie.
+    #[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
     pub(crate) fn merge_from(
         &mut self,
         other: Self,
@@ -689,7 +693,7 @@ impl VectorizedAccumulator {
                     self.settle()?;
                 }
             }
-            _ => unreachable!(),
+            _ => return Err(storage_mismatch()),
         }
         drop(other.reservation);
         Ok(())
@@ -747,6 +751,7 @@ fn emit_text(values: &[Option<String>], memory: &Arc<MemoryBudget>) -> Result<(C
 
 /// Adds each selected non-null float into `LinearSum` exact superaccumulators
 /// and returns the total newly allocated `ExactSum` fraction bytes.
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_exact_float_sum(
     sums: &mut [LinearSum],
     values: &[f64],
@@ -769,11 +774,14 @@ fn accumulate_exact_float_sum(
 // Tight primitive-slice accumulation loops
 // ============================================================================
 
+fn storage_mismatch() -> Anomaly { crate::broken("An accumulator and its input have different storage") }
+
 fn overflow() -> Anomaly {
     Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 /// Adds each selected non-null value exactly and counts it.
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_integer_sum(
     sums: &mut [i128],
     counts: &mut [i64],
@@ -804,6 +812,7 @@ fn accumulate_integer_sum(
 /// fold is `Aggregates.extremum` of the group's inputs, so `extremum_none_iff`, `extremum_mem`, `extremum_least` and
 /// `extremum_greatest` hold of it. `won` gets the row and the group of each value taken.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_extremum<T: Copy>(
     out: &mut [T],
     valid: &mut [u8],
@@ -835,6 +844,7 @@ fn replace_text(kept: &mut Option<String>, text: String) -> isize {
 
 /// Returns net delta in retained string bytes across all groups. Each row is decided by `extremum::replaces` over the
 /// byte order of the text, as `accumulate_extremum` decides numbers.
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
 fn accumulate_extremum_utf8(
     out: &mut [Option<String>],
     arr: &StringArray,
@@ -899,7 +909,7 @@ impl WorkerAggState {
             Self::Counts { values, reservation } => {
                 if values.len() < count {
                     let bytes = count.checked_mul(size_of::<i64>()).ok_or_else(agg_size_error)?;
-                    let lease = Arc::get_mut(reservation).expect("worker counts owns reservation");
+                    let lease = crate::sole(reservation)?;
                     if bytes > lease.bytes() {
                         lease.grow_to(bytes)?;
                     }
@@ -1031,7 +1041,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
                             return Ok(MorselOutcome::Fallback);
                         }
                     }
-                    _ => unreachable!(),
+                    _ => return Err(storage_mismatch()),
                 }
             }
             Ok(MorselOutcome::Done(()))
@@ -1077,7 +1087,8 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
                     ParallelAggTarget::Counts { counts, .. },
                     WorkerAggState::Counts { values, reservation },
                 ) => {
-                    counts.values[0] = counts.values[0].wrapping_add(values[0]);
+                    let count = crate::grouped::state_at(&mut counts.values, 0)?;
+                    *count = values.iter().fold(*count, |count, &more| count.wrapping_add(more));
                     drop(reservation);
                 }
                 (
@@ -1090,7 +1101,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
                     };
                     acc.merge_from(src, None, 1, tie)?;
                 }
-                _ => unreachable!(),
+                _ => return Err(storage_mismatch()),
             }
         }
     }
@@ -1207,7 +1218,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                 Err(e) => return Err(e),
             }
             let first_row_bytes = state.first_row.capacity().saturating_mul(size_of::<usize>());
-            let lease = Arc::get_mut(&mut state.first_row_res).expect("worker owns first_row_res");
+            let lease = crate::sole(&mut state.first_row_res)?;
             if first_row_bytes > lease.bytes() {
                 if let Err(e) = lease.grow_to(first_row_bytes) {
                     if is_resource_exhausted(&e) && spill_allowance.is_some() {
@@ -1256,7 +1267,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                             Err(e) => return Err(e),
                         }
                     }
-                    _ => unreachable!(),
+                    _ => return Err(storage_mismatch()),
                 }
             }
             Ok(MorselOutcome::Done(()))
@@ -1299,21 +1310,16 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
         execution.check_cancelled_at(merged_count)?;
         let mut best_w = None;
         let mut best_row = usize::MAX;
-        for (w, worker) in workers.iter().enumerate() {
-            let c = cursors[w];
-            if c < worker.first_row.len() {
-                let r = worker.first_row[c];
-                if r < best_row {
-                    best_row = r;
-                    best_w = Some(w);
-                }
+        for ((worker, cursor), id_map) in workers.iter().zip(&mut cursors).zip(&mut id_maps) {
+            if let Some(&row) = worker.first_row.get(*cursor) && row < best_row {
+                best_row = row;
+                best_w = Some((worker, cursor, id_map));
             }
         }
-        let Some(w) = best_w else { break; };
-        let lgid = cursors[w];
-        cursors[w] = lgid + 1;
-        let ggid = global_table.insert_from_table(&workers[w].table, lgid)?;
-        id_maps[w].push(ggid as u32);
+        let Some((worker, cursor, id_map)) = best_w else { break; };
+        let ggid = global_table.insert_from_table(&worker.table, *cursor)?;
+        *cursor += 1;
+        id_map.push(ggid as u32);
         merged_count += 1;
     }
     global_table.sync_reservation()?;
@@ -1326,10 +1332,8 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum() => {
                 let mut rows = vec![usize::MAX; total_groups];
                 if let AccStorage::F64 { valid, .. } = &acc.storage {
-                    for (g, &ok) in valid.iter().enumerate() {
-                        if ok != 0 {
-                            rows[g] = 0;
-                        }
+                    for (row, &ok) in rows.iter_mut().zip(valid) {
+                        if ok != 0 { *row = 0; }
                     }
                 }
                 Some(rows)
@@ -1356,9 +1360,10 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                     ParallelAggTarget::Counts { counts, .. },
                     WorkerAggState::Counts { values, reservation },
                 ) => {
-                    for (lgid, v) in values.into_iter().enumerate() {
-                        let g = id_map[lgid] as usize;
-                        counts.values[g] = counts.values[g].wrapping_add(v);
+                    if values.len() > id_map.len() { return Err(crate::broken("A worker group has no merged group")); }
+                    for (v, &group) in values.into_iter().zip(id_map) {
+                        let count = crate::grouped::state_at(&mut counts.values, group as usize)?;
+                        *count = count.wrapping_add(v);
                     }
                     drop(reservation);
                 }
@@ -1372,7 +1377,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                     };
                     acc.merge_from(src, Some(id_map), total_groups, tie)?;
                 }
-                _ => unreachable!(),
+                _ => return Err(storage_mismatch()),
             }
         }
     }

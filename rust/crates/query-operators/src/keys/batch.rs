@@ -42,17 +42,16 @@ impl<'a> KeyColumns<'a> {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Row position is outside its source batch"));
         }
         let width = self.positions.map_or(self.batch.columns.len(), <[usize]>::len);
-        let columns = (0..width).map(|index| {
-            &self.batch.columns[self.positions.map_or(index, |positions| positions[index])]
+        // Every position was checked above, so this skips none.
+        let columns = (0..width).filter_map(|index| {
+            self.batch.columns.get(self.positions.map_or(Some(index), |positions| positions.get(index).copied())?)
         });
         if !columns.clone().all(|column| TypedKeyColumn::bind(column).is_some()) {
             return Ok(None);
         }
         let bytes = width.checked_mul(size_of::<TypedKeyColumn<'_>>()).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(bytes)?;
-        let readers = columns
-            .map(|column| TypedKeyColumn::bind(column).expect("The key layout was bound"))
-            .collect();
+        let Some(readers) = columns.map(TypedKeyColumn::bind).collect::<Option<Vec<_>>>() else { return Ok(None); };
         Ok(Some(TypedKeys { source: self, readers, _reservation: reservation }))
     }
 }
@@ -100,6 +99,7 @@ impl<'a> TypedKeyColumn<'a> {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "A key reads only rows of its page, and a selected column covers the page.")]
     fn position(column: &Column, row: usize) -> Option<usize> {
         column.arrow_cell(row).expect("The selected key covers the batch")
             .map(|(_, _, _, offset)| offset)
@@ -121,7 +121,7 @@ impl TypedKeys<'_> {
         for column in &self.readers {
             let mut output = hashes.iter_mut().enumerate();
             column.visit(len, |key| {
-                let (row, hash) = output.next().expect("The column emits one key per row");
+                let (row, hash) = output.next().ok_or_else(|| crate::broken("A key column emits more keys than rows"))?;
                 context.check_cancelled_at(row)?;
                 *hash = combine_cell_hash(*hash, hashing.scalar(key) as i32);
                 Ok(())
@@ -173,9 +173,9 @@ impl<'a> PlainListKey<'a> {
         let (children, rows) = match (kind, field.data_type()) {
             (ListKind::List, DataType::List(child)) => {
                 let list = array.as_any().downcast_ref::<ListArray>()?;
-                let offsets = list.value_offsets();
+                let Some(&[start, end, ..]) = list.value_offsets().get(row..) else { return None; };
                 let children = ScalarColumn::bind_plain(list.values().as_ref(), child, element)?;
-                (children, offsets[row] as usize..offsets[row + 1] as usize)
+                (children, start as usize..end as usize)
             }
             (ListKind::FixedSizeList(width), DataType::FixedSizeList(child, physical)) if width == physical => {
                 let list = array.as_any().downcast_ref::<FixedSizeListArray>()?;
@@ -193,10 +193,10 @@ impl<'a> PlainListKey<'a> {
 
     fn hash(&self, hash_member: impl Fn(ScalarKey<'_>) -> u32) -> u32 {
         let mut hash = 0;
-        self.children.visit(self.rows.clone().map(Some), |key| {
+        let Ok(()) = self.children.visit(self.rows.clone().map(Some), |key| {
             hash = fold_member(hash, hash_member(key));
             Ok::<_, Infallible>(())
-        }).unwrap();
+        });
         hash
     }
 
@@ -430,7 +430,7 @@ impl<'a> Key<'a> {
         let mut key = Self { source, positions, typed: None, values: Vec::new(), has_uri: false, index_temporals, _reservation: None };
         let mut bound = 256usize;
         for index in 0..key.len() {
-            let column = key.column(index);
+            let column = key.held_column(index)?;
             if let Some(direct) = DirectKey::read_with_temporals(column, source.row, index_temporals) {
                 key.has_uri |= matches!(direct, DirectKey::Scalar(ScalarKey::Uri(_)));
             } else {
@@ -438,7 +438,7 @@ impl<'a> Key<'a> {
                     .and_then(|bound| bound.checked_add(4 * size_of::<(usize, Cow<'_, Value>)>()))
                     .ok_or_else(size_error)?;
                 match &mut key._reservation {
-                    Some(reservation) => Arc::get_mut(reservation).expect("A key owns its scratch").grow_to(bound)?,
+                    Some(reservation) => crate::sole(reservation)?.grow_to(bound)?,
                     None => key._reservation = Some(context.memory().reserve(bound)?),
                 }
                 let value = Cow::Owned(key.read_value(index)?);
@@ -458,28 +458,32 @@ impl<'a> Key<'a> {
         self.positions.map_or(self.source.columns.len(), <[usize]>::len)
     }
 
-    fn column(&self, index: usize) -> &'a Column {
-        &self.source.columns[self.positions.map_or(index, |positions| positions[index])]
+    fn column(&self, index: usize) -> Option<&'a Column> {
+        self.source.columns.get(self.positions.map_or(Some(index), |positions| positions.get(index).copied())?)
+    }
+
+    fn held_column(&self, index: usize) -> Result<&'a Column> {
+        self.column(index).ok_or_else(|| invalid(crate::errors::ROW_WIDTH, "A key column is outside its page"))
     }
 
     fn read_value(&self, index: usize) -> Result<Value> {
-        let mut value = self.column(index).value(self.source.row)?;
+        let mut value = self.held_column(index)?.value(self.source.row)?;
         if self.source.shape.admits_dates() { value.admit_expression_dates()?; }
         Ok(value)
     }
 
     pub fn cached(&self, index: usize) -> Option<&Value> {
         let position = self.values.binary_search_by_key(&index, |(column, _)| *column).ok()?;
-        Some(self.values[position].1.as_ref())
+        self.values.get(position).map(|(_, value)| value.as_ref())
     }
 
     fn direct(&self, index: usize) -> Option<DirectKey<'_>> {
         if let Some(typed) = self.typed {
-            return Some(DirectKey::Scalar(typed[index].read(self.source.row)));
+            return Some(DirectKey::Scalar(typed.get(index)?.read(self.source.row)));
         }
         match self.cached(index) {
             Some(value) => DirectKey::from_value(value),
-            None => DirectKey::read_with_temporals(self.column(index), self.source.row, self.index_temporals),
+            None => DirectKey::read_with_temporals(self.column(index)?, self.source.row, self.index_temporals),
         }
     }
 
@@ -515,7 +519,7 @@ impl<'a> Key<'a> {
             hash_failure::check()?;
             Ok(combine_cell_hash(hash, match self.cached(index) {
                 Some(value) => hashing.value(value)?,
-                None => self.direct(index).expect("An unread key has a direct reader").key_hash(hashing),
+                None => self.direct(index).ok_or_else(|| crate::broken("A key part has neither a value nor a direct reader"))?.key_hash(hashing),
             } as i32))
         })
     }
@@ -540,8 +544,8 @@ impl<'a> Key<'a> {
         if let Some(equal) = direct { return Ok(equal); }
         let l = self.cached(index);
         let r = right.cached(index);
-        let left_bytes = if self.cached(index).is_some() { 0 } else { self.column(index).bound(self.source.row)? };
-        let right_bytes = if right.cached(index).is_some() { 0 } else { right.column(index).bound(right.source.row)? };
+        let left_bytes = if self.cached(index).is_some() { 0 } else { self.held_column(index)?.bound(self.source.row)? };
+        let right_bytes = if right.cached(index).is_some() { 0 } else { right.held_column(index)?.bound(right.source.row)? };
         let _scratch = context.memory().reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
         let l = match l { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.read_value(index)?) };
         let r = match r { Some(value) => Cow::Borrowed(value), None => Cow::Owned(right.read_value(index)?) };
@@ -588,6 +592,7 @@ impl Positions {
         self.link(bucket, index);
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
     fn link(&mut self, bucket: u64, index: usize) {
         use std::collections::hash_map::Entry;
         match self.tails.entry(bucket) {
@@ -604,6 +609,7 @@ impl Positions {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
     fn build_page(&mut self, page: usize, len: usize, mut hash: impl FnMut(usize) -> Result<u32>) -> Result<()> {
         let start = self.rows.len();
         let end = start.checked_add(len).ok_or_else(size_error)?;
@@ -635,6 +641,7 @@ impl Positions {
         Ok(())
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Chain links and tails are places in `rows`, which never shrinks below them.")]
     fn find(
         &mut self,
         bucket: u64,
@@ -690,8 +697,9 @@ enum OwnedScalar {
 }
 
 impl OwnedScalar {
-    fn of(key: DirectKey<'_>) -> Self {
-        match key {
+    /// `None` for the keys that keep their place in the columns.
+    fn of(key: DirectKey<'_>) -> Option<Self> {
+        Some(match key {
             DirectKey::Timestamp(key) => Self::Timestamp(key),
             DirectKey::Date(days) => Self::Date(days),
             DirectKey::Scalar(key) => match key {
@@ -705,10 +713,10 @@ impl OwnedScalar {
                 ScalarKey::FixedBytes(value) => Self::FixedBytes(value.into()),
                 ScalarKey::Uuid(value) => Self::Uuid(*value),
                 ScalarKey::Reference(kind, value) => Self::Reference(kind, value),
-                ScalarKey::Uri(_) => unreachable!("URI keys require preflight"),
+                ScalarKey::Uri(_) => return None,
             },
-            DirectKey::ScalarList(_) | DirectKey::FloatList(_) => unreachable!("List keys retain their Arrow positions"),
-        }
+            DirectKey::ScalarList(_) | DirectKey::FloatList(_) => return None,
+        })
     }
 
     fn key(&self) -> DirectKey<'_> {
@@ -740,26 +748,29 @@ impl OwnedScalar {
 
 impl DecodedKeys {
     fn get<'c>(
-        &mut self, index: usize, columns: impl ExactSizeIterator<Item = &'c Column> + Clone, row: usize,
+        &mut self, index: usize, columns: impl ExactSizeIterator<Item = Option<&'c Column>> + Clone, row: usize,
         index_temporals: bool, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<&Decoded>> {
         if !self.keys.contains_key(&index) {
             let read = |column| DirectKey::read_with_temporals(column, row, index_temporals);
-            let mut payload = Some(columns.len().checked_mul(size_of::<OwnedScalar>()).ok_or_else(size_error)?);
+            let mut payload = columns.len().checked_mul(size_of::<OwnedScalar>()).ok_or_else(size_error)?;
+            let mut owned = true;
             for column in columns.clone() {
-                let Some(bytes) = read(column).and_then(OwnedScalar::payload_bytes) else {
-                    payload = None;
+                let Some(bytes) = column.and_then(read).and_then(OwnedScalar::payload_bytes) else {
+                    payload = 0;
+                    owned = false;
                     break;
                 };
-                payload = Some(payload.unwrap().checked_add(bytes).ok_or_else(size_error)?);
+                payload = payload.checked_add(bytes).ok_or_else(size_error)?;
             }
-            let bytes = payload.unwrap_or(0).checked_add(4 * (size_of::<(usize, Decoded)>() + 1)).ok_or_else(size_error)?;
+            let bytes = payload.checked_add(4 * (size_of::<(usize, Decoded)>() + 1)).ok_or_else(size_error)?;
             if !self.charge(bytes, memory)? { return Ok(None); }
-            let decoded = match payload {
-                Some(_) => Decoded::Scalars(columns.map(|column| OwnedScalar::of(read(column).expect("The key was measured"))).collect()),
-                None => Decoded::General,
+            let scalars = if owned {
+                columns.map(|column| column.and_then(read).and_then(OwnedScalar::of)).collect::<Option<Box<[_]>>>()
+            } else {
+                None
             };
-            self.keys.insert(index, decoded);
+            self.keys.insert(index, scalars.map_or(Decoded::General, Decoded::Scalars));
         }
         Ok(self.keys.get(&index))
     }
@@ -768,7 +779,7 @@ impl DecodedKeys {
         let held = self.charge.as_ref().map_or(0, |charge| charge.bytes());
         let bytes = held.checked_add(additional).ok_or_else(size_error)?;
         let result = match &mut self.charge {
-            Some(charge) => Arc::get_mut(charge).expect("The decoded keys own their charge").grow_to(bytes),
+            Some(charge) => crate::sole(charge)?.grow_to(bytes),
             None => memory.reserve(bytes).map(|charge| self.charge = Some(charge)),
         };
         match result {
@@ -840,7 +851,7 @@ impl BatchKeyIndex {
         let retained = positions.capacity().checked_mul(size_of::<Position>())
             .and_then(|bytes| bytes.checked_add(batch_bytes))
             .ok_or_else(size_error)?;
-        let lease = Arc::get_mut(&mut reservation).expect("The key index owns its reservation");
+        let lease = crate::sole(&mut reservation)?;
         lease.shrink_to(retained)?;
 
         let bytes = positions.len()
@@ -882,9 +893,7 @@ impl BatchKeyIndex {
         let bytes = Positions::allocation_bound(rows)?
             .checked_add(batches)
             .ok_or_else(size_error)?;
-        Arc::get_mut(&mut self.reservation)
-            .expect("The key index owns its reservation")
-            .grow_to(bytes)
+        crate::sole(&mut self.reservation)?.grow_to(bytes)
     }
 
     fn append(&mut self, batch: ColumnBatch, shape: BatchShape, hashes: &[u32]) -> Result<()> {
@@ -917,10 +926,8 @@ impl BatchKeyIndex {
             Key::bind(&batch, row, shape, context, hashing, true).map(|(hash, _)| hash)
         });
         if let Err(error) = built {
-            Arc::get_mut(&mut self.reservation)
-                .expect("The key index owns its reservation")
-                .shrink_to(previous_charge)
-                .expect("The build reserved at least its previous charge");
+            // A charge that cannot shrink stays too high, so the budget still holds; the build error is the answer.
+            let _ = crate::sole(&mut self.reservation).and_then(|lease| lease.shrink_to(previous_charge));
             return Err(error);
         }
         self.push_page(batch, shape);
@@ -951,7 +958,7 @@ impl BatchKeyIndex {
         shape: BatchShape,
         context: &dyn KeyWork,
     ) -> Result<Option<bool>> {
-        let null = batch.columns[position].null_at(row);
+        let null = crate::column_at(batch, position)?.null_at(row);
         if null == Some(true) { return Ok(None); }
         let positions = [position];
         let key = Key::for_columns(batch, row, shape, &positions, context)?;
@@ -971,9 +978,9 @@ impl BatchKeyIndex {
         let decoded = &mut self.decoded;
         let direct = key.typed.is_none() && key.decodable();
         self.positions.find(u64::from(hash), all, context, |index, position| {
-            let (batch, shape) = &batches[position.batch];
+            let (batch, shape) = batches.get(position.batch).ok_or_else(absent_page)?;
             if direct
-                && let Some(Decoded::Scalars(stored)) = decoded.get(index, batch.columns.iter(), position.row, key.index_temporals, context.memory())?
+                && let Some(Decoded::Scalars(stored)) = decoded.get(index, batch.columns.iter().map(Some), position.row, key.index_temporals, context.memory())?
                 && let Some(equal) = decoded_equal(key.direct_parts(), stored, hashing.equality())
             {
                 return Ok(equal);
@@ -987,7 +994,7 @@ impl BatchKeyIndex {
         &mut self, batch: &ColumnBatch, column: usize, row: usize, group: usize, shape: BatchShape,
         typed: Option<&TypedKeys<'_>>, retained_source: &mut Option<(usize, usize)>, context: &dyn KeyWork,
     ) -> Result<bool> {
-        let columns = std::slice::from_ref(&batch.columns[column]);
+        let columns = std::slice::from_ref(crate::column_at(batch, column)?);
         let key = match typed {
             Some(typed) => typed.key(row, shape),
             None => Key::read(ArrowKey { columns, row, shape }, None, false, context)?,
@@ -999,7 +1006,7 @@ impl BatchKeyIndex {
         let group = u32::try_from(group).map_err(|_| size_error())?;
         let bucket = (u64::from(group) << 32) | u64::from(hash);
         if !null && self.positions.find(bucket, false, context, |_, position| {
-            let (batch, shape) = &source[position.batch];
+            let (batch, shape) = source.get(position.batch).ok_or_else(absent_page)?;
             let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, false, context)?;
             Ok(key.equal_at(&other, 0, equality, context, None)? == Some(true))
         })?.is_some() {
@@ -1010,7 +1017,7 @@ impl BatchKeyIndex {
         let bytes = batches.checked_mul(4 * size_of::<(ColumnBatch, BatchShape)>())
             .and_then(|batches| Positions::allocation_bound(rows).ok()?.checked_add(batches))
             .ok_or_else(size_error)?;
-        Arc::get_mut(&mut self.reservation).expect("The key index owns its reservation").grow_to(bytes)?;
+        crate::sole(&mut self.reservation)?.grow_to(bytes)?;
         let page = match *retained_source {
             Some((page, _)) => page,
             None => {
@@ -1026,9 +1033,10 @@ impl BatchKeyIndex {
 
     pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &dyn KeyWork) -> Result<()> {
         let Some((page, start)) = retained_source else { return Ok(()); };
-        let source = &mut self.batches[page].0;
-        let positions = &mut self.positions.rows[start..];
-        if positions.len() > source.len / 2 || TypedKeyColumn::bind(&source.columns[0]).is_none() {
+        let (Some((source, _)), Some(positions)) = (self.batches.get_mut(page), self.positions.rows.get_mut(start..)) else {
+            return Err(absent_page());
+        };
+        if positions.len() > source.len / 2 || source.columns.first().and_then(TypedKeyColumn::bind).is_none() {
             return Ok(());
         }
         let bytes = positions.len().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
@@ -1122,7 +1130,7 @@ impl BatchKeyIndex {
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
             let (hash, key) = match &typed {
-                Some(typed) => (hashes[row], Key { index_temporals: true, ..typed.key(row, shape) }),
+                Some(typed) => (hashes.get(row).copied().ok_or_else(absent_hash)?, Key { index_temporals: true, ..typed.key(row, shape) }),
                 None => {
                     let pair = Key::bind(columns, row, shape, context, self.hashing, true)?;
                     if row == 0 { validate_distinct_types(schema)?; }
@@ -1159,13 +1167,13 @@ impl BatchKeyIndex {
                         .and_then(|keys| keys.checked_add(bytes))
                         .and_then(|base| base.checked_add(Positions::allocation_bound(next).ok()?))
                         .ok_or_else(size_error)?;
-                    Arc::get_mut(&mut scratch).expect("The grouping page owns its scratch").grow_to(key_bytes)?;
+                    crate::sole(&mut scratch)?.grow_to(key_bytes)?;
                     admitted = next;
                 }
                 current.push(u64::from(hash), 0, row);
                 if typed.is_some() {
                     // Compact first-seen hashes into the already visited prefix.
-                    hashes[first_seen] = hash;
+                    *hashes.get_mut(first_seen).ok_or_else(absent_hash)? = hash;
                 } else {
                     hashes.push(hash);
                 }
@@ -1178,7 +1186,7 @@ impl BatchKeyIndex {
         drop((current, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
-        Arc::get_mut(&mut scratch).expect("The grouping page owns its scratch").shrink_to(remaining)?;
+        crate::sole(&mut scratch)?.shrink_to(remaining)?;
         let compact = match positions {
             None if self.compact => select_keys(&batch, &picks, context.memory())?,
             _ => compact_group_key_columns(&batch, &picks, positions, context.memory())?,
@@ -1188,6 +1196,8 @@ impl BatchKeyIndex {
     }
 }
 
+fn absent_page() -> rtdb_value::error::Anomaly { crate::broken("A stored key has no page") }
+fn absent_hash() -> rtdb_value::error::Anomaly { crate::broken("A key row has no hash") }
 fn size_error() -> rtdb_value::error::Anomaly {
     invalid(crate::errors::SET_SIZE, "Set key index exceeds addressable memory")
 }
@@ -1973,12 +1983,12 @@ mod tests {
         let slot = 1 << 30;
         let before = context.memory.used_bytes();
         let pressure = context.memory.reserve(context.memory.available_bytes()).unwrap();
-        assert!(decoded.get(slot, values.columns.iter(), 0, true, &context.memory).unwrap().is_none());
+        assert!(decoded.get(slot, values.columns.iter().map(Some), 0, true, &context.memory).unwrap().is_none());
         assert!(decoded.keys.is_empty());
         assert!(decoded.charge.is_none());
         drop(pressure);
 
-        let Some(Decoded::Scalars(stored)) = decoded.get(slot, values.columns.iter(), 0, true, &context.memory).unwrap() else {
+        let Some(Decoded::Scalars(stored)) = decoded.get(slot, values.columns.iter().map(Some), 0, true, &context.memory).unwrap() else {
             panic!("Expected a cached timestamp key");
         };
         for (row, equal) in [true, false].into_iter().enumerate() {
