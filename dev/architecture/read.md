@@ -1431,7 +1431,7 @@ This section records how release is gated, the endgame in which every release sp
     Empty and refusal-only batches carry no database answers.
   - `SealsAfter`, `RestoreChain`, `ServingScope` and each confirmed scope use `BoundHeads::directory_release` after the observation, including any recovery coverage.
     It confirms the pool and obtains the current database permit or whole configured grant.
-    `ForkFilterOpening` rechecks the child's pool and uses the immutable child birth for a capability.
+    `ForkFilterOpening` rechecks the child's pool and takes the child's birth key only for a member that the audience of the child admits, or that of its parent before the attach.
   - `ReactionDebt`, `PendingRowDues` (including restored and redacted results) and `PendingOwnerCounterWakes` consume `BoundHeads::sealed_read_release` after the read and its scope checks.
     `ListFenceEnrollments` reports disposal observed at database heads, so it revalidates the principal and releases the listing under the same stable actor that selected the lineage.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.

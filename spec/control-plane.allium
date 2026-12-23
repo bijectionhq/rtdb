@@ -32,6 +32,7 @@
 -- and due-queue ownership: only the current queue partition holder reconciles and fires its invitations under claims.
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
+-- It is told only to a member of the child's audience, or of its parent's audience while the child is not attached.
 -- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
 -- The DedicatedFifo provision supplies immutable positive ceilings for attempt lease, live count and live lease-time.
 -- A routed dedicated database initially admits new grants up to those ceilings.

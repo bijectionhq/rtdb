@@ -223,6 +223,7 @@ Head, seal history and sealed reads follow it wherever they refuse the grant its
 A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/Route`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
 A record from before the audience was kept tells its end to no grant, because nothing says any more whose the database was. An operator still reads it from the registers, or from the head.
 The audience of a fork is that of its attach. A fork that nobody attached has none, so its end is told to no grant after disposal.
+The filter of a fork is opened for the audience of the child, and before its attach for the audience of its parent (`fork_opening_birth_feed_key`).
 An id with a recorded end takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
 A declared loss ends the lost log for good. The successor starts at once.
 The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.

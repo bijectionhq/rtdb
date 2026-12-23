@@ -80,7 +80,7 @@ impl PoolWatch {
     pub(in crate::cell::heads::route) async fn confirm_fork_opening(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<()> {
-        let key = node.access.birth_feed_key(db).await?;
+        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?;
         self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(drop)
     }
 
@@ -94,11 +94,12 @@ impl PoolWatch {
         self.release_birth(node, principal, db, key)
     }
 
-    /// The child filter is admitted on the immutable birth, including for a feed reader.
+    /// Mints the release of the filter of the child `db`, for whom its audience admits, or its parent's before it is attached.
     pub(in crate::cell::heads::route) async fn release_fork_page(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<AnswerRelease> {
-        let key = node.access.birth_feed_key(db).await?.ok_or_else(|| denied("The child has no birth"))?;
+        let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
+            .ok_or_else(|| denied("The capability does not admit this database"))?;
         self.release_birth(node, principal, db, key)
     }
 

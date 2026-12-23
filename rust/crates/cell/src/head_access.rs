@@ -839,6 +839,21 @@ impl HeadAccess {
             .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
     }
 
+    /// The birth key of the child `database`, for a caller that opens its fork filter. The audience of the child decides. A
+    /// fork that is not attached has none yet, so there the audience of its parent does, whose rows the filter selects.
+    pub async fn fork_opening_birth_feed_key(
+        &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
+    ) -> Result<Option<Vec<u8>>> {
+        let records = self.registers.control_records();
+        let Some(child) = records.binding(&self.cell, Db(database)).await? else { return Ok(None) };
+        let admitted = match &child.birth.fork_source {
+            Some(source) if child.access.is_hidden() => records.binding(&self.cell, source.parent).await?
+                .is_some_and(|parent| parent.access.admits(member)),
+            _ => child.access.admits(member),
+        };
+        Ok(admitted.then(|| rtdb_log::feed_key::at_birth(&child.birth.feed_key, database)))
+    }
+
     /// Reopens the current live keeper head after directory coverage has been checked. An ended head answers how it ended.
     pub async fn confirm_database_route(&self, database: Uuid, route: &DatabaseRoute) -> Result<std::result::Result<(), NameGone>> {
         let log = self.logs.of(&route.pool).await?.database(database);

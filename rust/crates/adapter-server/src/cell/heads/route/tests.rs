@@ -1367,6 +1367,39 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
 }
 
 #[tokio::test]
+async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
+    use rtdb_cell_records::records::ForkSource;
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
+    let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
+    let cell = Cell::new(fixture.heads.access.cell());
+    let prepared = async |n: u128, parent: Db| {
+        let child = Db(Uuid::from_u128(n));
+        let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
+        let birth = NamedRecord {
+            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: Some(Pool::new("pool")),
+            ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
+        };
+        fixture.registers.control_records().create_named(&cell, child, &birth).await.unwrap();
+        child
+    };
+    // This node opens no filter, so an admitted caller gets past the check and hears that.
+    for (db, admitted) in [(open, true), (closed, false), (prepared(93, open).await, true), (prepared(94, closed).await, false)] {
+        let named = Coverage::Database { id: db.0.into_bytes(), birth_key: db.0.as_bytes().to_vec(), labels: LabelCoverage::All };
+        for coverage in [named, Coverage::Cell] {
+            let bound = Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(Right::Read)), None);
+            let expected = if admitted { Reason::Unavailable(Empty {}) } else { Reason::Forbidden(Empty {}) };
+            assert_eq!(bound.fork_filter_opening(DatabaseId::from(db.0)).await.map(|_| ()), Err(expected), "{db}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::{Ending, LossEvidence};
     use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};

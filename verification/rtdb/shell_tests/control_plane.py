@@ -1293,6 +1293,11 @@ class ControlPlaneShellTests(ShellCase):
             "let key = self.member_birth_key(node, principal, db).await?;\n        self.confirm_key(node, principal, db, labels, key)",
             ("let key = node.access.birth_feed_key(db).await?;\n        self.confirm_key(node, principal, db, labels, key)",),
         )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "the feed grant must cover the childs birth key and database",
+            "let key = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?;\n        self.confirm_key(node, principal, db, &LabelCoverage::All, key)",
+            ("let key = node.access.birth_feed_key(db).await?;\n        self.confirm_key(node, principal, db, &LabelCoverage::All, key)",),
+        )
 
     def test_retirement_and_destination_admission_share_a_pool_cas(self):
         for law, original, mutants in (
