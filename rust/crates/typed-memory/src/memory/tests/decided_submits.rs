@@ -10,6 +10,8 @@ use rtdb_typed::submit::{
 
 const PRINCIPAL: Digest = [4; 32];
 const KEY: [u8; 32] = [9; 32];
+/// Where a record names the version of its form.
+const FORM_VERSION: usize = b"rtdb.memory/decided-submit/v".len();
 
 fn group(scope: &str) -> BoundGroup {
     BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] }
@@ -242,6 +244,9 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     let mut other_form = bytes.clone();
     other_form[0] ^= 1;
     assert!(DecidedSubmit::decode(&other_form).is_err());
+    let mut older = bytes.clone();
+    older[FORM_VERSION] = b'2';
+    assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed::errors::EMBEDDED_FORMAT);
     // The record names its request once, and the fingerprint is taken from what it names.
     let mut renamed = decided.clone();
     renamed.request.retry_key = perpetual_key(4);

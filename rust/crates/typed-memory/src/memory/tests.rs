@@ -12715,6 +12715,29 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
 }
 
 #[test]
+fn a_snapshot_of_another_format_is_refused_by_name_and_opens_nothing() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "fox", b"unit/one")]);
+    type Open = fn([u8; 32], &[u8]) -> Result<MemoryDatabase>;
+    let kinds: [(Vec<u8>, Open); 2] = [
+        (db.export_snapshot_bytes().unwrap(), MemoryDatabase::from_snapshot_bytes),
+        (db.export_full_snapshot_bytes().unwrap(), MemoryDatabase::from_full_snapshot_bytes),
+    ];
+    for (bytes, open) in kinds {
+        assert!(open([9; 32], &bytes).is_ok());
+        let format = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+        for other in [format - 1, format + 1] {
+            let mut frame = bytes.clone();
+            frame[8..10].copy_from_slice(&other.to_le_bytes());
+            assert_eq!(open([9; 32], &frame).err().unwrap().code, rtdb_typed::errors::EMBEDDED_FORMAT);
+        }
+        let mut foreign = bytes.clone();
+        foreign[0] ^= 1;
+        assert_ne!(open([9; 32], &foreign).err().unwrap().code, rtdb_typed::errors::EMBEDDED_FORMAT);
+    }
+}
+
+#[test]
 fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "fox", b"unit/one")]);

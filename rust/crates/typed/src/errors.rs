@@ -1,6 +1,6 @@
 //! Anomalies raised by the typed table engine.
 
-use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind};
+use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
 
 pub const ORDERED_SUMMARY: Code = Code::new(
     "rtdb.adapter/ordered-summary",
@@ -12,6 +12,8 @@ pub const SCALAR_INEXACT: Code = Code::new("rtdb.typed/scalar-inexact", Kind::In
 pub const SCALAR_BY_ZERO: Code = Code::new("rtdb.typed/division-by-zero", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(rtdb_value::error::NotFoundKind::Table));
 pub const INVALID_HELD_IMAGE: Code = Code::new("rtdb.typed/invalid-held-image", Kind::Incorrect(IncorrectKind::Invalid));
+/// A snapshot or a decided submission of an embedded engine that another version wrote. Nothing of it is opened.
+pub const EMBEDDED_FORMAT: Code = Code::new("rtdb.typed/embedded-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FENCED: Code = Code::new("rtdb/fenced", Kind::Conflict(ConflictKind::FenceValueChanged));
 pub const FENCES_UNCONFIRMED: Code = Code::new("rtdb/fences-unconfirmed", Kind::Conflict(ConflictKind::FencesUnconfirmed));
 pub const FENCES_UNENROLLED: Code = Code::new("rtdb/fences-unenrolled", Kind::Busy(BusyKind::FencesUnenrolled));

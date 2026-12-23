@@ -37,6 +37,18 @@ pub(super) fn invalid() -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid materialized memory snapshot")
 }
 
+/// The refusal of bytes that this engine names as its own but wrote in another version. No part of them is read.
+pub(super) fn other_format(found: impl std::fmt::Display, reads: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(rtdb_typed::errors::EMBEDDED_FORMAT, format!("This engine reads {reads} and not {found}"))
+}
+
+fn require_format(body: &[u8], magic: &[u8; 8], format: u16) -> Result<()> {
+    let found = body.strip_prefix(magic.as_slice()).and_then(|rest| rest.first_chunk::<2>()).ok_or_else(invalid)?;
+    let found = u16::from_le_bytes(*found);
+    if found == format { return Ok(()); }
+    Err(other_format(format_args!("snapshot format {found}"), format_args!("snapshot format {format}")))
+}
+
 macro_rules! snapshot_write {
     ($out:expr, $record:expr) => {
         bincode::serialize_into(&mut *$out, &$record).map_err(|_| $crate::memory::snapshot::invalid())?
@@ -145,13 +157,12 @@ impl MemoryDatabase {
         Ok(bytes)
     }
 
-    /// Authenticate and reopen a checkpoint with the database's original token key.
+    /// Authenticate and reopen a checkpoint with the database's original token key. A checkpoint of another format is refused
+    /// as `EMBEDDED_FORMAT` and stays as it is: the engine that wrote it still opens it.
     pub fn from_snapshot_bytes(key: [u8; 32], bytes: &[u8]) -> Result<Self> {
         let end = bytes.len().checked_sub(SnapshotDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
-        if !body.starts_with(MAGIC) || body.get(8..10) != Some(FORMAT.to_le_bytes().as_slice()) {
-            return Err(invalid());
-        }
+        require_format(body, MAGIC, FORMAT)?;
         let id = body.get(10..26).ok_or_else(invalid)?.try_into().map_err(|_| invalid())?;
         let expected = TokenSealer::new(id).open::<SnapshotDigest>(FORMAT.into(), &key, tag)?;
         if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
@@ -162,9 +173,7 @@ impl MemoryDatabase {
     pub fn from_full_snapshot_bytes(key: [u8; 32], bytes: &[u8]) -> Result<Self> {
         let end = bytes.len().checked_sub(FullSnapshotDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
-        if !body.starts_with(FULL_MAGIC) || body.get(8..10) != Some(FULL_FORMAT.to_le_bytes().as_slice()) {
-            return Err(invalid());
-        }
+        require_format(body, FULL_MAGIC, FULL_FORMAT)?;
         let id = body.get(10..26).ok_or_else(invalid)?.try_into().map_err(|_| invalid())?;
         let expected = TokenSealer::new(id).open::<FullSnapshotDigest>(FULL_FORMAT.into(), &key, tag)?;
         if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }

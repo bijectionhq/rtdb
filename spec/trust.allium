@@ -505,6 +505,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Omitting visibility from a later typed definition keeps its existing declaration.
 -- A dropped table keeps its declaration for the next definition of its name, which cannot declare another column.
 -- MemoryDatabase admits a visibility declaration by the same rule and refuses it IncompatibleDefinition.
+-- A MemoryDatabase snapshot or decided submission of another format is refused by name before any of it is opened.
 -- A native table can also declare that every transaction that writes it uses a single label, and a mixed one is refused rtdb/mixed-visibility-labels.
 -- No typed table has that declaration, because a native declaration names no typed table.
 -- The filter of a commit by label does not rest on it: a commit names the label of every row that it writes, ends or erases.

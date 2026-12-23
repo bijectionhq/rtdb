@@ -10,6 +10,8 @@ use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, W
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
 const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v3\0\0\0";
+/// What the names of all its forms begin with.
+const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
 
 /// What a submission's fingerprint is taken over. No field holds the content of a part.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,10 +166,14 @@ impl DecidedSubmit {
         Ok(out)
     }
 
-    /// Opens the whole of `bytes` or nothing: another form, a cut record and bytes after its end are refused, and so is a
-    /// record whose fingerprint is not that of its own parts.
+    /// Opens the whole of `bytes` or nothing: a cut record and bytes after its end are refused, and so is a record whose
+    /// fingerprint is not that of its own parts. Another form of the record is refused as `EMBEDDED_FORMAT`.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = bytes.strip_prefix(FORM.as_slice()).ok_or_else(invalid)?;
+        let (form, mut input) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+        if form != FORM {
+            if !form.starts_with(FORMS) { return Err(invalid()); }
+            return Err(super::snapshot::other_format("another form of a decided submission", "form v3 of a decided submission"));
+        }
         let input = &mut input;
         type Window = (Option<Timestamp>, Option<Timestamp>);
         let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
