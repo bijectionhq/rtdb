@@ -433,6 +433,127 @@ rust/crates/store/src/register.rs	replace_observed	shell	passes the observed tag
 rust/crates/store/src/register.rs	serialize	shell	passes the inner value to serde
 rust/crates/store/src/register.rs	with_read_context	shell	passes the context to ReadContextSource::overlay
 rust/crates/store/src/value_envelope.rs	encode_value	shell	one serde_json call over the envelope
+rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
+rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
+rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
+rust/crates/unit-store/src/artefact_io/input.rs	create_file	shell	creates one file that must be new
+rust/crates/unit-store/src/artefact_io/staging.rs	create	shell	creates one file that must be new
+rust/crates/unit-store/src/artefact_io/staging.rs	directory	shell	creates one scratch directory
+rust/crates/unit-store/src/artefact_io/staging.rs	flush	shell	passes the call to the file
+rust/crates/unit-store/src/artefact_io/staging.rs	length	shell	reads the length of the file
+rust/crates/unit-store/src/artefact_io/staging.rs	open	shell	opens one file
+rust/crates/unit-store/src/artefact_io/staging.rs	replace	shell	creates or truncates one file
+rust/crates/unit-store/src/artefact_io/staging.rs	seek	shell	passes the call to the file
+rust/crates/unit-store/src/cache.rs	decoded_hits	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	discarded_history_bytes	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	get_decoded	shell	passes the call to the budget under the pool's own key
+rust/crates/unit-store/src/cache.rs	get_decoded_held	shell	passes the call to the budget under the pool's own key
+rust/crates/unit-store/src/cache.rs	get_range	shell	passes the call to fetch; open callees: fetch (this file)
+rust/crates/unit-store/src/cache.rs	get_scan_range	shell	passes the call to fetch_scan_range; open callees: fetch_scan_range (this file)
+rust/crates/unit-store/src/cache.rs	history_event_bytes	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	history_rows	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	identity_rows	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	insert_decoded	shell	passes the call to the budget under the pool's own key
+rust/crates/unit-store/src/cache.rs	insert_decoded_held	shell	passes the call to the budget under the pool's own key
+rust/crates/unit-store/src/cache.rs	invalidate	shell	drops the decoded pages and the stored copy of a unit; open callees: invalidate_decoded_unit (read-tiers/src/cache.rs), forget (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/cache.rs	page_decodes	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	record_decoded_hit	shell	one atomic addition, if the pool counts
+rust/crates/unit-store/src/cache.rs	record_file_route	shell	one atomic addition, if the pool counts
+rust/crates/unit-store/src/cache.rs	record_lookahead	shell	one atomic addition, if the pool counts
+rust/crates/unit-store/src/cache.rs	record_page_decode	shell	counts one page in the budget and in the pool, if the pool counts
+rust/crates/unit-store/src/cache.rs	reserve	shell	passes the call to the budget; open callees: reserve_in (read-tiers/src/cache.rs)
+rust/crates/unit-store/src/cache.rs	reserve_from	shell	turns the refusal of the budget into the storage error
+rust/crates/unit-store/src/cache.rs	routed_files	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	scan_length	shell	reads the size of one object; open callees: head (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/cache.rs	scan_range_with_length	shell	passes the call to scan_known_range; open callees: scan_known_range (this file)
+rust/crates/unit-store/src/cache.rs	transferred_bytes	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	transfers	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	visited_pages	shell	one atomic load
+rust/crates/unit-store/src/cache.rs	with_read_context	shell	passes the call to with_read_context_source
+rust/crates/unit-store/src/cache.rs	with_read_context_source	shell	copies the pool with the context that overlay gives; open callees: with_read_context_source (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/crypt/due_signing.rs	open	shell	opens the key and builds its signer
+rust/crates/unit-store/src/crypt/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (unit-store/src/crypt/pool_keys.rs)
+rust/crates/unit-store/src/crypt/session_state.rs	open	shell	passes the id to the pool keys
+rust/crates/unit-store/src/crypt/session_state.rs	stage	shell	passes the id to the pool keys; open callees: stage (unit-store/src/crypt/pool_keys.rs)
+rust/crates/unit-store/src/crypt/token_keys.rs	path	shell	takes the key of the write
+rust/crates/unit-store/src/crypt/tokens.rs	create	shell	creates the generation and then wraps a key under it; open callees: create (unit-store/src/unit_store.rs), wrapped (this file)
+rust/crates/unit-store/src/crypt/tokens.rs	current	shell	unwraps the current key of the ring; open callees: unwrap_material (this file)
+rust/crates/unit-store/src/crypt/tokens.rs	issuer	shell	pairs the ring with its current key
+rust/crates/unit-store/src/crypt/tokens.rs	open_derived_witness	shell	open_read_token decides whether the token is authentic; WitnessEvidence::decode reads it; open callees: open_read_token (this file), decode (this file)
+rust/crates/unit-store/src/crypt/tokens.rs	open_page	shell	passes the call to resume_page_in and drops the second answer; open callees: resume_page_in (this file)
+rust/crates/unit-store/src/crypt/tokens.rs	seal_derived_read	shell	passes the evidence to seal_read_token
+rust/crates/unit-store/src/crypt/tokens.rs	seal_read_token	shell	passes the payload to seal_token; open callees: seal_token (this file)
+rust/crates/unit-store/src/ephemeral.rs	admit	shell	pairs the provider with the fence that it read
+rust/crates/unit-store/src/ephemeral.rs	covered_by	shell	RetirementHandle::covers_leases decides; open callees: covers_leases (blob/src/spaces.rs)
+rust/crates/unit-store/src/ephemeral.rs	fence	shell	reads one register; WitnessFence::decode decides what it holds; open callees: decode (this file), read_register (this file)
+rust/crates/unit-store/src/ephemeral.rs	head_fresh	shell	one fresh head after lease, which decides whether the key is a lease; open callees: lease (this file), head_fresh (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/ephemeral.rs	read_exact	shell	one fresh read after lease, which decides whether the key is a lease; open callees: lease (this file), read_object (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/memory.rs	publisher	shell	passes the call to publisher_for
+rust/crates/unit-store/src/memory.rs	put	shell	passes the bytes to put_unit; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/memory.rs	retire	shell	one erase of the key; open callees: erase (unit-store/src/retirement.rs)
+rust/crates/unit-store/src/memory.rs	writer_for	shell	passes the call to publisher_for
+rust/crates/unit-store/src/page_view.rs	decide_page_patch	shell	passes the call to decide_page_patch_with_existing without an existing patch; open callees: decide_page_patch_with_existing (this file)
+rust/crates/unit-store/src/passthrough.rs	write	shell	one put of the key; open callees: put (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/publication.rs	claimed	shell	parses the names of the claims
+rust/crates/unit-store/src/publication.rs	covers	shell	shares_admission_mount decides; open callees: shares_admission_mount (unit-store/src/retirement.rs)
+rust/crates/unit-store/src/publication.rs	publish_fork_staged_file	shell	passes the spool to publish_fork_staged; open callees: publish_fork_staged (this file)
+rust/crates/unit-store/src/publication.rs	release_retired	shell	passes the names of the retired objects to release_objects; open callees: release_objects (this file)
+rust/crates/unit-store/src/publication/claims.rs	publish	shell	writes the claim after require_open_name and then admits the object; open callees: put (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/record_payload.rs	digest	shell	passes the salt and the plain text to hiding_digest
+rust/crates/unit-store/src/record_payload.rs	fork_filter_digest	shell	passes the salt and the filter to fork_filter_digest
+rust/crates/unit-store/src/record_payload.rs	fork_filter_salt	shell	passes the salt to fork_filter_salt
+rust/crates/unit-store/src/record_payload.rs	leaf	shell	passes the salt and the plain text to record_leaf
+rust/crates/unit-store/src/record_payload.rs	open_staged	shell	passes the bytes to open_staged_raw and derives the salt of its answer; open callees: open_staged_raw (this file)
+rust/crates/unit-store/src/record_payload.rs	open_staged_fork_filter	shell	asks for the keys of a record and passes its bytes to open_staged; open callees: unit_seal (this file), fresh_assignment (keys/src/keyrings.rs)
+rust/crates/unit-store/src/record_payload.rs	payload	shell	passes the plain text and the entropy to RecordPayload::new
+rust/crates/unit-store/src/record_payload.rs	plaintext	shell	projects the plain text of the parts; open callees: parts (this file)
+rust/crates/unit-store/src/record_payload.rs	puncture	shell	names the record and passes its seal to puncture_object; open callees: unit_seal (this file)
+rust/crates/unit-store/src/record_payload.rs	restore_digest	shell	passes the salt and the fields to restore_digest
+rust/crates/unit-store/src/record_payload.rs	restore_open_salt	shell	passes the salt to restore_open_salt
+rust/crates/unit-store/src/record_payload.rs	salt	shell	projects the salt of the parts; open callees: parts (this file)
+rust/crates/unit-store/src/retirement.rs	admission_names	shell	collects the names that fold_admission_names gives; open callees: fold_admission_names (this file)
+rust/crates/unit-store/src/retirement.rs	admit_object	shell	passes the admission to change_admission, which decides; open callees: change_admission (this file)
+rust/crates/unit-store/src/retirement.rs	begin_create	shell	records one send through change_admission, which decides; open callees: change_admission (this file)
+rust/crates/unit-store/src/retirement.rs	covers_custody	shell	passes the call to covered_by, which decides
+rust/crates/unit-store/src/retirement.rs	erase	shell	one erase; a held object becomes an error
+rust/crates/unit-store/src/retirement.rs	require_absence	shell	one fresh head; only a missing object is absence, and every other error passes on; open callees: head_fresh (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/retirement.rs	require_open	shell	turns the answer of retired into an error
+rust/crates/unit-store/src/retirement.rs	require_open_name	shell	reads the admission and passes it to require_open; open callees: admission_key (this file), require_open (this file)
+rust/crates/unit-store/src/unit.rs	binding	shell	binds the name and the locator
+rust/crates/unit-store/src/unit.rs	covering	shell	passes the range to the frame header, which decides
+rust/crates/unit-store/src/unit.rs	digest	shell	one digest call
+rust/crates/unit-store/src/unit.rs	flush	shell	passes the call to the writer
+rust/crates/unit-store/src/unit.rs	open	shell	parses the header and passes the bytes to open_with_header, which decides; open callees: open_with_header (this file)
+rust/crates/unit-store/src/unit.rs	open_chunks	shell	Frames::open_chunks decides whether the chunks are authentic; the keyring must still be current afterwards; open callees: encode_locator (this file), open_error (this file)
+rust/crates/unit-store/src/unit.rs	open_error	shell	keeps the three kinds of a frame error apart
+rust/crates/unit-store/src/unit.rs	page_range	shell	passes the call to the frame header; open callees: page_range (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-store/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
+rust/crates/unit-store/src/unit.rs	read	shell	hashes the bytes that one read returned; open callees: moved (this file)
+rust/crates/unit-store/src/unit.rs	stored_length	shell	reads the length through frame_stored_length; open callees: split_locator (this file), frame_stored_length (seal/src/frames.rs), with_locator_length (this file)
+rust/crates/unit-store/src/unit.rs	write	shell	hashes the bytes that one write took; open callees: moved (this file)
+rust/crates/unit-store/src/unit_name.rs	stored_key	shell	joins the key to the prefix of its family; open callees: of (this file)
+rust/crates/unit-store/src/unit_store.rs	claims_for	shell	projects the database of the upload tag
+rust/crates/unit-store/src/unit_store.rs	ephemeral_custody	shell	hands the provider to EphemeralCustody::new
+rust/crates/unit-store/src/unit_store.rs	erase	shell	erases the objects, then drops their cached text whatever the answer was; open callees: erase (unit-store/src/retirement.rs), forget_objects (this file)
+rust/crates/unit-store/src/unit_store.rs	forget	shell	drops the copies of the tiers, if there are any; open callees: tiers (this file)
+rust/crates/unit-store/src/unit_store.rs	forget_objects	shell	evicts the objects from the cache, if there is one; open callees: evict_objects (unit-store/src/plaintext_cache.rs)
+rust/crates/unit-store/src/unit_store.rs	get_reserved_range	shell	reads one range; check_range and finish of the reservation decide; open callees: check_range (blob/src/read_reservation.rs), read_object (this file)
+rust/crates/unit-store/src/unit_store.rs	get_reserved_scan_range	shell	passes the call to get_reserved_range
+rust/crates/unit-store/src/unit_store.rs	header	shell	takes the header of read_header; open callees: read_header (this file)
+rust/crates/unit-store/src/unit_store.rs	open_sealed	shell	takes the plain text of open_leased; open callees: open_leased (this file)
+rust/crates/unit-store/src/unit_store.rs	physical_size	shell	reads the size of one fresh head; open callees: head_fresh (this file)
+rust/crates/unit-store/src/unit_store.rs	publication	shell	pairs the keys of a publication with the store that seals under them
+rust/crates/unit-store/src/unit_store.rs	puncture_object	shell	punctures the object, then drops its cached text whatever the answer was; open callees: forget_objects (this file)
+rust/crates/unit-store/src/unit_store.rs	range_lease	shell	asks for the lease after check_lineage, which decides whether the seal is of this lineage; open callees: check_lineage (this file)
+rust/crates/unit-store/src/unit_store.rs	read_at	shell	reads the bytes and passes them to unit::open_range under a lease; open callees: open_range (unit-store/src/unit.rs)
+rust/crates/unit-store/src/unit_store.rs	read_for_recovery	shell	reads one object fresh; open_sealed decides whether it is authentic; open callees: read_object (this file)
+rust/crates/unit-store/src/unit_store.rs	read_view	shell	passes the call to read_view_prepared; open callees: read_view_prepared (this file)
+rust/crates/unit-store/src/unit_store.rs	read_view_range	shell	passes the call to read_view_prepared; open callees: read_view_prepared (this file)
+rust/crates/unit-store/src/unit_store.rs	seal_of	shell	takes the seal of header_of; open callees: header_of (this file)
+rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and sealed decide; open callees: of (unit-store/src/unit_name.rs)
+rust/crates/unit-store/src/unit_store.rs	unit_reader	shell	passes the call to prepare_unit; open callees: prepare_unit (this file)
+rust/crates/unit-store/src/unit_store.rs	view_length	shell	reads the length in the header of the view's base; open callees: prepare_unit (this file), base (unit-store/src/page_view.rs)
+rust/crates/unit-store/src/unit_store.rs	with_read_context	shell	passes the call to with_read_context_source; open callees: with_read_context_source (this file)
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	try_from	shell	passes the version and payload to from_versioned, which decides; open callees: from_versioned (value/src/admission.rs)
 rust/crates/wire/src/error_codec.rs	encode_code	shell	builds the anomaly and passes it to encode_anomaly; open callees: encode_anomaly (this file)
