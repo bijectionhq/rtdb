@@ -1874,6 +1874,8 @@ rule JudgeTypedGuards {
     -- erase cannot supply a competitor or certify quiet.
     -- The predecessor position cannot substitute for an unknown edit position.
     -- A sweep delete carries every nominated expiry end for its key, once, in page group order.
+    -- Unchanged seeks the expiry entries after the clock of its basis and up to the end of the time slot after the one that holds the commit, and judges those up to the commit.
+    -- The slot of about 17 seconds is a cost and no promise: a request that is decided in a later slot than it was prepared for reads once more.
     -- The two internal escrow tables have no change postings and reject predicate guards.
     -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
     -- The first immediate error overrides earlier conflicts, otherwise minimize (competitor position, guard ordinal).

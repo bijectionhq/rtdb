@@ -15,6 +15,9 @@ What each guard of an admitted commit says. A commit is admitted only when no gu
 * `witnessed`: the answer of the read stands, as it was asked (`a_witnessed_guard_keeps_its_answer`). A read at an
   instant `t` keeps its answer at `t`. If the caller needs the present of the commit, it adds an `unchanged` guard over a
   present selection, as Bijection does for each read that moves with time (`ReadFootprint::moves`).
+  The expiry that a witness names is the first instant at which time alone can change its answer
+  (`a_witness_stands_until_its_first_expiry`). A guard on an answer asks at the clock of the answer, which stays at the
+  frame of a total that has a fixed one (`RecordedAnswer::clock_at_ordering`).
 * `answer`: the recorded answer is the answer at the commit, whether or not a row under it changed
   (`an_answer_guard_keeps_its_answer`).
 * `global`: the record has the value it had at the read, and no version between the two wrote it
@@ -320,6 +323,143 @@ theorem a_witnessed_guard_keeps_its_answer {inside dead : E → Prop} {deadThen 
 
 end Witnessed
 
+/-! ## The first expiry of a witness
+
+`witness_part_at` lists the admitted rows of the judged head that end after the read, sorts them by their ends, and asks one
+matcher for each in turn. The first that the matcher does not pass gives the expiry. A row that had ended at the instant of
+the read is not asked for.
+The rows are those of the head and not of the read: a row put since can end first, and a commit that the matcher passed can
+have put it. -/
+
+section FirstExpiry
+
+variable {R A : Type}
+
+/-- The end of the first row that the matcher does not pass, after those in `done` (`find_map` over `ends_answer`). -/
+def firstEnd (passes : List R → Bool) (ends : R → Int) : List R → List R → Option Int
+  | _, [] => none
+  | done, row :: rest => if passes (done ++ [row]) then firstEnd passes ends (done ++ [row]) rest else some (ends row)
+
+theorem none_ended_before_the_first {ends : R → Int} {row : R} {rest : List R} {t : Int}
+    (rising : (row :: rest).Pairwise fun a b => ends a ≤ ends b) (before : t < ends row) :
+    (row :: rest).filter (fun r => decide (ends r ≤ t)) = [] := by
+  refine List.filter_eq_nil_iff.mpr fun other member ended => ?_
+  have by_ : ends other ≤ t := of_decide_eq_true ended
+  rcases List.mem_cons.mp member with same | later
+  · subst same
+    omega
+  · have next := (List.pairwise_cons.mp rising).1 other later
+    omega
+
+/-- Before the first end that the matcher does not pass, it has passed all that ended. -/
+theorem all_that_ended_passed {passes : List R → Bool} {ends : R → Int} {t : Int} : ∀ (rest done : List R),
+    rest.Pairwise (fun a b => ends a ≤ ends b) → passes done = true →
+    (∀ e, firstEnd passes ends done rest = some e → t < e) →
+    passes (done ++ rest.filter fun r => decide (ends r ≤ t)) = true
+  | [], done, _, quiet, _ => by simpa using quiet
+  | row :: rest, done, rising, quiet, before => by
+    by_cases ended : ends row ≤ t
+    · by_cases passed : passes (done ++ [row]) = true
+      · have next : firstEnd passes ends done (row :: rest) = firstEnd passes ends (done ++ [row]) rest := by
+          simp [firstEnd, passed]
+        rw [next] at before
+        have later := all_that_ended_passed rest (done ++ [row]) (List.pairwise_cons.mp rising).2 passed before
+        simpa [ended] using later
+      · have first := before (ends row) (by simp [firstEnd, passed])
+        omega
+    · rw [none_ended_before_the_first rising (by omega), List.append_nil]
+      exact quiet
+
+/-- The row ended by `t`. -/
+def endedBy (expires : R → Option Int) (t : Int) (row : R) : Prop := ∃ e, expires row = some e ∧ e ≤ t
+
+/-- At a clock from the read on. -/
+theorem a_witness_stands_from_its_read_on {answer : (R → Prop) → A} {recorded : A} {head admitted : R → Prop}
+    {expires : R → Option Int} {ends : R → Int} {passes : List R → Bool} {rows : List R} {clock t : Int}
+    (sound : ∀ gone, passes gone = true → answer (fun r => (head r ∧ ¬ endedBy expires clock r) ∧ r ∉ gone) = recorded)
+    (apart : ∀ s s' : R → Prop, (∀ r, admitted r → (s r ↔ s' r)) → answer s = answer s')
+    (listed : ∀ r, head r → admitted r → ∀ e, expires r = some e → clock < e → r ∈ rows)
+    (own : ∀ r, r ∈ rows → expires r = some (ends r))
+    (rising : rows.Pairwise fun a b => ends a ≤ ends b) (stood : passes [] = true)
+    (since : clock ≤ t) (before : ∀ e, firstEnd passes ends [] rows = some e → t < e) :
+    answer (fun r => head r ∧ ¬ endedBy expires t r) = recorded := by
+  have passed := all_that_ended_passed rows [] rising stood before
+  rw [List.nil_append] at passed
+  refine (apart _ _ fun r admits => ?_).trans (sound _ passed)
+  constructor
+  · intro ⟨stands, live⟩
+    refine ⟨⟨stands, fun ⟨e, is, gone⟩ => live ⟨e, is, by omega⟩⟩, fun member => ?_⟩
+    have ⟨inside, ended⟩ := List.mem_filter.mp member
+    exact live ⟨ends r, own r inside, of_decide_eq_true ended⟩
+  · intro ⟨⟨stands, lived⟩, kept⟩
+    refine ⟨stands, fun ⟨e, is, gone⟩ => kept ?_⟩
+    have after : clock < e := by
+      refine Int.lt_of_not_ge fun early => lived ⟨e, is, early⟩
+    have inside := listed r stands admits e is after
+    have same : ends r = e := Option.some.inj ((own r inside).symm.trans is)
+    exact List.mem_filter.mpr ⟨inside, decide_eq_true (by omega)⟩
+
+/-- The first end is that of a row in the list. -/
+theorem the_first_end_is_of_a_row {passes : List R → Bool} {ends : R → Int} {e : Int} : ∀ (rest done : List R),
+    firstEnd passes ends done rest = some e → ∃ r, r ∈ rest ∧ ends r = e
+  | [], _, named => by simp [firstEnd] at named
+  | row :: rest, done, named => by
+    by_cases passed : passes (done ++ [row]) = true
+    · have next : firstEnd passes ends (done ++ [row]) rest = some e := by simpa [firstEnd, passed] using named
+      have ⟨r, inside, same⟩ := the_first_end_is_of_a_row rest _ next
+      exact ⟨r, List.mem_cons_of_mem _ inside, same⟩
+    · exact ⟨row, List.mem_cons_self, by simpa [firstEnd, passed] using named⟩
+
+/-- **A witness stands until the expiry that it names.** `answer` is what the query answers over the rows that it is shown,
+with the statistics of its corpus. `clock` is the instant at which the read judged expiry: the time of its cut, or that of a live
+filter which lies later (`Predicate::expiry_instant`). At each time before the first expiry the head answers as the read did.
+The clock `t` that judges can lie behind the read. The filter then still hides what had ended at `clock`.
+
+* `sound`: a matcher that passed the commits since the read, and then the ends of `gone`, leaves the answer as it was. For
+  `Use::Unchanged` it follows from each step (`quiet_ends_leave_the_answer`).
+* `apart`: the answer takes only admitted rows, those that the reader and the read let in.
+* `listed`, `own`, `later`: the rows are those of the head that end after the read, each with its own end. -/
+theorem a_witness_stands_until_its_first_expiry {answer : (R → Prop) → A} {recorded : A} {head admitted : R → Prop}
+    {expires : R → Option Int} {ends : R → Int} {passes : List R → Bool} {rows : List R} {clock t : Int}
+    (sound : ∀ gone, passes gone = true → answer (fun r => (head r ∧ ¬ endedBy expires clock r) ∧ r ∉ gone) = recorded)
+    (apart : ∀ s s' : R → Prop, (∀ r, admitted r → (s r ↔ s' r)) → answer s = answer s')
+    (listed : ∀ r, head r → admitted r → ∀ e, expires r = some e → clock < e → r ∈ rows)
+    (own : ∀ r, r ∈ rows → expires r = some (ends r)) (later : ∀ r, r ∈ rows → clock < ends r)
+    (rising : rows.Pairwise fun a b => ends a ≤ ends b) (stood : passes [] = true)
+    (before : ∀ e, firstEnd passes ends [] rows = some e → t < e) :
+    answer (fun r => head r ∧ ¬ endedBy expires (max clock t) r) = recorded := by
+  refine a_witness_stands_from_its_read_on sound apart listed own rising stood (Int.le_max_left clock t) fun e named => ?_
+  have ⟨r, inside, same⟩ := the_first_end_is_of_a_row rows [] named
+  have after := later r inside
+  have sooner := before e named
+  omega
+
+/-- `sound` for a matcher that passes a row only where its end leaves each answer as it was. -/
+theorem quiet_ends_leave_the_answer {answer : (R → Prop) → A} : ∀ (gone : List R) (held : R → Prop),
+    (∀ s s' : R → Prop, (∀ r, s r ↔ s' r) → answer s = answer s') →
+    (∀ r, r ∈ gone → ∀ s : R → Prop, answer (fun other => s other ∧ other ≠ r) = answer s) →
+    answer (fun r => held r ∧ r ∉ gone) = answer held
+  | [], held, same, _ => same _ _ fun r => ⟨fun both => both.1, fun stands => ⟨stands, List.not_mem_nil⟩⟩
+  | row :: rest, held, same, quiet => by
+    have first := quiet row List.mem_cons_self held
+    have later := quiet_ends_leave_the_answer rest (fun other => held other ∧ other ≠ row) same
+      fun r member => quiet r (List.mem_cons_of_mem _ member)
+    refine (same _ _ fun r => ?_).trans (later.trans first)
+    simp only [List.mem_cons, not_or, and_assoc, ne_eq]
+
+/-- Control: the rows of the read do not give the first expiry. The read saw no row that ends. One put since ends at 50, the
+list of the read names no instant, and at 60 the row is gone. -/
+theorem the_rows_of_the_read_miss_an_end :
+    firstEnd (fun gone : List Nat => gone.isEmpty) (fun _ => 50) [] [] = none ∧
+      firstEnd (fun gone : List Nat => gone.isEmpty) (fun _ => 50) [] [2] = some 50 ∧
+      ¬ endedBy (fun _ : Nat => some 50) 45 2 ∧ endedBy (fun _ : Nat => some 50) 60 2 := by
+  refine ⟨rfl, by simp [firstEnd], ?_, ⟨50, rfl, by decide⟩⟩
+  rintro ⟨e, is, gone⟩
+  cases is
+  exact absurd gone (by decide)
+
+end FirstExpiry
+
 /-! ## `answer` -/
 
 /-- The guard passes when its witness stands, or when the query answers the recorded digest again at the commit. -/
@@ -366,6 +506,8 @@ theorem a_global_guard_keeps_its_value {V : Type} {before after : List Nat} {rea
 #print axioms a_passed_unchanged_guard_keeps_its_answer
 #print axioms an_absent_guard_finds_none
 #print axioms a_witnessed_guard_keeps_its_answer
+#print axioms a_witness_stands_until_its_first_expiry
+#print axioms quiet_ends_leave_the_answer
 #print axioms a_global_guard_saw_no_change
 
 end RTDB.Transaction.GuardAnswers
