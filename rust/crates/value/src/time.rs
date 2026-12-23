@@ -1,64 +1,44 @@
-use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_step, coord::Version};
+use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, coord::Version};
 use serde::{Deserialize, Serialize};
 
 mod event_order;
+mod event_position;
+mod interval;
+mod log_cutoff;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod origin_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod position_bytes;
 
-/// Exclusive log cutoff bound to the exact clock certificate that authorized it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimedLogCutoff {
-    before: Timestamp,
-    certificate_sha256: [u8; 32],
-}
+pub use event_position::EventPosition;
+use interval::IntervalParts;
+pub use interval::{Interval, TemporalBounds};
+pub use log_cutoff::TimedLogCutoff;
 
 impl TimedLogCutoff {
     pub fn new(before: Timestamp, certificate_sha256: [u8; 32]) -> Result<Self> {
-        if before.0 <= 0 || certificate_sha256 == [0; 32] {
-            return Err(Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF, "A timed log cutoff needs a positive time and exact certificate digest"));
-        }
-        Ok(Self { before, certificate_sha256 })
+        Self::certified(before, certificate_sha256, uncertified_cutoff)
     }
-
-    pub fn before(self) -> Timestamp { self.before }
-    pub fn certificate_sha256(self) -> [u8; 32] { self.certificate_sha256 }
 }
 
-/// A half-open interval in microseconds; equal bounds denote an empty range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "IntervalParts", into = "IntervalParts")]
-pub struct Interval { lower: Timestamp, upper: Timestamp }
-
-#[derive(Serialize, Deserialize)]
-struct IntervalParts { lower: Timestamp, upper: Timestamp }
+fn uncertified_cutoff() -> Anomaly {
+    Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF, "A timed log cutoff needs a positive time and exact certificate digest")
+}
 
 impl Interval {
     pub const ALL: Self = Self { lower: Timestamp::MIN, upper: Timestamp::MAX };
 
-    pub fn new(lower: Timestamp, upper: Timestamp) -> Result<Self> {
-        if lower > upper {
-            return Err(Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Temporal range must have lower <= upper"));
-        }
-        Ok(Self { lower, upper })
-    }
+    pub fn new(lower: Timestamp, upper: Timestamp) -> Result<Self> { Self::ordered(lower, upper, reversed_range) }
     pub fn from_micros(lower: i64, upper: i64) -> Result<Self> { Self::new(Timestamp(lower), Timestamp(upper)) }
     pub fn at(at: Timestamp) -> Result<Self> { Self::new(at, at.next()?) }
+    /// The times from `lower` through `inclusive_upper`. The last timestamp is the unbounded end, so it stays the bound.
     pub fn between(lower: Timestamp, inclusive_upper: Timestamp) -> Result<Self> {
-        Self::new(lower, if inclusive_upper == Timestamp::MAX { inclusive_upper } else { inclusive_upper.next()? })
+        Self::new(lower, inclusive_upper.following_or_last())
     }
-    pub fn lower(self) -> Timestamp { self.lower }
-    pub fn upper(self) -> Timestamp { self.upper }
-    pub fn is_empty(self) -> bool { self.lower == self.upper }
-    pub fn contains(self, time: Timestamp) -> bool { self.lower <= time && time < self.upper }
-    pub fn is_point(self) -> bool { self.lower.0.checked_add(1) == Some(self.upper.0) }
-    pub fn intersects(self, other: Self) -> bool {
-        self.intersection(other).is_some()
-    }
-    pub fn intersection(self, other: Self) -> Option<Self> {
-        interval_step::intersect(self.endpoints(), other.endpoints())
-            .map(|(lower, upper)| Self { lower: Timestamp(lower), upper: Timestamp(upper) })
-    }
-    fn endpoints(self) -> (i64, i64) { (self.lower.0, self.upper.0) }
+}
+
+fn reversed_range() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Temporal range must have lower <= upper")
 }
 
 impl TryFrom<IntervalParts> for Interval {
@@ -70,24 +50,6 @@ impl From<Interval> for IntervalParts {
 }
 impl Default for Interval { fn default() -> Self { Self::ALL } }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TemporalBounds { pub valid_time: Interval, pub system_time: Interval }
-
-impl TemporalBounds {
-    pub fn intersects(self, other: Self) -> bool {
-        self.valid_time.intersects(other.valid_time) && self.system_time.intersects(other.system_time)
-    }
-
-    /// Admits a history fragment that overlaps both requested axes, optionally clipping its valid time.
-    pub fn admit_fragment(self, fragment: Self, clamp_valid: bool) -> Option<Self> {
-        let (lower, upper) = interval_step::admit_fragment(
-            fragment.valid_time.endpoints(), fragment.system_time.endpoints(),
-            self.valid_time.endpoints(), self.system_time.endpoints(), clamp_valid,
-        )?;
-        Some(Self { valid_time: Interval { lower: Timestamp(lower), upper: Timestamp(upper) }, system_time: fragment.system_time })
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum EventOp {
     Put,
@@ -95,14 +57,6 @@ pub enum EventOp {
     Erase,
     /// The payload-free image of one original owned assertion.
     Redacted,
-}
-
-/// Position within the partition history. The enclosing catalog or replica
-/// record authenticates the history and partition to which this belongs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct EventPosition {
-    pub transaction: crate::position::TxId,
-    pub ordinal: u64,
 }
 
 impl EventPosition {
@@ -117,8 +71,6 @@ impl EventPosition {
         Self { transaction: crate::position::TxId(transaction), ordinal }
     }
 }
-
-
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,8 +102,7 @@ impl EventHeader {
     /// transactions share a system time, so only the position tells one from
     /// its twin (T7). The transaction buffer positions every staged event.
     pub fn written_in(self, key: crate::position::TransactionKey) -> bool {
-        self.position.is_some_and(|position| position.transaction == key.tx_id)
-            && self.system_from == key.system_time
+        EventPosition::written_in(self.position, self.system_from, key)
     }
 }
 
@@ -166,13 +117,13 @@ pub struct RowVersion {
 
 impl RowVersion {
     fn precedence(self) -> (Timestamp, (u128, u64)) {
-        let position = self.position.map(|p| (p.transaction.0, p.ordinal));
+        let position = EventPosition::coordinates(self.position);
         event_order::precedence(self.system_from, position, self.commit_position)
     }
 
     /// The transaction version, or zero when the source has no recorded transaction.
     pub fn transaction_version(self) -> Version {
-        Version(event_order::transaction_version(self.position.map(|p| p.transaction.0)))
+        Version(event_order::transaction_version(EventPosition::transaction_of(self.position)))
     }
 
     /// Its order among the events of its system time: the position's ordinal, or the commit position of an event
@@ -193,24 +144,16 @@ impl EventOrigin {
 
     /// The event `ordinal` of the commit `commit`, whose rows the L0 trie of the tail ending at `source` holds.
     pub fn at(commit: [u8; 16], ordinal: u64, source: Version) -> Self {
-        let mut value = [0; 32];
-        value[..16].copy_from_slice(&commit);
-        value[16..24].copy_from_slice(&ordinal.to_be_bytes());
-        value[24..].copy_from_slice(&source.0.to_be_bytes());
-        Self(value)
+        Self(origin_bytes::encode(commit, ordinal, source.0))
     }
 
     pub fn ordinal(self) -> u64 {
-        let mut ordinal = [0; 8];
-        ordinal.copy_from_slice(&self.0[16..24]);
-        u64::from_be_bytes(ordinal)
+        origin_bytes::ordinal(self.0)
     }
 
     /// The tail position of the L0 trie the event was first flushed into.
     pub fn source(self) -> Version {
-        let mut source = [0; 8];
-        source.copy_from_slice(&self.0[24..]);
-        Version(u64::from_be_bytes(source))
+        Version(origin_bytes::source(self.0))
     }
 }
 

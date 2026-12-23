@@ -5,8 +5,7 @@ impl Timestamp {
     pub const MAX: Self = Self(i64::MAX);
 
     pub fn next(self) -> Result<Self> {
-        self.0.checked_add(1).map(Self)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Timestamp has no following chronon"))
+        self.following(no_following_chronon)
     }
 
     pub fn from_epoch_parts(seconds: i64, nanos: i32) -> Result<Self> {
@@ -21,4 +20,8 @@ impl Timestamp {
     pub fn epoch_parts(self) -> (i64, i32) {
         (self.0.div_euclid(1_000_000), (self.0.rem_euclid(1_000_000) * 1_000) as i32)
     }
+}
+
+fn no_following_chronon() -> Anomaly {
+    Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Timestamp has no following chronon")
 }

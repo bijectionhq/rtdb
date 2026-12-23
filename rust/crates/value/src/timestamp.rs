@@ -22,6 +22,29 @@ impl Timestamp {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Timestamp {
+    /// The microsecond after this one, or what `refuse` says of the last one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires call_requires(refuse, ()),
+        ensures
+            self.0 < i64::MAX ==> (out matches Ok(next) && next.0 == self.0 + 1),
+            self.0 == i64::MAX ==> (out matches Err(refusal) && call_ensures(refuse, (), refusal)),
+    ))]
+    pub fn following<E, F: FnOnce() -> E>(self, refuse: F) -> Result<Self, E> {
+        if self.0 == i64::MAX { return Err(refuse()); }
+        Ok(Self(self.0 + 1))
+    }
+
+    /// The microsecond after this one. The last one is the unbounded end and stays itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.0 < i64::MAX { self.0 + 1 } else { i64::MAX as int },
+    ))]
+    pub fn following_or_last(self) -> Self {
+        if self.0 == i64::MAX { self } else { Self(self.0 + 1) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,5 +55,13 @@ mod tests {
         assert_eq!(Timestamp::MAX.micros_until(Timestamp::MIN), 0);
         assert_eq!(Timestamp::MIN.micros_until(Timestamp::MIN), 0);
         assert_eq!(Timestamp(-2).micros_until(Timestamp(1)), 3);
+    }
+
+    #[test]
+    fn only_the_last_timestamp_has_none_after_it() {
+        assert_eq!(Timestamp(-1).following(|| ()), Ok(Timestamp(0)));
+        assert_eq!(Timestamp::MAX.following(|| ()), Err(()));
+        assert_eq!(Timestamp(-1).following_or_last(), Timestamp(0));
+        assert_eq!(Timestamp::MAX.following_or_last(), Timestamp::MAX);
     }
 }

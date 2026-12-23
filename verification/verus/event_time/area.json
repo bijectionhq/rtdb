@@ -1,0 +1,177 @@
+{
+  "summary": "The time values of rtdb_value: an interval is ordered, holds its start and not its end, and an intersection holds exactly the shared times; a fragment is admitted only where both axes meet; one transaction wrote an event; an origin reads back; a log cutoff is positive and certified; and only the last timestamp has none after it.",
+  "caller_sources": [
+    "rust/crates/value/src/time.rs",
+    "rust/crates/value/src/epoch_timestamp.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::interval::Interval::ordered": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::lower": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::upper": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::is_empty": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::contains": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::is_point": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::intersects": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::Interval::intersection": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::TemporalBounds::intersects": "rust/crates/value/src/time/interval.rs",
+    "proof::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
+    "proof::event_position::EventPosition::coordinates": "rust/crates/value/src/time/event_position.rs",
+    "proof::event_position::EventPosition::transaction_of": "rust/crates/value/src/time/event_position.rs",
+    "proof::event_position::EventPosition::written_in": "rust/crates/value/src/time/event_position.rs",
+    "proof::origin_bytes::encode": "rust/crates/value/src/time/origin_bytes.rs",
+    "proof::origin_bytes::ordinal": "rust/crates/value/src/time/origin_bytes.rs",
+    "proof::origin_bytes::source": "rust/crates/value/src/time/origin_bytes.rs",
+    "proof::log_cutoff::TimedLogCutoff::certified": "rust/crates/value/src/time/log_cutoff.rs",
+    "proof::log_cutoff::TimedLogCutoff::before": "rust/crates/value/src/time/log_cutoff.rs",
+    "proof::log_cutoff::TimedLogCutoff::certificate_sha256": "rust/crates/value/src/time/log_cutoff.rs",
+    "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::following": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
+    "proof::laws::touching_intervals_never_meet": "verification/verus/event_time/laws.rs",
+    "proof::laws::a_clipped_fragment_stays_inside_the_request": "verification/verus/event_time/laws.rs",
+    "proof::laws::one_transaction_wrote_an_event": "verification/verus/event_time/laws.rs",
+    "proof::laws::an_origin_reads_back": "verification/verus/event_time/laws.rs",
+    "proof::laws::an_inclusive_end_is_held": "verification/verus/event_time/laws.rs"
+  },
+  "controls": {
+    "reversed_bounds": {
+      "defect": "An interval ends before it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "if lower.0 > upper.0 { return Err(refuse()); }",
+          "replace": "if false { return Err(refuse()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_inside": {
+      "defect": "An interval holds its exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.lower.0 <= time.0 && time.0 < self.upper.0",
+          "replace": "self.lower.0 <= time.0 && time.0 <= self.upper.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valid_time_alone_meets": {
+      "defect": "A version meets a request that asks for another system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.valid_time.intersects(other.valid_time) && self.system_time.intersects(other.system_time)",
+          "replace": "self.valid_time.intersects(other.valid_time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "intersects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_clip_is_dropped": {
+      "defect": "A fragment that must be clipped keeps its whole valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "(self.system_time.lower.0, self.system_time.upper.0), clamp_valid,",
+          "replace": "(self.system_time.lower.0, self.system_time.upper.0), false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "admit_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tied_twin_is_the_writer": {
+      "defect": "Any transaction of the same system time counts as the writer of an event.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "find": "Some(at) => at.transaction.0 == key.tx_id.0 && system_from.0 == key.system_time.0,\n            None",
+          "replace": "Some(_) => system_from.0 == key.system_time.0,\n            None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "function": "written_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tail_is_read_as_the_ordinal": {
+      "defect": "The ordinal of an origin is read one byte late.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "find": "| (bytes[22] as u64) << 8 | bytes[23] as u64",
+          "replace": "| (bytes[23] as u64) << 8 | bytes[24] as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cutoff_without_a_certificate": {
+      "defect": "A cutoff is made under a digest that names no certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "find": "if before.0 <= 0 || unnamed {",
+          "replace": "if before.0 <= 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "function": "certified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_timestamp_steps": {
+      "defect": "The last timestamp is followed by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 == i64::MAX { return Err(refuse()); }",
+          "replace": "if self.0 == i64::MAX { return Ok(self); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
