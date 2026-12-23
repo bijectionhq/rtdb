@@ -1,0 +1,106 @@
+{
+  "summary": "The history floor of a fold: a raise lies at a later position and no earlier time than the floor in force, raises compose, a restore ends exactly the pins and scoped holds that claim something above its cap, and a head compacts its metadata only when its read floor rises.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/retention.rs",
+    "rust/crates/fold-persisted/src/head.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::floor::RaisedFloor::above": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::floor::floor_passes": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::floor::pin_stays": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::floor::hold_stays": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::laws::raises_compose": "verification/verus/history_floor/laws.rs",
+    "proof::laws::a_lower_cap_ends_no_less": "verification/verus/history_floor/laws.rs",
+    "proof::laws::a_pin_at_the_cap_stays": "verification/verus/history_floor/laws.rs"
+  },
+  "controls": {
+    "a_floor_is_raised_to_its_own_position": {
+      "defect": "A raise to the position in force is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "if self.position <= held.position ||",
+          "replace": "if self.position < held.position ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "RaisedFloor::above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_is_raised_to_an_earlier_time": {
+      "defect": "A raise to an earlier time is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "|| self.time.0 < held.time.0 {",
+          "replace": "|| false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "RaisedFloor::above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_at_the_cap_ends": {
+      "defect": "A restore ends a pin at its cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "None => time.0 <= cap.0,\n    }\n}\n\n/// Whether a scoped",
+          "replace": "None => time.0 < cap.0,\n    }\n}\n\n/// Whether a scoped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "pin_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_of_another_line_ends": {
+      "defect": "A restore ends a scoped hold on another line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "-> bool { foreign || basis <= position }",
+          "replace": "-> bool { basis <= position }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "hold_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unmoved_floor_compacts": {
+      "defect": "A head compacts at the floor it already has.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "-> bool { held.0 < next.0 }\n\n/// Whether a pin",
+          "replace": "-> bool { held.0 <= next.0 }\n\n/// Whether a pin"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "floor_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

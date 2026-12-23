@@ -1,0 +1,101 @@
+//! The history floor: what may raise it, which claims a restore ends below it, and when a head compacts to a new one.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::timestamp::Timestamp;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
+/// Exact cuts below `position` are refused even at `time`; history below `position` is collectable (spec/history.allium `RaiseFloor`).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct RaisedFloor {
+    pub position: u64,
+    pub time: Timestamp,
+}
+
+/// A raise that does not lie above the floor in force.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct NotRaised;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `next` lies above the floor `held`: at a later position, and at no earlier time.
+pub open spec fn raises(held: Option<RaisedFloor>, next: RaisedFloor) -> bool {
+    match held {
+        Some(held) => held.position < next.position && held.time.0 <= next.time.0,
+        None => true,
+    }
+}
+
+/// A read floor `next` passes the floor `held`: metadata between them is compacted.
+// lean-link: head_compaction = RTDB.System.Compose.HeadImage.passes
+pub open spec fn passing(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }
+
+/// A pin taken from a feed or cursor position `after`, or else at `time`, claims nothing above a restore's cap.
+pub open spec fn within(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {
+    match after {
+        Some(after) => after <= position,
+        None => time.0 <= cap.0,
+    }
+}
+
+}
+
+impl RaisedFloor {
+    /// This floor in the place of `held`, which it must lie above.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> raises(held, self),
+        out matches Ok(floor) ==> floor == self,
+    ))]
+    pub fn above(self, held: Option<Self>) -> Result<Self, NotRaised> {
+        match held {
+            Some(held) => {
+                if self.position <= held.position || self.time.0 < held.time.0 { Err(NotRaised) } else { Ok(self) }
+            }
+            None => Ok(self),
+        }
+    }
+}
+
+/// Whether a head whose read floor moves from `held` to `next` compacts its metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == passing(held, next)))]
+pub fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }
+
+/// Whether a pin outlives a restore to the batch at `position`, whose system time is `cap`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(after, time, position, cap)))]
+pub fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {
+    match after {
+        Some(after) => after <= position,
+        None => time.0 <= cap.0,
+    }
+}
+
+/// Whether a scoped hold outlives a restore to `position`. A `foreign` basis is a version of another line.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (foreign || basis <= position)))]
+pub fn hold_stays(foreign: bool, basis: u64, position: u64) -> bool { foreign || basis <= position }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_claim_at_the_cap_outlives_the_restore_and_one_above_it_does_not() {
+        let cap = Timestamp(50);
+        assert!(pin_stays(Some(5), Timestamp(90), 5, cap), "a cursor pin is judged by its position alone");
+        assert!(!pin_stays(Some(6), Timestamp(10), 5, cap));
+        assert!(pin_stays(None, cap, 5, cap));
+        assert!(!pin_stays(None, Timestamp(51), 5, cap));
+        assert!(hold_stays(false, 5, 5) && hold_stays(true, 6, 5) && !hold_stays(false, 6, 5));
+    }
+
+    #[test]
+    fn a_floor_passes_only_a_lower_one() {
+        assert!(floor_passes(Timestamp(1), Timestamp(2)));
+        assert!(!floor_passes(Timestamp(2), Timestamp(2)));
+        assert!(!floor_passes(Timestamp(3), Timestamp(2)));
+    }
+}

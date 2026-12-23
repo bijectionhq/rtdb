@@ -58,6 +58,7 @@ mod value_line;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
+pub(crate) use retention::floor_passes;
 pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingRelease, StagingPageReader, StagingPartRef,
     StagingRoot, StagingRootEdit, unit_custody_address, unit_custody_key, staging_range};

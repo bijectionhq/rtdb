@@ -3972,6 +3972,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/fold-persisted/src/history/retention/floor.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/area.json	-	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/area.json	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/laws.rs	-	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/laws.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/proof.rs	-	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
+verification/verus/history_floor/proof.rs	history_floor	verus	keep	r-w2-fold	The history floor: raises, passing, within (HeadImage.passes, RaiseFloor, RecordInPlaceRestore)	design	active
 rust/crates/cell/src/lifecycle/wake_step.rs	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	-	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active
 verification/verus/wake_step/area.json	wake_step	verus	keep	r-w1-core	What a wake and the writer tick do with a writer: no seal over a foreign writer without evidence, no redirect to the node itself, and waits that end [rtdb-cell]	design	active

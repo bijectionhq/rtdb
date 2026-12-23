@@ -20,7 +20,8 @@ The three Rust steps, one definition each:
 * `withStatisticsOf` is `with_statistics_of`: the snapshot takes the image's statistics, the head the image, the
   metadata stays (`Self::new(snapshot, catalog, meta)`, basis preserved).
 * `withCatalog` is `with_catalog`: the head takes the catalog, and the metadata is compacted below the new read floor
-  only when that floor passes the replaced catalog's.
+  only when that floor passes the replaced catalog's. That decision is `passes`, which link area `head_compaction`
+  binds to the function that `with_catalog` calls.
 * `withCheckpointImage` is `with_checkpoint_image`: no restatistics when the head already shares the image's table
   catalog (`Arc::ptr_eq`, `shared`), then `withCatalog` of the published image.
 
@@ -40,9 +41,9 @@ namespace RTDB.System.Compose.HeadImage
 structure Parts (C M S P Meta : Type) where
   material : C → M
   statistics : C → S
-  floor : C → Nat
+  floor : C → Int
   publish : C → P → C
-  compact : Nat → Meta → Meta
+  compact : Int → Meta → Meta
 
 /-- The contracts trusted of `BoundedCatalog::with_published`: it marks the publication and changes neither the files
 a read opens nor the statistics planning reads. -/
@@ -57,6 +58,10 @@ structure Head (C S R Meta : Type) where
   catalog : C
   meta : Meta
 
+/-- A read floor `next` passes the floor `held` (`fold-persisted/src/history/retention/floor.rs` `floor_passes`).
+Floors are the signed microseconds of a `Timestamp`. -/
+abbrev passes (held next : Int) : Prop := held < next
+
 variable {C M S P R Meta : Type} (parts : Parts C M S P Meta)
 
 /-- The planner reads the statistics of the catalog the head holds. -/
@@ -70,7 +75,7 @@ def withStatisticsOf (h : Head C S R Meta) (image : C) : Head C S R Meta :=
 def withCatalog (h : Head C S R Meta) (c : C) : Head C S R Meta :=
   { h with
     catalog := c
-    meta := if parts.floor h.catalog < parts.floor c then parts.compact (parts.floor c) h.meta else h.meta }
+    meta := if passes (parts.floor h.catalog) (parts.floor c) then parts.compact (parts.floor c) h.meta else h.meta }
 
 /-- `HeadState::with_checkpoint_image`; `shared` is `Arc::ptr_eq` of the two table catalogs. -/
 def withCheckpointImage (h : Head C S R Meta) (image : C) (shared : Bool) (mark : P) : Head C S R Meta :=
@@ -104,7 +109,7 @@ theorem meta_compacted (h : Head C S R Meta) (image : C) (shared : Bool) (mark :
       let before := if shared then parts.floor h.catalog else parts.floor image
       let after := parts.floor (parts.publish image mark)
       if before < after then parts.compact after h.meta else h.meta := by
-  cases shared <;> simp [withCheckpointImage, withCatalog, withStatisticsOf]
+  cases shared <;> simp [withCheckpointImage, withCatalog, withStatisticsOf, passes]
 
 /-- The install changes nothing else: the installed head keeps the old rows and statistics (or takes the image's when
 it restatisticks), holds the published image and the metadata `meta_compacted` gives. -/
@@ -130,6 +135,6 @@ metadata stays as it was although the floor passed the head's previous catalog. 
 theorem compaction_judged_on_the_image (h : Head C S R Meta) (image : C) (mark : P)
     (unraised : parts.floor (parts.publish image mark) = parts.floor image) :
     (withCheckpointImage parts h image false mark).meta = h.meta := by
-  simp [withCheckpointImage, withCatalog, withStatisticsOf, unraised]
+  simp [withCheckpointImage, withCatalog, withStatisticsOf, passes, unraised]
 
 end RTDB.System.Compose.HeadImage

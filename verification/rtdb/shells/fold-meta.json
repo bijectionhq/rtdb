@@ -84,14 +84,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/retention.rs"
-      ],
-      "require": {
-        "a raise of the history floor folds only above the floor raised last, at its position and its time": "if\\s+self\\.raised\\.is_some_and\\(\\|current\\|\\s+raised\\.position\\s+<=\\s+current\\.position\\s+\\|\\|\\s+raised\\.time\\s+<\\s+current\\.time\\)\\s+\\{\\s+return\\s+Err\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {

@@ -268,7 +268,7 @@ impl HeadState {
     /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
         let floor = catalog.fold().read_floor();
-        let meta = if floor > self.catalog().fold().read_floor() {
+        let meta = if crate::history::floor_passes(self.catalog().fold().read_floor(), floor) {
             Arc::new(self.meta.compact_below(floor))
         } else {
             Arc::clone(&self.meta)

@@ -11,7 +11,12 @@ use crate::meta::Map;
 
 use super::{DbHead, HeldScope};
 
+mod floor;
 mod readable_window;
+
+pub use floor::RaisedFloor;
+pub(crate) use floor::floor_passes;
+use floor::{NotRaised, hold_stays, pin_stays};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
@@ -30,12 +35,8 @@ pub(crate) struct Retention {
     pub(crate) closed: ClosedPins,
 }
 
-/// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
-/// Exact cuts below `position` are refused even at `time`; history below `position` is collectable (spec/history.allium `RaiseFloor`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RaisedFloor {
-    pub position: u64,
-    pub time: Timestamp,
+fn floor_lowered(_: NotRaised) -> Anomaly {
+    Anomaly::from_code(crate::errors::HISTORY_FLOOR_LOWERED, "A history floor raise does not lie above the floor raised last")
 }
 
 impl DbHead {
@@ -70,11 +71,7 @@ impl Retention {
     /// Folds a raise of the history floor to `raised`, which must lie above the floor raised last at both its position
     /// and its time: a raise is monotone, and the writer appends none that would not raise.
     pub(crate) fn raise_floor(&mut self, raised: RaisedFloor) -> Result<()> {
-        if self.raised.is_some_and(|current| raised.position <= current.position || raised.time < current.time) {
-            return Err(Anomaly::from_code(crate::errors::HISTORY_FLOOR_LOWERED,
-                "A history floor raise does not lie above the floor raised last"));
-        }
-        self.raised = Some(raised);
+        self.raised = Some(raised.above(self.raised).map_err(floor_lowered)?);
         Ok(())
     }
 
@@ -85,12 +82,11 @@ impl Retention {
     /// scoped hold on a projected basis of another line, stays. An ended name is free: its consumer, rebuilding from the cap,
     /// enrolls it again as a new claim below its old cursor.
     pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp) {
-        self.pins = self.pins.iter().filter(|(_, pin)| match pin.after {
-            Some(after) => after <= position,
-            None => pin.time <= cap,
-        }).map(|(name, pin)| (name.clone(), *pin)).collect();
+        self.pins = self.pins.iter().filter(|(_, pin)| pin_stays(pin.after, pin.time, position, cap))
+            .map(|(name, pin)| (name.clone(), *pin)).collect();
         self.scoped = self.scoped.iter().filter(|(_, held)| {
-            held.hold.basis.database_id() != database || held.hold.basis.position() <= position
+            let basis = &held.hold.basis;
+            hold_stays(basis.database_id() != database, basis.position(), position)
         }).map(|(key, held)| (*key, held.clone())).collect();
     }
 

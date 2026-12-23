@@ -299,7 +299,7 @@ inductive Direction where
 
 abbrev Sample := Int × Nat
 
-/-- Per-key candidate pair of temporal_join.rs. The input is the nondecreasing
+/-- Per-key candidate pair of `query/src/temporal_join.rs`. The input is the nondecreasing
 run after authorization. Forward alone stops before equal timestamps. -/
 def neighbors (d : Direction) (t : Int) (xs : List Sample) : Option Sample × Option Sample :=
   let consumed := fun x : Sample => decide (x.1 < t ∨ (d ≠ .forward ∧ x.1 = t))

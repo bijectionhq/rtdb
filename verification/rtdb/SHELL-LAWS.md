@@ -77,6 +77,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `D5 trim retains the predecessor at the floor` | The Verus contract of `ValueLine::trim_below`: what stays is `kept`, which answers each cut from the floor on as before (`kept_reads`). |
 | `R103 a read uses the retained prefix at its cut` | The Verus contract of `ValueLine::at`. |
 
+| Prior law of `fold-meta` | What enforces it now |
+| --- | --- |
+| `a raise of the history floor folds only above the floor raised last, at its position and its time` | The Verus contract of `RaisedFloor::above`, whose refusal `Retention::raise_floor` returns by `?` before it stores the floor. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

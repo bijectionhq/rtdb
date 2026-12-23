@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
+// lean-link: head_compaction
 pub struct Timestamp(pub i64);
 
 impl Timestamp {

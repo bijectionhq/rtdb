@@ -2915,12 +2915,6 @@ class HistoryShellTests(ShellCase):
             "            head = head.with_catalog(catalog);\n",
             ("            let _ = catalog;\n",),
         )
-        self.check_rejected_replacements(
-            "fold-meta", "a raise of the history floor folds only above the floor raised last, at its position and its time",
-            "raised.position <= current.position || raised.time < current.time",
-            ("raised.position < current.position || raised.time < current.time",
-             "raised.position <= current.position"),
-        )
 
     def test_fold_meta_checkpoint_uses_the_verified_floor_projection(self):
         law = "the checkpoint codec uses the verified witness projection in both directions"
