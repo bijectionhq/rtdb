@@ -11,7 +11,7 @@ use rtdb_net::NetStream;
 use rtdb_store::register::{Db, NodeId};
 
 use crate::lifecycle::acts::ActDispatch;
-use crate::peer::{self, Answer, Handler, Request};
+use crate::peer::{self, Answer, Handler, Request, control_entries::Seen};
 
 pub trait AdapterIngress: Send + Sync {
     fn peer(
@@ -159,7 +159,7 @@ impl Handler for NodeHandler {
             Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_) | Request::PoolKek(_)
                 | Request::RootsRotated { .. });
         if asks_as_control
-            && let Err(error) = self.controls.require(&peer).await
+            && let Err(error) = self.controls.require(&peer, entry_for(&request)).await
         {
             let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
             return;
@@ -300,6 +300,15 @@ impl Handler for NodeHandler {
     }
 }
 
+/// How recent the roster entry behind `request` has to be. A read changes nothing. The word that the grant roots rotated only
+/// makes this node read them.
+fn entry_for(request: &Request) -> Seen {
+    match request {
+        Request::Read(_) | Request::RootsRotated { .. } => Seen::Kept,
+        _ => Seen::Now,
+    }
+}
+
 /// A read follower's end of the peer protocol: its pool's nodes relay reads to it over the adapter exchange, and the
 /// control process announces grant-root rotations. It writes, holds and moves no database, so it refuses every
 /// request only a writing node or the control process answers.
@@ -405,7 +414,7 @@ impl Handler for FollowerHandler {
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
-            Request::RootsRotated { version } => match self.controls.require(channel.peer()).await {
+            Request::RootsRotated { version } => match self.controls.require(channel.peer(), Seen::Kept).await {
                 Ok(()) => {
                     (self.roots_rotated)(version);
                     Answer::Done

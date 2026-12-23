@@ -62,7 +62,8 @@ impl Fixture {
         assert!(self.records.member_standing(&pool, &node).withdraw(entry, wall_millis(self.wall.as_ref())).await.unwrap());
     }
 
-    async fn require(&self, peer: &Certified) -> Result<()> { self.entries.require(peer).await }
+    /// A read of Control.
+    async fn require(&self, peer: &Certified) -> Result<()> { self.entries.require(peer, Seen::Kept).await }
 }
 
 fn assert_retryable(refused: Result<()>) {
@@ -73,7 +74,7 @@ fn assert_retryable(refused: Result<()>) {
 }
 
 #[tokio::test]
-async fn a_control_certificate_orders_only_with_a_live_entry_and_until_its_lease_ends() {
+async fn a_control_certificate_reads_only_with_a_live_entry_and_until_its_lease_ends() {
     let fixture = Fixture::new();
     assert_retryable(fixture.require(&fixture.peer).await);
     let entry = fixture.enter().await;
@@ -85,6 +86,17 @@ async fn a_control_certificate_orders_only_with_a_live_entry_and_until_its_lease
     fixture.require(&fixture.peer).await.unwrap();
     fixture.micros.store(16_000_000, Ordering::SeqCst);
     assert_retryable(fixture.require(&fixture.peer).await);
+}
+
+#[tokio::test]
+async fn a_control_process_that_left_the_roster_orders_nothing_though_its_entry_is_still_held() {
+    let fixture = Fixture::new();
+    let entry = fixture.enter().await;
+    fixture.require(&fixture.peer).await.unwrap();
+    fixture.entries.require(&fixture.peer, Seen::Now).await.unwrap();
+    fixture.leave(&entry).await;
+    assert_retryable(fixture.entries.require(&fixture.peer, Seen::Now).await);
+    fixture.require(&fixture.peer).await.unwrap();
 }
 
 #[tokio::test]

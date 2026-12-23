@@ -30,10 +30,10 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 
 | Call | What the sender names | What proves it | Finding |
 |---|---|---|---|
-| `Act`, `Read` | Principal, database, order | Live entry of the Control process, reused no longer than its lease | Closed. The principal is Control's word, and Control judged it |
-| `FenceRecovery`, `PartnerRecovery`, `PoolKek` | Pool, database, key | The same | Closed |
-| `RootsRotated` | A version of the grant roots | The same | Closed. Before, a former Control could name the highest version and stop all admission |
-| `AppendRoutes` | The pool | The same | Sound |
+| `Act`, `Read` | Principal, database, order | Live entry of the Control process. An act reads it anew, a read reuses it no longer than its lease | Closed. The principal is Control's word, and Control judged it |
+| `FenceRecovery`, `PartnerRecovery`, `PoolKek` | Pool, database, key | Live entry, read anew | Closed |
+| `RootsRotated` | A version of the grant roots | Live entry, reused no longer than its lease | Closed. Before, a former Control could name the highest version and stop all admission |
+| `AppendRoutes` | The pool | Live entry | Sound |
 | `Maintenance.Apply` | Database, work | Live entry at the open and at each call | Sound |
 | `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above | Closed upwards, as for `ReclaimReceiptBirths` |
 

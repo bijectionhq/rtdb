@@ -21,8 +21,18 @@ struct Entry {
     left: Duration,
 }
 
-/// Passive Object: the roster entries that this node has read. An entry is used again until the lease that it states ends,
-/// so an order costs no read, and a Control process that renews no more gives orders for that long and no longer.
+/// How recent the roster entry behind a request of Control has to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// Read for this very request, so a process that has left the roster is refused at once. Whatever changes something or
+    /// hands out a key needs this.
+    Now,
+    /// Read before, while the lease that it stated has not ended. Enough for a read.
+    Kept,
+}
+
+/// Passive Object: the roster entries that this node has read. A read of Control uses an entry again until the lease that it
+/// states ends, so it costs no roster read. An order always costs one.
 pub struct ControlEntries {
     records: ControlRecords,
     cell: Cell,
@@ -36,13 +46,13 @@ impl ControlEntries {
         Self { records, cell, wall, monotonic, held: parking_lot::Mutex::default() }
     }
 
-    /// Admits an order of `peer` as one of a live Control process of this cell.
-    pub(crate) async fn require(&self, peer: &Certified) -> Result<()> {
+    /// Admits a request of `peer` as one of a live Control process of this cell.
+    pub(crate) async fn require(&self, peer: &Certified, seen: Seen) -> Result<()> {
         if !Membership::certified_control(&self.cell, peer) {
             return Err(super::unauthenticated());
         }
         let node = NodeId::new(peer.node.to_string());
-        if self.holds(&node, peer) {
+        if self.holds(&node, peer, seen) {
             return Ok(());
         }
         let read = HeldSince::now(&self.monotonic);
@@ -59,9 +69,9 @@ impl ControlEntries {
         Ok(())
     }
 
-    fn holds(&self, node: &NodeId, peer: &Certified) -> bool {
+    fn holds(&self, node: &NodeId, peer: &Certified, seen: Seen) -> bool {
         self.held.lock().get(node).is_some_and(|entry| {
-            let within_read = entry.read.elapsed(&self.monotonic) < entry.left;
+            let within_read = seen == Seen::Kept && entry.read.elapsed(&self.monotonic) < entry.left;
             Membership::held_entry_admits(&self.cell, peer, entry.expires_at, wall_millis(self.wall.as_ref()), within_read)
         })
     }
