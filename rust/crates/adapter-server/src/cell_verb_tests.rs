@@ -97,7 +97,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "app".into(), name: "orders".into() };
-    let (heads_reply, release) = bound.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.into_parts();
+    let (heads_reply, release) = bound.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts();
     assert!(release.is_none());
     assert!(matches!(
         heads_reply[0].head.as_ref(),
@@ -184,7 +184,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     }
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
-    assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes()).into()]).await.into_parts().0[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
+    assert_eq!(backend.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts().0[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
 #[tokio::test]
@@ -390,14 +390,14 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let id = query(db).database_id;
 
     let named_query = proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) };
-    let request = proto::HeadsRequest { databases: vec![named_query], writer_epoch: None };
-    let queries = || crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries;
+    let request = proto::HeadsRequest { databases: vec![named_query], writer_epoch: None, challenge: None };
+    let asked = || crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap();
     let generation = |head: &proto::HeadEvidence| {
         u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap())
     };
 
     // Before any restore, HeadEvidence.last_restore is absent.
-    let before_heads = route.heads(queries()).await.into_parts().0;
+    let before_heads = route.heads(asked()).await.into_parts().0;
     assert!(before_heads[0].last_restore.is_none());
     assert_eq!(generation(&before_heads[0]), 1 << 64);
     crate::verbs::directory::head_evidence(&request, &before_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
@@ -406,7 +406,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
-    let after_first_heads = route.heads(queries()).await.into_parts().0;
+    let after_first_heads = route.heads(asked()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_first_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_first_heads[0]), (1 << 64) | 5);
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
@@ -467,7 +467,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
-    let after_second_heads = route.heads(queries()).await.into_parts().0;
+    let after_second_heads = route.heads(asked()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_second_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_second_heads[0]), (1 << 64) | 7);
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
@@ -579,8 +579,8 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
-    let heads = route.heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
-    crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
+    crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None, challenge: None }, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
         &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
@@ -685,7 +685,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
-    assert!(crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads, &rtdb_history::frame_facts::AlignedFacts).is_err());
+    assert!(crate::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None, challenge: None }, &tampered_heads, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[tokio::test]
@@ -780,8 +780,9 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let request = proto::HeadsRequest {
         databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
         writer_epoch: None,
+        challenge: None,
     };
-    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.into_parts().0;
+    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let head = &heads[0];
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());

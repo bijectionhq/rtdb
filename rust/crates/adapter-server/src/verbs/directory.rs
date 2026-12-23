@@ -343,10 +343,15 @@ pub(crate) fn head_evidence(
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
                 || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
                 || evidence.incarnation_generation.is_some() || !evidence.regional_seal.is_empty()
+                || evidence.challenge.is_some() || evidence.observed_at_micros.is_some()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }
             continue;
+        }
+        let challenge = request.challenge.as_ref().filter(|_| !evidence.regional_seal.is_empty());
+        if evidence.challenge.as_ref() != challenge || evidence.observed_at_micros.is_some() != challenge.is_some() {
+            return Err(invalid());
         }
         let database = query.database_id.as_ref().try_into().map_err(|_| invalid())?;
         use rtdb_adapter_api::evidence::certificate::verify_head_observation;

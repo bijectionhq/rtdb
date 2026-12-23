@@ -706,6 +706,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
                 })
                 .collect(),
             writer_epoch: None,
+            challenge: None,
         })
         .unwrap_err(),
         Reason::LimitExceeded(LimitExceeded {

@@ -16,6 +16,7 @@ pub mod clock_bounds;
 pub mod commit;
 pub mod cut;
 pub mod floors;
+pub mod observation;
 pub mod publication;
 pub mod purge;
 pub mod read_selection;

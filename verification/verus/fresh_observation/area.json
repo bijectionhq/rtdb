@@ -1,0 +1,121 @@
+{
+  "summary": "A signed observation counts only for the request whose challenge it carries, and only with a time within the reader's two limits. So an old statement with a good seal is refused. The caller checks the seal over both fields.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/recovery_certificate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::observation::same_challenge": "rust/crates/adapter-api/src/evidence/observation.rs",
+    "proof::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
+    "proof::laws::an_answer_counts_for_one_challenge": "verification/verus/fresh_observation/laws.rs",
+    "proof::laws::an_accepted_observation_is_truly_young": "verification/verus/fresh_observation/laws.rs",
+    "proof::laws::a_young_answer_is_accepted": "verification/verus/fresh_observation/laws.rs",
+    "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs"
+  },
+  "controls": {
+    "an_unanswered_challenge_passes": {
+      "defect": "A head without a challenge counts, so an old one can be sent again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "let Some(echoed) = echoed else { return Err(Stale::Unanswered) };",
+          "replace": "let Some(echoed) = echoed else { return Ok(()) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_challenge_passes": {
+      "defect": "A head that answers another request counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "if !same_challenge(echoed, &self.challenge) { return Err(Stale::OtherChallenge); }",
+          "replace": "if !same_challenge(echoed, &self.challenge) { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_challenge_passes": {
+      "defect": "A challenge of another length counts as the reader's.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "if echoed.len() != 32 { return false; }",
+          "replace": "if echoed.len() != 32 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "same_challenge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undated_head_passes": {
+      "defect": "A head without a time counts as fresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "let Some(at) = observed_at else { return Err(Stale::Undated) };",
+          "replace": "let Some(at) = observed_at else { return Ok(()) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_head_passes": {
+      "defect": "The age of a head has no limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "if at.micros_until(self.now) > self.max_age_micros { return Err(Stale::TooOld); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_from_the_future_passes": {
+      "defect": "A head may state any later time, so it stays fresh for as long as its signer likes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "find": "if self.now.micros_until(at) > self.max_ahead_micros { return Err(Stale::Ahead); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/observation.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

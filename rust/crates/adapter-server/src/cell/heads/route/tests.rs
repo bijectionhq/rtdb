@@ -45,13 +45,13 @@ async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
     assert!(matches!(reply.scopes[0].outcome, Some(proto::serving_scope_reply::Outcome::Scope(_))));
     assert!(matches!(reply.scopes[1].outcome, Some(proto::serving_scope_reply::Outcome::Refusal(_))));
 
-    let answer = crate::verbs::heads(&bound, proto::HeadsRequest { databases, writer_epoch: None }).await.unwrap();
+    let answer = crate::verbs::heads(&bound, proto::HeadsRequest { databases, writer_epoch: None, challenge: None }).await.unwrap();
     let (reply, release) = answer.into_parts();
     assert!(release.unwrap().windows().is_empty());
     let Some(proto::heads_reply::Outcome::Read(read)) = reply.outcome else { panic!("expected head evidence") };
     assert!(matches!(read.heads[0].head, Some(Kind::Parked(_))));
     assert!(matches!(read.heads[1].head, Some(Kind::Refusal(_))));
-    let empty = bound.heads(Vec::new()).await;
+    let empty = bound.heads(DecodedHeadsRequest::unchallenged(Vec::new())).await;
     assert!(empty.into_parts().1.is_none());
 }
 
@@ -1742,7 +1742,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
 
     let query = query(db);
     let route = fixture.heads.clone();
-    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
+    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
     let answer = &heads[0];
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
@@ -2215,9 +2215,9 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
-    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
+    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
-    let matching = route.bind(principal, Some(epoch)).heads(vec![DatabaseId(db.0.into_bytes()).into()]).await.into_parts().0;
+    let matching = route.bind(principal, Some(epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
     assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
 }
 
@@ -2246,14 +2246,14 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert_eq!(after, before);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
-    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
+    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
     let successor = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&database, rolled.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
-    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.into_parts().0;
+    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()])).await.into_parts().0;
     assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.r#ref.as_ref().unwrap().writer_epoch)));
 }
 
@@ -2365,7 +2365,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let route = fixture.heads.clone();
     let request = DatabaseId(moved.0.into_bytes());
     let configured = route.bind(reader(&["moved"]).await, None);
-    let covered_heads = configured.heads(vec![request.into()]).await.into_parts().0;
+    let covered_heads = configured.heads(DecodedHeadsRequest::unchallenged(vec![request.into()])).await.into_parts().0;
     let observed = destination.head().await.unwrap();
     let Head::Cold(cold) = observed.value else { panic!("expected a parked destination") };
     assert!(matches!(&covered_heads[0].head, Some(Kind::Parked(parked))
@@ -2373,7 +2373,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     assert_eq!(configured.database_route(request).await.unwrap().0, proto::DatabaseRoute {
         pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1,
     });
-    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes()).into()]).await.into_parts().0;
+    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(DecodedHeadsRequest::unchallenged(vec![DatabaseId(moved.0.into_bytes()).into()])).await.into_parts().0;
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
 

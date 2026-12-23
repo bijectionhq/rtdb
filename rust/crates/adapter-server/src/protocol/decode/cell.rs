@@ -66,6 +66,7 @@ impl TryFrom<&proto::GrantRootsRequest> for DecodedGrantRoots {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedHeadsRequest {
     pub queries: Vec<HeadQuery>,
+    pub challenge: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +77,11 @@ pub struct HeadQuery {
 
 impl From<DatabaseId> for HeadQuery {
     fn from(database: DatabaseId) -> Self { Self { database, incarnation_name: None } }
+}
+
+#[cfg(test)]
+impl DecodedHeadsRequest {
+    pub fn unchallenged(queries: Vec<HeadQuery>) -> Self { Self { queries, challenge: None } }
 }
 
 impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
@@ -92,7 +98,9 @@ impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
                 .map_err(|error| invalid_request_status(error.to_string()))?;
             queries.push(HeadQuery { database: id, incarnation_name });
         }
-        Ok(Self { queries })
+        let challenge = request.challenge.as_deref().map(<[u8; 32]>::try_from).transpose()
+            .map_err(|_| invalid_request_status("The challenge of an adapter heads read has 32 bytes"))?;
+        Ok(Self { queries, challenge })
     }
 }
 
@@ -1515,13 +1523,25 @@ mod tests {
 
     #[test]
     fn heads_decode_an_empty_batch_or_distinct_ids_in_request_order() {
-        let request = |databases| proto::HeadsRequest { databases, writer_epoch: None };
+        let request = |databases| proto::HeadsRequest { databases, writer_epoch: None, challenge: None };
         assert!(DecodedHeadsRequest::try_from(&request(vec![])).unwrap().queries.is_empty());
         assert_eq!(
             DecodedHeadsRequest::try_from(&request(vec![head_query(9), head_query(1)])).unwrap().queries.into_iter().map(|query| query.database).collect::<Vec<_>>(),
             [DatabaseId([9; 16]), DatabaseId([1; 16])],
         );
         assert!(DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err());
+    }
+
+    #[test]
+    fn the_challenge_of_a_heads_read_has_32_bytes_or_is_absent() {
+        let challenge = |bytes: Option<usize>| DecodedHeadsRequest::try_from(&proto::HeadsRequest {
+            databases: vec![head_query(1)], writer_epoch: None, challenge: bytes.map(|length| Bytes::from(vec![7; length])),
+        });
+        assert_eq!(challenge(None).unwrap().challenge, None);
+        assert_eq!(challenge(Some(32)).unwrap().challenge, Some([7; 32]));
+        for length in [0, 31, 33] {
+            assert_eq!(challenge(Some(length)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
     }
 
     #[test]

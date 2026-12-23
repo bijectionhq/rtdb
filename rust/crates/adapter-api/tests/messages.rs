@@ -9,6 +9,7 @@ fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {
             incarnation_name: None,
         }],
         writer_epoch: Some(42),
+        challenge: None,
     };
     let encoded = [
         0x0a, 18, 0x0a, 16, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 0x10, 42,

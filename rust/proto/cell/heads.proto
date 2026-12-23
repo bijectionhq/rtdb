@@ -21,6 +21,9 @@ message HeadsRequest {
   repeated rtdb.data.v1.HeadQuery databases = 1;
   // The writer epoch the read is bound to; absent under the database's own authority.
   optional uint64 writer_epoch = 2;
+  // Exactly 32 fresh random bytes, for this request alone. Every head with a regional_seal then carries them and the time
+  // of its observation. Any other length is refused.
+  optional bytes challenge = 3;
 }
 
 message HeadsRead {
@@ -252,7 +255,13 @@ message HeadEvidence {
   // Compare only generations of the same cell-wide name.
   optional bytes incarnation_generation = 13;
   // Enrolled serving pool's seal over this entire imported head with this field cleared.
+  // It does not show when the head was observed: a reader that needs a current one sends a challenge.
   bytes regional_seal = 16;
+  // The challenge of the request that this head answers, and the server's clock just before it read the register.
+  // Both are present on a head with a regional_seal whose request carried a challenge, and on no other.
+  // A reader refuses a head without them, with another challenge, or with a time outside the limits that it accepts.
+  optional bytes challenge = 17;
+  optional sint64 observed_at_micros = 18;
   reserved 14, 15;
   reserved "placed_from", "placement_mark";
 }

@@ -10,15 +10,17 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
+use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_cell_records::records::Pool;
 use rtdb_cell_records::standing::continuation::Continuation;
-use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
+use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
@@ -119,11 +121,12 @@ impl NodeHeads {
         Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
-    async fn answer(&self, principal: &Principal, queries: Vec<HeadQuery>, writer_epoch: Option<u64>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
+    async fn answer(&self, principal: &Principal, asked: DecodedHeadsRequest, writer_epoch: Option<u64>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
+        let DecodedHeadsRequest { queries, challenge } = asked;
         let entries = stream::iter(queries)
             .map(|query| async move {
                 let database_id = Bytes::copy_from_slice(&query.database.0);
-                match self.answer_one(principal, query, database_id.clone(), writer_epoch).await {
+                match self.answer_one(principal, query, database_id.clone(), writer_epoch, challenge).await {
                     Ok((evidence, release)) => UnaryAnswer::cleared(Cleared::unerasable(evidence, NoErasable::Directory), release),
                     Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() }),
                 }
@@ -134,7 +137,9 @@ impl NodeHeads {
         UnaryAnswer::batch(entries)
     }
 
-    async fn answer_one(&self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>) -> Reply<(proto::HeadEvidence, AnswerRelease)> {
+    async fn answer_one(
+        &self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>, challenge: Option<[u8; 32]>,
+    ) -> Reply<(proto::HeadEvidence, AnswerRelease)> {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         if let Some(capability) = principal.capability() {
@@ -147,6 +152,8 @@ impl NodeHeads {
                 Err(_) => return Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
             };
             if binding.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+            // The clock is read first, so the head is no older than the time says.
+            let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
             let confirmed = self.access.read(pool, db, writer_epoch, self.seal_history.as_ref())
                 .await.map_err(|error| refusal(&error))?;
             let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
@@ -157,7 +164,7 @@ impl NodeHeads {
                 .map_err(|_| Reason::Unavailable(Empty {}))?;
             if birth.imported_root().is_none() { return Err(Reason::Unauthorized(Default::default())); }
             let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
-            rtdb_adapter_api::evidence::recovery_certificate::seal_regional_head(&mut reply, &signer)
+            seal_regional_head(&mut reply, observation, &signer)
                 .map_err(|error| refusal(&error))?;
             let release = watch.release_sealed_page(self, principal, db).await.map_err(|error| refusal(&error))?;
             return Ok((reply, release));
@@ -355,8 +362,8 @@ impl BoundFenceLineage {
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
 impl BoundHeads {
-    pub async fn heads(&self, queries: Vec<HeadQuery>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
-        self.heads.answer(&self.principal, queries, self.writer_epoch).await
+    pub async fn heads(&self, asked: DecodedHeadsRequest) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
+        self.heads.answer(&self.principal, asked, self.writer_epoch).await
     }
 
     pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::RetainedFootprintEntry>> {

@@ -816,6 +816,19 @@ rule NodeIdentityRenewsBeforeTheCaLimit {
         identity.first_attempt_at < identity.not_before + 5 * T_cert / 12
 }
 
+rule ARegionalHeadAnswersItsRequest {
+    -- The seal of a regional head shows which pool stated it, and not when, so an old head passes the seal as well.
+    -- A reader that needs a current head sends 32 fresh random bytes with its request, and any other length is refused.
+    -- The server then seals the head together with those bytes and with its clock, read just before it observes the register.
+    -- A head whose request carried no challenge has neither field, because an earlier reader checks the seal over the fields that it knows.
+    -- The reader refuses a head without the bytes, with other bytes, without a time, older than its limit, or further ahead of its clock than its limit.
+    when: RegionalHeadJudged(head, asked)
+    requires: head.seal.verifies
+
+    ensures:
+        head.accepted implies head.challenge == asked.challenge and head.observed_at >= asked.now - asked.max_age and head.observed_at <= asked.now + asked.max_ahead
+}
+
 rule RetainedEvidenceOutlivesItsCa {
     -- The deployment's trust anchors decide who may connect, and they certify evidence of any time.
     -- A retired CA certifies the signer of retained evidence whose stated time is no later than the retirement, and no connection of a peer, a keeper, an operator or a client.

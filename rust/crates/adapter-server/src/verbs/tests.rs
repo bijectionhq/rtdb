@@ -2978,12 +2978,14 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         last_restore: None,
         incarnation_generation: None,
         regional_seal: Bytes::new(),
+        challenge: None,
+        observed_at_micros: None,
     }
 }
 
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
-    let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
+    let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None, challenge: None };
     assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
     assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
     assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request((0..=fields::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
@@ -2994,8 +2996,31 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
 }
 
 #[test]
+fn only_a_sealed_head_carries_the_challenge_of_its_request_and_the_time() {
+    let challenge = Bytes::from_static(&[7; 32]);
+    let judged = |asked: Option<&Bytes>, sealed: bool, echoed: Option<&Bytes>, time: Option<i64>| {
+        let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: asked.cloned() };
+        let head = proto::HeadEvidence {
+            regional_seal: if sealed { Bytes::from_static(b"seal") } else { Bytes::new() },
+            challenge: echoed.cloned(), observed_at_micros: time, ..parked(1)
+        };
+        directory::head_evidence(&request, &[head], &rtdb_history::frame_facts::AlignedFacts).is_ok()
+    };
+    let asked = Some(&challenge);
+    assert!(judged(asked, true, asked, Some(5)));
+    assert!(judged(asked, false, None, None), "a caller without a chain gets no seal and no time");
+    assert!(judged(None, true, None, None), "an earlier reader asks for neither");
+    assert!(!judged(None, true, asked, Some(5)));
+    assert!(!judged(None, true, None, Some(5)));
+    assert!(!judged(asked, true, None, None));
+    assert!(!judged(asked, true, asked, None));
+    assert!(!judged(asked, false, asked, Some(5)));
+    assert!(!judged(asked, true, Some(&Bytes::from_static(&[8; 32])), Some(5)));
+}
+
+#[test]
 fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_version() {
-    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     let mut evidence = parked(1);
     evidence.version = 2;
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_history::frame_facts::AlignedFacts).is_ok());
@@ -3007,7 +3032,7 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
 fn heads_refuses_a_missing_or_mismatched_fork_floor() {
     use proto::restorable_floor::Evidence;
 
-    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     let mut evidence = parked(1);
     evidence.cut.as_mut().unwrap().position = 8;
     let Some(proto::head_evidence::Head::Parked(head)) = &mut evidence.head else { panic!("expected a parked head") };
@@ -3028,7 +3053,7 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
 
 #[test]
 fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
-    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     let mut evidence = parked(1);
     evidence.version = 2;
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
@@ -3075,7 +3100,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
     let reply = proto::HeadEvidence::decode(reply.as_slice()).unwrap();
 
     assert!(reply.head.is_none());
-    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
+    let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     assert!(directory::head_evidence(&request, &[reply], &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
@@ -3439,9 +3464,12 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ))),
         ..Default::default()
     };
-    let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
+    let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     assert!(directory::head_evidence(&asked, &[refused_head.clone()], &rtdb_history::frame_facts::AlignedFacts).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
+    assert!(directory::head_evidence(&asked, &[refused_head.clone()], &rtdb_history::frame_facts::AlignedFacts).is_err());
+    refused_head.last_restore = None;
+    refused_head.observed_at_micros = Some(1);
     assert!(directory::head_evidence(&asked, &[refused_head], &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 

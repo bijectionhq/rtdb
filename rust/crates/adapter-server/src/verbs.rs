@@ -1067,7 +1067,7 @@ where
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<UnaryAnswer<proto::HeadsReply>, Status> {
     use proto::heads_reply::Outcome;
     let decoded = DecodedHeadsRequest::try_from(&request)?;
-    let answer = backend.heads(decoded.queries).await;
+    let answer = backend.heads(decoded).await;
     directory::head_evidence(&request, answer.reply(), backend.frame_facts())?;
     Ok(answer.map(|heads| proto::HeadsReply { outcome: Some(Outcome::Read(proto::HeadsRead { heads })) }))
 }

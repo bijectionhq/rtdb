@@ -17,12 +17,16 @@ use rtdb_keys::{
     family_head::recovery::{Bucket, ClosureLink, IssuerMark, RegionalKey, Window},
 };
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, Code, IncorrectKind, Kind, Result},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
 
 use crate::cell::v1 as wire;
+use super::observation::{Asked, Stale};
+
+const REGIONAL_HEAD_NOT_CURRENT: Code =
+    Code::new("rtdb.adapter/regional-head-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
 pub use rtdb_keys::family_head::recovery::cell::{
     AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
@@ -62,18 +66,27 @@ impl RegionalHead {
     }
 }
 
-pub fn seal_regional_head(head: &mut wire::HeadEvidence, signer: &PoolSigner) -> Result<()> {
+/// The challenge that a request carries, and the server's clock just before it observed the head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Observation {
+    pub challenge: [u8; 32],
+    pub at: Timestamp,
+}
+
+/// Seals `head`, with the challenge and the time only for a request that carried one. A reader of an earlier version sends
+/// none, and its check covers the fields it knows, so it must not receive the two.
+pub fn seal_regional_head(head: &mut wire::HeadEvidence, observation: Option<Observation>, signer: &PoolSigner) -> Result<()> {
+    head.challenge = observation.map(|asked| Bytes::copy_from_slice(&asked.challenge));
+    head.observed_at_micros = observation.map(|asked| asked.at.0);
     let observed = RegionalHead::observed(head, signer.version());
     head.regional_seal = Signed::sign(&observed, signer)?.into_detached()?.into();
     Ok(())
 }
 
-/// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`.
-///
-/// It does not show that the observation is fresh. The head carries no challenge and no time of observation, so an old one
-/// passes too, and a caller can only refuse a version below the highest it has seen.
+/// Verifies that the pool signer of `slot` stated this head observation for `cell` and `pool`, in answer to `asked` and
+/// within its limits of time.
 pub fn verify_regional_head(
-    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey,
+    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey, asked: &Asked,
 ) -> Result<()> {
     let scope = head.scope.as_ref().ok_or_else(invalid)?;
     if scope.cell != cell || scope.pool != pool || slot.key() == control {
@@ -81,7 +94,17 @@ pub fn verify_regional_head(
     }
     let observed = RegionalHead::observed(head, slot.version());
     Signed::<RegionalHead>::attach(&observed, &head.regional_seal)?.verify(slot.key())?;
-    Ok(())
+    asked.judge(head.challenge.as_deref(), head.observed_at_micros.map(Timestamp)).map_err(not_current)
+}
+
+fn not_current(stale: Stale) -> Anomaly {
+    Anomaly::from_code(REGIONAL_HEAD_NOT_CURRENT, match stale {
+        Stale::Unanswered => "The regional head carries no challenge, so it may be an old one",
+        Stale::OtherChallenge => "The regional head answers another request",
+        Stale::Undated => "The regional head states no time of its observation",
+        Stale::TooOld => "The regional head was observed too long ago",
+        Stale::Ahead => "The regional head was observed at a time too far ahead of this clock",
+    })
 }
 
 pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
@@ -630,15 +653,48 @@ mod tests {
             scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
             ..Default::default()
         };
-        seal_regional_head(&mut head, &pool).unwrap();
+        let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
+        seal_regional_head(&mut head, Some(Observation { challenge: [5; 32], at: Timestamp(950) }), &pool).unwrap();
         let verify = |head: &wire::HeadEvidence, signer: &PoolSigner, other: &PoolSigner| {
-            verify_regional_head(head, "partner", "p", &signer.slot(), other.public_key())
+            verify_regional_head(head, "partner", "p", &signer.slot(), other.public_key(), &asked)
         };
         verify(&head, &pool, &control).unwrap();
         assert!(verify(&head, &pool, &pool).is_err());
         assert!(verify(&head, &control, &pool).is_err());
         head.version += 1;
         assert!(verify(&head, &pool, &control).is_err());
+    }
+
+    #[test]
+    fn a_regional_head_counts_only_for_its_own_request_and_within_the_limits_of_time() {
+        let pool = PoolSigner::new(1, &[19; 32]);
+        let control = PoolSigner::new(1, &[20; 32]);
+        let sealed = |observation| {
+            let mut head = wire::HeadEvidence {
+                version: 3,
+                scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
+                ..Default::default()
+            };
+            seal_regional_head(&mut head, observation, &pool).unwrap();
+            head
+        };
+        let asked = Asked { challenge: [5; 32], now: Timestamp(1_000), max_age_micros: 100, max_ahead_micros: 10 };
+        let verify = |head: &wire::HeadEvidence| {
+            verify_regional_head(head, "partner", "p", &pool.slot(), control.public_key(), &asked)
+        };
+        let answer = |challenge, at| sealed(Some(Observation { challenge, at: Timestamp(at) }));
+        verify(&answer([5; 32], 950)).unwrap();
+        for stale in [sealed(None), answer([6; 32], 950), answer([5; 32], 899), answer([5; 32], 1_011)] {
+            assert_eq!(verify(&stale).unwrap_err().code, REGIONAL_HEAD_NOT_CURRENT);
+        }
+        let mut redated = answer([5; 32], 899);
+        redated.observed_at_micros = Some(950);
+        assert!(verify(&redated).is_err(), "the seal covers the time");
+        let mut replayed = answer([6; 32], 950);
+        replayed.challenge = Some(Bytes::copy_from_slice(&[5; 32]));
+        assert!(verify(&replayed).is_err(), "the seal covers the challenge");
+        let plain = sealed(None);
+        assert_eq!((plain.challenge, plain.observed_at_micros), (None, None), "an earlier reader knows neither field");
     }
 
     #[test]

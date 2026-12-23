@@ -407,7 +407,7 @@ impl Fixture {
     }
 
     pub(super) async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
-        Arc::clone(&self.heads).bind(principal, None).heads(queries.iter().map(|query| DatabaseId::from_slice(&query.database_id).unwrap().into()).collect()).await.into_parts().0
+        Arc::clone(&self.heads).bind(principal, None).heads(DecodedHeadsRequest::unchallenged(queries.iter().map(|query| DatabaseId::from_slice(&query.database_id).unwrap().into()).collect())).await.into_parts().0
     }
 
 }

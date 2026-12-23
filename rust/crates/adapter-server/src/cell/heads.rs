@@ -43,6 +43,8 @@ pub fn confirmed(
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         incarnation_generation: None,
         regional_seal: Bytes::new(),
+        challenge: None,
+        observed_at_micros: None,
         restorable_floor: Some(floor),
         birth,
         last_restore,

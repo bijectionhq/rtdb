@@ -4021,6 +4021,14 @@ verification/verus/bound_tie/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.RankCuto
 verification/verus/bound_tie/laws.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 verification/verus/bound_tie/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
 verification/verus/bound_tie/proof.rs	bound_tie	verus	keep	r-w4-query	RTDB.Query.RankCutoff rowBefore: a cutoff row before the first bound of a merge is before the bound of every head.	design	active
+rust/crates/adapter-api/src/evidence/observation.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+rust/crates/value/src/timestamp.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/area.json	-	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/area.json	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/laws.rs	-	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/laws.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/proof.rs	-	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fresh_observation/proof.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
 rust/crates/query-operators/src/row_slice.rs	row_slice	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
 rust/crates/query-operators/src/batches.rs	row_slice	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
 verification/verus/row_slice/area.json	-	verus	keep	r-w4-query	RTDB.Query.Semantics slice, slice_append: the parts that LIMIT takes of the pages are the slice of all rows.	design	active
