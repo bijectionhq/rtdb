@@ -149,6 +149,16 @@ groups:
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
+      - alert: RtdbJobMemory
+        # One refusal can come of a busy minute. A job that never fits is refused at each try.
+        expr: increase(rtdb_job_memory_total{job="rtdb"}[15m]) > 5
+        for: 15m
+        annotations:
+          summary: Maintenance jobs are refused again and again for want of memory. Their table is not compacted, so writes to it can come to be refused as a compaction backlog, and an erasure can wait for it. The log line names the database and the job, and the RTDB monitoring guide says under "Writer incidents" what to do
+      - alert: RtdbJobLate
+        expr: increase(rtdb_job_late_total{job="rtdb"}[1h]) > 1
+        annotations:
+          summary: Maintenance jobs run past the claims on their uploads and are not published. The log line names the database and the job, and the RTDB monitoring guide says under "Writer incidents" what to look for
       - alert: RtdbJobUntaken
         # A worker that restarts can miss a pass. Only a pool whose workers all stay away is told of.
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_job_untaken_total{job="rtdb"}[15m])) > 0

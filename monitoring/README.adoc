@@ -341,13 +341,13 @@ What to do: take each named digest that has a purge receipt. If the line says th
 |A maintenance job was refused because the node or worker that built it had not the memory. Counted at each refusal; the jobs of that kind and table then wait a minute.
 The log line names the database and the job. A table whose compactions are refused so gathers level-0 files, and at the node's limit every write to it is refused as a compaction backlog.
 What to do: give the node or worker more memory, or less other work.
-|None
+|`RtdbJobMemory`
 
 |`rtdb_job_late_total`
 |A maintenance job was not published, because the claims on its uploads could not be renewed in time while it ran. Counted at each refusal; the jobs of that kind and table then wait 15 minutes.
 The log line names the database and the job. While this goes on the job is never published: a table whose compactions are late gathers level-0 files until writes to it are refused as a compaction backlog, and an index whose sections are late never becomes complete.
 What to do: look for the warnings that claims were not renewed. The builder did not reach the object store, or the writer did not reach the keepers. A worker of an older version renews no claims, so update workers together with writers.
-|None
+|`RtdbJobLate`
 
 |`rtdb_cold_run_refused_total`
 |A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.

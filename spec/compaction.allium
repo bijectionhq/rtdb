@@ -313,7 +313,8 @@ invariant TaintedInputRequiresErasureRewrite {
 -- The versions of one row stay on one page of a level-0 or current file however large they are together.
 -- Level-0 and current (`rc`) compaction outputs stay in Arrow IPC at the warm page size, and historical (`r<date>`) runs within the configured warm window stay in Arrow IPC.
 -- A historical (`r<date>`) run whose newest recency bound ages strictly past the warm window graduates to cold Parquet without keeping a dual Arrow IPC copy.
--- Cold Parquet Row Group sizing targets 16,384 rows for indexed tables and 65,536 rows for append-heavy archive runs, with target cold file sizes in 128 to 256 MiB.
+-- A cold Parquet Row Group ends at 16,384 rows for indexed tables and at 65,536 rows for append-heavy archive runs, or at 4 MiB of rows where that comes first.
+-- Target cold file sizes are 128 to 256 MiB.
 -- Only nonempty Parquet runs whose final normalized events each attach exactly the same one unit qualify for a dedicated data key.
 -- Mixed or unattached rows exclude the whole run even if a fingerprint or Bloom filter suggests a singleton.
 -- Offload checks the descriptor against the immutable name, keyring and uploaded header before carrying ownership into the manifest.
