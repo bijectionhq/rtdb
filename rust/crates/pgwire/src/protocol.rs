@@ -700,7 +700,23 @@ impl ProtocolSession {
         }).await
     }
 
+    /// Prepares one command of a batch, again on the newest root while a file its planning reads has gone.
+    /// The batch's syntax is spent then, so the command is prepared again from its text. It has no effect before it runs.
     async fn prepare_batch_command(&mut self, command: BatchCommand<'_>,
+        settings: Option<PreparationSettings<'_>>, executing: bool,
+    ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
+        let source = command.source();
+        match Box::pin(self.prepare_batch_command_once(command, settings, executing)).await {
+            Err(error) => {
+                let mut restarts = ReadRestarts::default();
+                restarts.retry(error)?;
+                Ok((Box::pin(self.prepare_client_after(restarts, source, Vec::new(), settings)).await?, None))
+            }
+            prepared => prepared,
+        }
+    }
+
+    async fn prepare_batch_command_once(&mut self, command: BatchCommand<'_>,
         settings: Option<PreparationSettings<'_>>, executing: bool,
     ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
         let source = command.source();
@@ -1250,17 +1266,7 @@ impl ProtocolSession {
                 return self.install_sql_prepare(name, prepared, commit_dml_before_reply, writer).await;
             }
         };
-        let source = command.source();
-        let query = command.is_query();
-        let (prepared, read) = match Box::pin(self.prepare_batch_command(command, None, true)).await {
-            // The batch's syntax is spent, so the query is prepared again from its text, on the newest root.
-            Err(error) if query => {
-                let mut restarts = ReadRestarts::default();
-                restarts.retry(error)?;
-                (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
-            }
-            prepared => prepared?,
-        };
+        let (prepared, read) = Box::pin(self.prepare_batch_command(command, None, true)).await?;
         Self::planning_warnings(&prepared, writer).await?;
         if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries").into()); }
         let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;

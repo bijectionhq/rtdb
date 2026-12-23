@@ -17,6 +17,7 @@
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- A read that finds a file or a unit of its root gone starts again on the newest root, a bounded number of times, on every protocol, only while none of its answer has been delivered.
+-- The planning of a statement starts again the same way, that of a write and of a COPY included, because a statement has no effect before it runs.
 -- After the first delivery the same loss refuses the read as retryable, so no answer mixes two roots or repeats a row.
 -- SQL snapshot tokens name committed cuts and bind the database, principal and admitted history.
 -- Redemption admits the exact cut under the current authority and await floor before binding the statement against that cut.
