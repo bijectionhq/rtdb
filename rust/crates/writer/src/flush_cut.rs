@@ -349,8 +349,15 @@ async fn write_nodes(
         check_cancelled(cancellation)?;
         let entry = match node {
             StoredNode::Branch(children) => {
-                let offsets = children.map(|child| child.map(|place| written[place].0));
-                let covered = summarize_derived(children.into_iter().flatten().filter_map(|place| written[place].1));
+                let mut offsets = [None; 4];
+                let mut covered = None;
+                for (offset, child) in offsets.iter_mut().zip(children) {
+                    let Some(place) = child else { continue };
+                    let &(index, summary) = written.get(place)
+                        .ok_or_else(|| invalid("A trie branch is stored before one of its children"))?;
+                    *offset = Some(index);
+                    covered = summarize_derived(covered.into_iter().chain(summary));
+                }
                 (metadata.write_iid_branch(offsets)?, covered)
             }
             StoredNode::Leaf(leaf) => {
