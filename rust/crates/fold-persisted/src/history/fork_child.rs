@@ -72,6 +72,7 @@ impl DbHead {
             }).collect();
             (table.clone(), Arc::new(history))
         }).collect();
+        index.definitions.typed = Default::default();
         next.with_inherited_fence_floors([])
     }
 
@@ -124,7 +125,6 @@ impl DbHead {
             succeeds_loss: Some(predecessor),
             inherited_undone: lineage.heritable_undone(),
             inherited_restore: lineage.heritable_restore(u64::MAX),
-            restore_cap_count: lineage.restore_cap_count,
             caps: std::mem::take(&mut lineage.caps),
             ..Lineage::genesis(database)
         };
@@ -154,11 +154,11 @@ impl DbHead {
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
     pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
-        if self.index.lineage.birth_caps().contains(&cap) {
+        if self.index.lineage.caps.births().contains(&cap) {
             return self.clone();
         }
         let mut next = self.clone();
-        next.index_mut().lineage.caps.push(cap);
+        next.index_mut().lineage.caps.add_birth(cap);
         next
     }
 
@@ -219,7 +219,6 @@ impl DbHead {
                 succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
                 ancestors: _, // (3)
                 caps: fork_caps, // (3)
-                restore_cap_count, // (3)
                 restores: _, // (2): the parent's restores are positions of the parent's feed
                 evicted_restore: _, // (2)
                 fork_pins: _, // (2)
@@ -230,6 +229,7 @@ impl DbHead {
             definitions: Definitions {
                 tables: definitions, // (1)
                 changed: _, // (2)
+                typed: _, // (2): the child reads the definitions that it inherits
             },
             retention: Retention {
                 scoped: _, // (2)
@@ -322,7 +322,8 @@ impl DbHead {
         } else {
             LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
         };
-        let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
+        let mut fork_caps = fork_caps.clone();
+        if let Some(cap) = cap { fork_caps.add_birth(cap); }
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent);
         let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
@@ -339,11 +340,11 @@ impl DbHead {
         let index = IndexHead {
             witness: *witness,
             lineage: Lineage {
-                id: *lineage, depth: fork_depth, caps: fork_caps, restore_cap_count: *restore_cap_count,
+                id: *lineage, depth: fork_depth, caps: fork_caps,
                 inherited_undone: index.lineage.heritable_undone(),
                 inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh.lineage.clone()
             },
-            definitions: Definitions { tables: definitions, changed: None },
+            definitions: Definitions { tables: definitions, changed: None, ..Definitions::default() },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
             erasure: erasure_at_birth,

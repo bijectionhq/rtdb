@@ -1,0 +1,91 @@
+{
+  "summary": "How many writes a burst of the writer takes in, and how much one group of it holds. A burst never holds more unpublished writes than it has places, it always takes its first write, and every write brings its group closer to its limit.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::group_budget::Intake::over": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::Intake::limit": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::Intake::publish": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::estimate_bytes": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::GroupBudget::of": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::GroupBudget::charge": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::group_budget::GroupBudget::full": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+    "proof::laws::the_places_of_a_burst_are_never_overfilled": "verification/verus/group_budget/laws.rs",
+    "proof::laws::a_burst_starts": "verification/verus/group_budget/laws.rs",
+    "proof::laws::a_group_ends": "verification/verus/group_budget/laws.rs"
+  },
+  "controls": {
+    "a_held_place_is_given_again": {
+      "defect": "A write takes the place of one that is not published yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "let held = admitted.saturating_sub(self.published);",
+          "replace": "let held = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_burst_has_no_end": {
+      "defect": "A burst goes on past the writes that it may take in at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "if free < left { free } else { left }",
+          "replace": "free"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_costs_nothing": {
+      "defect": "A group of writes without a known size has no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "if bytes < 512 { 512 } else { bytes }\n}",
+          "replace": "bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "estimate_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_group_goes_on": {
+      "defect": "A group with too many mutations takes further writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "-> bool { self.bytes == 0 || self.mutations == 0 }",
+          "replace": "-> bool { self.bytes == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

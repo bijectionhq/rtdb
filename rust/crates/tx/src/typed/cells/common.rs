@@ -3,10 +3,6 @@
 use rtdb_typed::model::{ColumnType, Value};
 use rtdb_value::error::{Anomaly, Result};
 
-pub(super) const LONGITUDE: &str = "lon";
-pub(super) const LATITUDE: &str = "lat";
-pub(super) const UTC: &str = "UTC";
-
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::STORED_ROW, message)
 }

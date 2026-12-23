@@ -3582,6 +3582,9 @@ async fn a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_name
     assert_eq!(whole.keys().filter(|key| root(key)).count(), 1, "the root object says that the point is complete");
     let object = whole.keys().find(|key| key.as_str().starts_with("~objects/")).expect("the root reaches a file").clone();
 
+    // Another node's pass remembers none of what this one sent.
+    let elsewhere = cell.passes.clone().shipping_to(shipped.clone());
+    let pass = Reclamation::over(&elsewhere, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let mut damaged = whole[&object].to_vec();
     *damaged.last_mut().unwrap() ^= 1;
     cell.plant(&object, damaged.into()).await;
@@ -3591,10 +3594,14 @@ async fn a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_name
     assert_eq!(refused.context["objects"], serde_json::json!({ object.as_str(): "rtdb.storage/corrupt-unit" }));
     let mut others = whole.clone();
     others.retain(|key, _| key != &object && !root(key));
+    assert_eq!(shipped.take_sent().len(), whole.len() + others.len());
+    pass.collect_db(&handle).await.unwrap_err();
+    assert_eq!(shipped.take_sent(), [], "what this process saw arrive is not sent by each pass");
     assert_eq!(shipped.take(), others);
 
     cell.plant(&object, whole[&object].clone()).await;
-    pass.collect_db(&handle).await.unwrap();
+    let third = cell.passes.clone().shipping_to(shipped.clone());
+    Reclamation::over(&third, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
     assert_eq!(shipped.take(), whole);
 }
 

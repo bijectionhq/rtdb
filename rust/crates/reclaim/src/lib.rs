@@ -42,7 +42,7 @@ pub use evidence::{
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
 pub use history::{Refusal, check_history_floor};
-pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step};
+pub use kernel_step::{DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, RootDecision, later_holds_step};
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
 pub use physical::{
     DeadlineVerdict, IncidentKind, PuncturePlan,

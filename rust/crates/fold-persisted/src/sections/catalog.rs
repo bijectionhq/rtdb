@@ -11,6 +11,7 @@ use rtdb_value::{
 
 use crate::{
     proto,
+    sections::RootCovered,
     schemas::{
         CATALOG_PUBLISH_ID, CATALOG_PUBLISH_NAME, FLUSH_CUT_ID, FLUSH_CUT_NAME,
         REMOVED_ID, REMOVED_NAME, ROOT_PUBLISH_ID, ROOT_PUBLISH_NAME,
@@ -26,32 +27,17 @@ pub(crate) fn opened_base<T>(named: u64, body: T) -> Result<T> {
     ))
 }
 
-/// Coverage names a physical publication, even on a stream with a version offset.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RootCovered {
-    pub publication: u64,
-    pub through: u64,
-    pub root: [u8; 32],
-}
-
 impl Schema for RootCovered {
     const NAME: &'static str = crate::schemas::ROOT_COVERED_NAME;
     const ID: SchemaId = crate::schemas::ROOT_COVERED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.through >= self.publication { return Err(invalid("Coverage requires a preceding cut")); }
-        Ok(proto::RootCovered {
-            publication: Some(self.publication), through: Some(self.through), root: Some(self.root.to_vec()),
-        }.encode_to_vec())
+        self.payload().ok_or_else(|| invalid("Coverage requires a preceding cut"))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = proto::RootCovered::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        let missing = || invalid("Coverage requires a publication and exact catalog identity");
-        let through = wire.through.ok_or_else(missing)?;
-        let publication = wire.publication.filter(|at| through < *at).ok_or_else(missing)?;
-        let root = wire.root.and_then(|digest| digest.try_into().ok()).ok_or_else(missing)?;
-        Ok(Self { publication, through, root })
+        Self::read_payload(bytes)
+            .map_err(|error| invalid(format!("Coverage requires a publication and exact catalog identity: {error}")))
     }
 }
 

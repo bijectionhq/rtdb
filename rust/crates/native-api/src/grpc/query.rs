@@ -389,6 +389,7 @@ impl NativeService {
             replica.cpu.as_ref(),
             &call.cancellation,
         )
+        .await
         .map_err(rtdb_wire::grpc::anomaly)?;
         let parameters = request
             .params_ipc
@@ -539,6 +540,7 @@ impl NativeService {
                 None,
                 &call.cancellation,
             )
+            .await
             .map_err(rtdb_wire::grpc::anomaly)?;
             (context, scoped_clock)
         } else {

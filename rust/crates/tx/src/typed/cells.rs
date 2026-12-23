@@ -17,7 +17,6 @@ use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}}
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_value::{
     coord::Cut as Basis,
-    decimal_text::DecimalValue,
     error::Result,
     list_value::ListValue,
     logical::TimeUnit,
@@ -27,7 +26,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PRECISION, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
 mod columnar;
 mod common;
@@ -35,11 +34,11 @@ mod common;
 pub use columnar::{event_binary, event_visibility_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
 
-use common::{LATITUDE, LONGITUDE, UTC, decimal_value, invalid, type_mismatch};
+use common::{decimal_value, invalid, type_mismatch};
 
+pub use rtdb_fold_persisted::typed_cell::stored;
+use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, timestamp};
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
-
-fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some(UTC.into()) } }
 
 fn micros(stored: &Stored) -> Option<i64> {
     match stored {
@@ -53,27 +52,6 @@ pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
         None | Some(Stored::Null | Stored::Undefined) => Ok(None),
         Some(cell) => micros(cell).map(Some).ok_or_else(|| invalid("A stored expiry is not a timestamp")),
     }
-}
-
-/// The stored cell of a non-null value.
-pub fn stored(value: &Value) -> Result<Stored> {
-    Ok(match value {
-        Value::Null => Stored::Null,
-        Value::Bool(value) => Stored::Bool(*value),
-        Value::Int64(value) => Stored::I64(*value),
-        Value::Float64(value) => Stored::F64(value.0),
-        Value::Decimal { scale, unscaled } => Stored::Decimal(DecimalValue::new(
-            unscaled.to_be_bytes().to_vec(), i32::from(MAX_DECIMAL_PRECISION), i32::from(*scale), 128,
-        )?),
-        Value::Utf8(value) => Stored::Utf8(value.clone()),
-        Value::Binary(value) | Value::Id(value) | Value::Geometry(value) => Stored::Binary(value.clone()),
-        Value::Timestamp(value) => timestamp(*value),
-        Value::Vector(values) => Stored::List(ListValue::try_from_cells(values.iter().map(|value| Ok(Stored::F32(value.0))))?),
-        Value::Point { lon, lat } => Stored::Struct(StructFields::from([(LONGITUDE.to_owned(), Stored::F64(lon.0)), (LATITUDE.to_owned(), Stored::F64(lat.0))])),
-        Value::List(values) => Stored::List(ListValue::try_from_cells(values.iter().map(stored))?),
-        Value::Struct(fields) => Stored::Struct(fields.iter().filter(|(_, value)| !value.is_null())
-            .map(|(name, value)| Ok((name.clone(), stored(value)?))).collect::<Result<_>>()?),
-    })
 }
 
 /// The value of a stored cell of type `ty`.

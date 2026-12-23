@@ -1971,10 +1971,11 @@ async fn verify_cold_parquet_corruption_controls(
 
 /// Submits typed batches over one table, with flushes and restarts between them, and compares the rows before and after each
 /// restart at the last commit. A restart can change the build, and the last batch is always one that this build finds from the
-/// other. A binding and a hold are always among the batches. A fork alone has evidence of a descendant, and
-/// no actor is authenticated here, so `transact/tests/pairs.rs` covers the batches that need either.
+/// other. A binding, a hold, a fence and a counter are always among the batches. After every restart the head holds the fence
+/// and the counters of the actor as the batches left them. A fork alone has evidence of a descendant, so
+/// `transact/tests/pairs.rs` covers the batches that need it.
 async fn typed_batches(world: &World) {
-    use batches::{Batch, Batches, Feature, Needs, possible};
+    use batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed::{erase::binding, submit::{Alternative, Evidence, Mutation, Submit}};
     use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility, retry_identity::RetryIdentity};
@@ -1985,7 +1986,7 @@ async fn typed_batches(world: &World) {
     /// Submits `ops` under one retry key until the writer answers, and says when they applied.
     async fn submit(world: &World, key: u64, ops: Vec<Mutation>, alternative: Option<Alternative>) -> Option<i64> {
         let submit = Submit {
-            fence_lineage: None, blinding: None,
+            fence_lineage: Batches::fence_lineage(&ops), blinding: None,
             database_id: LogId::of(DatabaseId::from(world.placed.database_id(DB))).bytes(),
             retry_key: RetryIdentity::perpetual(key.to_be_bytes().repeat(2)).unwrap(),
             guards: Vec::new(), ops, alternative, within: None,
@@ -1996,7 +1997,11 @@ async fn typed_batches(world: &World) {
             let handle = Arc::clone(world.placed.seat(DB).handle());
             let answer = async {
                 let epoch = handle.adapter_writer().await?.epoch;
-                handle.adapter_submit(epoch, [7; 32], submit.clone(), None, DecisionVisibility::unrestricted()).await
+                let options = rtdb_tx::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
+                handle.adapter_submit_ordered(
+                    epoch, [7; 32], submit.clone(), None, DecisionVisibility::unrestricted(), Default::default(), None, options,
+                    Default::default(), None, None, None,
+                ).await
             };
             match answer.await {
                 Ok((receipt, _)) => {
@@ -2017,18 +2022,30 @@ async fn typed_batches(world: &World) {
         rows
     }
 
-    /// A writer opened over the records of `batches`, and every change in them has an operation that asks for it.
-    fn replayed(world: &World, batches: &BTreeSet<Batch>) {
+    /// A writer opened over the records of `batches`, every change in them has an operation that asks for it, and the head holds
+    /// what `all` of them left to the actor.
+    async fn replayed(world: &World, all: &Batches, batches: &BTreeSet<Batch>) {
+        all.assert_owned(&world.placed.seat(DB).maintenance().applied_head().await.unwrap().meta);
         let unexplained = rtdb_tx::unexplained::totals();
         assert!(unexplained.iter().all(|(_, records)| *records == 0), "seed {}: a replay cannot explain {unexplained:?}", world.seed);
         if !batches.is_empty() { world.reached("typed_batch_replayed"); }
         if batches.contains(&Batch::Bind) { world.reached("typed_binding_replayed"); }
         if batches.contains(&Batch::Hold) { world.reached("typed_hold_replayed"); }
+        if batches.contains(&Batch::Fence) { world.reached("typed_fence_replayed"); }
+        if batches.contains(&Batch::Count) { world.reached("typed_counter_replayed"); }
     }
 
     let mut rng = Rng::new(world.seed, 0x7E1D);
     let on = possible(Feature::ALL.into_iter().filter(|_| rng.chance(500)).collect());
     let mut batches = Batches::over(format!("RTDB_SIM_MODEL_SEED={}", world.seed), on, QUARTER);
+    batches.register = true;
+    for attempt in 0.. {
+        match world.placed.cell.install_fence_lineage(Batches::fence_namespace(), FENCE.lineage).await {
+            Ok(()) => break,
+            Err(error) => assert!(attempt < WRITER_RETRIES, "seed {}: the fence lineage is never installed: {error:?}", world.seed),
+        }
+        writer_backoff(attempt).await;
+    }
     let mut key = 0x7E1D_0000;
     let mut next_key = || { key += 1; key };
     let mut at = submit(world, next_key(), Batches::define_shared(), None).await.expect("the bindings and the series have their tables");
@@ -2037,11 +2054,11 @@ async fn typed_batches(world: &World) {
     let rtdb_value::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
     batches.cell = cell;
 
-    let mut drawn = vec![Batch::Bind, Batch::Hold];
+    let mut drawn = vec![Batch::Bind, Batch::Fence, Batch::Hold, Batch::Count];
     for _ in 0..8 {
         let batch = Batch::ALL[rng.below(Batch::ALL.len() as u64) as usize];
         let slot = rng.below(drawn.len() as u64 + 1) as usize;
-        if batch.needs() == Needs::Nothing { drawn.insert(slot, batch); }
+        if !batch.needs_descendant() { drawn.insert(slot, batch); }
     }
     let draws = drawn.len();
     drawn.push(Batch::Put);
@@ -2054,7 +2071,7 @@ async fn typed_batches(world: &World) {
         let last = step == draws;
         if last && other_build.is_none() {
             world.restart_changing(|| other_build = Some(OtherBuild::enter())).await;
-            replayed(world, &std::mem::take(&mut replayable));
+            replayed(world, &batches, &std::mem::take(&mut replayable)).await;
         }
         if !batches.defined {
             batches.now = at;
@@ -2094,7 +2111,7 @@ async fn typed_batches(world: &World) {
                     if changes && other_build.take().is_none() { other_build = Some(OtherBuild::enter()); }
                 }).await;
                 if batches.defined { assert_eq!(rows(world, at).await, before, "seed {}: a restart changed the rows at {at}", world.seed); }
-                replayed(world, &std::mem::take(&mut replayable));
+                replayed(world, &batches, &std::mem::take(&mut replayable)).await;
             }
             _ => {}
         }
@@ -2107,7 +2124,7 @@ async fn typed_batches(world: &World) {
         if replayable.contains(&Batch::Put) { world.reached("typed_log_of_another_build_replayed"); }
         if foreign_root { world.reached("typed_root_of_another_build_opened"); }
     }
-    replayed(world, &replayable);
+    replayed(world, &batches, &replayable).await;
     batches.now = i64::try_from(world.started.elapsed().as_micros()).unwrap_or(i64::MAX).max(at);
     let ops = batches.ops(Batch::Put);
     at = submit(world, next_key(), ops, None).await.unwrap_or(at);
@@ -2115,7 +2132,7 @@ async fn typed_batches(world: &World) {
     world.flush_checked("typed-final").await;
     world.restart().await;
     assert_eq!(rows(world, at).await, before, "seed {}: a flush changed the rows at {at}", world.seed);
-    replayed(world, &BTreeSet::new());
+    replayed(world, &batches, &BTreeSet::new()).await;
 }
 
 /// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
@@ -3164,6 +3181,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "typed_batch_replayed",
         "typed_binding_replayed",
         "typed_hold_replayed",
+        "typed_fence_replayed",
+        "typed_counter_replayed",
         "typed_log_of_another_build_replayed",
         "typed_root_of_another_build_opened",
     ];

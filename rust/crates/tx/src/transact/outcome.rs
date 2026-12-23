@@ -73,7 +73,10 @@ impl TransactionRecord {
             return Err(invalid_record());
         }
         let receipt_units = message.receipt_units.into_iter().collect();
-        if !message.ended_labels.is_sorted_by(|left, right| left < right) {
+        // Each names a label by its digest, or is the unknown label. No record spells one, because it outlives an erase.
+        if !message.ended_labels.is_sorted_by(|left, right| left < right)
+            || message.ended_labels.iter().any(|label| !matches!(label.len(), 0 | 32))
+        {
             return Err(invalid_record());
         }
         let ended_labels = message.ended_labels.into_iter().collect();

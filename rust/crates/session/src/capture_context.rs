@@ -29,7 +29,7 @@ where
             let overlaid = &transaction.capture;
             overlaid.read().snapshot().check_system_time_cap(overlaid.cap())?;
             let guard = delivery(InflightBasis::of(overlaid.read()));
-            return build(DatabaseSnapshot::from_capture(overlaid.clone(), rtdb_query::open_source), None, guard);
+            return build(DatabaseSnapshot::from_capture(overlaid.clone(), rtdb_query::open_source).with_definitions().await?, None, guard);
         }
         None => {
             fresh = open().await?;
@@ -38,5 +38,5 @@ where
     };
     if !std::ptr::eq(log_capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
     let guard = delivery(InflightBasis::of(&log_capture.read));
-    build(admitted_snapshot(log_capture.read.clone(), storage)?, Some(&log_capture.read), guard)
+    build(admitted_snapshot(log_capture.read.clone(), storage).await?, Some(&log_capture.read), guard)
 }

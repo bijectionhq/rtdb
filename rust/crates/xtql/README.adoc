@@ -33,6 +33,7 @@ Bindings remain local to the dependent plan and do not increase external paramet
 Left-join unification predicates execute inside the dependent plan before null extension.
 Shorthand binding symbols remain logic variables even when a function parameter has the same spelling.
 Scan value predicates remain above temporal resolution.
+A scan shows the backfill of a typed column as SQL does, through the same function of `rtdb-plan`.
 Use `#(rel % [age])` to read a list of documents from the first query argument.
 Declared function parameters use their exact symbol spelling, and SQL-inline functions take the argument positions assigned by the SQL statement.
 An explicit `nil` for the optional database, temporal filters or join bindings selects the same default as omitting the option.

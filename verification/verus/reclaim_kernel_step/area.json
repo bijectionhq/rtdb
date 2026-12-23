@@ -122,7 +122,11 @@
     "proof::laws::a_possible_legal_hold_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::a_hold_after_the_order_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::later_holds_step": "rust/crates/reclaim/src/kernel_step.rs",
-    "proof::laws::an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_order_that_names_no_end_is_final_only_for_a_founder_or_after_the_drop_of_its_original": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::the_drop_of_an_original_settles_only_its_own_direct_branch": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::a_copy_is_not_settled_by_the_drop_of_its_source": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::production::original_dropped_first": "rust/crates/reclaim/src/kernel_step.rs",
+    "proof::link_projection::original_dropped_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs",
     "proof::laws::an_order_that_names_neither_a_writer_nor_an_end_is_never_final": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::drop_writer_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::production::drop_fence_step": "rust/crates/reclaim/src/kernel_step.rs",
@@ -696,8 +700,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "        return false;",
-          "replace": "        return true;"
+          "find": "after > through {\n        return false;",
+          "replace": "after > through {\n        return true;"
         }
       ],
       "expect": [
@@ -1266,6 +1270,193 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "find": "        (None, None, Some(founder), Some(_)) => {",
           "replace": "        (None, None, Some(founder), _) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "later_holds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_another_database_settles_a_branch": {
+      "defect": "The record of another drop is taken for that of the original.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if original.database != parent {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_a_branch_settles_its_own_branch": {
+      "defect": "A branch of a branch is settled by the drop of its next parent, which takes no holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if founder != parent {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_a_database_of_another_family_settles": {
+      "defect": "The parent was founded by another database, whose holds nobody looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if !own {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_a_forked_original_settles": {
+      "defect": "The parent was itself forked, so the holds are in a database further up.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if matches!(original.parent, Some(_)) {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_an_original_without_a_writer_settles": {
+      "defect": "The order of the original named no writer, so a live one can have placed a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if matches!(original.writer_epoch, None) {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_drop_of_a_quarantined_original_settles": {
+      "defect": "Nothing froze the writer of the original before its holds were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "    if matches!(original.fence, None) {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_with_a_hold_of_its_own_is_destroyed": {
+      "defect": "A Copy is settled by the drop of its source, although its own ledger can record a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            ledger == read && position == at,",
+          "replace": "            position == at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_decided_at_another_position_of_one_ledger_is_destroyed": {
+      "defect": "Two installations share a ledger, and the read for one of them settles the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "            ledger == read && position == at,",
+          "replace": "            ledger == read,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_release_settles_a_branch": {
+      "defect": "Half of the digest is compared, so a release of other holds counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "=> high == first && low == second,",
+          "replace": "=> low == second,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_equals_an_empty_list": {
+      "defect": "Decisions of different kinds count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "(HoldRuling::Released { .. }, HoldRuling::NoneStands { .. }) => false,",
+          "replace": "(HoldRuling::Released { .. }, HoldRuling::NoneStands { .. }) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "original_dropped_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_whose_order_names_no_writer_is_settled_by_its_original": {
+      "defect": "The order of the branch names no writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        (None, Some(parent), Some(founder), Some(_)) => match (origin.ruling, origin.original) {\n            (Some(ruling), Some(original)) => {",
+          "replace": "        (None, Some(parent), Some(founder), _) => match (origin.ruling, origin.original) {\n            (Some(ruling), Some(original)) => {"
         }
       ],
       "expect": [

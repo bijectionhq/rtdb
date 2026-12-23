@@ -2607,7 +2607,7 @@ mod tests {
                 let at = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 15) };
                 let mut batch = TransactionBuffer::new(rows.snapshot(), at, MemoryBudget::new(1 << 20)).unwrap();
                 batch.put_byte_key(TableRef::new("app", "other"), StructFields::from([("_id".into(), Value::Binary(vec![1]))]), Interval::ALL).unwrap();
-                let labels = if version == 4 { labels.iter().map(|label| label.to_vec()).collect() } else { Vec::new() };
+                let labels = if version == 4 { labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(&rtdb_keys::memory::lineage_keys(), label)).collect() } else { Vec::new() };
                 rows.apply(&batch.stage().unwrap().with_labels(labels)).unwrap();
             }
             let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(60) };

@@ -18,10 +18,18 @@ pub(crate) struct Definitions {
     pub(crate) tables: Map<TableRef, Arc<Vec<Defined>>>,
     /// Set by a definition or a restore; a fork child starts without one.
     pub(crate) changed: Option<Basis>,
+    /// What a read decoded of the typed definitions on these lines. A changed line starts an empty one.
+    pub(crate) typed: crate::typed_columns::DefinitionMemo,
 }
 
 impl Definitions {
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
+
+    /// The version of the newest definition or restore. `None` where no table was ever defined.
+    pub(crate) fn newest_change(&self) -> Option<Version> {
+        self.changed.or_else(|| self.tables.values().filter_map(|history| Some(history.last()?.basis)).max_by_key(|basis| basis.position()))
+            .map(Basis::version)
+    }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
         self.defined(table, basis).map(|defined| &defined.definition)
@@ -165,6 +173,7 @@ impl Definitions {
             Ok(Arc::new(history))
         })?;
         self.changed = Some(head.basis);
+        self.typed = Default::default();
         Ok(())
     }
 }

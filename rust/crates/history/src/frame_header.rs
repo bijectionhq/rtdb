@@ -407,6 +407,8 @@ impl ContinuingHeader {
 /// in the derivation during verification or replay, so writer sealing, log
 /// reopen/replay, and offline certificate verification derive the exact same
 /// [`logkeeper_contract::SafeLowerBound`].
+///
+/// Fresh evidence while a Beacon is sealed, and kept evidence whenever its frame is read again.
 pub fn derive_idle_witness(
     genesis: &SegmentHeader,
     tail: Option<&BTreeMap<SegmentId, SegmentHeader>>,

@@ -252,6 +252,32 @@ impl PersistedTimeSeriesBlock {
     }
 }
 
+/// The instants that one retraction names.
+#[derive(Clone, Copy)]
+enum Instants<'a> {
+    Named(&'a [i64]),
+    /// Both ends belong to it.
+    Between(i64, i64),
+}
+
+impl Instants<'_> {
+    /// The first and the last of them; `None` where there is none.
+    fn span(self) -> Option<(i64, i64)> {
+        match self {
+            Self::Named(named) => named.iter().min().copied().zip(named.iter().max().copied()),
+            Self::Between(first, last) => (first <= last).then_some((first, last)),
+        }
+    }
+
+    /// The rows of `block` that stand at one of them.
+    fn mask(self, block: &TimeSeriesBlock) -> RoaringBitmap {
+        match self {
+            Self::Named(named) => block.build_retraction_mask(named).into_roaring(),
+            Self::Between(first, last) => block.build_range_retraction_mask(first, last),
+        }
+    }
+}
+
 /// Outcome of a cut-stamped batch or range retraction against a [`PersistedTimeSeriesStore`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoreRetractOutcome {
@@ -566,7 +592,17 @@ impl PersistedTimeSeriesStore {
         timestamps: &[i64],
         committed_at: Version,
     ) -> Result<StoreRetractOutcome> {
-        let Some((&min_ts, &max_ts)) = timestamps.iter().min().zip(timestamps.iter().max()) else {
+        self.retract(storage, memory, Instants::Named(timestamps), committed_at).await
+    }
+
+    async fn retract(
+        &mut self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        instants: Instants<'_>,
+        committed_at: Version,
+    ) -> Result<StoreRetractOutcome> {
+        let Some((first, last)) = instants.span() else {
             return Ok(StoreRetractOutcome::default());
         };
         let mut outcome = StoreRetractOutcome::default();
@@ -576,11 +612,11 @@ impl PersistedTimeSeriesStore {
             if entry.created_at > committed_at {
                 continue;
             }
-            if !entry.decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted()).may_match() {
+            if !entry.decision_for_span(first, last, &ZoneMapFilter::unrestricted()).may_match() {
                 continue;
             }
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let mask = block.build_retraction_mask(timestamps).into_roaring();
+            let mask = instants.mask(&block);
             if let Some((added, delta)) = entry.retract_at(committed_at, mask)? {
                 self.refresh_masks(index, &delta.retracted);
                 outcome.retracted_rows += added;
@@ -590,8 +626,7 @@ impl PersistedTimeSeriesStore {
         Ok(outcome)
     }
 
-    /// Retracts all timestamps in inclusive `[t0, t1]` at `committed_at` across intersecting blocks
-    /// created at or before `committed_at`, returning durable [`CutRetractionDelta`]s.
+    /// Retracts the timestamps of the inclusive range `[t0, t1]` as [`Self::retract_batch`] retracts named ones.
     pub async fn retract_range(
         &mut self,
         storage: &Arc<BufferPool>,
@@ -600,28 +635,7 @@ impl PersistedTimeSeriesStore {
         t1: i64,
         committed_at: Version,
     ) -> Result<StoreRetractOutcome> {
-        if t0 > t1 {
-            return Ok(StoreRetractOutcome::default());
-        }
-        let mut outcome = StoreRetractOutcome::default();
-        // Publish each mask and its evidence together before the next await.
-        for index in 0..self.blocks.len() {
-            let entry = self.block_mut(index)?;
-            if entry.created_at > committed_at {
-                continue;
-            }
-            if !entry.decision_for_span(t0, t1, &ZoneMapFilter::unrestricted()).may_match() {
-                continue;
-            }
-            let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let mask = block.build_range_retraction_mask(t0, t1);
-            if let Some((added, delta)) = entry.retract_at(committed_at, mask)? {
-                self.refresh_masks(index, &delta.retracted);
-                outcome.retracted_rows += added;
-                outcome.deltas.push(delta);
-            }
-        }
-        Ok(outcome)
+        self.retract(storage, memory, Instants::Between(t0, t1), committed_at).await
     }
 
     /// Deterministically applies a durable [`CutRetractionDelta`] to the matching block.

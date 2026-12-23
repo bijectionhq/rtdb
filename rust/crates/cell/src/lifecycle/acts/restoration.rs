@@ -6,8 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use rtdb_cell_due::due::Disposition;
 use rtdb_cell_records::records::{LifecycleOutcome, RestoreReceipt, ScopeRef, ServingScope};
-use rtdb_cell_records::standing::Standing;
-use super::verbs::{ended, quarantined_during};
+use super::verbs::{quarantined_during, require_live};
 
 impl LifecycleActs {
     /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
@@ -73,9 +72,7 @@ impl LifecycleActs {
         }
         let HeadView { version, position: lsn, writer_epoch: head_epoch, standing: current, .. } =
             self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
-        if let Standing::Ended(_) = current {
-            return Err(ended(db));
-        }
+        require_live(db, &current)?;
         current.require_not_resuming()?;
         let source = self.records.require_rebuildable(&self.cell, db).await?;
         let recorded = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;

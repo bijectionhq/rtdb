@@ -5,44 +5,25 @@
 //! publications of a park. The register is folded from each record as the head applies it, so the seal can still tell
 //! such a parent from one that a client wrote to when the log behind the cut is gone.
 
-use prost::Message;
 use rtdb_history::SectionFamily;
 use rtdb_value::{coord::Version, error::Result, schema::{Schema, SchemaId}};
 
-use super::{IndexHead, snapshots::{invalid, malformed}};
-use crate::{proto, schemas::{DECIDED_THROUGH_ID, DECIDED_THROUGH_NAME}};
+use super::{IndexHead, snapshots::{invalid, unread}};
+use crate::schemas::{DECIDED_THROUGH_ID, DECIDED_THROUGH_NAME};
 
-/// The newest version whose record can have changed an answer, sweeps aside. `None` where the image that the head was
-/// opened from did not say, until the next such record.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct DecidedThrough(Option<Version>);
-
-impl DecidedThrough {
-    /// The register of a head that has folded nothing after `version`.
-    pub(crate) fn at(version: Version) -> Self { Self(Some(version)) }
-
-    pub(crate) fn is_known(self) -> bool { self.0.is_some() }
-
-    /// Folds a record at `version` that can have changed an answer. A record folded out of its order, over a head that a
-    /// later one already moved, never takes the register back.
-    pub(crate) fn decide(&mut self, version: Version) {
-        self.0 = Some(self.0.map_or(version, |newest| newest.max(version)));
-    }
-}
+mod newest;
+pub use newest::DecidedThrough;
 
 impl Schema for DecidedThrough {
     const NAME: &'static str = DECIDED_THROUGH_NAME;
     const ID: SchemaId = DECIDED_THROUGH_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let Some(version) = self.0 else { return Err(invalid("A checkpoint omits a decided version that the head does not know")); };
-        Ok(proto::DecidedThrough { version: Some(version.0) }.encode_to_vec())
+        self.payload().ok_or_else(|| invalid("A checkpoint omits a decided version that the head does not know"))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let message = proto::DecidedThrough::decode(bytes).map_err(malformed)?;
-        let version = message.version.ok_or_else(|| invalid("A decided version section names no version"))?;
-        Ok(Self::at(Version(version)))
+        Self::read_payload(bytes).map_err(unread)
     }
 }
 

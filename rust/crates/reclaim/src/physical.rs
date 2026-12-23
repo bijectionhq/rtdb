@@ -82,6 +82,7 @@ incidents! {
     OwedErase, OWED_ERASE_TOTAL, "rtdb_erasure_owed_erase_total";
     DisposalWaits, DISPOSAL_WAITS_TOTAL, "rtdb_erasure_disposal_waits_total";
     ImagesHeldLate, IMAGES_HELD_LATE_TOTAL, "rtdb_erasure_images_held_late_total";
+    RecoveryPointLost, RECOVERY_POINT_LOST_TOTAL, "rtdb_erasure_recovery_point_lost_total";
     CensusKeyErased, CENSUS_KEY_ERASED_TOTAL, "rtdb_erasure_census_key_erased_total";
     LostRegionHeld, LOST_REGION_HELD_TOTAL, "rtdb_erasure_lost_region_held_total";
     SegmentUndropped, SEGMENT_UNDROPPED_TOTAL, "rtdb_erasure_segment_undropped_total";

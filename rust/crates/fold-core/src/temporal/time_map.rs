@@ -38,7 +38,8 @@ pub fn is_receipts_table(table: &TableRef) -> bool {
     (table.schema.as_str(), table.table.as_str()) == RECEIPTS_TABLE
 }
 
-/// `{pos, t, labels}`: the log position, the batch's system time, and the labels of the rows it wrote, ended or erased.
+/// `{pos, t, labels}`: the log position, the batch's system time, and the labels of the rows it wrote, ended or erased, each
+/// by its digest under the lineage secret, since no erase rewrites this row.
 pub fn batches_columns() -> StructFields<LogicalType> {
     StructFields::from([
         (BATCH_POS.to_owned(), LogicalType::Scalar(ScalarType::U64)),

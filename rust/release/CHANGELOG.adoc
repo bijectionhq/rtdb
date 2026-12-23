@@ -255,6 +255,14 @@ Only a database that recorded one since `4f567cbba8` is refused.
 * `db9b5d302f`: the transaction batch and the owner counters.
 * `bd573bc459`: the instant series.
 * `bd0f128fa6`: the instant series.
+* `f8d9bfad4f`: no form changed, but the text statistics of a place leave with its last erased row.
+A log in which an earlier build went on counting such a place does not replay, and this commit did not advance the fold encoder, so the build does not refuse the database at its opening.
+* `5269afcadc`: the fold encoder is 5: such a place also leaves without an erase, once it has counted nothing for the readable window.
+A database of any earlier build is refused at its opening.
+* `783b7474cc`: the fold encoder is 6: the labels of a batch are named by a digest.
+Its stored rows and records hold the digest where they held the label, and a database of any earlier build is refused at its opening.
+* The commit after which a restore brings back no place that counted nothing at the restored cut: the fold encoder is 7.
+A database of any earlier build is refused at its opening.
 
 === `PATCH` with records of different fields, or two records of one row
 
@@ -458,6 +466,17 @@ A Flight SQL client that cancelled a `DoPut` in the middle, or stopped while it 
 Such a request is now refused, and nothing of it runs.
 A bulk ingest outside a transaction still commits each batch as it comes, so the batches before the cut stay.
 
+=== A stored object is read only from an answer that says where it ends
+
+A whole object that the object store sent without a length and without chunks was taken as it came, so one whose connection was lost midway could pass for a shorter object until its key, digest or format refused it.
+Such an answer is now an error of the store. S3, Google Cloud Storage and Azure always state the length; a proxy or an S3-compatible store that does not has to be changed.
+
+=== A bulk load tells how many rows stayed
+
+An Arrow COPY and a Flight SQL bulk ingest commit batch by batch outside a transaction. If one failed after a commit, its error said only that something may have been written.
+Its message now ends with the number of rows of whole batches that are committed, and says if the batch that stopped may be committed too. Over the PostgreSQL protocol the detail carries the same as `committed-rows` and `batch-in-doubt`.
+A Flight SQL ingest that succeeds now answers its row count where it answered -1.
+
 === Late row deadlines are told
 
 `rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.
@@ -547,6 +566,15 @@ Both used to take another instant.
 
 Rows:
 
+* SQL and XTQL show the backfill of a typed column in each row written before the define that added the column, and showed null.
+`WHERE`, joins, aggregates and `INSERT ... SELECT` read the same value, also before any row stores the column.
+A required column of this kind is declared without null in the Arrow schema and in Describe.
+A read at a cut before the define shows no backfill.
+The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and follows that feed must apply the backfill itself, or follow the typed feed.
+Compute again: copies and totals that a statement took from such a column.
+* A typed table has the columns and types of its definition at the cut of the statement, and had those that the rows of the node's head stored.
+So `SELECT *` at one cut always has the same columns, a column that a later define added is unknown there, and a column that no row stores yet is there.
+A nullable column is declared nullable also while every row has a value.
 * A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
 * A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
 * A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.
@@ -842,8 +870,16 @@ One that died without leaving it orders nothing once its lease of 15 seconds has
 Its reads, and its notice that the grant roots were rotated, are taken for the rest of that lease.
 A recovery image is shipped only for a live node of the designated pool.
 Control ignores a keeper time that lies more than a minute ahead of its own clock, or more than its configured clock bound if that is larger, and logs a warning. A Control host whose clock is that far behind collects no receipts.
+A store admission's floor moves only once Control's own clock has passed the whole wait too. A node that stated an old keeper time could end that wait at once.
 During the start of a Control process, a node can answer `rtdb.multi/control-unseen`. It has done nothing then, and Control asks again.
 A node needs its read right on the roster for this, which the policies of this release and earlier ones already give.
+
+=== Workers and peer caches serve only live members of the pool
+
+A certificate of the pool was enough to give a worker a job or to read from the cache of another process.
+A worker now also reads the writer's membership entry for each job. Without a live one it builds nothing, logs `rtdb.jobs/writer-unseen` and refuses the job as unavailable, and the writer asks the next worker.
+A peer cache answers a process that its pool no longer lists as if it did not hold the object.
+A worker needs its read right on the membership entries of its pool for this, which its policy already gives.
 
 === RetainedFootprint without a database
 

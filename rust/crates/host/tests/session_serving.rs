@@ -3276,7 +3276,7 @@ async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
 /// The first column of every row `sql` reads over `read`.
 async fn sql_values(read: HeldRead, cell: &HostedCell, sql: &str) -> Vec<Value> {
     let time = read.cut().recorded_time.unwrap();
-    let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
+    let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap().with_definitions().await.unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &Default::default(), &cell.memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), time, "UTC", ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();

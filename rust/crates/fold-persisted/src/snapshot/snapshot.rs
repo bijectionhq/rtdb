@@ -323,6 +323,9 @@ impl Snapshot {
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
 
+    /// Whether the layers over this snapshot may lie above the cut of its root: a capped snapshot shows none that does.
+    pub(crate) fn reads_past_root(&self) -> bool { self.has_overlays() && self.visible.caps.position.is_none() }
+
     /// Maximum number of staged/private layers stacked on any single table in this snapshot.
     #[cfg(any(test, feature = "test-support"))]
     pub fn max_layers(&self) -> usize {

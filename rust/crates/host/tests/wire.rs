@@ -1512,6 +1512,9 @@ async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_t
     start_arrow_copy(&mut client, "autocommit_docs", "arrow-stream").await;
     let reply = finish_arrow_copy(&mut client, &bytes).await;
     assert_eq!(tags(&reply), b"EZ");
+    let (state, message, _) = error_fields(&reply[0].1);
+    assert_eq!(state, "40003");
+    assert!(message.contains("committed rows of the batches before: 1)"), "{message}");
     assert_eq!(reply[1].1, b"I");
     assert_eq!(rows(&client.query("SELECT _id FROM autocommit_docs ORDER BY _id").await), [vec![Some(b"1".to_vec())]]);
 
@@ -3971,6 +3974,36 @@ async fn an_extended_prepare_replaces_the_sql_definition_only_when_executed() {
     let replacement = client.query("EXECUTE target").await;
     assert_eq!(tags(&replacement), b"TDCZ");
     assert_eq!(rows(&replacement), [vec![Some(b"new".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+/// Whole batches of an Arrow COPY and whole messages of a pipeline had arrived, but not the message that ends them.
+#[tokio::test]
+async fn a_client_that_leaves_before_copy_done_or_sync_writes_nothing() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (10)").await), b"CZ");
+    let applied = running.copy_applied_version().await;
+
+    let mut copies = Client::connect(&running.server, None).await;
+    start_arrow_copy(&mut copies, "docs", "arrow-stream").await;
+    copies.send(b'd', &arrow_copy_string_pages(false, "second")).await;
+    drop(copies);
+
+    let mut pipelines = Client::connect(&running.server, None).await;
+    pipelines.parse("", "INSERT INTO docs (_id) VALUES (11)", &[]).await;
+    pipelines.bind("", "").await;
+    pipelines.execute("", 0).await;
+    pipelines.send(b'H', &[]).await;
+    assert_eq!(tags(&pipelines.through(b'C').await), b"12C");
+    drop(pipelines);
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while running.server.status().active_connections != 1 { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.expect("both connections end");
+    assert_eq!(running.copy_applied_version().await, applied);
+    assert_eq!(rows(&client.query("SELECT _id FROM docs").await), [vec![Some(b"10".to_vec())]]);
     drop(client);
     running.stop().await;
 }

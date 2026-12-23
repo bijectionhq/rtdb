@@ -2,6 +2,10 @@
 
 use crate::{bit_lanes::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
 use crate::{code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, pack, packs, unpack}, field};
+use crate::float_frame::{
+    one_form, one_reading, page_parts, proper, proper_page, read_decimal, read_page, stored_page, stores, tag_of,
+    write_decimal, write_page, DecimalFrame, Encoding,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -135,6 +139,80 @@ fn a_refused_input_stores_no_codes(input: &[u8], codes: &[u64; 128], count: usiz
     if unpack(&mut rest, count, width).is_err() {
         assert(packs(bytes@, codes@.take(count as int), width as int));
         assert(input@ != bytes@ + tail@);
+    }
+}
+
+/// A page of floats reads back with its encoding, and the bytes behind it are left.
+fn a_float_page_reads_back(encoding: Encoding, data: &[u8], count: usize, tail: &[u8])
+    requires count <= 128, proper_page(encoding, data@, count as int),
+{
+    let mut bytes: Vec<u8> = Vec::new();
+    write_page(&mut bytes, encoding, data);
+    field::put(&mut bytes, tail);
+    let mut input: &[u8] = bytes.as_slice();
+    let read = read_page(&mut input, count);
+    proof {
+        assert(bytes@ =~= stored_page(encoding, data@, tail@));
+        assert(read is Ok);
+        page_parts(encoding, data@, tail@);
+        if let Ok((again, stored)) = read {
+            page_parts(again, stored@, input@);
+            assert(seq![tag_of(again)][0] == tag_of(again) && seq![tag_of(encoding)][0] == tag_of(encoding));
+            assert(again == encoding && stored@ == data@ && input@ == tail@);
+        }
+    }
+}
+
+/// Bytes that are read are the bytes that a writer makes of the page that was read, and refused bytes begin with none.
+fn a_float_page_has_one_stored_form(input: &[u8], count: usize, encoding: Encoding, data: &[u8], tail: Ghost<Seq<u8>>)
+    requires count <= 128, proper_page(encoding, data@, count as int),
+{
+    let mut rest: &[u8] = input;
+    match read_page(&mut rest, count) {
+        Ok((read, stored)) => {
+            let mut bytes: Vec<u8> = Vec::new();
+            write_page(&mut bytes, read, stored);
+            assert(input@ =~= bytes@ + rest@);
+        }
+        Err(_) => { assert(input@ != stored_page(encoding, data@, tail@)); }
+    }
+}
+
+/// A decimal frame reads back.
+fn a_decimal_frame_reads_back(frame: &DecimalFrame, count: usize)
+    requires count <= 128, proper(*frame, count as int),
+{
+    let bytes = write_decimal(frame, count);
+    let read = read_decimal(bytes.as_slice(), count);
+    proof {
+        assert(stores(bytes@, *frame, count as int));
+        assert(read is Ok);
+        if let Ok(again) = read {
+            one_reading(bytes@, again, *frame, count as int);
+            assert(again.base == frame.base && again.codes@ == frame.codes@ && again.listed@ == frame.listed@);
+        }
+    }
+}
+
+/// Bytes that are read are the bytes that a writer makes of the frame that was read.
+fn a_decimal_frame_has_one_stored_form(page: &[u8], count: usize)
+    requires count <= 128,
+{
+    if let Ok(frame) = read_decimal(page, count) {
+        let bytes = write_decimal(&frame, count);
+        proof { one_form(bytes@, page@, frame, count as int); }
+        assert(bytes@ == page@);
+    }
+}
+
+/// Bytes that are refused are the form of no decimal frame.
+fn a_refused_page_stores_no_decimal_frame(page: &[u8], frame: &DecimalFrame, count: usize)
+    requires count <= 128, proper(*frame, count as int),
+{
+    let bytes = write_decimal(frame, count);
+    if read_decimal(page, count).is_err() {
+        assert(!stores(page@, *frame, count as int));
+        assert(bytes@ != page@);
     }
 }
 

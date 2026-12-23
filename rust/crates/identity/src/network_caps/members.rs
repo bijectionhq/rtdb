@@ -296,6 +296,11 @@ impl<P> MemberChannel<P> {
         self.peer.node
     }
 
+    /// What the peer's certificate says of it. Whether the pool still holds it as a member is for the caller to ask.
+    pub fn peer(&self) -> &Certified {
+        &self.peer
+    }
+
     pub fn peer_key(&self) -> KeyDigest {
         self.peer.key
     }

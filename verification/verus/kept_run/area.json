@@ -1,5 +1,5 @@
 {
-  "summary": "The positions of the decisions kept in the conflict window of the writer. A walk over them reaches a position only if every decision up to it is kept, once and in order, so a read is never brought forward past a write that was not looked at.",
+  "summary": "The positions of the decisions kept in the conflict window of the writer. A walk over them reaches a position only if every decision up to it is kept, once and in order, so a read is never brought forward past a write that was not looked at. window_verdict lets a write that was decided on an earlier head stand only if every decision since is kept, none wrote away from Home and none changed what it read; its receipt advances only if none wrote it.",
   "caller_sources": [
     "rust/crates/writer/src/speculation/conflict_window.rs"
   ],
@@ -11,7 +11,8 @@
     "proof::kept_run::KeptRun::then": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::KeptRun::reaches": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::laws::a_walk_ends_only_on_an_unbroken_run": "verification/verus/kept_run/laws.rs",
-    "proof::laws::every_decision_up_to_the_end_is_passed": "verification/verus/kept_run/laws.rs"
+    "proof::laws::every_decision_up_to_the_end_is_passed": "verification/verus/kept_run/laws.rs",
+    "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
     "a_gap_is_passed_over": {
@@ -61,6 +62,57 @@
         {
           "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
           "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_decision_is_clean": {
+      "defect": "A write stands although a decision that it was not compared with was evicted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "let Some(history) = kept else { return Ok(WindowVerdict::Conflict) };",
+          "replace": "let Some(history) = kept else { return Ok(WindowVerdict::Clean) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "window_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_read_stands": {
+      "defect": "A write stands although a later decision changed what it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "        None => Ok(WindowVerdict::Conflict),",
+          "replace": "        None => Ok(WindowVerdict::Clean),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "window_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_written_receipt_advances": {
+      "defect": "A retry is applied again because the receipt that a later decision wrote is taken for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "            Ok(true) => Ok(WindowVerdict::Conflict),",
+          "replace": "            Ok(true) => Ok(WindowVerdict::AdvanceReceipt),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "window_verdict",
           "category": "postcondition not satisfied"
         }
       ]

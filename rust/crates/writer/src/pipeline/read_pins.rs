@@ -11,10 +11,13 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
+mod pin_step;
+use pin_step::{Held, join, leave};
+
 /// The pins held on one database's retention, with how many hold each version and the lowest system time among them.
 #[derive(Debug, Default)]
 pub struct ReadPins {
-    held: std::sync::Mutex<BTreeMap<Version, (usize, Timestamp)>>,
+    held: std::sync::Mutex<BTreeMap<Version, Held>>,
 }
 
 impl ReadPins {
@@ -22,9 +25,8 @@ impl ReadPins {
     /// drops.
     pub fn pin(self: &Arc<Self>, at: Version, time: Timestamp) -> ReadPin {
         let mut held = self.lock();
-        let slot = held.entry(at).or_insert((0, time));
-        slot.0 += 1;
-        slot.1 = slot.1.min(time);
+        let joined = join(held.get(&at).copied(), time.0);
+        held.insert(at, joined);
         drop(held);
         ReadPin { pins: Arc::clone(self), at, time }
     }
@@ -34,9 +36,9 @@ impl ReadPins {
 
     /// The lowest system time any pin holds, `None` while none does: the history floor and the compaction horizon stay at
     /// or below it.
-    pub fn floor_time(&self) -> Option<Timestamp> { self.lock().values().map(|(_, time)| *time).min() }
+    pub fn floor_time(&self) -> Option<Timestamp> { self.lock().values().map(|held| Timestamp(held.time)).min() }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<Version, (usize, Timestamp)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<Version, Held>> {
         self.held.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
@@ -63,11 +65,9 @@ impl ReadPin {
 impl Drop for ReadPin {
     fn drop(&mut self) {
         let mut held = self.pins.lock();
-        if let Some(slot) = held.get_mut(&self.at) {
-            slot.0 -= 1;
-            if slot.0 == 0 {
-                held.remove(&self.at);
-            }
+        match held.get(&self.at).copied().and_then(leave) {
+            Some(left) => { held.insert(self.at, left); }
+            None => { held.remove(&self.at); }
         }
     }
 }

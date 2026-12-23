@@ -43,6 +43,7 @@ struct DerivedKeys {
     text_statistics: LineageKeyMaterial,
     object_names: ObjectNameKey,
     counted_groups: LineageKeyMaterial,
+    batch_labels: LineageKeyMaterial,
 }
 
 struct LineageIdKeys {
@@ -105,6 +106,7 @@ impl LineageKeys {
             text_statistics: LineageKeyMaterial::derive(lineage_secret, b"rtdb/text-statistics/v1")?,
             object_names: ObjectNameKey::derive(lineage_secret)?,
             counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
+            batch_labels: LineageKeyMaterial::derive(lineage_secret, b"rtdb/batch-label/v1")?,
         })))
     }
 
@@ -155,6 +157,14 @@ impl LineageKeys {
     pub fn text_statistics_label(&self, label: &[u8]) -> [u8; 32] {
         let mut context = self.0.text_statistics.hmac.context();
         context.update(b"rtdb.text-statistics.label\0");
+        context.update(label);
+        context.sign()
+    }
+
+    /// The name of a row label in the record and the stored row of a batch. Both outlive the erase of the labelled row, so
+    /// neither spells the label, and only a holder of the lineage secret can test a guess of it.
+    pub fn batch_label(&self, label: &[u8]) -> [u8; 32] {
+        let mut context = self.0.batch_labels.hmac.context();
         context.update(label);
         context.sign()
     }

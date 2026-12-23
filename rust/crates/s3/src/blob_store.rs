@@ -135,6 +135,9 @@ impl aws_sdk_s3::config::Intercept for ObjectReadResponse {
         let response = context.response();
         if context.output_or_error().is_ok() && !rtdb_blob::object::matches_read_response(
             self.0.as_ref(), response.status().as_u16(), response.headers().get_all_bytes("content-range"),
+            rtdb_blob::object::names_its_end(
+                response.headers().get("content-length").map(str::as_bytes), response.headers().get("transfer-encoding").map(str::as_bytes),
+            ),
         ) {
             return Err("Unexpected S3 object response status or byte range".into());
         }

@@ -1340,7 +1340,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         element: Box::new(crate::period::instant_type()),
                     }
                 }
-                _ => binding.scan_column_type(&name),
+                name if purpose == TablePurpose::Query => binding.shown_column_type(name),
+                name => binding.scan_column_type(name),
             };
             let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
             field.qualifier = Some(field_qualifier.clone());
@@ -1354,7 +1355,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
             output.push(field);
         }
-        let relation = Arc::new(Relation::scan(Scan {
+        let scan = Scan {
             table: binding,
             columns,
             valid_time,
@@ -1364,12 +1365,14 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             predicates: Vec::new(),
             nullness: Default::default(),
             includes_expired: false,
-        })?);
+        };
         let relation = if purpose == TablePurpose::Query {
+            let ids = &mut self.expressions.ids;
+            let relation = Arc::new(Relation::shown_scan(scan, |name, ty| ids.field(name, None, ty))?);
             let prefix = self.expressions.ids.symbol(&qualifier)?;
             rename_source(relation, prefix)?
         } else {
-            relation
+            Arc::new(Relation::scan(scan)?)
         };
         if periods.is_empty() {
             return Ok(relation);

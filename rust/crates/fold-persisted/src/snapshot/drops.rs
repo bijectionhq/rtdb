@@ -4,9 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{id::TableRef, time::EventHeader, timestamp::Timestamp};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 use crate::history::{DefinitionLine, shown_definition};
+
+mod shown;
+pub use shown::ShownRows;
 
 /// The definitions, as of the cut of one read, of each table that was ever dropped.
 #[derive(Debug)]
@@ -15,10 +18,6 @@ pub(crate) struct TableDrops {
     pub(crate) tables: BTreeMap<TableRef, Vec<DefinitionLine>>,
 }
 
-/// The rows of one table that a read at one instant shows.
-#[derive(Clone, Copy, Debug)]
-pub struct ShownRows(Option<(DefinitionLine, Timestamp)>);
-
 impl ShownRows {
     /// No drop hides a row.
     pub const ALL: Self = Self(None);
@@ -26,21 +25,11 @@ impl ShownRows {
     pub(crate) fn at(drops: Option<&TableDrops>, table: &TableRef, instant: Timestamp) -> Self {
         Self(drops.and_then(|drops| Some((shown_definition(drops.tables.get(table)?, instant.0)?, drops.cut))))
     }
-
-    /// Whether the row of `header` is of the table that the read names. A row without a position is a write of the
-    /// reader's own open transaction, which is later than its cut, or it is older than every drop.
-    pub fn admits(&self, header: &EventHeader) -> bool {
-        let Some((line, cut)) = self.0 else { return true };
-        match header.position.and_then(|position| u64::try_from(position.transaction.0).ok()) {
-            Some(version) => line.shows(version),
-            None => line.shows(if header.system_from > cut { u64::MAX } else { 0 }),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{id::Iid, position::TxId, time::{EventOp, EventPosition, Interval}};
+    use rtdb_value::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition, Interval}};
 
     use super::*;
 

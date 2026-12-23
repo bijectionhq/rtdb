@@ -46,7 +46,7 @@ impl TransactionSql<'_, '_> {
             && let Some((index, first)) = rows.next().transpose()?
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
-            let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut planned).map_err(at_argument)?;
+            let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut planned).await.map_err(at_argument)?;
             if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at }, returning: None }) = &lowered
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()

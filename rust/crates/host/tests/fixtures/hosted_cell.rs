@@ -7,7 +7,10 @@ use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
-use rtdb_log::CellLimits;
+use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineages, FenceSwapAuthority, HostedFenceRegisters};
+use rtdb_log::{CellLimits, terminal_register::Registers};
+use rtdb_store::register::Cell;
+use rtdb_typed::fence::{FenceLineage, FenceNamespace};
 use {
     rtdb_keys::StorageDomain,
     rtdb_unit_store::{cache::BufferPool, keyrings::L_KEY, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
@@ -37,6 +40,8 @@ pub struct HostedCell {
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
+    /// The domain's registers, where the fence lineages of its actors stand.
+    registers: Registers,
     /// The erasure incidents the domain's collection and writers record.
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
 }
@@ -50,7 +55,7 @@ impl HostedCell {
     pub fn with_memory(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory_bytes: usize) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, None, memory_bytes, None)
+        Self::configured(clock, lease, keyrings, memory_bytes, None)
     }
 
     pub fn with_merge_config(
@@ -60,7 +65,7 @@ impl HostedCell {
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, None, memory_bytes, Some(merge_config))
+        Self::configured(clock, lease, keyrings, memory_bytes, Some(merge_config))
     }
 
     /// Virtual-clock deterministic cell backed by `KeeperCell::simulated` (zero OS threads, zero real-time clock drift).
@@ -72,7 +77,7 @@ impl HostedCell {
     ) -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), effects).expect("a key home in memory opens");
-        Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), true, lease, keyrings, None, memory_bytes, merge_config)
+        Self::configured_with_monotonic(clock, Arc::clone(effects.monotonic()), true, lease, keyrings, memory_bytes, merge_config)
     }
 
     pub fn with_keyrings(
@@ -80,21 +85,12 @@ impl HostedCell {
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
     ) -> Self {
-        Self::configured(clock, lease, keyrings, None, DEFAULT_MEMORY_BYTES, None)
-    }
-
-    pub fn with_fence_registers(
-        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Arc<dyn rtdb_writer::FenceRegisters>,
-    ) -> Self {
-        let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
-        Self::configured(clock, lease, keyrings, Some(registers), DEFAULT_MEMORY_BYTES, None)
+        Self::configured(clock, lease, keyrings, DEFAULT_MEMORY_BYTES, None)
     }
 
     fn configured(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
-        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>, memory_bytes: usize,
-        merge_config: Option<rtdb_maintenance::MergeConfig>,
+        memory_bytes: usize, merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         Self::configured_with_monotonic(
             clock,
@@ -102,7 +98,6 @@ impl HostedCell {
             false,
             lease,
             keyrings,
-            fence_registers,
             memory_bytes,
             merge_config,
         )
@@ -115,7 +110,6 @@ impl HostedCell {
         simulated_keepers: bool,
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
-        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
         memory_bytes: usize,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
@@ -144,7 +138,7 @@ impl HostedCell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
-        Self::from_settings(settings, simulated_keepers, lease, keyrings, fence_registers, merge_config)
+        Self::from_settings(settings, simulated_keepers, lease, keyrings, merge_config)
     }
 
     pub fn placed(clock: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
@@ -157,7 +151,7 @@ impl HostedCell {
             rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         );
         let monotonic = Arc::clone(&settings.monotonic);
-        let mut cell = Self::from_settings(settings, false, lease, keyrings, None, None).with_scoped_heads();
+        let mut cell = Self::from_settings(settings, false, lease, keyrings, None).with_scoped_heads();
         cell.logs = cell.logs.with_append_capacity(monotonic);
         cell.set_keeper_interval(start, start + 1);
         cell
@@ -165,7 +159,6 @@ impl HostedCell {
 
     fn from_settings(
         settings: DatabaseSettings, simulated_keepers: bool, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
-        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let memory = Arc::clone(&settings.memory);
@@ -180,7 +173,7 @@ impl HostedCell {
         let domain = StorageDomain::new("test").unwrap();
         let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
-        let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
+        let registers = Registers::new(spaces.registers);
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
             rtdb_cell::erasure_bridge::CollectionParts {
@@ -195,12 +188,12 @@ impl HostedCell {
             },
         ));
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
+            Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let ports = PoolPorts {
             masking_marks: Some(masking_marks),
-            fence_registers,
+            fence_registers: Some(Arc::new(HostedFenceRegisters::new(registers.objects().clone()))),
             row_deadline_store: Some(rtdb_row_deadlines::DeadlineStore::memory_over(registers.objects().clone())),
             ..PoolPorts::isolated()
         };
@@ -233,7 +226,7 @@ impl HostedCell {
             CellLogs::new(opener, jobs, store).with_limits(limits)
         };
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, incidents: recorder }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, registers, incidents: recorder }
     }
 
     /// Creates and opens databases through the keeper's scoped head register.
@@ -254,8 +247,16 @@ impl HostedCell {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
-            lease: Arc::clone(&self.lease), incidents: Arc::clone(&self.incidents),
+            lease: Arc::clone(&self.lease), registers: self.registers.clone(), incidents: Arc::clone(&self.incidents),
         }
+    }
+
+    /// Installs `first` as the lineage of `namespace` in the cell's fence register, as an installation of the actor does.
+    pub async fn install_fence_lineage(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<()> {
+        let proposal = FenceLineageProposal { next: first, sealed_ids: Default::default(), sealed_below: first };
+        FenceLineages::new(self.registers.objects().clone(), Cell::new(CellLogs::scope().cell.as_str()))
+            .swap(namespace, &proposal, FenceSwapAuthority::Installation(self.store())).await?;
+        Ok(())
     }
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.

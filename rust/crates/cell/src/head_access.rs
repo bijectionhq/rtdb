@@ -425,6 +425,18 @@ impl HeadAccess {
         Ok(self.judged(db, told).await?.map(Binding::from))
     }
 
+    /// Refuses a quarantined database. The record of the quarantine stands until the disposal, so a database that was dropped or
+    /// lost under it passes, and the caller tells the end from the head.
+    async fn require_unquarantined(&self, pool: &Pool, db: Db) -> Result<()> {
+        let Err(quarantined) = self.registers.control_records().require_clear_quarantine(&self.cell, db).await else { return Ok(()) };
+        let Ok(logs) = self.logs.of(pool).await else { return Err(quarantined) };
+        match logs.database(db.0).head().await {
+            Ok(Versioned { value: Head::End { cause: EndCause::Lost { .. }, .. }, .. }) => Ok(()),
+            Ok(Versioned { value: Head::End { cause: EndCause::Terminal { memo, .. }, .. }, .. }) if memo.is_empty() => Ok(()),
+            _ => Err(quarantined),
+        }
+    }
+
     /// Confirms that `database` is terminally sealed with a retained closing root and an active
     /// keeper-witnessed retention hold, returning its terminal cut and frozen restorable floor.
     pub async fn confirm_sealed_hold(
@@ -434,7 +446,7 @@ impl HeadAccess {
             return Err(SealedChangesError::Read(keeper_refusal(Refusal::Unreachable)));
         }
         let db = Db(database);
-        self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
+        self.require_unquarantined(reader.views.pool(), db).await?;
         if reader.views.opener().disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
@@ -556,7 +568,7 @@ impl HeadAccess {
     pub async fn open_owner_feed_archive(
         &self, reader: &SealedChangesReader, home_pool: &str, database: Uuid,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
-        self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
+        self.require_unquarantined(&Pool::new(home_pool), Db(database)).await?;
         if reader.views.opener().disposed(database).await? { return Err(SealedChangesError::Disposed); }
         let log = self.logs.of(&Pool::new(home_pool)).await?.database(database);
         let observed = log.head().await.map_err(keeper_refusal)?;
@@ -645,7 +657,7 @@ impl HeadAccess {
     ) -> Result<Option<ForkFilterOpening>> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);
-        self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
+        self.require_unquarantined(&reader.pool, db).await?;
         let pool = self.logs.of(&reader.pool).await?;
         let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;

@@ -15,7 +15,7 @@ segment, `Orders` covers the hold decision an order carries, and `Records` cover
 
 namespace RTDB.Reclaim.UnreadDisposal
 
-open Kernel (Evidence FamilyReaders HoldOrigin LaterHolds Unread UnreadStep laterHolds unreadStep unreadOf verdict Db)
+open Kernel (DroppedOriginal Evidence FamilyReaders HoldOrigin HoldRuling LaterHolds Unread UnreadStep laterHolds originalDroppedFirst unreadStep unreadOf verdict Db)
 
 /-- An exemption is a drop's only, and needs every condition. -/
 theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
@@ -448,8 +448,8 @@ order that names the serving writer is refused. -/
 theorem an_order_that_names_no_writer_arrives_after_a_hold :
     let live := [Between.hold 7].foldl between ⟨1, 0, .serving, []⟩
     7 ∈ live.standing ∧ arrives 1 live = false ∧
-      laterHolds ⟨1, some 1, none, none, none⟩ = .possible ∧
-      laterHolds ⟨1, some 1, none, none, some 1⟩ = .closedBeforeOrder := by
+      laterHolds ⟨1, some 1, none, none, none, none, none⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, none, some 1, none, none⟩ = .closedBeforeOrder := by
   decide
 
 /-- **Control.** The holds are read before the writer is frozen, and hold 7 commits in between. The drop names the frozen epoch
@@ -500,16 +500,33 @@ theorem a_decision_from_an_earlier_suspension_is_refused :
       Kernel.dropFence (some 7) (some 3) (some 7) false = false ∧ Kernel.dropFence (some 7) none (some 7) false = true := by
   decide
 
-/-- A decision is used only for an original whose order names a writer epoch, or for a branch whose order names exactly that branch and the parent it was
-forked from. For the successor of a lost branch, `parent` is that of the first database of the line (`forkedFrom`). -/
+/-- A decision is used only for an original whose order names a writer epoch, for a branch whose original was dropped first, or for a
+branch whose order names exactly that branch and the parent it was forked from. For the successor of a lost branch, `parent` is that of the first database of the line (`forkedFrom`). -/
 theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : laterHolds o ≠ .possible) :
     (o.ended = none ∧ o.parent = none ∧ o.founder = some o.database ∧ ∃ epoch, o.writerEpoch = some epoch) ∨
+      (o.ended = none ∧ ∃ parent founder ruling original, o.parent = some parent ∧ o.founder = some founder ∧
+        o.ruling = some ruling ∧ o.original = some original ∧ originalDroppedFirst parent founder ruling original = true) ∨
       ∃ original, o.ended = some ⟨o.database, original⟩ ∧ o.parent = some original := by
-  obtain ⟨database, founder, parent, ended, writerEpoch⟩ := o
+  obtain ⟨database, founder, parent, ended, writerEpoch, ruling, dropped⟩ := o
   cases ended with
   | none =>
     cases parent with
-    | some _ => exact (settled rfl).elim
+    | some parent =>
+      cases founder with
+      | none => exact (settled rfl).elim
+      | some founder =>
+        cases writerEpoch with
+        | none => exact (settled rfl).elim
+        | some epoch =>
+          cases ruling with
+          | none => exact (settled rfl).elim
+          | some ruling =>
+            cases dropped with
+            | none => exact (settled rfl).elim
+            | some dropped =>
+              by_cases first : originalDroppedFirst parent founder ruling dropped = true
+              · exact .inr (.inl ⟨rfl, parent, founder, ruling, dropped, rfl, rfl, rfl, rfl, first⟩)
+              · exact (settled (ite_eq_right first)).elim
     | none =>
       cases founder with
       | none => exact (settled rfl).elim
@@ -528,17 +545,36 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
     | some parent =>
       by_cases same : branch = database ∧ original = parent
       · obtain ⟨rfl, rfl⟩ := same
-        exact .inr ⟨_, rfl, rfl⟩
+        exact .inr (.inr ⟨_, rfl, rfl⟩)
       · exact (settled (ite_eq_right same)).elim
 
 /-- Branch 2 of original 1. The end of a sibling, an end that another database recorded, and an order that names no end
 leave a later hold possible. So does the end of a branch in the order of its original. -/
 theorem the_end_of_another_branch_says_nothing :
-    laterHolds ⟨2, some 1, some 1, some ⟨2, 1⟩, some 1⟩ = .branchEndedFirst ∧
-      laterHolds ⟨2, some 1, some 1, some ⟨3, 1⟩, some 1⟩ = .possible ∧
-      laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩, some 1⟩ = .possible ∧
-      laterHolds ⟨2, some 1, some 1, none, some 1⟩ = .possible ∧
-      laterHolds ⟨1, some 1, none, some ⟨2, 1⟩, some 1⟩ = .possible := by
+    laterHolds ⟨2, some 1, some 1, some ⟨2, 1⟩, some 1, none, none⟩ = .branchEndedFirst ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨3, 1⟩, some 1, none, none⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩, some 1, none, none⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, none, some 1, none, none⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, some ⟨2, 1⟩, some 1, none, none⟩ = .possible := by
+  decide
+
+/-- The drop of original 1, decided over ledger 8 at position 5 under a suspension, settles its branch 2, whose order carries
+the same decision. **Control.** A Copy has the same place in the family, and it takes holds of its own. A rule that asked only for
+the drop of its source would destroy it under such a hold. Its order was decided over ledger 9, or over another read of
+ledger 8, or by a release, and then nothing is settled. -/
+theorem a_copy_is_not_settled_by_the_drop_of_its_source :
+    let source : DroppedOriginal := ⟨1, some 1, none, .noneStands 8 5, some 3, some 7⟩
+    let after := fun ruling : HoldRuling => laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, some source⟩
+    after (.noneStands 8 5) = .originalDroppedFirst ∧ after (.noneStands 9 5) = .possible ∧
+      after (.noneStands 8 6) = .possible ∧ after (.released 5) = .possible := by
+  decide
+
+/-- Branch 3 of branch 2 of original 1, a parent that nobody froze, and a parent that lives: a later hold stays possible. -/
+theorem only_the_frozen_founder_settles_its_branches :
+    let ruling := HoldRuling.noneStands 8 5
+    laterHolds ⟨3, some 1, some 2, none, some 4, some ruling, some ⟨2, some 1, some 1, ruling, some 3, some 7⟩⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, some ⟨1, some 1, none, ruling, some 3, none⟩⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, none⟩ = .possible := by
   decide
 
 /-- `lineage::forked_from`: the database that a line was forked from. A register names the parent, and whether the birth
@@ -562,15 +598,15 @@ premise about the owner of the holds, as `BranchEnd.order` is for the branch. -/
 theorem the_end_of_a_branch_settles_its_successor {births : Db → Option (Db × Bool)} {original lost successor : Db}
     (continues : births successor = some (lost, true)) (forked : births lost = some (original, false))
     (founder : Option Db) (epoch : Option Nat) :
-    laterHolds ⟨successor, founder, forkedFrom births 2 successor, some ⟨successor, original⟩, epoch⟩ = .branchEndedFirst := by
+    laterHolds ⟨successor, founder, forkedFrom births 2 successor, some ⟨successor, original⟩, epoch, none, none⟩ = .branchEndedFirst := by
   simp [forkedFrom, continues, forked, laterHolds]
 
 /-- Branch 2 of original 1 was lost and 3 continues it. With the direct parent of 3 the order never settles, so an
 uncertified range would keep 3 for ever. A successor of the original itself has no origin, and no end settles its order. -/
 theorem the_direct_parent_of_a_successor_settles_nothing :
-    laterHolds ⟨3, some 1, some 2, some ⟨3, 1⟩, some 1⟩ = .possible ∧
+    laterHolds ⟨3, some 1, some 2, some ⟨3, 1⟩, some 1, none, none⟩ = .possible ∧
       forkedFrom (fun database => if database = 3 then some (1, true) else none) 2 3 = none ∧
-      laterHolds ⟨3, some 1, none, some ⟨3, 1⟩, some 1⟩ = .possible := by
+      laterHolds ⟨3, some 1, none, some ⟨3, 1⟩, some 1, none, none⟩ = .possible := by
   decide
 
 /-- A hold placed on the branch after the order: the stored decision still says that none stands, and one does. -/

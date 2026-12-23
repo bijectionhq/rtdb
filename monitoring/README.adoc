@@ -367,7 +367,7 @@ The log line names the database, the erase and the descendants. The link:../dev/
 |A read, a merge, an erase or the shipment to the recovery region found a data file, a metadata file or a series block that is stored and does not decode, or differs from what is recorded of it. Each read that needs the object fails with a corrupt object, and other reads are served. Each node counts an object once, not once for each read, so the end of the alert does not say that the object is whole. The log line names the object, its kind and the error code.
 A merge of a damaged file publishes nothing: its inputs stay, and the merge fails again at each pass until the file is whole.
 Restore its bytes from a version that the provider keeps, or from the recovery copy of the same name, which holds the same sealed bytes.
-The kind `recovery copy of` says that the copy is the damaged one. RTDB never replaces it: write the bytes of the serving region over it by hand. Until then, and while a damaged object has no whole copy, each collection pass of the database fails with `rtdb.erasure/recovery-point-incomplete`, whose log line names what is missing. The recovery region keeps the last complete point, and nothing of the database is collected. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
+The kind `recovery copy of` says that the copy is the damaged one. RTDB never replaces it: write the bytes of the serving region over it by hand. Until then, and while a damaged object has no whole copy, each collection pass of the database fails with `rtdb.erasure/recovery-point-incomplete`, whose log line names what is missing. The recovery region keeps the last complete point, and nothing of the database is collected. That lasts until seven days before the deadline of an erase that waits for the collection: then the last complete point goes, and `rtdb_erasure_recovery_point_lost_total` counts. So repair the object before. RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposal.md` says how it could.
 |`RtdbStoredObjectDamaged`
 
 |`rtdb_root_object_damaged_total`
@@ -404,6 +404,14 @@ Only the series below have an alert so far.
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. In `damaged` it lists each root object that does not open. Such an object ends its wait when the database cuts its next root. The collection asks for that root: it wakes a parked database, and it tells the writer of one that is awake. A fork that has not yet resolved an erase of its parent is one cause.
 |`RtdbErasureImagesHeldLate`
+
+|`rtdb_erasure_recovery_point_lost_total`
+|**From now on the database has no whole recovery point.** If its region is lost, its recovery history cannot give it back. Reads and writes go on, and an image that was certified before stays.
+A stored object is damaged and has no whole copy, so no new point can be completed. Either none was ever complete, or an erase came within seven days of its deadline and the last complete point still held what the erase has to remove. That point was withdrawn first, and then the erase went on.
+What to do: the log line names the damaged objects in `objects`. For each, put its bytes back under the same name, from a version that the storage provider keeps or from any other copy of the bucket. The next collection pass then makes a new recovery point, and the series stops.
+Without any copy the rows in the file are lost. Then the only way to a new point is that the database no longer names the file: drop its table, or let the retention of the table remove the whole file. A merge does not help, because it has to read the file.
+Counted by each collection pass while it lasts.
+|`RtdbRecoveryPointLost` (critical)
 
 |`rtdb_erasure_pass_failed_near_deadline_total`, `rtdb_erasure_pass_contended_total`
 |A pass or a review of an erase failed, or lost against other writes, although the deadline is less than seven days away, has passed or cannot be read. The error log names the database as `issuer`, the deadline and the code of the last error. Remove what the code names: a reader or a fork that still holds erased data, a recovery copy that is behind, or a keeper or key home that does not answer.

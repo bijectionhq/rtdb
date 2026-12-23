@@ -64,16 +64,16 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
         // A statement runs once for each argument row, and a session cancels one only where it yields.
         rtdb_effects::consume_budget().await;
-        let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned)?;
+        let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned).await?;
         self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.into()))
     }
 
-    fn plan_sql_statement(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
+    async fn plan_sql_statement(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
         -> Result<(Lowered, Option<PreparedQuery>, Arc<QueryContext>)> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let own = (!planned.as_ref().is_some_and(|planned| !planned.reads)).then_some(&*self.writes);
-        let context = self.reads.context_with(own, self.decision_time, Arc::clone(&self.reads.context.side_indexes))?;
+        let context = self.reads.context_with(own, self.decision_time, Arc::clone(&self.reads.context.side_indexes)).await?;
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -394,7 +394,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, iids: BTreeSet<Iid>, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, Arc::clone(&self.reads.context.side_indexes))?;
+        let context = self.reads.context_with(Some(&*self.writes), self.writes.tx_key().system_time, Arc::clone(&self.reads.context.side_indexes)).await?;
         if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),

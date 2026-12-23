@@ -355,14 +355,18 @@ impl AsRef<str> for UserColumnName {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "TableBindingData")]
 pub struct TableBinding {
     pub name: QualifiedTable,
     pub oid: Option<i32>,
+    /// The columns as a query reads them, backfills included.
     pub columns: StructFields<LogicalType>,
     #[serde(skip)]
     source: TableSource,
+    /// The columns that show a backfill. A bound scan reads their stored cells, so an encoded one leaves them out.
+    #[serde(skip)]
+    pub(crate) backfilled: BTreeMap<String, crate::BackfilledColumn>,
 }
 
 #[derive(Deserialize)]
@@ -381,7 +385,7 @@ impl From<TableBindingData> for TableBinding {
 impl TableBinding {
     pub fn new(name: QualifiedTable, oid: Option<i32>, columns: StructFields<LogicalType>) -> Self {
         let source = TableSource::resolve(&name.table);
-        Self { name, oid, columns, source }
+        Self { name, oid, columns, source, backfilled: BTreeMap::new() }
     }
 
     pub fn source(&self) -> TableSource { self.source }
@@ -390,15 +394,15 @@ impl TableBinding {
         let (schema, table) = id.name();
         let table = TableRef::new(schema, table);
         let oid = Some(rtdb_lang::pg_catalog::table_oid(None, &table));
-        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id) }
+        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id), backfilled: BTreeMap::new() }
     }
 
-    /// Resolves a scan column, including system columns absent from document schemas.
+    /// Resolves the type of a column's stored cells, including system columns absent from document schemas.
     pub fn scan_column_type(&self, name: &str) -> LogicalType {
         if let Some(ty) = SystemColumn::from_name(name).and_then(SystemColumn::logical_type) {
             return ty;
         }
-        self.columns.get(name).cloned().unwrap_or(LogicalType::Null)
+        self.stored_type(name).or_else(|| self.columns.get(name)).cloned().unwrap_or(LogicalType::Null)
     }
 }
 
@@ -629,7 +633,7 @@ impl CatalogLookups {
         let overflow = || Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog lookup storage exceeds addressable memory");
         let name_bytes = |name: &QualifiedTable| name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity());
         let table_bytes = |table: &TableBinding| -> Result<usize> {
-            let mut size = name_bytes(&table.name);
+            let mut size = name_bytes(&table.name).checked_add(table.backfill_bytes()?).ok_or_else(overflow)?;
             for (name, ty) in &table.columns {
                 size = size.checked_add(name.capacity()).and_then(|n| n.checked_add(256)).and_then(|n| n.checked_add(ty.retained_bytes().ok()?)).ok_or_else(overflow)?;
             }

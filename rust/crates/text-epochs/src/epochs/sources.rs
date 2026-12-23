@@ -34,6 +34,11 @@ impl Sources {
 
     pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    /// Whether no recorded row version counts now or begins to count at a later valid time.
+    pub(super) fn count_nothing(&self) -> bool {
+        self.0.values().all(|source| source.current().is_none_or(|image| *image == PartitionDelta::default()))
+    }
+
     /// Whether some row version was ever counted under `label` here and is not erased.
     pub(super) fn holds_label(&self, label: TextLabel) -> bool {
         self.0.values().any(|source| source.label == label)

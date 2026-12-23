@@ -205,12 +205,28 @@ inductive LaterHolds where
   | possible
   | closedBeforeOrder
   | branchEndedFirst
+  | originalDroppedFirst
   deriving DecidableEq
 
 /-- `kernel_step::EndedBranch`: the branch that the order says had ended, and the database that recorded the end. -/
 structure EndedBranch where
   branch : Db
   original : Db
+
+/-- `kernel_step::HoldRuling`: which read of which list of holds a decision rests on. -/
+inductive HoldRuling where
+  | noneStands (ledger : Db) (position : Nat)
+  | released (statement : Nat)
+  deriving DecidableEq
+
+/-- `kernel_step::DroppedOriginal`: the recorded drop of the database that a branch was forked from. -/
+structure DroppedOriginal where
+  database : Db
+  founder : Option Db
+  parent : Option Db
+  ruling : HoldRuling
+  writerEpoch : Option Nat
+  fence : Option Nat
 
 /-- `kernel_step::HoldOrigin`. -/
 structure HoldOrigin where
@@ -220,6 +236,13 @@ structure HoldOrigin where
   ended : Option EndedBranch
   /-- The writer epoch that the order names. -/
   writerEpoch : Option Nat
+  ruling : Option HoldRuling
+  original : Option DroppedOriginal
+
+/-- `original_dropped_first`: whether the drop of the original settles the order of its branch. -/
+def originalDroppedFirst (parent founder : Db) (ruling : HoldRuling) (original : DroppedOriginal) : Bool :=
+  decide (original.database = parent ∧ founder = parent ∧ original.founder = some parent ∧ original.parent = none ∧
+    original.writerEpoch.isSome = true ∧ original.fence.isSome = true ∧ ruling = original.ruling)
 
 /-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. -/
 def laterHolds (o : HoldOrigin) : LaterHolds :=
@@ -227,6 +250,11 @@ def laterHolds (o : HoldOrigin) : LaterHolds :=
   | some ended, some parent, _, _ =>
     if ended.branch = o.database ∧ ended.original = parent then .branchEndedFirst else .possible
   | none, none, some founder, some _ => if founder = o.database then .closedBeforeOrder else .possible
+  | none, some parent, some founder, some _ =>
+    match o.ruling, o.original with
+    | some ruling, some original =>
+      if originalDroppedFirst parent founder ruling original = true then .originalDroppedFirst else .possible
+    | _, _ => .possible
   | _, _, _, _ => .possible
 
 /-- `drop_writer_step`: whether the writer epoch that a drop's order names still stands. `current` is the epoch of the head, and

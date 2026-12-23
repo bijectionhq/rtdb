@@ -2,6 +2,10 @@
 
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, UnavailableKind};
 
+pub const DEFINITIONS_UNREAD: Code = Code::new(
+    "rtdb.query/definitions-unread",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const SCAN_SCOPE: Code = Code::new(
     "rtdb.owned/scan-scope",
     Kind::Incorrect(IncorrectKind::Invalid),

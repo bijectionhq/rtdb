@@ -24,7 +24,7 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `DisposeRegisters` | The register key | The marker is of the sender's pool, and the head proves the drop | Sound |
 | `RotateGrantRoot` | The rotation | The signatures of the rotation itself | Sound |
 | `RegisterReceiptPolicy` | The clock bounds of a node | Certificate alone, because a node sends it before it publishes its entry | Small, open. The bounds join and never shrink, up to `MAX_CLOCK_BOUND_US`, so one node can delay collection in its pool for good |
-| `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. The keepers sign nothing here, so a wrong upper end can still keep a store admission open |
+| `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. It raises receipt floors alone, by up to that lag too early. See "Keeper time" |
 
 ### From Control to a data node
 
@@ -35,7 +35,19 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `RootsRotated` | A version of the grant roots | Live entry, reused no longer than its lease | Closed. Before, a former Control could name the highest version and stop all admission |
 | `AppendRoutes` | The pool | Live entry | Sound |
 | `Maintenance.Apply` | Database, work | Live entry at the open and at each call | Sound |
-| `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above | Closed upwards, as for `ReclaimReceiptBirths` |
+| `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above, and for a store admission from below too | Closed in the harmful direction. Small, open: a node can still delay a store admission. See "Keeper time" |
+
+#### Keeper time
+
+A node states keeper time in its own words, and the keepers' signatures stay with the node.
+Logkeeper's `Witnessed` could go to Control: it carries the nonce and every signed answer, and `Witnessed::offline_bounds` checks it without the round.
+We do not send it, for three reasons:
+
+- It would prove the lower end only. A lower end stays true for ever, so an old answer does no harm there. Control sees no sign that the upper end is new: `Clock::witness` draws the nonce itself, so Control cannot give one.
+- Control holds no trust anchors of the keepers today, and would need them and the retired list.
+- What it would win is the lag of 60 s by which a node can raise a receipt floor too early. The store admission does not depend on it.
+
+To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. Then Control sends one with `Read(ForkTime)` and the answer proves both ends.
 
 ### Between nodes
 
@@ -49,11 +61,11 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `KeepServedClaim` | Database, position | A reader of the pool with a live entry | Sound |
 | `OpenServedClaims` | Nothing but its role | Certificate alone, because a reader that starts has no entry yet | Small. It only opens the receiver's own served log |
 | `PeerPort.Mark` | Database, time | The same pool. A reader passes on its certificate | Small. It answers a time and nothing else |
-| Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. It needs a binding to the client's channel |
+| Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. TLS alone cannot close it. The client has to sign the call ([proposal](client-channel-binding-proposal.md)) |
 | Family member page, descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
 | Gossip (`rtdb-membership/4`) | A summary | It is only a hint, and the roster decides | Sound |
-| Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of a member of the same pool, with no roster read | Small. The writer checks what a worker returns. A former member can still give work until its certificate ends |
-| Cache (`rtdb-cache/1`) | Object | The same | Small, for the same time. Read in outline only |
+| Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of the same pool, and the writer's live entry, read for each job and compared with its key | Closed. The database is the writer's word: a worker builds for every live writer of its pool, and the writer that takes the result checks it |
+| Cache (`rtdb-cache/1`) | Object | Certificate of the same pool, and a live entry in the view that the process holds in memory | Closed, but for the seconds until a withdrawal reaches that view. It serves sealed objects only, which the asker's own role may read from the store too. The asker compares a digest or opens the seal, so a false answer costs a read of the provider and no wrong row |
 
 ### From an ingress
 

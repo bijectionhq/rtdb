@@ -107,6 +107,8 @@ pub(crate) struct TextEpochs {
     images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
     by_place: imbl::OrdMap<(TableRef, Vec<u8>), imbl::OrdSet<SectionKey>>,
     by_iid: imbl::OrdMap<(TableRef, Iid), imbl::OrdSet<(SectionKey, Vec<u8>)>>,
+    /// The named places that count nothing now, by the time from which they do.
+    resting: imbl::OrdSet<(Timestamp, (SectionKey, Vec<u8>))>,
     // Older or rewound checkpoints have no complete live source evidence.
     unbacked: imbl::OrdSet<(SectionKey, Vec<u8>)>,
     /// The exact signed partials this owner holds of places several shards own (SHARD-v2 R57 §3.1), by projection, place and
@@ -153,6 +155,8 @@ impl TextEpochs {
         keys.insert(key.clone());
         self.by_place.insert(locality, keys);
         let address = (key, place);
+        self.stop_resting(&address);
+        if !address.1.is_empty() && let Some(since) = set.resting_since() { self.resting.insert((since, address.clone())); }
         // A shared place's published history holds no sources by design: its rows' records are the owners' partials'
         // (SHARD-v2 R57 §3.1), so it is never an unbacked checkpoint.
         if set.has_live_source_history() || set.is_history() {
@@ -165,11 +169,26 @@ impl TextEpochs {
 
     fn remove_image(&mut self, key: SectionKey, place: Vec<u8>) {
         let address = (key, place);
+        self.stop_resting(&address);
         self.unbacked.remove(&address);
         if let Some(removed) = self.images.remove(&address) {
             let (key, place) = &address;
             self.index_sources(key, place, None, removed.source_iids().collect::<BTreeSet<_>>());
         }
+    }
+
+    fn stop_resting(&mut self, address: &(SectionKey, Vec<u8>)) {
+        if let Some(since) = self.images.get(address).and_then(|held| held.resting_since()) {
+            self.resting.remove(&(since, address.clone()));
+        }
+    }
+
+    /// Drops the named places that have counted nothing since a time before `horizon` or a version up to `floor`.
+    fn retire_resting(&mut self, horizon: Timestamp, floor: Version) {
+        let retired: Vec<_> = self.resting.iter().take_while(|(since, address)| {
+            *since < horizon || self.images.get(address).is_some_and(|held| held.through() <= floor)
+        }).map(|(_, address)| address.clone()).collect();
+        for (key, place) in retired { self.remove(&key, &place); }
     }
 
     fn retire_unbacked(&mut self) {
@@ -214,6 +233,8 @@ impl TextEpochs {
         }
     }
 
+    /// Takes the statistics back to `cap`. A named place that counted nothing there leaves, because the time rule
+    /// ([`Self::retire_resting`]) has no time for it, and an erase may never name it.
     pub(crate) fn rewind(&mut self, cap: Version) -> Result<()> {
         let partials = self.partials.iter()
             .map(|(key, partial)| Ok((key.clone(), Arc::new(partial.at_restore_cap(cap)?)))).collect::<Result<_>>()?;
@@ -221,7 +242,8 @@ impl TextEpochs {
         let owed = self.owed.iter().filter(|((_, _, decision, _), _)| *decision <= cap.0).map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect();
         let settled = self.settled.iter().filter(|(_, sample)| **sample <= cap).map(|(key, sample)| (key.clone(), *sample)).collect();
         *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
-            epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
+            epochs.at_restore_cap(cap).filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())
+                .map(|epochs| (key.clone(), Arc::new(epochs)))
         }));
         self.partials = partials;
         self.owed = owed;
@@ -385,6 +407,30 @@ impl DbHead {
         self.index_mut().text_epochs.insert(key, place, Arc::new(epochs), changed);
     }
 
+    /// Installs what an erase left of the statistics of `place`. A named place that counts nothing afterwards leaves at once:
+    /// a version that the files dropped before the erase is not among those it names, and must not keep the name.
+    fn install_erased_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs, changed: BTreeSet<[u8; 16]>) {
+        if epochs.counts_nothing() && !place.is_empty() {
+            self.index_mut().text_epochs.remove(&key, &place);
+        } else {
+            self.install_text_epoch_update(key, place, epochs, changed);
+        }
+    }
+
+    /// Drops the statistics of every named place that has counted nothing for the readable window, or since the ordered floor.
+    /// After an ordinary delete no erase may ever name the place.
+    ///
+    /// A commit calls this last, so its writer and every replay of it drop the same places, and the head that the next one
+    /// starts from says which places it has to count. The published root's own floor is not in the log and must not decide.
+    /// A place that stopped counting less than a window ago stays, so that filling it again does not count its rows each time.
+    pub fn retire_resting_text(&mut self) {
+        if self.index.text_epochs.resting.is_empty() { return; }
+        let window = i64::try_from(self.readable_window().as_micros()).unwrap_or(i64::MAX);
+        let horizon = Timestamp(self.head().system_time.0.saturating_sub(window));
+        let floor = self.floor_version();
+        self.index_mut().text_epochs.retire_resting(horizon, floor);
+    }
+
     /// Resolves exact source edits against the ordered predecessor, without opening payload files.
     pub fn prepare_text_erase(&self, cut: TimedCut, sources: TextEraseSources) -> Result<TextEraseCorrections> {
         if cut.basis.database_id() != self.head().basis.database_id()
@@ -477,7 +523,7 @@ impl DbHead {
             if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
                 let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
                 let changed = edit.retired.iter().chain(edit.changes.keys()).map(|version| version.iid).collect::<BTreeSet<_>>();
-                next.install_text_epoch_update(key, place, epochs, changed);
+                next.install_erased_text_epochs(key, place, epochs, changed);
             } else {
                 let epochs = previous.apply_erasure(cut, labels, floor)?;
                 next.install_text_epochs(key, place, epochs);
@@ -522,7 +568,7 @@ impl DbHead {
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
             let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
             let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
-            next.install_text_epoch_update(key, place, epochs, changed);
+            next.install_erased_text_epochs(key, place, epochs, changed);
         }
         let index = next.index_mut();
         index.text_epochs.retire_unbacked();
@@ -1275,6 +1321,75 @@ mod tests {
                 assert_eq!(head.text_checkpoints_at(&key.table, place).next().is_some(), held);
                 assert!(head.text_locations_of(&key.table, Iid(row(id).iid)).next().is_none());
             }
+        }
+        Ok(())
+    }
+
+    /// A version that an update or a delete retracted, and that compaction dropped, is named by no erase of a unit.
+    #[test]
+    fn a_retracted_row_version_does_not_keep_the_name_of_its_place() -> Result<()> {
+        use rtdb_text_epochs::epochs::SourceErase;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let version = |at| VersionId { iid: [1; 16], system_from: at, version: 0, ordinal: 1 };
+        let counted = |sign| (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 2 * sign, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let place = b"person".to_vec();
+        let written = |changes| -> Result<DbHead> {
+            let mut head = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+            let first = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([(version(100), counted(1))]))?;
+            head = head.advance(cut(11, 110))?;
+            head.install_text_epochs(key.clone(), place.clone(), first.apply_sources(cut(11, 110), changes, Version(0))?);
+            Ok(head)
+        };
+
+        // The first version was replaced. The erase names the second one alone.
+        let updated = written(BTreeMap::from([(version(100), counted(-1)), (version(110), counted(1))]))?;
+        let erase = cut(12, 120);
+        let evidence = updated.prepare_text_erase(erase, BTreeMap::from([((key.clone(), place.clone()), SourceErase {
+            retired: BTreeSet::from([version(110)]), changes: BTreeMap::new(),
+        })]))?;
+        let erased = updated.advance(erase)?.with_text_erase_corrections(evidence)?;
+        assert!(erased.text_epochs(&key, &place).is_none());
+        assert!(erased.text_locations_of(&key.table, Iid([1; 16])).next().is_none());
+
+        // The row was deleted, and no erase comes. The place leaves with the first commit past the window.
+        let deleted = written(BTreeMap::from([(version(100), counted(-1))]))?;
+        let window = i64::try_from(deleted.readable_window().as_micros()).unwrap();
+        for (at, clock, held) in [(12, 110 + window, true), (13, 111 + window, false)] {
+            let mut head = deleted.advance(cut(at, clock))?;
+            // A head that was opened again knows the same resting places.
+            head.index_mut().text_epochs = TextEpochs::try_decode(&deleted.index.text_epochs.encode()?)?;
+            head.retire_resting_text();
+            assert_eq!(head.text_epochs(&key, &place).is_some(), held);
+        }
+        // A place that still counts a row stays however long ago it was written.
+        let mut late = updated.advance(cut(13, 111 + window))?;
+        late.retire_resting_text();
+        assert!(late.text_epochs(&key, &place).is_some());
+        Ok(())
+    }
+
+    /// The place was emptied at 11 and filled again at 13. A restore to a cut between them undoes the second row.
+    #[test]
+    fn a_restore_brings_back_no_place_that_counted_nothing() -> Result<()> {
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let version = |at| VersionId { iid: [1; 16], system_from: at, version: 0, ordinal: 1 };
+        let counted = |sign| (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 2 * sign, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let refilled = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([(version(100), counted(1))]))?
+            .apply_sources(cut(11, 110), BTreeMap::from([(version(100), counted(-1))]), Version(0))?
+            .apply_sources(cut(13, 130), BTreeMap::from([(version(130), counted(1))]), Version(0))?;
+        for (place, cap, held) in [(&b"person"[..], 10, true), (b"person", 12, false), (b"person", 13, true), (b"", 12, true)] {
+            let mut head = DbHead::genesis([1; 16]).advance(cut(13, 130))?;
+            head.install_text_epochs(key.clone(), place.to_vec(), refilled.clone());
+            head.index_mut().text_epochs.rewind(Version(cap))?;
+            assert_eq!(head.text_epochs(&key, place).is_some(), held, "{place:?} at {cap}");
+            assert_eq!(head.text_locations_of(&key.table, Iid([1; 16])).next().is_some(), held);
         }
         Ok(())
     }

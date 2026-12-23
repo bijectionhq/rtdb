@@ -96,6 +96,7 @@ pub struct ReplyVerifier<'a> {
 
 impl<'a> ReplyVerifier<'a> {
     /// `writers` holds the certificate authority of `cell`, which the caller obtained apart from the replies it checks.
+    /// Kept evidence, because the segment can be old. But the node under suspicion presents it.
     pub fn new(cell: &'a str, database: [u8; 16], writers: &'a dyn IdentityVerifier) -> Self {
         Self { cell, database, writers }
     }

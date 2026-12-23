@@ -419,6 +419,17 @@ Later COPY options are still parsed, including after an unrecognized first forma
 Generic tokenizer literal admission and query-literal decoding still require the broader lexical compatibility work.
 Quoted identifiers preserve doubled interior quote or backtick delimiters in query and control names, matching the pinned identifier visitors.
 
+== Columns and backfills of typed tables
+
+A table of `app` or `sys` has the columns, types and nullability of its definition at the statement's cut.
+A column that no row stores yet is there, and one that a later define added is not.
+
+A column that a typed define added with a backfill shows the backfill in each row version written before that define, and its stored cell in every later one.
+This holds in every clause, and `INSERT ... SELECT` copies the value.
+A required column of this kind is never null and is described as such.
+A statement at an older cut shows no backfill that was defined after the cut.
+A filter on such a column skips no page; `EXPLAIN` lists the columns under `backfilled-without-page-pruning`.
+
 == Inline XTQL
 
 XTQL string queries enter the ordinary SQL query-expression path, including derived tables, CTEs, set operations, scalar and quantified subqueries, and INSERT sources.

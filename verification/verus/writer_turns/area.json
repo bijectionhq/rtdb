@@ -1,5 +1,5 @@
 {
-  "summary": "The writer's turns: it listens only by the gates of a plan made after its last turn, what waits from an earlier turn is dispatched before any source is heard, and a blocking cut or a cut under pressure admits no submission. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Turns`.",
+  "summary": "The writer's turns: it listens only by the gates of a plan made after its last turn, what waits from an earlier turn is dispatched before any source is heard, and a blocking cut or a cut under pressure admits no submission. A writer that takes no submission hears the end of its cut. The order of the sources is checked over the exported states in `verification/tla/Turns`.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/effects/src/actor.rs"
@@ -12,7 +12,11 @@
   "required_functions": {
     "proof::turns::Turns::turn": "rust/crates/writer/src/pipeline/writer/turns.rs",
     "proof::turns::Gates::admit": "rust/crates/writer/src/pipeline/writer/turns.rs",
-    "proof::laws::every_turn_is_planned": "verification/verus/writer_turns/laws.rs"
+    "proof::laws::every_turn_is_planned": "verification/verus/writer_turns/laws.rs",
+    "proof::turns::Turns::step": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::turns::Turns::posture": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::turns::Turns::rank": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::laws::a_writer_that_takes_nothing_hears_its_cut": "verification/verus/writer_turns/laws.rs"
   },
   "controls": {
     "pressure_admits_writes": {
@@ -45,6 +49,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
           "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_blocking_cut_is_not_heard": {
+      "defect": "A writer whose cut keeps it from every submission does not hear the end of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "WriterSource::Cut => (!idle, 7),",
+          "replace": "WriterSource::Cut => (false, 7),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filed_submission_is_not_run": {
+      "defect": "The writer goes back to its plan with a submission that it took and never answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "Self::Dispatching => Posture::Acting(WriterAct::Dispatch),",
+          "replace": "Self::Dispatching => Posture::Acting(WriterAct::Plan),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "posture",
           "category": "postcondition not satisfied"
         }
       ]

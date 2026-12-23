@@ -274,6 +274,98 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
 }
 
 #[tokio::test]
+async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on() {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Submit, Term}};
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let seat = running.seat(DEFAULT_DATABASE);
+    let handle = seat.handle().as_ref();
+    let epoch = handle.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes();
+    let table = TableName::new("app", "notes").unwrap();
+    let column = |name: &str, nullable, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable, backfill };
+    let define = |columns| Mutation::Define(TableDef {
+        table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+    });
+    let put = |id: &[u8], cells: &[(&str, Value)]| Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),
+        valid_from: None, valid_to: None, expires: None,
+        columns: cells.iter().map(|(name, value)| ((*name).to_owned(), Term::Value(value.clone()))).collect(),
+    } };
+    let submit = async |key: u8, ops| {
+        let submit = Submit {
+            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops, database_id,
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
+        };
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    };
+    submit(1, vec![define(vec![column("n", false, None)])]).await;
+    submit(2, vec![put(b"a", &[("n", Value::Int64(1))]), put(b"b", &[("n", Value::Int64(2))])]).await;
+    let before = seat.maintenance().applied_head().await.unwrap().cut();
+    let every = "SELECT * FROM app.notes ORDER BY n";
+    let (old, old_columns) = {
+        let info = client.info(every, None).await;
+        (client.redeem(&info).await, info.try_decode_schema().unwrap())
+    };
+    submit(3, vec![define(vec![
+        column("n", false, None), column("late", false, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
+    ])]).await;
+
+    let all = "SELECT n, late, soft FROM app.notes ORDER BY n";
+    let rows = |batches: &[RecordBatch]| -> Vec<Vec<Option<i64>>> {
+        batches.iter().flat_map(|batch| (0..batch.num_rows()).map(|row| (0..batch.num_columns()).map(|column| {
+            let cells = batch.column(column);
+            (!cells.is_null(row)).then(|| integer(batch, column, row))
+        }).collect())).collect()
+    };
+    assert_eq!(rows(&client.query(all).await), [[Some(1), Some(7), Some(9)], [Some(2), Some(7), Some(9)]], "no row stores the columns");
+
+    submit(4, vec![put(b"c", &[("n", Value::Int64(3)), ("late", Value::Int64(1)), ("soft", Value::Null)])]).await;
+    let filled = [[Some(1), Some(7), Some(9)], [Some(2), Some(7), Some(9)], [Some(3), Some(1), None]];
+    for stage in ["live", "flushed", "compacted"] {
+        match stage {
+            "flushed" => running.flush(DEFAULT_DATABASE).await,
+            "compacted" => running.compact(DEFAULT_DATABASE).await,
+            _ => {}
+        }
+        let info = client.info(all, None).await;
+        let announced = info.clone().try_decode_schema().unwrap();
+        assert!(!announced.field_with_name("late").unwrap().is_nullable(), "{stage}");
+        let batches = client.redeem(&info).await;
+        assert!(batches.iter().all(|batch| !batch.schema().field_with_name("late").unwrap().is_nullable()), "{stage}");
+        assert_eq!(rows(&batches), filled, "{stage}");
+        let prepared = client.prepare(all, None).await;
+        let described = Schema::try_from(arrow_flight::IpcMessage(prepared.dataset_schema)).unwrap();
+        assert!(!described.field_with_name("late").unwrap().is_nullable(), "{stage}");
+        for (sql, expected) in [
+            ("SELECT n FROM app.notes WHERE late = 7 ORDER BY n", vec![[Some(1)], [Some(2)]]),
+            ("SELECT n FROM app.notes WHERE late IS NULL", vec![]),
+            ("SELECT n FROM app.notes WHERE soft IS NULL", vec![[Some(3)]]),
+            ("SELECT n FROM app.notes WHERE n >= 2 AND soft = 9", vec![[Some(2)]]),
+            ("SELECT CAST(SUM(late) AS BIGINT) FROM app.notes", vec![[Some(15)]]),
+            ("SELECT a.n FROM app.notes a JOIN (VALUES (7)) AS v(k) ON a.late = v.k ORDER BY a.n", vec![[Some(1)], [Some(2)]]),
+            ("SELECT late FROM app.notes ORDER BY late, n LIMIT 1", vec![[Some(1)]]),
+            ("SELECT t.n FROM (XTQL ($$(-> (from :app/notes [n {:late 7}]) (return n))$$)) t ORDER BY t.n", vec![[Some(1)], [Some(2)]]),
+        ] {
+            assert_eq!(rows(&client.query(sql).await), expected, "{stage}: {sql}");
+        }
+    }
+    client.update("INSERT INTO copies (_id, late, soft) SELECT n, late, soft FROM app.notes", None).await;
+    assert_eq!(rows(&client.query("SELECT _id, late, soft FROM copies ORDER BY _id").await), filled);
+
+    let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.version().0).parse().unwrap());
+    let info = client.info(every, None).await;
+    assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
+    assert_eq!(client.redeem(&info).await, old);
+    let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT late FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
+    let request = client.request(descriptor);
+    assert!(client.client.get_flight_info(request).await.is_err());
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1004,6 +1096,37 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
     let batch = &client.redeem(&info).await[0];
     assert_eq!(batch.column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("rtdb"), Some("rtdb")]);
     assert_eq!(batch.column(1).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("pg_catalog"), Some("public")]);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_bulk_load_tells_its_rows_and_after_a_failure_those_that_stayed() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false)]));
+    let load = |ids: [Vec<i64>; 2]| {
+        let batches = ids.map(|ids| RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(ids))]).unwrap());
+        let mut data = arrow_flight::utils::batches_to_flight_data(&schema, batches.to_vec()).unwrap();
+        let command = CommandStatementIngest { table: "docs".into(), ..Default::default() };
+        data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
+        data
+    };
+
+    let request = client.request(futures::stream::iter(load([vec![1, 2, 3], vec![4]])));
+    let output: Vec<_> = client.client.do_put(request).await.unwrap().into_inner().try_collect().await.unwrap();
+    assert_eq!(arrow_flight::sql::DoPutUpdateResult::decode(output[0].app_metadata.as_ref()).unwrap().record_count, 4);
+
+    let mut broken = load([vec![5, 6], vec![7]]);
+    broken.last_mut().unwrap().data_header = Bytes::from_static(b"no message");
+    let request = client.request(futures::stream::iter(broken));
+    let error = match client.client.do_put(request).await {
+        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(error.message().contains("committed rows of the batches before: 2)"), "{}", error.message());
+    assert!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().prior_use_unknown());
+    assert_eq!(integer(&client.query("SELECT count(*) FROM docs").await[0], 0, 0), 6);
+    drop(client);
     running.stop().await;
 }
 

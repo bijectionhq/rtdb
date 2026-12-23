@@ -1,5 +1,5 @@
 {
-  "summary": "When a burst of the writer may send a group, and whether a failed group and those behind it are sent again. A refused claim waits until nothing is in flight, and a row of groups goes again only if no member of the log holds any of them. The writes of a group behind the first failure are told that their outcome is unknown exactly if a member may hold the group.",
+  "summary": "When a burst of the writer may send a group, and whether a failed group and those behind it are sent again. A refused claim waits until nothing is in flight, and a row of groups goes again only if no member of the log holds any of them. The writes of a group behind the first failure are told that their outcome is unknown exactly if a member may hold the group. The stage of a burst never holds an authority that a preparation has, and every group that it takes in stays in it or among the unclaimed ones.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission.rs"
   ],
@@ -14,7 +14,30 @@
     "proof::burst_step::sends_again": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "proof::laws::a_row_that_goes_again_is_held_nowhere": "verification/verus/burst_step/laws.rs",
     "proof::laws::one_group_that_may_be_held_ends_the_burst": "verification/verus/burst_step/laws.rs",
-    "proof::laws::a_group_told_as_unwritten_is_held_nowhere": "verification/verus/burst_step/laws.rs"
+    "proof::laws::a_group_told_as_unwritten_is_held_nowhere": "verification/verus/burst_step/laws.rs",
+    "proof::burst_stage::BurstStage::take": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::can_dispatch": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::allows_intake": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::is_idle": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::is_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::is_stopped": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::agrees": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::acquire": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::stop": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::authority": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::start_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::take_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::finish_preparing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::on_send_busy": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::on_send_refused": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::set_gate": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::on_landing": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::reopen_gate": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::clear_to_idle": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::take_stopped": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::burst_stage::BurstStage::drain_pending_waiters": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+    "proof::laws::a_burst_with_nothing_in_flight_can_go_on": "verification/verus/burst_step/laws.rs",
+    "proof::laws::a_landing_keeps_the_stage_right": "verification/verus/burst_step/laws.rs"
   },
   "controls": {
     "a_refused_claim_goes_after_one_landing": {
@@ -132,6 +155,91 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
           "function": "write_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_burst_sends": {
+      "defect": "A burst sends another group after one of its groups failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "            Self::Preparing { .. } | Self::Stopped { .. } => return false,",
+          "replace": "            Self::Preparing { .. } => return false,\n            Self::Stopped { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "can_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_claim_keeps_the_gate_open": {
+      "defect": "A refused group is sent again at once, before the groups that it was refused behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "            self.set_gate(SendGate::Drain);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "on_send_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_busy_group_goes_to_the_back": {
+      "defect": "A group that found no place is sent after later ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "if behind_others { self.set_gate(SendGate::Busy); }\n        unclaimed.push_front(",
+          "replace": "if behind_others { self.set_gate(SendGate::Busy); }\n        unclaimed.push_back("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "on_send_busy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_burst_forgets_its_writes": {
+      "defect": "The writes of the group that stopped a burst are never answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "            Self::Stopped { waiters, .. } => waiters,\n",
+          "replace": "            Self::Stopped { .. } => Vec::new(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "drain_pending_waiters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_for_no_landing": {
+      "defect": "A burst with nothing in flight waits for a landing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "in_flight > 0 || matches!(gate, SendGate::Open),",
+          "replace": "true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]

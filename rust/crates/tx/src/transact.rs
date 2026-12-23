@@ -340,8 +340,8 @@ pub struct ResolvedTransact {
     /// ([`ResolvedTransact::bind_receipt_units`]). Its record carries them, so every replica writes
     /// the same receipt row, whose `_units` attachment the family mask redacts once an erase closes any of them.
     receipt_units: BTreeSet<Vec<u8>>,
-    /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]). Its record carries them, since an
-    /// erase leaves no row that a replay could read them from.
+    /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]), each by its digest under the lineage
+    /// secret. Its record carries them, since an erase leaves no row that a replay could read them from.
     ended_labels: BTreeSet<Vec<u8>>,
     /// What each of its erases took from the holds, by the erase's operation. Its record carries it for the ledger entry,
     /// and neither its receipt nor its submit frame names it.

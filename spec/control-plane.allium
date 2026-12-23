@@ -1085,7 +1085,7 @@ entity HostedAnalyticalExactCut {
     -- A cut of another database refuses `rtdb/foreign-basis`, a cut inside an undone restore interval refuses, and a cut below the history floor in force refuses `rtdb.adapter/cut-retired`.
     -- A ticket for one slice of a parallel query is bound to the time zones and the Unicode version of the build that issued it, and a reader with others refuses it, because the slices make one answer.
     -- The slices of a parallel query give each row of the cut once, whatever writes, expiries, flushes and compactions come between their tickets.
-    -- A cut fixes the rows and not the columns, so each of several slices also binds the names and types of the answer's columns, and one whose columns a later write changed refuses `rtdb.flight-sql/columns-changed` (Busy); the query can be asked again at the same cut.
+    -- A cut fixes the rows, and the columns of typed tables alone, so each of several slices also binds the names and types of the answer's columns, and one whose columns a later write changed refuses `rtdb.flight-sql/columns-changed` (Busy); the query can be asked again at the same cut.
     -- The reader opens one cut view of the database for that read (`read.allium` CutView): a read-only seat replayed once to the log head, with no task following the log; a pinned cut above that head refuses `rtdb/basis-ahead` at once, and the view is dropped when the read ends; it retains no view across reads and subscribes to no push tail.
     -- A typed data read that reaches a reader is admitted the same way and served from a cut view opened for that read alone; a reader follows no database and opens no follower replica.
     -- A reader holds at most its node admission's `max_open` cut views at once; a read past that bound is refused `rtdb.analytical/views-full` (Busy) and never queued; a Flight statement holds its view's permit until its last batch is delivered, and a typed read holds it until its reply stream is delivered.
@@ -1426,6 +1426,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A zone's peer-cache roster joins each stable cache identity with the live member's process, advertised address and any published writer key.
 -- A member that serves its zone peer cache advertises only that it does; a peer reads it on the member's advertised peer listener under the cache ALPN.
 -- Jobs and the zone peer cache are ALPNs on a member's one peer listener, each admitted only between members of the same data pool, and neither has a port of its own.
+-- A certificate alone gives neither a job nor a cached object, because it outlives the membership of its process.
+-- A worker builds a job only for a writer whose own advertisement, read for that job, is live and names the key of its certificate. Otherwise, or while the advertisement cannot be read, it refuses the job WRITER_UNSEEN with nothing built, and the writer asks its next worker.
+-- A cache answers only a process that its current view of the membership holds as a live writer, by its key, or as a live worker. It answers every other process as if it did not hold the object, so that process reads the provider.
 -- A cached channel is checked out only for the current route of that cache identity.
 -- The requester checks the same roster route before sending and before releasing a decoded reply.
 
@@ -1515,6 +1518,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A node and a read follower take the notice of a root rotation under an entry as for a read. The version in it closes admission until the roots of that version are read, so a dead Control process could otherwise close it for good. A node that refuses the notice reads the roots within 30 seconds.
 -- A node ships a recovery image, or seats and parks a head for one, only for a node of the designated pool that the published membership of that pool holds as live.
 -- A keeper time that a node states is believed only up to Control's own clock and what that clock can lie behind, 60 seconds at least. This holds for the floor of receipt births, for the receipt watermarks and for the floor of a store admission, which hold for the whole cell and never go down.
+-- A store admission's wait also trusts no early time of a node. The round is widened to hold Control's own time and what its clock can lie behind by the cell's policy, so the floor moves only after the whole wait by Control's clock and by the stated round.
 -- Without a live entry, or while the roster cannot be read, the order is refused CONTROL_UNSEEN. The refusal is retryable, and nothing was done.
 -- A Control process enters, renews and repairs the roster in the registers alone. It needs none of these orders for that, so a lost or empty roster heals when the Control processes that run enter it again.
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.
@@ -1543,6 +1547,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- It tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
+-- The record of a quarantine stands until the disposal. A sealed read of a database that was dropped or lost under it tells the end and not the quarantine.
 -- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives. If a later suspension stands, the answer names the suspended scope instead.
 -- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
@@ -1849,6 +1854,7 @@ rule RefuseLedgerRebuild {
 rule DropAndLossSelectOriginalEvidence {
     -- The lifecycle desk fixes the first authenticated Drop plan and retains the selected Drop record in the receipt.
     -- A scoped retry opens that plan before looking up the current name or keeper time.
+    -- Another order for a dropped database, under another name or quarantine scope, is told that it has ended.
     -- The plan includes the label, original keeper-witnessed unreadability deadline, and original authority.
     -- The local writer can park for Drop across annex-only revisions that preserve its selected writer and Standing.
     -- A Drop selects its immutable evidence in the exact End CAS, including when it disposes an occupied fork reservation.
@@ -2023,6 +2029,9 @@ rule SuspendDatabase {
     -- Whatever epoch is named, the head is frozen as it is now. A serving one parks: the exact Hot-to-Cold Park seal publishes suspended standing, retires the serving epoch and names the checked cut.
     -- A parked one keeps its cut, its writer epoch and its last seal, and takes the suspended standing by one compare of the head. A wake that wins that race moves the head, and the suspension is refused HeadMoved.
     -- A restore that another caller left pending is settled first.
+    -- A database that was dropped, sealed or split is told as ended, and nothing of it is read or written. A Resume and a Restore answer the same. A lost database goes on in its successor, so its caller is only asked to try again.
+    -- The dues of an ended database are written only by the step that ends or disposes of it. An act on a living one reads the head again before it reports the dues of the head that it plans, and an End that landed since the act began refuses the act.
+    -- An End that lands between that read and the report ranks above it, so the recorded dues stay those of the End. A timer that the report still armed finds the End when it fires.
     -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
     -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.

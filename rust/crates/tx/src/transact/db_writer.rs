@@ -410,10 +410,11 @@ impl<'a> Reads<'a> {
     /// Whether the batch at `position` names a label of `read`, or none where no row of it is held.
     pub(crate) fn batch_names(&self, position: u64, read: &BTreeSet<Vec<u8>>) -> Result<Option<bool>> {
         use rtdb_fold_core::temporal::time_map::{batch_iid, batches_table};
-        use rtdb_fold_persisted::persisted::{batch_row_names, live_batch_names};
+        use rtdb_fold_persisted::persisted::{BatchScope, batch_row_names, live_batch_names};
 
-        if let Some(batch) = self.head.live().batches().get(&position) { return Ok(Some(live_batch_names(batch, read))); }
-        Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, read)))
+        let scope = BatchScope::reading(self.head.snapshot().lineage_keys(), read);
+        if let Some(batch) = self.head.live().batches().get(&position) { return Ok(Some(live_batch_names(batch, &scope))); }
+        Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, &scope)))
     }
 
     pub(crate) fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
@@ -521,7 +522,7 @@ pub(crate) struct Staged {
     pub(crate) write: Arc<StagedWrite>,
     pub(crate) meta: Arc<DbHead>,
     pub(crate) sections: super::MetadataSections,
-    /// The labels of the stored rows the record ends, replaces or erases ([`super::ended_labels`]).
+    /// The labels of the stored rows the record ends, replaces or erases ([`super::ended_labels`]), as a batch names them.
     pub(crate) ended_labels: BTreeSet<Vec<u8>>,
 }
 
@@ -935,7 +936,11 @@ fn stage_over(
     receipt.append(cut, &mut buffer)?;
     rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
-    labels.extend(ended.iter().cloned());
+    // The record and the batch's row outlive an erase of the labelled rows, so both name a label by its digest. A record that
+    // was carried here names its ended labels so already.
+    let named = |label: &Vec<u8>| rtdb_fold_persisted::persisted::batch_label(base.snapshot().lineage_keys(), label);
+    if matches!(ended_source, RecordEndedLabels::Author) { ended = ended.iter().map(named).collect(); }
+    let labels = labels.iter().map(named).chain(ended.iter().cloned()).collect();
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     // Only an author refuses: a replay installs what the log acknowledged.
     if matches!(address_source, RecordRowAddresses::Author(_)) { base.snapshot().require_page_layout(&write, memory)?; }
@@ -1046,6 +1051,7 @@ fn stage_over(
         crate::index_settlement::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
     }
     sections.text_erase = evidence.cloned();
+    meta.retire_resting_text();
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write.with_automatic_expiries(automatic_expiries).with_erased_series(lost.places)), meta: Arc::new(meta), sections, ended_labels: ended })
 }

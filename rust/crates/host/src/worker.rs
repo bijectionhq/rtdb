@@ -129,7 +129,11 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         let cancellation = cancellation.clone();
         driver.watch(exporter.run_until(cancellation));
     }
-    let mut routes = vec![crate::jobs::route(job_endpoint, jobs, cancellation.clone())];
+    let records = ControlRecords::new(store);
+    let writers = crate::jobs::PoolWriters {
+        records: records.clone(), cell: rtdb_cell::peer::own_cell(&identity.scope()), pool: pool.clone(), wall: Arc::clone(effects.wall()),
+    };
+    let mut routes = vec![crate::jobs::route(job_endpoint, jobs, writers, cancellation.clone())];
     let (mut cache, mut serves_cache) = (None, false);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path, effects.entropy().as_ref())?;
@@ -166,7 +170,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         },
         identity.role(),
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
-        ControlRecords::new(store),
+        records,
         Arc::new(StatelessDrain),
     )?.with_opened(opened));
     {

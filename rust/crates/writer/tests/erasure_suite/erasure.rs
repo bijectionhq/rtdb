@@ -2516,6 +2516,124 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
     assert_eq!(cell.incidents.count(metric), raised + 1);
 }
 
+/// A recovery region in memory. A test can let it refuse the removal of some copies, as a pass that stops there.
+#[derive(Clone, Default)]
+struct RecoveryRegion {
+    copies: Arc<std::sync::Mutex<BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>,
+    refuses: Arc<std::sync::Mutex<Option<fn(&rtdb_blob::key::ObjectKey) -> bool>>>,
+}
+
+impl RecoveryRegion {
+    fn copies(&self) -> BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes> { self.copies.lock().unwrap().clone() }
+
+    fn refuse(&self, refuses: Option<fn(&rtdb_blob::key::ObjectKey) -> bool>) { *self.refuses.lock().unwrap() = refuses; }
+}
+
+#[async_trait::async_trait]
+impl rtdb_unit_store::unit_store::RecoveryCopies for RecoveryRegion {
+    fn bucket_name(&self) -> &str { "recovery" }
+
+    async fn ship(&self, key: &rtdb_blob::key::ObjectKey, sealed: bytes::Bytes) -> rtdb_blob::error::Result<()> {
+        if *self.copies.lock().unwrap().entry(key.clone()).or_insert_with(|| sealed.clone()) == sealed { return Ok(()); }
+        Err(rtdb_blob::error::Error::ConflictingObject(key.to_string()))
+    }
+
+    async fn read(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<Option<bytes::Bytes>> {
+        Ok(self.copies.lock().unwrap().get(key).cloned())
+    }
+
+    async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
+        if self.refuses.lock().unwrap().is_some_and(|refuses| refuses(key)) {
+            return Err(rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The recovery region does not answer".into() });
+        }
+        self.copies.lock().unwrap().remove(key);
+        Ok(())
+    }
+}
+
+fn is_root_object(key: &rtdb_blob::key::ObjectKey) -> bool {
+    rtdb_fold_persisted::durable_roots::root_key_identity(DATABASE, key).is_some()
+}
+
+/// A file is damaged before its first shipment, so no later recovery point is complete. An erase waits for that until its
+/// deadline is near. Then the older point is withdrawn first, and only then do the objects under the erase go. A pass that
+/// stopped between the two leaves the objects, and the next one goes on. The file's repair gives a complete point again.
+#[tokio::test]
+async fn a_damaged_file_holds_an_erase_only_until_its_deadline_is_near_and_the_older_point_goes_first() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld, errors::RECOVERY_POINT_INCOMPLETE};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let region = RecoveryRegion::default();
+    let passes = cell.erasure().shipping_to(region.clone());
+    let log = cell.logs.observer(DATABASE);
+    let pass = || async { Reclamation::over(&passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await };
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    pass().await.unwrap();
+    let point = region.copies();
+    let old_root = point.keys().find(|key| is_root_object(key)).expect("the first point is complete").clone();
+
+    let files = async || -> BTreeSet<_> {
+        let prefix = rtdb_blob::key::ObjectKey::new("~objects").unwrap();
+        cell.store.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).collect()
+    };
+    let before = files().await;
+    writer.transact(put_many(2, 5..=5)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let file = files().await.difference(&before).next().expect("the second flush wrote a file").clone();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let whole = cell.store.read_object(&file, ObjectRead::Fresh).await.unwrap();
+    let mut damaged = whole.to_vec();
+    *damaged.last_mut().unwrap() ^= 1;
+    cell.plant(&file, damaged.into()).await;
+
+    let lost = rtdb_erasure::incidents::RECOVERY_POINT_LOST_TOTAL;
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        assert_eq!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
+    }
+    let kept = |copies: &BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>| point.keys().filter(|key| copies.contains_key(*key)).count();
+    assert_eq!(kept(&region.copies()), point.len(), "the last complete point stays while there is time for a repair");
+    let ImageStanding::Owed { held: ImagesHeld::Retired | ImagesHeld::Upload, late: false, erase_by, .. } =
+        collector().review_images(&log, DATABASE, position).await.unwrap()
+    else {
+        panic!("superseded objects hold the erase");
+    };
+
+    cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
+    region.refuse(Some(is_root_object));
+    assert_ne!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
+    assert_eq!(kept(&region.copies()), point.len(), "nothing goes while the point cannot be withdrawn");
+    assert_eq!(cell.incidents.count(lost), 0);
+
+    region.refuse(Some(|key| !is_root_object(key)));
+    assert_ne!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
+    let stopped = region.copies();
+    assert!(!stopped.contains_key(&old_root), "the claim of the point goes first");
+    assert_eq!(kept(&stopped), point.len() - 1, "no object went before it");
+
+    region.refuse(None);
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        assert_eq!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
+    }
+    assert!(kept(&region.copies()) < point.len() - 1, "the objects under the erase went");
+    assert!(cell.incidents.count(lost) > 0, "an operator is told that no whole point is left");
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+
+    cell.plant(&file, whole).await;
+    pass().await.unwrap();
+    assert!(region.copies().keys().any(is_root_object), "the repair gives a complete point again");
+}
+
 /// X08-4: a child's inherited root from before the parent's erase holds the child's evidence and not the parent's.
 #[tokio::test]
 async fn a_sleeping_child_on_an_older_root_owes_its_own_image_evidence() {
@@ -4107,7 +4225,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     // The owner reads "none stands", the live writer commits a hold, and an order that names no writer would still arrive. The desk
     // refuses such an order, and the collector keeps waiting for one that is stored.
     let order = |writer_epoch| DropOrder {
-        holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch }, ..DropOrder::unknown()
+        holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch, ruling: None }, ..DropOrder::unknown()
     };
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order(None)).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");

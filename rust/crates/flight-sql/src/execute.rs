@@ -341,6 +341,7 @@ impl Service {
                 None,
                 cancellation,
             )
+            .await
             .map_err(status)?
             .under_trace_parent(call.trace_parent);
         Ok((admission, opened))

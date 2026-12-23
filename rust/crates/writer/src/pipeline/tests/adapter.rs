@@ -2630,7 +2630,13 @@ async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
     }
 }
 
-/// The labels that each batch of `database` names, by its position.
+/// `labels` as the batches of `database` name them.
+fn named_labels<const N: usize>(database: &WriterCore, labels: [Vec<u8>; N]) -> BTreeSet<Vec<u8>> {
+    let head = database.head();
+    labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(head.snapshot().lineage_keys(), label)).collect()
+}
+
+/// What each batch of `database` names its labels by, by its position.
 async fn batch_labels(database: &WriterCore) -> std::collections::BTreeMap<u64, BTreeSet<Vec<u8>>> {
     use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, batch_pos, batches_table};
     use rtdb_format::event::StoredOperation;
@@ -2702,7 +2708,7 @@ async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name(
     cell.at(8_000);
     assert_eq!(erased_as(&mut writer, &erase(8), &[low.clone(), high.clone()]).await, Outcome::Then);
     let (_, named) = batch_labels(&writer).await.pop_last().unwrap();
-    assert_eq!(named, BTreeSet::from([high, low]));
+    assert_eq!(named, named_labels(&writer, [high, low]));
 }
 
 /// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
@@ -2744,9 +2750,9 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     let cut = TimedCut { basis: ended.basis, system_time: ended.system_time };
     let (kept, dropped) = (family_place(b"left/a"), family_place(b"right/a"));
     let held = batch_labels(&parent).await;
-    assert_eq!(held[&at(&both)], BTreeSet::from([kept.clone(), dropped.clone()]));
-    assert_eq!(held[&at(&excluded)], BTreeSet::from([family_place(b"right/b")]));
-    assert_eq!(held[&at(&ended)], BTreeSet::from([kept.clone(), dropped.clone()]), "a delete names the label it ends");
+    assert_eq!(held[&at(&both)], named_labels(&parent, [kept.clone(), dropped.clone()]));
+    assert_eq!(held[&at(&excluded)], named_labels(&parent, [family_place(b"right/b")]));
+    assert_eq!(held[&at(&ended)], named_labels(&parent, [kept.clone(), dropped.clone()]), "a delete names the label it ends");
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
@@ -2759,10 +2765,10 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     let child = cell.reader(CHILD).await;
     let named = batch_labels(&child).await;
     assert_eq!(named.keys().collect::<Vec<_>>(), held.keys().collect::<Vec<_>>(), "every batch time is kept");
-    assert_eq!(named[&at(&both)], BTreeSet::from([kept.clone()]));
+    assert_eq!(named[&at(&both)], named_labels(&child, [kept.clone()]), "the child names a label as its parent does");
     assert!(named[&at(&excluded)].is_empty());
-    assert_eq!(named[&at(&last)], BTreeSet::from([kept.clone()]));
-    assert_eq!(named[&at(&ended)], BTreeSet::from([kept.clone()]), "the selected row's delete names its label, and only that");
+    assert_eq!(named[&at(&last)], named_labels(&child, [kept.clone()]));
+    assert_eq!(named[&at(&ended)], named_labels(&child, [kept.clone()]), "the selected row's delete names its label, and only that");
     let head = child.head();
     let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
     for (label, visible) in [(kept, 3), (dropped, 0)] {
@@ -10273,7 +10279,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
     let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
     followed.write(vec![put(b"a", b"left", UNIT), put(b"b", b"right", UNIT), put(b"c", b"kept", b"unit/of-another-subject")]).await.unwrap();
     let erase = followed.write(vec![erase_unit(UNIT)]).await.unwrap();
-    assert_eq!(batch_labels(&followed.writer).await[&erase.0], BTreeSet::from([b"left".to_vec(), b"right".to_vec()]));
+    assert_eq!(batch_labels(&followed.writer).await[&erase.0], named_labels(&followed.writer, [b"left".to_vec(), b"right".to_vec()]));
 }
 
 /// A reaction of the fork copied a row that the fork inherits, and the parent erases it. No record of the fork names the

@@ -103,6 +103,18 @@ verus! {
         pub(super) open spec fn admits(self) -> bool {
             self.cut is Idle || self.cut is Beside && !self.pressure
         }
+
+        /// Whether the writer listens to `source` behind these gates.
+        pub(super) open spec fn hears(self, source: WriterSource) -> bool {
+            match source {
+                WriterSource::Input => self.admits(),
+                WriterSource::Cut => !(self.cut is Idle),
+                WriterSource::IdleCut | WriterSource::Relief => self.cut is Idle,
+                WriterSource::SeedTurn => self.seed_due && !self.pressure,
+                WriterSource::Seeding | WriterSource::Reclaim => !self.pressure,
+                _ => true,
+            }
+        }
     }
 
     impl ExclusiveLaw for Turns {
@@ -160,10 +172,18 @@ impl ExclusiveCore for Turns {
     type Message = WriterEvent;
     type Act = WriterAct;
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures call_ensures(Turns::turn, (self, message), out)))]
     fn step(self, message: WriterEvent) -> Self {
         self.turn(message)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        Turns::Planning => out == Posture::Acting(WriterAct::Plan),
+        Turns::Listening(_) => out == Posture::<WriterAct>::Resting,
+        Turns::Dispatching => out == Posture::Acting(WriterAct::Dispatch),
+        Turns::Keeping => out == Posture::Acting(WriterAct::Keep),
+        Turns::Ended => out == Posture::<WriterAct>::Ended,
+    }))]
     fn posture(&self) -> Posture<WriterAct> {
         match self {
             Self::Planning => Posture::Acting(WriterAct::Plan),
@@ -174,6 +194,10 @@ impl ExclusiveCore for Turns {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some == (*self matches Turns::Listening(gates) && gates.hears(source)),
+        out matches Some(place) ==> place <= 14,
+    ))]
     fn rank(&self, source: WriterSource) -> Option<u8> {
         let Self::Listening(gates) = self else { return None };
         let idle = matches!(gates.cut, CutBar::Idle);

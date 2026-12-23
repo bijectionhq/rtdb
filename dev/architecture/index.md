@@ -147,6 +147,7 @@ The first two are common to all kinds.
 `RTDB.Read.PairedEntries.every_write_keeps_the_pair` says that each version is asserted once and retracted where it ends, and `RTDB.Read.SectionStatus` that a run without the section refuses unless it predates the table.
 `RTDB.Read.RunDerivation.a_table_of_replayed_runs` says that a write and a replay of the retained history give a run the same entries.
 `RTDB.Read.SectionHistory.a_served_section_holds_each_row_of_its_cut` joins them over the life of an index: whatever flushes, backfills, retirements and merges made the runs, a run that says that it has the section has every entry of its events.
+`RTDB.System.CommittedPostings.a_seek_finds_each_committed_row` joins them with the committed history: a served seek finds each row that a read at its cut shows, and a posting that stands and that no erase hides is such a row.
 So an index can be built, dropped and defined again while the table is written.
 A read may use an index from the commit that puts it in the definition, and never uses a stage.
 The activation needs every section at its basis, and each read tests every run again, so a wrong coverage costs a repair and never a row.
@@ -340,7 +341,7 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   The purge receipt lists every shard's totals and settles only once every shard database confirmed each total the erase kept (SHARD-v2 ix-guard, R28).
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
-  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output.
+  A merge carries its inputs' sections into its outputs, merged with `Section::merge` without netting any pair, and splits them by output.
   An original assertion follows its version.
   A retraction or an assertion of a surviving slice in a later commit follows its row's first event at that commit's system time.
   An entry whose writing event the merge dropped (a version an erase in its row hid, which every read masks) goes with its row's newest kept event, or with the current output where the merge kept none of the row.
@@ -500,7 +501,7 @@ The SQL scorer admits its captured places together under one budget and combines
 SQL apply groups signed corpus changes and valid-time boundaries by the row's canonical place key before updating a label checkpoint.
 An owner carries those same keys at handoff.
 SQL erasure drops the affected place's epoch history and the signed corpus supplies exact statistics until publication resumes.
-An address in `TextEpochs` holds the place in clear, so it goes once every row version counted there is erased (`TextEpochs::insert`), and a label's partition goes with the last version under that label (`PlaceEpochs::drop_emptied_labels`).
+An address in `TextEpochs` holds the place in clear, so it goes once an erase leaves nothing that counts there (`install_erased_text_epochs`) or, without an erase, with the first commit after it has counted nothing for the readable window (`retire_resting_text`), and a label's partition goes with the last version under that label (`PlaceEpochs::drop_emptied_labels`).
 A definition that ends a text projection forgets all that is held of it (`ended_text_sections`).
 Without a checkpoint a read at any cut is exact, a witness that rests on one is stale, and the next write counts the rows of the place.
 SQL uses each partition's deadline timeline for tagged valid-slice boundaries and checks those boundaries against its statement valid clock.

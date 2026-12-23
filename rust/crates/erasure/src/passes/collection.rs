@@ -59,6 +59,8 @@ pub(crate) mod coverage;
 pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
+mod late_erase;
+mod withdrawal;
 mod rooted;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod catalog_candidates;
@@ -694,6 +696,12 @@ impl MissingObjects {
             .with_context("missing", count.into())
             .with_context("objects", serde_json::Value::Object(named)))
     }
+}
+
+/// The newest root whose recovery point is complete, with its object as the recovery history holds it.
+struct LastPoint {
+    object: Reached,
+    root: RegisteredRoot,
 }
 
 /// What the walk named, with the first gap kept for the answer of the whole visit.
@@ -1662,9 +1670,11 @@ impl Reclamation<'_> {
                 Ok(true) => {}
                 // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
                 Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
-                // The objects of the last complete point stay. The ledger of the erases is no part of a point.
+                // The objects of the last complete point stay, unless an erase near its deadline takes one. The ledger of the
+                // erases is no part of a point.
                 Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {
                     self.tend_ledger(log, head, &mut Collected::default()).await?;
+                    self.let_late_erases_go(log, head, &error).await?;
                     return Err(error);
                 }
                 Err(error) => return Err(error),
@@ -1706,7 +1716,8 @@ impl Reclamation<'_> {
     ///
     /// The root object goes last, and that it is there says that the point is complete. So an object that cannot be shipped
     /// whole keeps it back, and the pass refuses `rtdb.erasure/recovery-point-incomplete` after it shipped all the others.
-    /// What the last complete point holds is neither read nor sent again.
+    /// What the last complete point holds is neither read nor sent again, and neither is what this process saw arrive for a
+    /// point that is still incomplete.
     async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<bool> {
         let store = self.storage.store();
         let db = log.database();
@@ -1736,7 +1747,7 @@ impl Reclamation<'_> {
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
         let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, &cache, |object| {
-            let new = held.get(&object.key) != Some(&object.recorded) && copied.insert(object.key.clone());
+            let new = held.get(&object.key) != Some(&object.recorded) && !store.saw_recovery_copy(&object) && copied.insert(object.key.clone());
             let misses = &misses;
             async move {
                 if new && let Shipment::Missing(error) = store.ship_recovery_object(&object).await? { misses(error); }
@@ -1763,34 +1774,50 @@ impl Reclamation<'_> {
         Ok(true)
     }
 
-    /// The object of the newest root whose recovery point is complete, and what that root's own pages name, each with what is
-    /// recorded of it. The root object goes to the recovery history last, so where its copy is whole the others are held too.
-    /// What an erase put in place of an object since then is not in the answer, and an object that is missing from the answer
-    /// is only sent again.
+    /// What the last complete recovery point holds: its root object, and what that root's own pages name, each with what is
+    /// recorded of it. What an erase put in place of an object since then is not in the answer, and an object that is missing
+    /// from the answer is only sent again.
     async fn held_by_last_point(&self, db: Uuid, inventory: &RootInventory, cache: &Arc<PageCache>) -> Result<BTreeMap<ObjectKey, Recorded>> {
+        match self.last_point(inventory).await? {
+            Some(point) => Ok(self.named_by(db, point, cache).await?.0),
+            None => Ok(BTreeMap::new()),
+        }
+    }
+
+    /// The newest root whose recovery point is complete. The root object goes to the recovery history last, so where its copy
+    /// is whole the others are held too.
+    async fn last_point(&self, inventory: &RootInventory) -> Result<Option<LastPoint>> {
         let store = self.storage.store();
         let mut roots: Vec<_> = inventory.objects.iter().filter_map(|(key, root)| match root {
             durable_roots::ColdRoot::Root(root) => Some((key, history_floor::root_identity(root))),
             _ => None,
         }).collect();
         roots.sort_unstable_by_key(|(_, (through, _))| std::cmp::Reverse(*through));
-        let mut held = BTreeMap::new();
-        for (key, (through, digest)) in roots {
+        for (key, root) in roots {
             let bytes = match store.read_object(key, ObjectRead::Fresh).await {
                 Err(StorageError::MissingObject(_)) => continue,
                 bytes => bytes?,
             };
             let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
-            if !store.recovery_copy_is_whole(&object).await? { continue; }
-            held.insert(object.key, object.recorded);
-            // A gap leaves names out, and those objects are sent again.
-            let _ = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Own, cache, |object| {
-                held.insert(object.key, object.recorded);
-                ready(Ok(true))
-            }).await?;
-            break;
+            if store.recovery_copy_is_whole(&object).await? { return Ok(Some(LastPoint { object, root })); }
         }
-        Ok(held)
+        Ok(None)
+    }
+
+    /// The root object of `point` and what its own pages name, and whether every page said what it names.
+    async fn named_by(&self, db: Uuid, point: LastPoint, cache: &Arc<PageCache>) -> Result<(BTreeMap<ObjectKey, Recorded>, bool)> {
+        let LastPoint { object, root: (through, digest) } = point;
+        let mut held = BTreeMap::from([(object.key, object.recorded)]);
+        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Own, cache, |object| {
+            held.insert(object.key, object.recorded);
+            ready(Ok(true))
+        }).await;
+        let whole = match walked {
+            Ok(walked) => matches!(walked, Walked::Whole(_)),
+            Err(error) if is_damaged(&error) || birth_page_went(&error) => false,
+            Err(error) => return Err(error),
+        };
+        Ok((held, whole))
     }
 
     pub(crate) async fn collect_after_head(
@@ -1885,7 +1912,7 @@ impl Reclamation<'_> {
             superseded = root_objects::retire_root_objects(
                 self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(),
                 self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, head, self.storage.frame_facts(), self.storage.head_codec(),
-                replication,
+                replication, None,
             ).await?;
         }
         let records = collection.retirements(db).await?;

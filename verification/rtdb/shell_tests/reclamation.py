@@ -511,6 +511,25 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
+    def test_an_erase_near_its_deadline_withdraws_a_point_before_it_takes_an_object(self):
+        order = "an erase near its deadline takes objects only once no complete point needs them"
+        point = "the point of the newest root and of a kept root is never withdrawn"
+        bound = "a pass over an incomplete point takes no retirement past the oldest kept root"
+        unread = "a point whose names are not all read counts as one that needs the objects"
+        for law, original, mutant in (
+            (order, "            self.withdraw_points(db, &roots).await?;\n", ""),
+            (order, "if next == Step::Collect {", "if next != Step::Hold {"),
+            (order, "            next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
+            (point, "*root != self.newest && ", ""),
+            (point, " && !self.kept.contains(root)", ""),
+            (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
+            (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
+            (bound, "replication, Some(oldest),", "replication, None,"),
+            (unread, "if unread && store.holds_recovery_copy(key).await? { return Ok(true); }", ""),
+            (unread, "Ok(!whole || ", "Ok("),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (
             ("outside reach protects files named by another reader's retained roots",
@@ -1592,7 +1611,19 @@ class ReclamationShellTests(ShellCase):
             ("a line goes back to the fork that began it through declared losses only",
              "if birth.birth != Birth::DeclaredLoss { return Ok(Some(birth.database)); }", "return Ok(Some(birth.database));"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
-             "database, *ended, *writer_epoch).await;", "database, *ended, Some(0)).await;"),
+             "database, *ended, *writer_epoch, *ruling, inquiry.dropped).await;", "database, *ended, Some(0), *ruling, inquiry.dropped).await;"),
+            ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
+             "parent: lineage::forked_from(store, parent).await.ok()?.map(|parent| parent.as_u128()),", "parent: None,"),
+            ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
+             "(None, Some(parent)) => dropped_original(store, parent, drops).await,", "(None, Some(_)) => dropped_original(store, database, drops).await,"),
+            ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
+             "founder: Some(lineage_secrets::lineage_of(store, parent).await.ok()?.as_u128()),", "founder: Some(parent.as_u128()),"),
+            ("a branch is told the hold decision that its original was really dropped under",
+             "ledger: database.0.as_u128(), position }", "ledger: 0, position }"),
+            ("a branch is told the hold decision that its original was really dropped under",
+             "&SelectedOrder::Record(record)))", "&SelectedOrder::Record(stored.clone().unwrap_or(record))))"),
+            ("a branch is told the hold decision that its original was really dropped under",
+             "fence: stored?.holds.fence_told().and_then(|told| told.fence) }", "fence: Some(0) }"),
             ("only a stored order that decided over a list of holds clears an unread range",
              "writer_epoch: stored.origin.scope_epoch,", "writer_epoch: Some(stored.origin.scope_epoch.unwrap_or_default()),"),
             ("only a stored order that decided over a list of holds clears an unread range",

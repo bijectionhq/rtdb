@@ -38,8 +38,7 @@ erase can hide an old image first, and the put that replaces the row comes later
 ## The range
 
 * An instant series is outside. Its feed has no marker: it ends at an erase that took a sample of a place that the reader
-  follows and may have read. An edit over an erased sample is an address without a key, at which the reader compares his copy
-  with a read (`names_series`, Verus area `feed_delivery`). No theorem joins these two into a statement about the copy.
+  follows and may have read. `Read.SeriesCopy` has the copy of such a table.
 * One key of a row table without valid time, one selection, and one definition with its visibility. A new definition starts
   the reader over. So does a drop, and `whoever_reads_and_follows_holds_the_table` has any number of them in its history.
 * A slice of valid time is not in the model. An `erased` event before the marker ends every slice of its row, and the put of each

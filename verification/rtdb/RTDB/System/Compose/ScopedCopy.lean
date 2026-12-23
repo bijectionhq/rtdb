@@ -58,7 +58,7 @@ structure Batch (L V : Type) where
 
 def reads (read : List L) (l : L) : Bool := decide (l ∈ read)
 
-/-- `label_meets`: an unknown label meets each scope that reads any label. -/
+/-- `BatchScope::meets`: an unknown label meets each scope that reads any label. -/
 def met (read : List L) : Option L → Bool
   | none => !read.isEmpty
   | some l => decide (l ∈ read)

@@ -1,5 +1,6 @@
 // What the ceilings leave for the work that empties the log (Lean `RTDB.Writer.LogHeadroom`).
 use crate::log_headroom::{Rung, limit, stock};
+use crate::log_budget::{LogAppend, LogBudget};
 use vstd::prelude::*;
 
 verus! {
@@ -27,6 +28,15 @@ pub fn a_client_group_leaves_a_flush_its_room(total: u64, held: u64, bytes: u64,
             assert(after is Some);
         }
     }
+}
+
+/// Work that the writer owes is never held back by full evidence or by crowded keepers alone. Without a quota nothing but an
+/// overflow holds it.
+fn owed_work_is_not_held_back(budget: LogBudget, bytes: u64, append: LogAppend)
+    requires !append.waits(), budget.byte_limit is None, budget.retained_bytes + bytes <= u64::MAX,
+{
+    let next = budget.taking(Some(bytes), None, append);
+    assert(next is Ok);
 }
 
 }

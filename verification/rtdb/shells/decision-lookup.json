@@ -27,7 +27,7 @@
         "rust/crates/writer/src/speculation/conflict_window.rs"
       ],
       "require": {
-        "a moved decision keeps its missed lookup only if no later record wrote its receipt": "match\\s+reads\\.only_receipt_touched_indexed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?None\\s+=>\\s+Ok\\(WindowVerdict::Conflict\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+iid\\s+=\\s+batch\\.header\\(0\\)\\?\\.iid;\\s+if\\s+self\\.footprint_index\\.receipt_iid_touched_after\\(iid,\\s+premise\\.mark\\.position\\)\\s+\\&\\&\\s+Self::has_receipt_iid_conflict\\(history,\\s+\\&table,\\s+iid\\)\\s+\\{\\s+return\\s+Ok\\(WindowVerdict::Conflict\\);\\s+\\}\\s+Ok\\(WindowVerdict::AdvanceReceipt\\)"
+        "a moved decision keeps its missed lookup only if no later record wrote its receipt": "window_verdict\\(\\s*self\\.retained_range\\(premise\\.mark, premise\\.predecessor\\.basis\\.position\\(\\)\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?\\|history\\| reads\\.only_receipt_touched_indexed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?else \\{ return Ok\\(true\\) \\};\\s*let iid = batch\\.header\\(0\\)\\?\\.iid;\\s*Ok\\(self\\.footprint_index\\.receipt_iid_touched_after\\(iid, premise\\.mark\\.position\\)\\s*&& Self::has_receipt_iid_conflict\\(history\\.clone\\(\\), &table, iid\\)\\)"
       }
     },
     {

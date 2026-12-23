@@ -507,7 +507,18 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             let names = scan_names(scan, work)?;
             let mut predicates = ScratchVec::new(work);
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
-            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(source, path))?)?)])?
+            let mut fields = WorkMap::new(work);
+            fields.insert("table", text(table)?)?;
+            fields.insert("columns", names)?;
+            fields.insert("predicates", strings(work, predicates)?)?;
+            fields.insert("access-path", text(work.copy_text(access_path(source, path))?)?)?;
+            // A test of such a column skips no page.
+            let mut backfilled = ScratchVec::new(work);
+            for field in scan.columns.iter().filter(|field| scan.table.backfilled().contains_key(&field.name)) {
+                backfilled.push(work.copy_text(&field.name)?)?;
+            }
+            if !backfilled.values.is_empty() { fields.insert("backfilled-without-page-pruning", strings(work, backfilled)?)?; }
+            fields.finish()?
         }
         Op::Filter { predicate, row_number_limit } => {
             let mut fields = WorkMap::new(work);

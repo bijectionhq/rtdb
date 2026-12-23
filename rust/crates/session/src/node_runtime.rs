@@ -289,12 +289,12 @@ impl Node {
     /// Opens a statement over a cell-admitted read with its existing row authority, the wire
     /// request's budget and the node's execution services.
     #[allow(clippy::too_many_arguments)]
-    pub fn admit_cell_statement(
+    pub async fn admit_cell_statement(
         &self, database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>,
         clock: Timestamp, reader_scope: ReaderScope, cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
     ) -> Result<StatementAdmission> {
-        let snapshot = crate::admitted_snapshot(read, storage)?;
+        let snapshot = crate::admitted_snapshot(read, storage).await?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
         let settings = ReadSettings::at(clock, "UTC", reader_scope, DeliveryGuard::Unguarded(Unguarded::Transport));
         QueryAdmission::new(
@@ -308,7 +308,7 @@ impl Node {
     /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`. `delivery` judges
     /// every batch before it leaves.
     #[allow(clippy::too_many_arguments)]
-    pub fn admit_analytical_statement(
+    pub async fn admit_analytical_statement(
         &self,
         database: &str,
         reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
@@ -329,7 +329,7 @@ impl Node {
         read_settings.default_valid_time = settings.default_valid_time;
         read_settings.default_valid_time_range = settings.default_valid_time_range;
         read_settings.scan_iid_range = settings.scan_iid_range.map(|range| (range.start, range.end));
-        let snapshot = crate::admitted_snapshot(read, reader.storage())?;
+        let snapshot = crate::admitted_snapshot(read, reader.storage()).await?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
         QueryAdmission::new(
             catalog,

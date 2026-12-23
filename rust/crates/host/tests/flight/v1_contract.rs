@@ -2855,7 +2855,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
             None, &cancel,
-        ).unwrap();
+        ).await.unwrap();
         let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT 1::BIGINT FROM protected_rows", None).unwrap();
         let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
         let mut results = Vec::new();

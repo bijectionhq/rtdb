@@ -1763,6 +1763,7 @@ impl DatabaseLog {
     /// nothing. The surviving members are fenced first, and Logkeeper's own rule for a lost segment then decides over one
     /// round of signed positions ([`LossCertificate::verify`]): every member that the evidence does not name must be fenced,
     /// and a named one that answers refutes it.
+    /// Fresh evidence: the certificate is made of this round.
     pub async fn hidden_restore(&self, evidence: &LossEvidence) -> Result<HiddenRestore<'_>> {
         use crate::scoped_head::StandingRestore;
 
@@ -3053,6 +3054,9 @@ pub enum QuorumFenced {
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
 /// identities `verifier` admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed
 /// could drop a record.
+///
+/// Fresh evidence: the caller asked for this fence a moment ago. The binding of the segment is kept evidence even so,
+/// because the segment can be old. A fence that was carried or stored goes to `kept_fenced_end`.
 pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
     if !segment.genesis.well_formed_with_replication(verifier.replication())
@@ -3064,6 +3068,12 @@ pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certifi
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }
+}
+
+/// [`fenced_end`] for a fence that a head or a genesis carries. Kept evidence. Both kinds are judged alike while no
+/// certificate authority can retire.
+pub(crate) fn kept_fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, carried: &FenceCertificate) -> Result<(Lsn, Digest32)> {
+    fenced_end(verifier, segment, carried.clone())
 }
 
 #[cfg(test)]

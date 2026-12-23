@@ -44,6 +44,8 @@ impl KeeperTenures {
 
     /// Record `evidence` for cut `through` of writer epoch `epoch` of `database`, only once it proves a tenure of that
     /// database holding the cut. Evidence already recorded for the cut stands while it still proves one.
+    /// Fresh evidence: the stamps answer the round that the open segment's writer just asked. It shows no living
+    /// writer, and the caller checks that by itself. What is already recorded is kept evidence.
     pub async fn record(
         &self, domain: &StorageDomain, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &TenureEvidence,
     ) -> Result<()> {
@@ -77,6 +79,7 @@ impl WriterTenures for KeeperTenures {
         Err(Anomaly::from_code(KEY_HOME, "A tenure reader holds no writer tenure to sign with"))
     }
 
+    /// Kept evidence.
     async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
         let bytes = self.witness.tenure_evidence(&bucket.domain, bucket.database, epoch, through).await?
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"))?;

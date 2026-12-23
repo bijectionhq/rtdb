@@ -372,7 +372,7 @@ impl ControlPlane {
 mod tests {
     use std::collections::BTreeMap;
     use std::ops::Range;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
     use bytes::Bytes;
     use logkeeper_contract::ClockBounds;
@@ -1066,7 +1066,12 @@ mod tests {
         use rtdb_cell_records::records::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit};
 
         let pool = Pool::new("live");
-        let harness = TestControlHarness::new(BTreeMap::new()).await;
+        let mut harness = TestControlHarness::new(BTreeMap::new()).await;
+        let clock = Arc::new(AtomicI64::new(harness.effects.wall().now().as_micros()));
+        harness.effects = rtdb_effects::Effects::new(
+            harness.effects.monotonic().clone(), rtdb_effects::manual::SharedWall::over(Arc::clone(&clock)),
+            harness.effects.entropy().clone(), None,
+        );
         let (plane, agent) = harness.start_control(std::slice::from_ref(&pool), ClockBounds::DEFAULT).await;
         let builds = rtdb_domain::revision::RevisionSet::new(["b".repeat(40)]).unwrap();
         let repeat = async || match plane.set_store_admission(0, builds.clone()).await.unwrap() {
@@ -1081,9 +1086,11 @@ mod tests {
         assert_eq!((recorded.generation, recorded.floor, recorded.closes_after_micros), (1, 0, None));
         harness.dispatcher.set_source(pool.clone(), answer(100));
         let closes = repeat().await.closes_after_micros.unwrap();
-        assert!(closes > 110 + STORE_ADMISSION_TERM_MICROS);
+        assert!(closes > clock.load(Ordering::SeqCst) + STORE_ADMISSION_TERM_MICROS, "a stated time of long ago opens no wait early");
         assert_eq!(repeat().await.floor, 0);
         harness.dispatcher.set_source(pool, answer(closes + 1));
+        assert_eq!(repeat().await.floor, 0, "a stated time ahead of Control's clock ends no wait");
+        clock.store(closes + 1, Ordering::SeqCst);
         assert_eq!(repeat().await.floor, 1);
         assert_eq!(plane.store_admission().await.unwrap().unwrap().floor, 1);
         agent.withdraw().await;

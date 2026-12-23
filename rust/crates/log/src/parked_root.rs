@@ -112,6 +112,7 @@ impl KeptEnd {
 
 impl DatabaseLog {
     /// The compared `end` of a restore's `segment`, with the evidence that a receipt keeps.
+    /// Fresh evidence: the fence of this restore.
     pub fn keep_end(
         &self, segment: &SegmentRef, end: ComparedEnd, seal: BatchSeal, certificate: FenceCertificate,
     ) -> Option<KeptEnd> {
@@ -122,6 +123,7 @@ impl DatabaseLog {
     }
 
     /// The end that a restore's receipt keeps, checked again for `segment` as if the fence had just answered.
+    /// Kept evidence.
     pub fn kept_end(&self, segment: &SegmentRef, previous: Lsn, at: Lsn, kept: &[u8]) -> Option<KeptEnd> {
         KeptEnd::of(self.verifier.as_ref(), segment, previous, at, Checkpoint::decode(kept)?)
     }

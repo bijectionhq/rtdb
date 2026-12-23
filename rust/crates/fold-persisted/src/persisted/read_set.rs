@@ -23,6 +23,7 @@ use {
 };
 use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_filter::ForkFilter;
+use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
 use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
 use rtdb_typed::submit::reaction::DeclaredReactionKeys;
@@ -36,6 +37,8 @@ mod feed;
 mod footprint;
 mod histories;
 mod keys;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod numbered;
 mod prefetch;
 mod reader;
 mod scan;
@@ -48,7 +51,7 @@ mod walk;
 mod tests;
 
 pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows};
-use self::{account::Account, cells::*, charge::*, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
+use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
@@ -248,9 +251,7 @@ impl ReadSet {
     }
 }
 
-/// The entry a read gave the number `at`. Without it the read could lack a row, so the read stops.
-fn numbered<T>(entries: &[T], at: usize) -> Result<&T> { entries.get(at).ok_or_else(miss) }
-
+/// [`numbered()`] for an entry that the read changes.
 fn numbered_mut<T>(entries: &mut [T], at: usize) -> Result<&mut T> { entries.get_mut(at).ok_or_else(miss) }
 
 /// The history held for `iid`, one of the sorted `iids`.

@@ -685,6 +685,23 @@ A drop, a new definition and a restore in place hide rows and delete none of the
 
 A database that was never restored, with no table that was dropped, pays one look at its lineage and its definitions for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.
 
+## Values in a computed form
+
+A search of the stored bytes for an erased value does not find a value that only a computed form holds.
+This is what an erase does with each form, and what of the row can be computed from what stays.
+
+- **One-bit codes of vectors.** They are the payload of index section entries. The pass writes each section again without the entries and retractions of the erased versions, and the result has the bytes of a section that never held them. Nothing stays. RTDB stores no trained codebook.
+- **The learned model of a vector router.** Each split stores `right - left` for two normalized training vectors, and the projection of one training vector as its boundary. A reader of the model who has one of the two vectors computes the other. This is the one form found here that gives a value of a row back.
+  An erase by unit taints the generation and erases the model if the unit is among the units of its samples.
+  Open: an erase of a SQL row by its id closes no unit and leaves the model.
+- **Column sketches.** A register cannot forget a value, so the erase drops all sketches of the table before the next root, and the pass punctures the sketch pages of older roots. A merge redacts the erased rows before it sketches. The row count stays and gives no value.
+- **Filters and page statistics.** The pass computes the Bloom filters and the least and greatest values of each page that it patches again from the rows that stay. It drops the salted zone maps of the file. The key filter of a page keeps the row id of the slot, as the slot does.
+- **Unit filter and unit set of a file.** The pass drops and punctures the unit set of a file that it reaches. The unit filter stays until a merge. It lies under a key and answers only a guess of the unit's name.
+- **Text statistics.** The erase subtracts the counts of the erased versions from each retained sample. A term whose live count falls to zero leaves the live counts. The history of a term exists only for one that 4,096 rows held.
+- **Totals.** An ordinary total is computed from the entries that stay. A total that keeps erased rows keeps their contribution by declaration: if one row was erased, the total less the sum of the rows that stay is the measure of that row. The admission of such a total allows no measure that an erased unit covers.
+- **Bit-packed and delta-coded columns.** The pass decodes a page or a block of samples, takes the erased values out and encodes the rest again, so no neighbour holds a difference to an erased value. A block of samples has no slot for the erased one.
+  A patched Arrow page keeps the slot and the exact length of the page before the erase. The padding thus gives the summed size of the erased values in the page to a holder of the key, until a merge writes the file again.
+
 ## A dropped database with an unread range
 
 A dropped database is normally destroyed only once every generation through its end is certified.
@@ -719,14 +736,40 @@ It needs all of these:
   A quarantined database has no writer to suspend, and its order names the epoch of its head. So does the order for a head that has no version left for a park.
   The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
-  Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  Two things settle it.
+  The first is an order that carries `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
-  The end says nothing about a hold that was placed in that database itself, so whoever orders the drop suspends it and reads its own holds first, as for an original.
+  Whoever orders the drop suspends that database first, as for an original. It has no hold of its own, because what continues a lost branch refuses one.
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
+  The second is the drop of its original (`LaterHolds::OriginalDroppedFirst`), which is how an installation goes that deletes itself with its branches.
+  RTDB reads that drop in its own records: the End of the original selected the stored order, and the order names the frozen writer epoch and the fence of its suspension.
+  Nothing can commit in the original after it, so no later hold can stand there.
+  The original must be the founder of the family and forked from nothing, and the branch, or the first database of its line after losses, must be its direct child.
+  Both orders must carry the same decision: no hold stood at one position of one ledger, or one signed release.
+  A drop that an earlier version of RTDB recorded counts, and so does the drop of an original that was restored in place, because a restore keeps the id, the birth record and the lineage.
+  The record of that drop cannot disappear too early: the disposal of the original waits for every linked child, and a branch is unlinked only after its own disposal was admitted.
+  That the drop of the original settles the branch rests on premises about Bijection, which RTDB cannot check:
+  every hold over an installation or its branches is a commit of the original;
+  a branch, and what continues a lost branch, refuses holds of its own (`admit_retain_hold` in Bijection), so the rows of holds in it are copies of the original's as of the fork;
+  the decision is taken after the original was frozen, over its whole list of holds;
+  a release is signed over exactly the holds that still stood;
+  the branches are dropped after the original and carry its decision unchanged.
+  The equality of the two decisions is there for the Copy, which is the original of another installation and takes holds of its own, but was made by an ordinary fork.
+  Its order was decided over its own ledger, so it never equals that of its source.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
-  A repeated order keeps the first decision and the first epoch, so only certified coverage ends that wait.
+  The successor of a lost branch continues that branch, also after a second loss, so the drop of the original settles it too (`lineage::forked_from`).
+  RTDB cannot see for itself whether a database took a hold of its own.
+  A hold of Bijection is an ordinary row, which RTDB does not interpret.
+  A fence instance stands only while an erase copies versions under a hold, and is removed after it; the family's `gating_gen` counts every instance of the family and names no issuer.
+  So no recorded fact can catch a wrong premise here, and only the owner of the holds keeps it.
+  A branch of a branch, a branch of a Copy, of a successor of a lost original or of an imported family waits too, and so does one whose original was quarantined, declared lost, sealed or split instead of dropped over a suspension.
+  A repeated order keeps the first decision and the first epoch, so the wait ends by certified coverage or by the drop of the original.
+  A Copy itself has no such way out: its source is its parent, so one range that nothing certifies keeps it for ever.
+  To repair that, RTDB would need a readable proof that the Copy takes holds of its own and that no hold of its source covers it, for example a purpose recorded beside its birth record when it is made.
+  Its order could then be judged as that of an original.
+  The birth terms are no such proof, because RTDB keeps only their digest.
   One limit remains when the original is restored.
   The drop of a branch can be admitted, and the original then restored in place to a position below its record of the branch's end.
   The restored original has no such record, so a hold placed after the restore can cover the branch again.

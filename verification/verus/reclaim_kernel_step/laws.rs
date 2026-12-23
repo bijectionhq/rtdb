@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, LaterHolds, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
+    HoldOrigin, HoldRuling, LaterHolds, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
 };
 use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
 use vstd::prelude::*;
@@ -486,10 +486,38 @@ pub fn a_hold_after_the_order_keeps_an_unread_range(facts: DisposalFacts<i64, u6
 
 // The decision of an order is final only with RTDB's own record of the database's origin.
 
-pub fn an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent(origin: HoldOrigin)
+pub fn an_order_that_names_no_end_is_final_only_for_a_founder_or_after_the_drop_of_its_original(origin: HoldOrigin)
     requires
         origin.ended is None,
         origin.parent is Some || origin.founder != Some(origin.database),
+        origin.parent is None || origin.original is None,
+{
+    let later = later_holds_step(&origin);
+    assert(later is Possible);
+}
+
+/// The drop of the original counts only for a direct branch of the founder, over a frozen writer and under one decision.
+pub fn the_drop_of_an_original_settles_only_its_own_direct_branch(origin: HoldOrigin) {
+    let later = later_holds_step(&origin);
+    if matches!(later, LaterHolds::OriginalDroppedFirst) {
+        let ghost original = origin.original->Some_0;
+        assert(origin.ended is None && origin.writer_epoch is Some);
+        assert(origin.original is Some && origin.parent == Some(original.database) && origin.founder == origin.parent);
+        assert(original.founder == origin.parent && original.parent is None);
+        assert(original.writer_epoch is Some && original.fence is Some);
+        assert(origin.ruling == Some(original.ruling));
+    }
+}
+
+/// A Copy is forked from the original of another installation and takes holds of its own. Its order was decided over another
+/// list, or over another read of the same one.
+pub fn a_copy_is_not_settled_by_the_drop_of_its_source(origin: HoldOrigin, own: HoldRuling)
+    requires
+        origin.ended is None,
+        origin.parent is Some,
+        origin.original is Some,
+        origin.ruling == Some(own),
+        own != origin.original->Some_0.ruling,
 {
     let later = later_holds_step(&origin);
     assert(later is Possible);

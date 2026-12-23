@@ -358,7 +358,7 @@ impl HeadAccess {
     ) -> std::result::Result<RowDeadlineRead, SealedChangesError> {
         if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         let records = self.registers.control_records();
-        records.require_clear_quarantine(&self.cell, Db(database)).await?;
+        self.require_unquarantined(reader.views.pool(), Db(database)).await?;
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,

@@ -9,8 +9,14 @@ use super::submission_time::{BurstTime, FrontierEvent};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod burst_step;
+mod burst_stage;
+mod group_budget;
 mod receipt_span;
-use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, write_state};
+use burst_stage::BurstStage;
+use group_budget::{GroupBudget, Intake, estimate_bytes};
+use burst_step::{Ended, holds_none, sends_again, write_state};
+#[cfg(test)]
+use burst_step::SendGate;
 use receipt_span::Examined;
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -76,75 +82,7 @@ fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
     flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }
 
-/// Sealed pipeline state owning `Authority` across open sends, off-actor preparation,
-/// send gating (`Busy` / `Drain`), and terminal pre-claim stop.
-/// Illegal combinations (holding `Authority` while preparing, preparing while stopped,
-/// or sending without `Authority`) are unrepresentable at compile time.
-enum BurstStage<A, P, W, E> {
-    /// No authority acquired yet, or cleared after refresh failure or wall-ahead rewind.
-    Idle,
-    /// Owns the append authority locally with its current send gate.
-    Ready { authority: A, gate: SendGate },
-    /// Authority is lent to an off-actor preparation task while earlier batches are in flight.
-    Preparing { preparing: P, gate: SendGate },
-    /// A failure occurred before claim; no further preparation or sends start until `flight` drains.
-    Stopped { waiters: Vec<W>, error: E },
-}
-
 impl<A, P, W, E> BurstStage<A, P, W, E> {
-    fn can_dispatch(&self, flight_len: usize, pipeline_depth: usize, back_holds: bool) -> bool {
-        let gate = match self {
-            Self::Idle => None,
-            Self::Ready { gate, .. } => Some(*gate),
-            Self::Preparing { .. } | Self::Stopped { .. } => return false,
-        };
-        may_send(gate, flight_len, pipeline_depth, back_holds)
-    }
-
-    fn allows_intake(&self) -> bool {
-        matches!(
-            self,
-            Self::Idle
-                | Self::Ready { gate: SendGate::Open | SendGate::Busy, .. }
-                | Self::Preparing { gate: SendGate::Open | SendGate::Busy, .. }
-        )
-    }
-
-    fn is_idle(&self) -> bool { matches!(self, Self::Idle) }
-
-    fn is_preparing(&self) -> bool { matches!(self, Self::Preparing { .. }) }
-
-    fn is_stopped(&self) -> bool { matches!(self, Self::Stopped { .. }) }
-
-    fn assert_invariants(&self, flight_len: usize, unclaimed_len: usize) {
-        match self {
-            Self::Idle => debug_assert!(flight_len == 0 && unclaimed_len == 0, "Idle stage requires empty flight and unclaimed"),
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
-                if flight_len == 0 {
-                    debug_assert_eq!(*gate, SendGate::Open, "empty flight requires Open send gate");
-                }
-            }
-            Self::Stopped { .. } => {}
-        }
-    }
-
-    fn acquire(&mut self, authority: A) {
-        debug_assert!(matches!(self, Self::Idle));
-        *self = Self::Ready { authority, gate: SendGate::Open };
-    }
-
-    fn stop(&mut self, waiters: Vec<W>, error: E) {
-        debug_assert!(!matches!(self, Self::Preparing { .. } | Self::Stopped { .. }));
-        *self = Self::Stopped { waiters, error };
-    }
-
-    fn authority(&self) -> Option<&A> {
-        match self {
-            Self::Ready { authority, .. } => Some(authority),
-            Self::Idle | Self::Preparing { .. } | Self::Stopped { .. } => None,
-        }
-    }
-
     fn authority_mut(&mut self) -> Option<&mut A> {
         match self {
             Self::Ready { authority, .. } => Some(authority),
@@ -152,118 +90,10 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         }
     }
 
-    #[allow(clippy::unreachable, reason = "The caller holds the authority of a ready stage. Without it nothing says what may be sent, so the writer must stop.")]
-    fn start_preparing(&mut self, build: impl FnOnce(A) -> P) {
-        let Self::Ready { authority, gate } = std::mem::replace(self, Self::Idle) else {
-            unreachable!("start_preparing requires Ready stage");
-        };
-        debug_assert_eq!(gate, SendGate::Open);
-        *self = Self::Preparing { preparing: build(authority), gate };
-    }
-
     fn preparing_mut(&mut self) -> Option<&mut P> {
         match self {
             Self::Preparing { preparing, .. } => Some(preparing),
             Self::Idle | Self::Ready { .. } | Self::Stopped { .. } => None,
-        }
-    }
-
-    fn take_preparing(&mut self) -> Option<(P, SendGate)> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Preparing { preparing, gate } => Some((preparing, gate)),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
-
-    fn finish_preparing<B>(
-        &mut self,
-        gate: SendGate,
-        waiters: Vec<W>,
-        outcome: std::result::Result<(A, std::result::Result<B, E>), E>,
-        unclaimed: &mut VecDeque<(Vec<W>, B)>,
-    ) {
-        debug_assert!(matches!(self, Self::Idle));
-        match outcome {
-            Ok((authority, Ok(batch))) => {
-                unclaimed.push_back((waiters, batch));
-                *self = Self::Ready { authority, gate };
-            }
-            Ok((_, Err(error))) | Err(error) => {
-                *self = Self::Stopped { waiters, error };
-            }
-        }
-    }
-
-    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
-    fn on_send_busy<B>(&mut self, waiters: Vec<W>, batch: B, flight_non_empty: bool, unclaimed: &mut VecDeque<(Vec<W>, B)>) {
-        let Self::Ready { gate, .. } = self else {
-            unreachable!("on_send_busy requires Ready stage");
-        };
-        if flight_non_empty {
-            *gate = SendGate::Busy;
-        }
-        unclaimed.push_front((waiters, batch));
-    }
-
-    #[allow(clippy::unreachable, reason = "Only a ready stage sends. In any other the order of the refused batch is not known, so the writer must stop.")]
-    fn on_send_refused<B>(
-        &mut self,
-        waiters: Vec<W>,
-        batch: B,
-        error: E,
-        flight_non_empty: bool,
-        unclaimed: &mut VecDeque<(Vec<W>, B)>,
-    ) {
-        if flight_non_empty {
-            let Self::Ready { gate, .. } = self else {
-                unreachable!("on_send_refused requires Ready stage");
-            };
-            *gate = SendGate::Drain;
-            unclaimed.push_front((waiters, batch));
-        } else {
-            *self = Self::Stopped { waiters, error };
-        }
-    }
-
-    fn on_landing(&mut self, remaining_flight: usize) {
-        match self {
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
-                *gate = gate.after_landing(remaining_flight);
-            }
-            Self::Idle | Self::Stopped { .. } => {}
-        }
-    }
-
-    fn reopen_gate(&mut self) {
-        match self {
-            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => *gate = SendGate::Open,
-            Self::Idle | Self::Stopped { .. } => {}
-        }
-    }
-
-    fn clear_to_idle(&mut self) {
-        debug_assert!(matches!(self, Self::Ready { .. }));
-        *self = Self::Idle;
-    }
-
-    fn take_stopped(&mut self) -> Option<(Vec<W>, E)> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Stopped { waiters, error } => Some((waiters, error)),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
-
-    fn drain_pending_waiters(&mut self, preparing_waiters: impl FnOnce(P) -> Vec<W>) -> Vec<W> {
-        match std::mem::replace(self, Self::Idle) {
-            Self::Idle | Self::Ready { .. } => Vec::new(),
-            Self::Preparing { preparing, .. } => preparing_waiters(preparing),
-            Self::Stopped { waiters, .. } => waiters,
         }
     }
 
@@ -302,27 +132,13 @@ impl Turn<'_> {
 /// Soft byte bound per submit group, keeping groups below Logkeeper's 4 MiB `APPEND_BYTES`.
 const MAX_GROUP_BYTES: u64 = 2 * 1024 * 1024;
 
-/// A resident slot is reusable only after a successful ordered publication.
-/// Replays, joined retries, and refusals conservatively keep their slot until the turn ends.
-struct Intake {
-    capacity: usize,
-    budget: usize,
-    published: usize,
-}
-
-impl Intake {
-    fn new(capacity: usize, depth: usize, turn: &Turn<'_>) -> Self {
-        let windows = match turn {
-            Turn::BeforePublication => 1,
-            Turn::Foreground(_) => depth.clamp(1, capacity),
-        };
-        Self { capacity, budget: capacity.saturating_mul(windows), published: 0 }
-    }
-
-    fn limit(&self, admitted: usize) -> usize {
-        let resident = admitted - self.published;
-        let free = self.capacity - resident;
-        free.min(self.budget - admitted)
+impl Turn<'_> {
+    /// What a burst of this turn may take in, over a pipeline of `depth` groups.
+    fn intake(&self, capacity: usize, depth: usize) -> Intake {
+        Intake::over(capacity, match self {
+            Self::BeforePublication => 1,
+            Self::Foreground(_) => depth,
+        })
     }
 }
 
@@ -338,10 +154,6 @@ fn mutations(request: &GuardedWrite) -> u64 {
         RowEffect::Delete { ids, .. } | RowEffect::Erase { ids, .. } => ids.len(),
         RowEffect::DeletePlaced { rows, .. } | RowEffect::ErasePlaced { rows, .. } => rows.len(),
     }).fold(0usize, usize::saturating_add).max(1) as u64
-}
-
-fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
-    canonical.unwrap_or_else(|| mutations.saturating_mul(512).saturating_add(1024)).max(512)
 }
 
 impl Work {
@@ -362,16 +174,9 @@ impl Staged {
     }
 }
 
-/// A soft limit on one contiguous prefix. The item crossing a limit stays
-/// in order and intact. No lookahead consumes the following channel entry.
-struct GroupBudget {
-    bytes: u64,
-    mutations: u64,
-}
-
 impl GroupBudget {
     fn open(database: &WriterCore, staged: &VecDeque<Staged>) -> Self {
-        let mut budget = Self { bytes: MAX_GROUP_BYTES, mutations: database.flush_cut.flow.mutation_limit() };
+        let mut budget = Self::of(MAX_GROUP_BYTES, database.flush_cut.flow.mutation_limit());
         for item in staged {
             let (bytes, count) = item.estimated_cost();
             budget.charge(bytes, count);
@@ -380,19 +185,12 @@ impl GroupBudget {
         budget
     }
 
-    fn charge(&mut self, bytes: u64, mutations: u64) {
-        self.bytes = self.bytes.saturating_sub(bytes);
-        self.mutations = self.mutations.saturating_sub(mutations);
-    }
-
     fn admit(&mut self, work: &Work) {
         let count = mutations(&work.request);
         let canonical = work.prefetched.as_ref().and_then(|p| p.resolved.as_ref())
             .and_then(|resolved| resolved.admission_bytes(&work.request));
         self.charge(estimate_bytes(count, canonical), count);
     }
-
-    fn full(&self) -> bool { self.bytes == 0 || self.mutations == 0 }
 }
 
 /// Decides a bounded stream of batchable writes starting with `first`, in decision order on
@@ -466,7 +264,7 @@ async fn drive(
     // Bind the entire resident population, including those requests, to the
     // opening byte window. Only successful publication renews a resident slot.
     let resident = decision_window(database, capacity).max(1);
-    let mut intake = Intake::new(resident, depth, &turn);
+    let mut intake = turn.intake(resident, depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
     let mut side = SideRefresh::default();
@@ -521,13 +319,15 @@ async fn drive(
                     };
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
-                        stage.start_preparing(|mut auth| {
+                        let lent = stage.start_preparing(|mut auth| {
                             let task = AbortOnDropHandle::new(tokio::spawn(async move {
                                 let prepared = auth.prepare(writes).await;
                                 (auth, prepared)
                             }));
                             Preparing { waiters, through, started: preparing_at, task }
                         });
+                        #[allow(clippy::unreachable, reason = "The burst holds an authority here. Without it nothing says what may be sent, so the writer must stop.")]
+                        if !lent { unreachable!("a group is prepared under an authority"); }
                         break;
                     }
                     let Some(auth) = stage.authority_mut() else {
@@ -604,7 +404,7 @@ async fn drive(
                 }
             }
         }
-        stage.assert_invariants(flight.len(), unclaimed.len());
+        debug_assert!(stage.agrees(flight.len(), unclaimed.len()), "the stage of a burst agrees with what is in flight");
         if flight.is_empty() {
             if let Some((waiters, error)) = stage.take_stopped() {
                 status.snapshot.send_replace(None);
@@ -778,7 +578,7 @@ async fn drive(
             }
         }
         let replying = clock.now();
-        intake.published += waiters.len();
+        intake.publish(waiters.len());
         for work in waiters {
             let key = work.key();
             let result = answers.answer(&key.key).ok_or_else(missing_receipt);
@@ -1905,7 +1705,7 @@ mod tests {
         send.try_send(Submission::Write(third)).unwrap();
         send.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
         let side = SideRefresh::default();
-        let mut budget = GroupBudget { bytes: MAX_GROUP_BYTES, mutations: 120 };
+        let mut budget = GroupBudget::of(MAX_GROUP_BYTES, 120);
         budget.admit(&first);
         assert_eq!(budget.mutations, 70);
         let mut barrier = None;
@@ -1940,7 +1740,7 @@ mod tests {
         assert_eq!(staged.len(), 1);
         let (bytes, count) = staged[0].estimated_cost();
         assert_eq!((bytes, count), (expected, 1));
-        let mut budget = GroupBudget { bytes: 1024, mutations: 1 };
+        let mut budget = GroupBudget::of(1024, 1);
         budget.charge(bytes, count);
         assert!(budget.full());
         assert_eq!(queue::drain(&mut staged, 1, 1024, Append::stamp, |item| item.estimated_cost().0)
@@ -2394,7 +2194,7 @@ mod tests {
 
     #[test]
     fn refill_requires_publication_and_stops_at_the_turn_budget() {
-        let mut intake = Intake::new(8, 3, &Turn::Foreground(None));
+        let mut intake = Turn::Foreground(None).intake(8, 3);
         assert_eq!(intake.limit(0), 8);
         assert_eq!(intake.limit(8), 0);
         intake.published = 2;
@@ -2406,13 +2206,13 @@ mod tests {
 
     #[test]
     fn maintenance_turn_never_recycles_and_one_slot_cannot_split() {
-        let mut intake = Intake::new(5, 2, &Turn::BeforePublication);
+        let mut intake = Turn::BeforePublication.intake(5, 2);
         assert_eq!(intake.limit(0), 5);
         intake.published = 3;
         assert_eq!(intake.limit(3), 2);
         assert_eq!(intake.limit(5), 0);
-        assert_eq!(Intake::new(1, 16, &Turn::Foreground(None)).limit(0), 1);
-        assert_eq!(Intake::new(64, 1, &Turn::Foreground(None)).limit(0), 64);
+        assert_eq!(Turn::Foreground(None).intake(1, 16).limit(0), 1);
+        assert_eq!(Turn::Foreground(None).intake(64, 1).limit(0), 64);
     }
 
     #[test]
@@ -3229,7 +3029,7 @@ mod tests {
             settled_ok: &[(usize, u64)],
             settled_err: &[usize],
         ) {
-            stage.assert_invariants(flight.len(), unclaimed.len());
+            assert!(stage.agrees(flight.len(), unclaimed.len()));
             let mut seen = BTreeSet::new();
             let mut record = |id: usize| {
                 assert!(id < total_admitted, "waiter id {id} out of range {total_admitted}");
@@ -3328,7 +3128,7 @@ mod tests {
                                 row_deadlines: rng.chance(1, 10),
                             };
                             if !flight.is_empty() {
-                                stage.start_preparing(|_auth| SimPrep { waiters, batch });
+                                assert!(stage.start_preparing(|_auth| SimPrep { waiters, batch }));
                                 break;
                             }
                             if rng.chance(1, 20) {
@@ -3858,7 +3658,7 @@ mod tests {
     #[test]
     fn intake_allows_pipelined_second_group_while_first_full_group_is_in_flight() {
         let capacity = 256;
-        let mut fg = Intake::new(capacity, 2, &Turn::Foreground(None));
+        let mut fg = Turn::Foreground(None).intake(capacity, 2);
         assert_eq!(fg.limit(0), capacity);
         // After admitting a 128-write first group, 128 resident slots remain immediately for group 2.
         assert_eq!(fg.limit(128), 128);
@@ -3867,7 +3667,7 @@ mod tests {
         fg.published = 128;
         assert_eq!(fg.limit(capacity), 128);
 
-        let before_pub = Intake::new(capacity, 2, &Turn::BeforePublication);
+        let before_pub = Turn::BeforePublication.intake(capacity, 2);
         assert_eq!(before_pub.limit(0), capacity);
         assert_eq!(before_pub.limit(capacity), 0);
     }

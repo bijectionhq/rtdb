@@ -168,6 +168,12 @@ impl ForkTimeWitness {
         i128::from(self.lo_micros) > i128::from(wall.0) + behind.as_micros() as i128
     }
 
+    /// This witness widened to hold `clock`, the latest instant that Control's own clock allows for now. Widening keeps a true
+    /// witness true. What a node states can then neither open a wait early nor end it before Control's clock has passed it.
+    pub fn holding(self, clock: Timestamp) -> Self {
+        Self { lo_micros: self.lo_micros.min(clock.0), hi_micros: self.hi_micros.max(clock.0), ..self }
+    }
+
     /// Constructs a validated witness from verified bounds components.
     fn from_verified(
         lo_micros: i64,

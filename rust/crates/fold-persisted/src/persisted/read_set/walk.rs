@@ -80,7 +80,7 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
             match walk_step(took, settled, room, self.read < self.pages.len()) {
                 WalkStep::Recount => continue,
                 WalkStep::ReadPage => {
-                    let (trie, page, _) = numbered(&self.pages, self.read)?;
+                    let (trie, page, _) = numbered(&self.pages, self.read, miss)?;
                     return Ok(Turn::Page { trie: *trie, page: *page });
                 }
                 WalkStep::Resolve => {

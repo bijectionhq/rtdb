@@ -1,0 +1,62 @@
+//! Whether a write that was decided on an earlier head stands on a later one. `verification/verus/kept_run` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Outcome of judging a pre-resolved candidate against the retained conflict window.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum WindowVerdict {
+    /// No read in the candidate's read set was touched by intervening decisions.
+    Clean,
+    /// Only the candidate's own receipt row was conservatively marked stale by advancing time;
+    /// no intervening write touched its receipt iid, so its visibility instant may advance in memory.
+    AdvanceReceipt,
+    /// Generation ended, history gap or eviction, non-home write, or read conflict.
+    Conflict,
+}
+
+/// The verdict over `kept`, the decisions between the two heads, or nothing if one of them is missing.
+///
+/// `adrift` says that no decision lies between and the reads are still not of the later head, `placed` that one of them
+/// wrote away from Home. `touched` gives nothing for a read that one of them changed, and otherwise whether the receipt has to
+/// advance. `rewritten` says that one of them may have written that receipt. A question is asked only if the ones before it
+/// left the verdict open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|history: &H| #[trigger] call_requires(adrift, (history,)),
+        forall|history: &H| #[trigger] call_requires(placed, (history,)),
+        forall|history: &H| #[trigger] call_requires(touched, (history,)),
+        forall|history: &H| #[trigger] call_requires(rewritten, (history,)),
+    ensures
+        kept is None ==> out == Ok::<WindowVerdict, E>(WindowVerdict::Conflict),
+        out matches Ok(verdict) && !(verdict is Conflict) ==> (kept matches Some(history)
+            && call_ensures(adrift, (&history,), false) && call_ensures(placed, (&history,), false)),
+        out matches Ok(WindowVerdict::Clean) ==> (kept matches Some(history) && call_ensures(touched, (&history,), Some(false))),
+        out matches Ok(WindowVerdict::AdvanceReceipt) ==> (kept matches Some(history)
+            && call_ensures(touched, (&history,), Some(true)) && call_ensures(rewritten, (&history,), Ok::<bool, E>(false))),
+))]
+pub(super) fn window_verdict<H, E, A, P, T, R>(
+    kept: Option<H>, adrift: A, placed: P, touched: T, rewritten: R,
+) -> Result<WindowVerdict, E>
+where
+    A: FnOnce(&H) -> bool,
+    P: FnOnce(&H) -> bool,
+    T: FnOnce(&H) -> Option<bool>,
+    R: FnOnce(&H) -> Result<bool, E>,
+{
+    let Some(history) = kept else { return Ok(WindowVerdict::Conflict) };
+    if adrift(&history) { return Ok(WindowVerdict::Conflict); }
+    if placed(&history) { return Ok(WindowVerdict::Conflict); }
+    match touched(&history) {
+        None => Ok(WindowVerdict::Conflict),
+        Some(false) => Ok(WindowVerdict::Clean),
+        Some(true) => match rewritten(&history) {
+            Ok(true) => Ok(WindowVerdict::Conflict),
+            Ok(false) => Ok(WindowVerdict::AdvanceReceipt),
+            Err(error) => Err(error),
+        },
+    }
+}

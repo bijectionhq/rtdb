@@ -407,6 +407,8 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
 /// (`LostClaim::covered`, read by `rtdb_log::seat`'s settlement). The certificate establishes neither the keepers' termination nor any
 /// provider cancellation, and a certificate of another segment, membership or round admits nothing here. Withdrawal
 /// never waits for it: a writer gives up its seat on any fence signal.
+///
+/// Fresh evidence, although it is read from a head: the call that asks has just declared this loss.
 pub fn certified_loss(
     name: &str, db: Db, head: &Head, genesis: &SegmentGenesis, round: HeadVersion, evidence: &LossEvidence,
     verifier: &dyn IdentityVerifier,

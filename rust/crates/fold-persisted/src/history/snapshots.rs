@@ -172,8 +172,8 @@ impl Schema for Lineage {
                 database_id: Some(ancestor.database_id.to_vec()),
                 forked_at: Some(ancestor.forked_at),
             }).collect(),
-            restore_cap_count: Some(self.restore_cap_count as u64),
-            caps: self.caps.iter().map(|cap| proto::ForkCapEntry {
+            restore_cap_count: Some(self.caps.restore_count() as u64),
+            caps: self.caps.all().iter().map(|cap| proto::ForkCapEntry {
                 at: Some(cap.at),
                 position: Some(cap.position),
                 system_time: Some(cap.system_time.0),
@@ -202,7 +202,7 @@ impl Schema for Lineage {
             inherited_restore: self.inherited_restore.map(|span| proto::UndoneSpanEntry { cap: Some(span.cap), marker: Some(span.marker) }),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
-        for (index, cap) in self.caps.iter().enumerate() {
+        for (index, cap) in self.caps.all().iter().enumerate() {
             if let Some(time) = cap.valid_time {
                 let index = u32::try_from(index).map_err(|_| invalid("A lineage fork cap index exceeds u32"))?;
                 cap_valid_times.push(BitemporalCapValidTime { cap_index: Some(index), valid_time: Some(time.0) });
@@ -233,9 +233,10 @@ impl Schema for Lineage {
         }
         let restore_cap_count = usize::try_from(SNAPSHOT.required(snapshot.restore_cap_count, "the restore cap count")?)
             .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
-        if restore_cap_count > caps.len() || caps.iter().take(restore_cap_count).any(|cap| cap.valid_time.is_some()) {
+        if caps.iter().take(restore_cap_count).any(|cap| cap.valid_time.is_some()) {
             return Err(invalid("The restore cap partition is invalid"));
         }
+        let caps = Caps::split(caps, restore_cap_count).ok_or_else(|| invalid("The restore cap partition is invalid"))?;
         let mut fork_pins = ForkPins::default();
         for pin in snapshot.fork_pins {
             let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
@@ -274,7 +275,6 @@ impl Schema for Lineage {
                 forked_at: SNAPSHOT.required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
             caps,
-            restore_cap_count,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
             evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(EvictedRestore {
@@ -554,7 +554,7 @@ impl Schema for Definitions {
             }
             SNAPSHOT.once(tables.insert(table, Arc::new(history)).is_none(), "a table")?;
         }
-        Ok(Self { tables, changed: snapshot.changed.map(|changed| basis(Some(changed))).transpose()? })
+        Ok(Self { tables, changed: snapshot.changed.map(|changed| basis(Some(changed))).transpose()?, ..Self::default() })
     }
 }
 
@@ -1041,6 +1041,9 @@ pub(super) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_
 
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
+/// Bytes that are not the message of the section that names them.
+pub(super) fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
+
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message)
 }
@@ -1188,11 +1191,11 @@ mod tests {
     #[test]
     fn lineage_preserves_sparse_valid_times_across_nested_fork_caps() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.caps = vec![
+        for cap in [
             ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(-10)) },
             ForkCap { at: 8, position: 6, system_time: Timestamp(300), valid_time: None },
             ForkCap { at: 9, position: 7, system_time: Timestamp(400), valid_time: Some(Timestamp(0)) },
-        ];
+        ] { lineage.caps.add_birth(cap); }
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
         assert_eq!(decoded.caps, lineage.caps);
         assert_eq!(decoded.inherited_cap(Version(5)).unwrap().valid_time, Some(Timestamp(-10)));
@@ -1204,7 +1207,7 @@ mod tests {
     #[test]
     fn lineage_refuses_incomplete_unknown_or_duplicate_valid_time_entries() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.caps.push(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
+        lineage.caps.add_birth(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
         for (cap_index, valid_time) in [(None, Some(50)), (Some(0), None), (Some(1), Some(50)), (Some(0), Some(150))] {
             let mut bytes = lineage.encode()?;
             LineageSnapshotBitemporalExt {

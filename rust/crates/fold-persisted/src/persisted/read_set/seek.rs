@@ -2,6 +2,11 @@ use rtdb_value::budget::Budget;
 
 use super::*;
 
+mod counted;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod distinct;
+use {counted::CountedBatches, distinct::distinct};
+
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,7 +303,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let order = scratch.as_ref().map(|_| rtdb_format::probe::permutation(iids));
     let unique;
     let probes = if let Some(indices) = &order {
-        unique = distinct_iids(iids, indices);
+        unique = distinct(iids, indices, |a, b| a == b);
         unique.as_slice()
     } else {
         iids
@@ -311,13 +316,6 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let Some(order) = order else { return Ok((histories, work)) };
     let histories = restore_order(iids, &order, histories, |event| charge.hold(size(event)))?;
     Ok((histories, work))
-}
-
-#[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
-fn distinct_iids(iids: &[Iid], order: &[usize]) -> Vec<Iid> {
-    let mut unique: Vec<_> = order.iter().map(|&index| iids[index]).collect();
-    unique.dedup();
-    unique
 }
 
 #[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
@@ -533,6 +531,36 @@ pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, tab
     }).collect()
 }
 
+/// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of
+/// the rows it changed. The unknown label stands for itself.
+pub fn batch_label(keys: &LineageKeys, label: &[u8]) -> Vec<u8> {
+    if label == time_map::UNKNOWN_LABEL { label.to_vec() } else { keys.batch_label(label).to_vec() }
+}
+
+/// The labels that a scope reads, as batches name them.
+#[derive(Clone, Debug)]
+pub struct BatchScope(BTreeSet<Vec<u8>>);
+
+impl BatchScope {
+    pub fn reading(keys: &LineageKeys, read: &BTreeSet<Vec<u8>>) -> Self {
+        Self(read.iter().map(|label| batch_label(keys, label)).collect())
+    }
+
+    /// Whether the scope could read a row that a batch naming `named` changed.
+    fn meets(&self, named: &[u8]) -> bool {
+        if named == time_map::UNKNOWN_LABEL { !self.0.is_empty() } else { self.0.contains(named) }
+    }
+
+    pub(super) fn meets_any(&self, named: Option<&Value>) -> bool {
+        let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| self.meets(label));
+        match named {
+            Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
+            Some(Value::Set(labels)) => labels.iter().any(meets),
+            _ => false,
+        }
+    }
+}
+
 /// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
 /// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed::changes::scoped_number`]).
 pub async fn projected_basis(
@@ -553,28 +581,15 @@ pub async fn batch_names(
     Ok((counted.held > 0).then_some(counted.meeting > 0))
 }
 
-/// Whether a batch that the live index holds names a label of `read`.
-pub fn live_batch_names(batch: &crate::live::LiveBatch, read: &BTreeSet<Vec<u8>>) -> bool {
-    batch.labels.iter().any(|label| label_meets(label, read))
+/// Whether a batch that the live index holds names a label of `scope`.
+pub fn live_batch_names(batch: &crate::live::LiveBatch, scope: &BatchScope) -> bool {
+    batch.labels.iter().any(|label| scope.meets(label))
 }
 
-/// Whether the stored row of a batch names a label of `read`, or none for an event that holds no row.
-pub fn batch_row_names(event: &StoredEvent, read: &BTreeSet<Vec<u8>>) -> Option<bool> {
+/// Whether the stored row of a batch names a label of `scope`, or none for an event that holds no row.
+pub fn batch_row_names(event: &StoredEvent, scope: &BatchScope) -> Option<bool> {
     let StoredOperation::Put(cells) = &event.operation else { return None };
-    Some(labels_meet(cells.get(time_map::BATCH_LABELS), read))
-}
-
-#[derive(Default)]
-struct CountedBatches {
-    held: u64,
-    meeting: u64,
-}
-
-impl CountedBatches {
-    fn add(&mut self, meets: bool) {
-        self.held = self.held.saturating_add(1);
-        self.meeting = self.meeting.saturating_add(u64::from(meets));
-    }
+    Some(scope.meets_any(cells.get(time_map::BATCH_LABELS)))
 }
 
 async fn counted_batches(
@@ -584,11 +599,12 @@ async fn counted_batches(
     let table = batches_table();
     let head = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::new(&head, storage, cut, Arc::clone(memory))?;
+    let scope = BatchScope::reading(reader.snapshot.lineage_keys(), &scope.read);
     let live = reader.snapshot.live().batches();
     let mut counted = CountedBatches::default();
     for (&position, batch) in live.range(positions.clone()) {
         if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t) {
-            counted.add(live_batch_names(batch, &scope.read));
+            counted.add(live_batch_names(batch, &scope));
         }
     }
     reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {
@@ -596,7 +612,7 @@ async fn counted_batches(
         if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
             && let StoredOperation::Put(cells) = &event.operation
         {
-            counted.add(labels_meet(cells.get(time_map::BATCH_LABELS), &scope.read));
+            counted.add(scope.meets_any(cells.get(time_map::BATCH_LABELS)));
         }
         Ok(())
     }).await?;
@@ -610,7 +626,7 @@ fn projected_permutation_preserves_duplicates_misses_and_retained_charges() {
         let history = |iid: &Iid| if iid.0[0] % 2 == 0 { vec![iid.0, iid.0] } else { vec![] };
         let expected: Vec<_> = iids.iter().map(history).collect();
         let order = rtdb_format::probe::permutation(&iids);
-        let unique = distinct_iids(&iids, &order);
+        let unique = distinct(&iids, &order, |a, b| a == b);
         assert!(unique.windows(2).all(|pair| pair[0] < pair[1]));
         let histories: Vec<_> = unique.iter().map(history).collect();
         let mut charged: usize = histories.iter().map(Vec::len).sum();

@@ -9,6 +9,9 @@ use rtdb_value::place::split_key;
 
 use super::*;
 
+mod versions;
+use versions::PlaceVersions;
+
 /// The oldest put that a fork selected at one place.
 #[derive(Clone, Debug)]
 struct FirstPut {
@@ -53,35 +56,15 @@ pub(super) struct Filtered<'a> {
     pub(super) places: &'a SelectedPlaces,
 }
 
-/// The versions seen of one `places` entry.
+/// One `places` entry: the put that stands for it and its versions seen so far.
 #[derive(Clone, Debug)]
 struct PlaceEntry<'a> {
     first: Option<&'a FirstPut>,
-    /// The oldest version that names a selected row.
-    named: Option<Timestamp>,
-    /// The oldest version, at or after the first selected put, that names another row.
-    standing: Option<Timestamp>,
+    seen: PlaceVersions,
 }
 
-impl PlaceEntry<'_> {
-    fn see(&mut self, at: Timestamp, names_selected: bool) {
-        let oldest = |seen: Option<Timestamp>| Some(seen.map_or(at, |seen| seen.min(at)));
-        if names_selected {
-            self.named = oldest(self.named);
-        } else if self.first.is_some_and(|first| at >= first.at) {
-            self.standing = oldest(self.standing);
-        }
-    }
-
-    fn is_selected(&self) -> bool { self.named.is_some() || self.standing.is_some() }
-
-    /// Whether the fork takes the version at `at`: each one that names a selected row, and before the first of those the oldest
-    /// that stands for a selected put. Every put wrote a version of its place's entry, and a cleanup keeps the newest one at
-    /// each cut that can still be read. So the place is found at every such cut from its first selected put on. No other
-    /// version is taken, because it would tell when a row was written that the filter excludes.
-    fn takes(&self, at: Timestamp, names_selected: bool) -> bool {
-        names_selected || self.standing == Some(at) && self.named.is_none_or(|named| at < named)
-    }
+impl<'a> PlaceEntry<'a> {
+    fn unseen(first: Option<&'a FirstPut>) -> Self { Self { first, seen: PlaceVersions::unseen(first.map(|first| first.at)) } }
 }
 
 enum Kind<'a> {
@@ -143,9 +126,9 @@ impl<'a> Selector<'a> {
             Kind::Places(data, first) => {
                 let named = names_selected(self.filter, data, event);
                 let first = key.and_then(|key| first.and_then(|first| first.get(key)));
-                let mut entry = self.places.get(&event.iid).cloned().unwrap_or(PlaceEntry { first, named: None, standing: None });
-                entry.see(event.system_from, named);
-                let selected = entry.is_selected();
+                let mut entry = self.places.get(&event.iid).cloned().unwrap_or_else(|| PlaceEntry::unseen(first));
+                entry.seen.see(event.system_from, named);
+                let selected = entry.seen.is_selected();
                 if selected { self.places.insert(event.iid, entry); }
                 selected
             }
@@ -155,7 +138,7 @@ impl<'a> Selector<'a> {
     /// Whether the fork takes `event`, a version of a selected row or entry.
     pub(super) fn takes(&self, event: &StoredEvent) -> bool {
         let Kind::Places(data, _) = &self.kind else { return true };
-        self.places.get(&event.iid).is_some_and(|entry| entry.takes(event.system_from, names_selected(self.filter, data, event)))
+        self.places.get(&event.iid).is_some_and(|entry| entry.seen.takes(event.system_from, names_selected(self.filter, data, event)))
     }
 
     /// Settles `event`, which the fork takes. A place entry that names an excluded row names the first selected one of its place.
@@ -182,8 +165,7 @@ mod tests {
     /// The versions that a fork takes of an entry with `versions`, each with whether it names a selected row, where the first
     /// selected put was at `first`.
     fn taken(first: Option<i64>, versions: &[(i64, bool)]) -> Vec<i64> {
-        let first = first.map(|at| FirstPut { at: Timestamp(at), row: Vec::new() });
-        let mut entry = PlaceEntry { first: first.as_ref(), named: None, standing: None };
+        let mut entry = PlaceVersions::unseen(first.map(Timestamp));
         for (at, named) in versions { entry.see(Timestamp(*at), *named); }
         assert_eq!(entry.is_selected(), versions.iter().any(|(at, named)| entry.takes(Timestamp(*at), *named)));
         versions.iter().filter(|(at, named)| entry.takes(Timestamp(*at), *named)).map(|(at, _)| *at).collect()

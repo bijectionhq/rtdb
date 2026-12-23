@@ -1230,6 +1230,14 @@ class TransactionShellTests(ShellCase):
              ("let mut next = self.fold_erasure(cut, corrections, floor)?;\n        next.sources = Some(sources);",)),
             ("a place under which every counted row version is erased is not held",
              "if set.is_emptied() && !place.is_empty() { return self.remove(&key, &place); }", ("",)),
+            ("a named place that counts nothing after an erase is not held, whatever versions its record still names",
+             "if epochs.counts_nothing() && !place.is_empty() {", ("if epochs.is_emptied() && !place.is_empty() {",)),
+            ("a named place that has counted nothing for the readable window leaves by the clock of the commit",
+             "Timestamp(self.head().system_time.0.saturating_sub(window))", ("Timestamp(i64::MIN)",)),
+            ("a restore brings back no named place that counted nothing at the restored cut",
+             ".filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())", ("",)),
+            ("each commit drops the resting places last, in its writer and in every replay",
+             "meta.retire_resting_text();", ("",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
              "Some((next, _)) => next.previous().ok_or_else(invalid)?,",
              ("Some(_) => last,",)),
@@ -1850,6 +1858,10 @@ class TransactionShellTests(ShellCase):
              "let label = labels.get(&entry.version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
             ("a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 §3.1)",
              "let labels = before.iter().flatten().chain(&events)", ("let labels = events.iter()",)),
+            ("neither the record nor the stored row of a batch spells a label",
+             "ended = ended.iter().map(named).collect();", ("",)),
+            ("neither the record nor the stored row of a batch spells a label",
+             "labels.iter().map(named).chain(", ("labels.iter().cloned().chain(",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

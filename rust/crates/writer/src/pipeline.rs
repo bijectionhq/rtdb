@@ -27,6 +27,7 @@ use rtdb_tx::replay::Committed;
 mod admission;
 pub mod fences;
 mod flow;
+mod log_budget;
 mod log_headroom;
 mod log_pressure;
 pub mod flush;
@@ -67,6 +68,7 @@ mod refresh;
 mod replay;
 pub use flush::Parked;
 use flush::FlushCut;
+use log_budget::{LogAppend, LogBudget, Short};
 pub use flush::page_cache;
 pub use writer::{PlannedPublisher, RegionExposure, WriterHandle, WriterStatus};
 
@@ -174,72 +176,17 @@ pub enum Role {
 
 pub use rtdb_log::AppendAuthority;
 
-#[derive(Clone, Copy)]
-struct LogBudget {
-    byte_limit: Option<u64>,
-    /// The charges of every record the acknowledged prefix holds above the log floor, plus the groups prepared since.
-    retained_bytes: u64,
-    /// Too few keepers have space for a quorum. They refuse every append once little is left, and the writer still needs
-    /// what is left to publish and roll.
-    crowded: bool,
-    /// The evidence kept below the history floor is within its limit. Past it new client work waits, because the evidence
-    /// answers retries and cannot go before their horizon. A retry of decided work appends nothing and is not held back.
-    evidence_has_room: bool,
-    /// The erasure records appended since the evidence had room, against [`cut_evidence::spent_past_limit`]'s reserve.
-    erasures_past_limit: u64,
-}
-
-/// The class an append is admitted under, from the lowest ceiling to the highest.
-/// Each class leaves the headroom between its ceiling and the next ones to work only those classes append.
-#[derive(Clone, Copy)]
-enum LogAppend {
-    /// A client's command.
-    Client,
-    /// Client work in which every record [`cut_evidence::takes_reserve`]: it is only erasure, or its submit also erases
-    /// stored versions. It has the client's log ceiling and a reserve of its own past the evidence limit.
-    Erasure { records: u64 },
-    /// A setting that can be changed later: no publication, revocation or erasure waits for it.
-    Deferrable,
-    /// Work the writer owes that settles nothing.
-    Control,
-    /// Releases of fork, pin and lineage holds.
-    Settlement,
-    /// The publication and cut records that let the keepers trim the retained log.
-    Flush,
-}
-
-impl LogAppend {
-    fn rung(self) -> log_headroom::Rung {
-        match self {
-            Self::Client | Self::Erasure { .. } => log_headroom::Rung::Client,
-            Self::Deferrable | Self::Control => log_headroom::Rung::Control,
-            Self::Settlement => log_headroom::Rung::Settlement,
-            Self::Flush => log_headroom::Rung::Flush,
-        }
-    }
-}
-
 impl LogBudget {
-    /// Compute the next budget without spending it until the whole group is prepared.
+    /// The budget once a group of these `charges` is appended. The caller keeps it only when the group was prepared.
     fn admit(self, mut charges: impl Iterator<Item = u64>, append: LogAppend) -> Result<Self> {
-        let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
-            "The retained log needs a flush cut before accepting another append");
-        let can_wait = matches!(append, LogAppend::Client | LogAppend::Erasure { .. } | LogAppend::Deferrable);
-        if self.crowded && can_wait { return Err(pressure()); }
-        let erasures_past_limit = if can_wait {
-            let erasures = match append {
-                LogAppend::Erasure { records } => Some(records),
-                _ => None,
-            };
-            cut_evidence::spent_past_limit(self.evidence_has_room, erasures, self.erasures_past_limit).ok_or_else(||
-                Anomaly::from_code(crate::errors::EVIDENCE_FULL,
-                    "The evidence kept for retries below the history floor is at its limit until the oldest of it expires"))?
-        } else {
-            self.erasures_past_limit
-        };
-        let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
-        let retained_bytes = log_headroom::stock(self.byte_limit, self.retained_bytes, bytes, append.rung()).ok_or_else(pressure)?;
-        Ok(Self { retained_bytes, erasures_past_limit, ..self })
+        let bytes = charges.try_fold(0u64, u64::checked_add);
+        let past = cut_evidence::spent_past_limit(self.evidence_has_room, append.erasures(), self.erasures_past_limit);
+        self.taking(bytes, past, append).map_err(|short| match short {
+            Short::Log => Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
+                "The retained log needs a flush cut before accepting another append"),
+            Short::Evidence => Anomaly::from_code(crate::errors::EVIDENCE_FULL,
+                "The evidence kept for retries below the history floor is at its limit until the oldest of it expires"),
+        })
     }
 }
 

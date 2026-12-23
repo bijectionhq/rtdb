@@ -15,6 +15,8 @@ pub enum AdmitAs {
     Writer,
     /// A read follower or an analytical reader of its pool.
     Reader,
+    /// A process that builds for its pool and writes no database.
+    Worker,
     Control,
 }
 
@@ -55,14 +57,14 @@ pub enum Recorded {
 /// Whether the certificate alone lets the peer's record be read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match admit {
-        AdmitAs::Writer => place is ThisPool && certificate is Member,
+        AdmitAs::Writer | AdmitAs::Worker => place is ThisPool && certificate is Member,
         AdmitAs::Reader => place is ThisPool && (certificate is Follower || certificate is AnalyticalReader),
         AdmitAs::Control => place is ControlPool && certificate is Control,
     },
 ))]
 pub fn may_look_up(admit: AdmitAs, place: Place, certificate: Certificate) -> bool {
     match (admit, place, certificate) {
-        (AdmitAs::Writer, Place::ThisPool, Certificate::Member) => true,
+        (AdmitAs::Writer | AdmitAs::Worker, Place::ThisPool, Certificate::Member) => true,
         (AdmitAs::Reader, Place::ThisPool, Certificate::Follower | Certificate::AnalyticalReader) => true,
         (AdmitAs::Control, Place::ControlPool, Certificate::Control) => true,
         _ => false,
@@ -76,6 +78,7 @@ pub fn may_look_up(admit: AdmitAs, place: Place, certificate: Certificate) -> bo
         AdmitAs::Writer => certificate is Member && recorded matches Recorded::Writer { same_key } && same_key,
         AdmitAs::Reader => (certificate is Follower && recorded is Follower)
             || (certificate is AnalyticalReader && recorded is AnalyticalReader),
+        AdmitAs::Worker => certificate is Member && recorded is Worker,
         AdmitAs::Control => certificate is Control && recorded is Control,
     }),
 ))]
@@ -84,6 +87,7 @@ pub fn admits(admit: AdmitAs, certificate: Certificate, recorded: Recorded, live
         (AdmitAs::Writer, Certificate::Member, Recorded::Writer { same_key }) => live && same_key,
         (AdmitAs::Reader, Certificate::Follower, Recorded::Follower) => live,
         (AdmitAs::Reader, Certificate::AnalyticalReader, Recorded::AnalyticalReader) => live,
+        (AdmitAs::Worker, Certificate::Member, Recorded::Worker) => live,
         (AdmitAs::Control, Certificate::Control, Recorded::Control) => live,
         _ => false,
     }

@@ -17,7 +17,7 @@ use rtdb_cell_due::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
 use rtdb_cell_records::records::LifecycleOutcome;
 use crate::residency::{Tenancy, TenancyState};
-use rtdb_cell_records::standing::quarantined;
+use rtdb_cell_records::standing::{Standing, TerminalDecision, quarantined};
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
@@ -25,6 +25,23 @@ pub(super) fn quarantined_during(verb: &str) -> Anomaly {
 
 pub(super) fn ended(db: Db) -> Anomaly {
     Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
+}
+
+/// What a caller hears of a database that `decision` ended. A drop, a seal and a split are final. A lost database goes on in its
+/// successor, which this answer does not name, so it decides nothing for the caller.
+pub(super) fn over(db: Db, decision: &TerminalDecision) -> Anomaly {
+    match decision {
+        TerminalDecision::Lost { .. } => ended(db),
+        TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => Anomaly::ended(),
+    }
+}
+
+/// Refuses a database that has ended.
+pub(super) fn require_live(db: Db, standing: &Standing) -> Result<()> {
+    match standing {
+        Standing::Ended(decision) => Err(over(db, decision)),
+        Standing::Live { .. } => Ok(()),
+    }
 }
 
 impl LifecycleActs {

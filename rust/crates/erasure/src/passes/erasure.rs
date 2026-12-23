@@ -695,6 +695,10 @@ pub enum ErasureIncident {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
         holders: BTreeSet<holders::RootHolder>, damaged: BTreeSet<ObjectKey>, code: Option<String>,
     },
+    /// No complete recovery point of `database` stands in the recovery history. A pass withdrew the last one, because an erase
+    /// near its deadline took objects that it needed, or none was ever complete. `objects` names the damaged objects that
+    /// keep the newest point incomplete.
+    RecoveryPointLost { database: Uuid, objects: String },
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
     CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, entry: census_names::CensusEntry },
@@ -835,6 +839,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
                     ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
                 (IncidentKind::ImagesHeldLate, Some(*database))
+            }
+            Self::RecoveryPointLost { database, objects } => {
+                tracing::error!(metric = IncidentKind::RecoveryPointLost.metric(), %database, %objects,
+                    "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Put the bytes of the objects named here back, from a version that the provider keeps, and the next collection pass makes a new recovery point");
+                (IncidentKind::RecoveryPointLost, Some(*database))
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {
                 tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,

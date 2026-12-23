@@ -67,6 +67,7 @@ pub fn local_relation_allocation_bound(relation: &Relation) -> Result<usize> {
             for predicate in &scan.predicates { expression(predicate)?; }
             for name in [&scan.table.name.database, &scan.table.name.table.schema, &scan.table.name.table.table] { bytes = add(bytes, multiply(name.len(), 8)?)?; }
             for (name, ty) in &scan.table.columns { bytes = add(bytes, add(add(1024, multiply(name.len(), 8)?)?, multiply(ty.retained_bytes()?, 4)?)?)?; }
+            bytes = add(bytes, multiply(scan.table.backfill_bytes()?, 4)?)?;
             if let Some(iids) = scan.access.points() { bytes = add(bytes, multiply(iids.len(), 64)?)?; }
         }
         RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } | RelationNode::Rename { expressions, .. } => for named in expressions { expression(&named.expr)?; },

@@ -448,6 +448,24 @@ impl Cell {
         Arc::new(self.open_objects(rtdb_keys::memory::boot_clock_keyrings()).0)
     }
 
+    /// Writes `bytes` at `key` past every unit store, over what is there.
+    pub async fn plant(&self, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) {
+        use rtdb_blob::BlobStore as _;
+        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        if let rtdb_blob::CreateOutcome::Occupied = self.objects.create(&stored, bytes.clone()).await.unwrap() {
+            let current = self.objects.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+            assert!(matches!(self.objects.replace(&stored, &current.tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
+        }
+    }
+
+    /// Deletes `key` past the domain's retirement, as an object that the provider lost.
+    pub async fn lose(&self, key: &rtdb_blob::key::ObjectKey) {
+        use rtdb_blob::BlobStore as _;
+        let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
+        let current = self.objects.head(&stored, &rtdb_blob::ReadContext::foreground()).await.unwrap();
+        assert!(self.objects.delete_tagged(&stored, &current.tag).await.unwrap().is_deleted(), "{key} is lost");
+    }
+
     /// Reads the provider bytes of a domain object without opening any unit keys.
     pub async fn stored_object(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<bytes::Bytes> {
         use rtdb_blob::BlobStore as _;

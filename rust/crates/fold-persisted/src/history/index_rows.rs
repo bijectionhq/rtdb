@@ -4,37 +4,24 @@
 //! An erase by unit finds its rows through the `units` entries alone. Over a child that was born without them it would find no
 //! inherited row and still report that it is done, so it asks here first.
 
-use prost::Message;
 use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
-use super::{DbHead, snapshots::{invalid, malformed}};
-use crate::{proto, schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME}};
+use super::{DbHead, snapshots::{invalid, unread}};
+use crate::schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME};
 
-/// What a birth recorded of its index rows. `None` where it recorded nothing: a database that took every row with its entries,
-/// or a filtered birth of a build that left the entries out.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct IndexRows(Option<bool>);
-
-impl IndexRows {
-    pub(crate) fn is_known(self) -> bool { self.0.is_some() }
-
-    /// What a fork that takes over every row and entry of a parent records. It is no filtered birth itself, so it has to say
-    /// that its parent lacks entries.
-    pub(crate) fn inherited(parent_whole: bool) -> Self { Self((!parent_whole).then_some(false)) }
-}
+mod record;
+pub use record::IndexRows;
 
 impl Schema for IndexRows {
     const NAME: &'static str = INDEX_ROWS_NAME;
     const ID: SchemaId = INDEX_ROWS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let Some(whole) = self.0 else { return Err(invalid("A checkpoint omits index rows of which no birth recorded anything")); };
-        Ok(proto::IndexRows { whole: Some(whole) }.encode_to_vec())
+        self.payload().ok_or_else(|| invalid("A checkpoint omits index rows of which no birth recorded anything"))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let message = proto::IndexRows::decode(bytes).map_err(malformed)?;
-        Ok(Self(Some(message.whole.ok_or_else(|| invalid("An index row section does not say whether they are whole"))?)))
+        Self::read_payload(bytes).map_err(unread)
     }
 }
 

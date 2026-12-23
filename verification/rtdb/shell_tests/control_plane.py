@@ -3421,6 +3421,9 @@ class ControlPlaneShellTests(ShellCase):
              "let joined = standing.join(&exact);", "let joined = exact.clone();"),
             ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",
              "ReportPosition::cover(self.successor_version)", "ReportPosition::cover(0)"),
+            ("a seal plan reports its cover before the seal and its exact set after it", "if !plan.seal.ends() { verbs::require_live(db, &self.heads.read_standing(db).await?.2)?; }", ""),
+            ("only a drop, a seal, a split and a declared loss write the dues of an ended database",
+             "Self::End { .. } | Self::Drop { .. } |", "Self::End { .. } | Self::Suspend { .. } | Self::Drop { .. } |"),
             ("a seal plan reports its cover before the seal and its exact set after it",
              "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
             ("a seal plan reports its cover before the seal and its exact set after it",
@@ -4883,11 +4886,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", law, ("self.record_restore(restore);\n"
-                                       "        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });"),
+                                       "        self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });"),
             (("self.edge = None;\n"
               "        self.record_restore(restore);\n"
-              "        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });"), ("self.record_restore(restore);\n"
-              "        self.caps = vec![ForkCap { at, position, system_time: cap, valid_time: None }];"),),
+              "        self.caps.add_restore(ForkCap { at, position, system_time: cap, valid_time: None });"), ("self.record_restore(restore);\n"
+              "        self.caps = Caps::default();"),),
         )
         self.check_rejected_replacements(
             "inherited-restore", law,

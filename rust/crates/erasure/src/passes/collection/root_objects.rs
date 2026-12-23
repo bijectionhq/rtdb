@@ -45,12 +45,13 @@ pub(super) async fn resume_closed(
 }
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
-/// is the key of `db`'s lineage.
+/// is the key of `db`'s lineage. With `before`, only root objects below that position go.
 pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
     witnessed: Option<Timestamp>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
     codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: logkeeper_contract::Replication,
+    before: Option<u64>,
 ) -> Result<usize> {
     let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let records = CollectionRecords::new(store.as_ref());
@@ -142,6 +143,7 @@ pub(super) async fn retire_root_objects(
         .filter_map(|(key, _)| superseded_damaged(&ranking, key.clone(), durable_roots::root_key_identity(db, key)));
     for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {
         let key = superseded.object().clone();
+        if before.is_some_and(|before| durable_roots::root_key_position(db, &key).is_none_or(|at| at.0 >= before)) { continue; }
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
         let probe = RetirementProbe::begin(store.as_ref(), &key).await?;

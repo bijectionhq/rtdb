@@ -656,9 +656,9 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
     ];
     let mut written = 0;
     for statement in statements {
-        let context = || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).unwrap();
+        let context = async || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).await.unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let bound = rtdb_sql::prepare_in(statement, &context().catalog, &Default::default(), &memory).unwrap().statement;
+        let bound = rtdb_sql::prepare_in(statement, &context().await.catalog, &Default::default(), &memory).unwrap().statement;
         let (input, kind) = match crate::lower::dml::statement(bound).unwrap() {
             crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Put { .. }, .. }) => (input, MutationKind::Put),
             crate::lower::dml::Lowered::Rows(crate::lower::dml::RowWrite { input, kind: crate::lower::dml::RowKind::Delete, .. }) => (input, MutationKind::Delete),
@@ -667,8 +667,8 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
         let query = PreparedQuery::new_in(input, &memory).unwrap();
         let target = if statement.starts_with("INSERT INTO copies") { TableRef::new("public", "copies") } else { table.clone() };
         let iids = tx.writes.buffer.iids(&target);
-        let expected = events_read_row_by_row(query.execute(context(), vec![]).await.unwrap(), kind, &iids, system_time).await;
-        let mut cursor = query.execute_columns(context(), vec![]).await.unwrap();
+        let expected = events_read_row_by_row(query.execute(context().await, vec![]).await.unwrap(), kind, &iids, system_time).await;
+        let mut cursor = query.execute_columns(context().await, vec![]).await.unwrap();
         let mut actual = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             let append = |event| { actual.push(event); Ok(()) };

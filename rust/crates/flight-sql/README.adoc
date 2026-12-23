@@ -147,7 +147,10 @@ Prepared update binding accumulates all Arrow batches by column position.
 Zero columns mean an unbound execution; columns with zero rows preserve an empty execution batch.
 
 Bulk ingestion supports append-on-exists and create-if-missing, a separate schema field, and one native document operation per input record batch.
-A transaction handle buffers those operations together; an ordinary auto-commit connection submits each batch separately.
+A transaction handle buffers those operations together; an ordinary auto-commit connection submits and commits each batch separately, so a load that fails or is cancelled midway leaves the batches before.
+The answer of a load carries the count of its rows.
+The message of a load that failed after a commit says how many rows of whole batches are committed, and whether the batch that stopped may be too.
+A client that cancels a load, or loses its connection, gets no count and has to read; use a transaction to load all rows or none.
 
 BeginTransaction, EndTransaction, ClosePreparedStatement, GetSessionOptions, SetSessionOptions, and CloseSession are implemented.
 The custom commit action sends the last submitted transaction result before a commit error and includes its await token.

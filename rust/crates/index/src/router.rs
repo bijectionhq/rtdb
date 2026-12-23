@@ -525,6 +525,20 @@ mod tests {
     }
 
     #[test]
+    fn a_model_gives_back_a_training_vector_to_a_reader_of_its_partner() {
+        let points: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
+        let model = RouterModel::train(2, &inputs).unwrap().unwrap();
+        let Node::Branch { direction, .. } = &model.root else { panic!("the model splits its population") };
+        let trained: Vec<Vec<f64>> = points.iter().map(|point| normalized(point).unwrap()).collect();
+        let (partner, erased) = trained.iter().flat_map(|left| trained.iter().map(move |right| (left, right)))
+            .find(|(left, right)| left.iter().zip(*right).zip(direction).all(|((left, right), step)| right - left == *step))
+            .expect("the first split runs between two training vectors");
+        let rebuilt = partner.iter().zip(direction).map(|(left, step)| left + step);
+        assert!(rebuilt.zip(erased).all(|(rebuilt, erased)| (rebuilt - erased).abs() < 1e-12));
+    }
+
+    #[test]
     fn activation_calibration_round_trips_and_budgets_the_exact_cosine_neighbours() {
         let training: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
         let inputs: Vec<_> = training.iter().map(|point| point.as_slice()).collect();

@@ -81,6 +81,12 @@ pub fn with_write(error: Status, write: WriteState) -> Status {
     decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.with_write(write)))
 }
 
+/// `error` as the end of a load whose earlier batches committed, `rows` rows of them.
+pub fn after_committed_rows(error: Status, rows: u64) -> Status {
+    let error = map_status(error);
+    decode_status_anomaly(&error).map_or(error, |reason| anomaly(reason.after_committed_rows(rows)))
+}
+
 pub fn arrow(error: impl std::fmt::Display) -> Status { Status::invalid_argument(error.to_string()) }
 pub fn flight_unsupported() -> Status { Status::unimplemented("Flight operation is not supported") }
 

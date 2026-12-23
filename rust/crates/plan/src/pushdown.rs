@@ -1,7 +1,7 @@
 use rtdb_value::error::Result;
 
 use crate::{BinaryOp, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
-use crate::join_push::filter_passes;
+use crate::{backfill::passes_rows, join_push::filter_passes};
 
 /// The key filters of a join above that one input of an operator may use.
 pub enum FilterCarry<'a> {
@@ -26,7 +26,7 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize) -> Filter
         Op::Filter { .. } | Op::Sort { .. } | Op::Distinct | Op::Set { .. } | Op::Unnest { .. }
         | Op::SortLimit { offset: None, fetch: None, .. } => FilterCarry::Same,
         Op::Extend { expressions } if expressions.iter().all(NamedExpr::is_positional) => FilterCarry::Same,
-        Op::Project { expressions } | Op::Rename { expressions, .. } if expressions.iter().all(NamedExpr::is_positional) => {
+        Op::Project { expressions } | Op::Rename { expressions, .. } if passes_rows(expressions) => {
             FilterCarry::Renamed(expressions)
         }
         Op::Aggregate { groups, .. } => FilterCarry::Renamed(groups),

@@ -13,6 +13,10 @@ use crate::meta::Map;
 
 use super::{Restore, restore::Asked};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod caps;
+pub(crate) use caps::Caps;
+
 #[derive(Clone, Debug)]
 pub(crate) struct Lineage {
     /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
@@ -30,9 +34,7 @@ pub(crate) struct Lineage {
     pub(crate) ancestors: Vec<Ancestor>,
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
-    pub(crate) caps: Vec<ForkCap>,
-    /// Restore caps form a prefix. A birth cap can have exactly the same coordinates.
-    pub(crate) restore_cap_count: usize,
+    pub(crate) caps: Caps,
     pub(crate) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(crate) restores: Vec<Restore>,
@@ -60,7 +62,7 @@ pub(crate) struct EvictedRestore {
 impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
-            id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(), restore_cap_count: 0,
+            id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Caps::default(),
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
             inherited_undone: Vec::new(), inherited_restore: None,
         }
@@ -101,21 +103,9 @@ impl Lineage {
         self.was_restored(asked) || self.inherited_restore.is_some_and(|span| asked.holds(span))
     }
 
-    pub(crate) fn clear_caps(&mut self, at: u64) {
-        self.restore_cap_count = self.caps.iter().take(self.restore_cap_count).filter(|cap| cap.at > at).count();
-        self.caps.retain(|cap| cap.at > at);
-    }
-
-    pub(super) fn add_restore_cap(&mut self, cap: ForkCap) {
-        self.caps.insert(self.restore_cap_count, cap);
-        self.restore_cap_count += 1;
-    }
-
-    pub(super) fn birth_caps(&self) -> &[ForkCap] { self.caps.split_at(self.restore_cap_count).1 }
-
     pub(crate) fn materialize(&mut self, at: u64) {
-        self.clear_caps(at);
-        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.frontier.0 <= at) {
+        self.caps.clear(at);
+        if self.caps.all().is_empty() && self.birth_edge().is_some_and(|edge| edge.frontier.0 <= at) {
             self.depth = 0;
         }
     }
@@ -136,15 +126,15 @@ impl Lineage {
 
     pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
 
-    pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
+    pub fn fork_caps(&self) -> &[ForkCap] { self.caps.all() }
 
     /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { ForkCap::tightest(&self.caps, capped_at.0) }
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { ForkCap::tightest(self.caps.all(), capped_at.0) }
 
     /// The cap of a file admitted at `capped_at`. Where its table `survives` a restore, only a birth limits what a child
     /// starts with, by its cut and never by its valid time ([`ForkCap::of_file`]).
     pub(crate) fn file_cap(&self, survives: bool, capped_at: Version) -> Option<ForkCap> {
-        ForkCap::of_file(&self.caps, self.birth_caps(), survives, capped_at.0)
+        ForkCap::of_file(self.caps.all(), self.caps.births(), survives, capped_at.0)
     }
 }
 
@@ -156,8 +146,8 @@ mod tests {
     #[test]
     fn inherited_cap_combines_tightest_system_time_and_valid_time_across_nested_caps() {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.caps.push(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
-        lineage.caps.push(ForkCap { at: 8, position: 3, system_time: Timestamp(150), valid_time: Some(Timestamp(300)) });
+        lineage.caps.add_birth(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
+        lineage.caps.add_birth(ForkCap { at: 8, position: 3, system_time: Timestamp(150), valid_time: Some(Timestamp(300)) });
 
         let for_ancestor = lineage.inherited_cap(Version(4)).unwrap();
         assert_eq!(for_ancestor.system_time, Timestamp(150));

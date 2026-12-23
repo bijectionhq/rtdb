@@ -388,6 +388,30 @@ impl Collector {
         Ok(false)
     }
 
+    /// Whether an erase that `member` owes waits only for objects that collection takes, and whether the incident of one of
+    /// those erases is due already. `None` where no such erase is within a day of its incident.
+    pub(in crate::passes) async fn waits_for_collection(&self, member: Uuid) -> Result<Option<bool>> {
+        let now = self.time.witness_scope().await?;
+        let mut issuers = self.ancestors(member).await?;
+        issuers.insert(member);
+        let mut waits = None;
+        for issuer in issuers {
+            for position in self.storage.purge_positions(issuer).await?.0 {
+                let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { continue };
+                if evidence.images_retired(member) || !evidence.covered.contains_key(&member)
+                    || !evidence.audits.passed() || !evidence.reader_leases_expired(now.lower().0)
+                {
+                    continue;
+                }
+                let Standing::Owed { drive: Drive::Pressing, late, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { continue };
+                if let Err(ImagesHeld::Retired | ImagesHeld::Upload) = self.images_through(member, issuer, position, now, &entry.units).await? {
+                    waits = Some(late || waits.unwrap_or(false));
+                }
+            }
+        }
+        Ok(waits)
+    }
+
     /// The database state of `owner`'s root published through `at`.
     pub(super) async fn root_image(
         &self, owner: Uuid, at: u64, digest: [u8; 32], cache: &Arc<PageCache>,
