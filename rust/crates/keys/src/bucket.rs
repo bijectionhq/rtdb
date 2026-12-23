@@ -18,7 +18,9 @@
 //!   replication, no backup plan and no Object Lock, so a replaced object
 //!   leaves no readable copy (`A-destroy`). The tombstone keeps the generation
 //!   destroyed: a later `create` of the same id refuses.
-//! - `qualification()` reports the posture last read from both media.
+//! - Opening reads the posture of both media and refuses drift. Nothing reads it
+//!   again while the service runs; the bucket policies deny a change to it.
+//!   `qualification()` reports what that read found.
 //!   `create` and `destroy` refuse while it shows drift; `unwrap` keeps
 //!   serving, because reading a key cannot weaken erasure.
 //!
@@ -214,18 +216,7 @@ pub struct BucketKeyService {
 }
 
 impl BucketKeyService {
-    /// Separates the retirement capability for pass D's `Disposer`, refusing at open if the
-    /// underlying key media do not guarantee irreversible key destruction (Pass L X13).
-    pub fn open_retiring(self) -> Result<(Arc<Self>, KeyRetirement)> {
-        if !self.qualification().irreversible_destroy {
-            return Err(Anomaly::from_code(
-                crate::errors::KEY_SERVICE_UNQUALIFIED,
-                "Cannot open a retiring key service without irreversible destroy qualification",
-            ));
-        }
-        Ok(KeyRetirement::for_service(self))
-    }
-
+    /// Separates the retirement capability for pass D's `Disposer` (Pass L X13).
     pub fn with_retirement(self) -> (Arc<Self>, KeyRetirement) {
         KeyRetirement::for_service(self)
     }
@@ -237,11 +228,7 @@ impl BucketKeyService {
             domain,
             primary,
             replica,
-            Qualification {
-                durable: true,
-                irreversible_destroy: true,
-                replica_in_step: true,
-            },
+            Qualification { replica_in_step: true },
             effects,
         )
         .await
@@ -643,6 +630,43 @@ mod tests {
         let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
         assert!(service.create(generation).await.is_err());
         assert_eq!(service.state(generation).await.unwrap(), GenerationState::Absent);
+    }
+
+    #[tokio::test]
+    async fn opening_refuses_media_that_could_keep_a_destroyed_key_or_lose_a_live_one() {
+        let (serving, recovery) = ("eu-north-1", "eu-west-1");
+        let clean = BucketPosture {
+            region: recovery.into(), versioning_never_enabled: true, replication: false, object_lock: false,
+        };
+        let key = KeyPosture {
+            key_id: "k".into(), region: recovery.into(), multi_region: true, enabled: true, symmetric: true,
+        };
+        let cases = [
+            (clean.clone(), key.clone(), true),
+            (BucketPosture { versioning_never_enabled: false, ..clean.clone() }, key.clone(), false),
+            (BucketPosture { replication: true, ..clean.clone() }, key.clone(), false),
+            (BucketPosture { object_lock: true, ..clean.clone() }, key.clone(), false),
+            (BucketPosture { region: serving.into(), ..clean.clone() }, KeyPosture { region: serving.into(), ..key.clone() }, false),
+            (clean.clone(), KeyPosture { multi_region: false, ..key.clone() }, false),
+            (clean.clone(), KeyPosture { enabled: false, ..key.clone() }, false),
+            (clean, KeyPosture { key_id: "another".into(), ..key }, false),
+        ];
+        for (bucket_posture, key_posture, admitted) in cases {
+            let (primary, replica) = MemoryDomainKey::pair("k", serving, recovery, rtdb_effects::system::entropy()).unwrap();
+            let bucket = MemoryBucket::new(recovery);
+            bucket.set_posture(bucket_posture.clone());
+            replica.set_posture(key_posture.clone());
+            let opened = BucketKeyService::open(
+                StorageDomain::new("d").unwrap(),
+                Medium { bucket: Arc::new(MemoryBucket::new(serving)), key: Arc::new(primary) },
+                Medium { bucket: Arc::new(bucket), key: Arc::new(replica) },
+                &rtdb_effects::system::effects(),
+            ).await;
+            match opened {
+                Ok(service) => assert!(admitted && service.qualification().replica_in_step, "{bucket_posture:?} {key_posture:?}"),
+                Err(error) => assert!(!admitted && error.code == crate::errors::KEY_MEDIA_DRIFT, "{bucket_posture:?} {key_posture:?}"),
+            }
+        }
     }
 
     #[tokio::test]

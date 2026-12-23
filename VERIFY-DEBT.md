@@ -831,6 +831,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(keys): `qualify_key_service`, `ErasureRequirement`, `ErasureProfile`, `BucketKeyService::open_retiring`, the code `rtdb/key-service-unqualified` and the fields `durable` and `irreversible_destroy` of `Qualification`, which nothing else read, are gone. No production path called them.
+  The deployment already decides it. `Deployment::Cloud` opens `BucketKeyService::open` alone, which refuses drifted media before it makes any key. `Deployment::Local` opens `BucketKeyService::files`, listens on loopback only, and is now documented to promise neither durable custody nor physical erasure. In-memory keys live only beside in-memory media.
+  By reading only. Nothing was compiled, tested or proved. Behaviour is unchanged: every configuration that started before still starts, and every one that was refused is still refused.
+  Run first `cargo test --locked -p rtdb-keys` (new: `opening_refuses_media_that_could_keep_a_destroyed_key_or_lose_a_live_one`, the first test of that refusal), then `cargo check --locked -p rtdb-deploy -p rtdb-host --all-targets`.
+  Regenerate `tools/crate-graph/persisted-names.json`, which still lists `rtdb/key-service-unqualified`.
+  A green suite does not show that the posture holds after the open. It is read once, and a role that can remove the bucket policies could change it until the next start.
 - refactor: before `keys`, helpers that only tests called are gone or compiled for tests alone (about 216 functions leave the production build). In `fold-persisted` the catalog cut that nothing published and the prepared write are gone, in `format` the event file split, the projected page plan, the ordered leaf spans and the forward history witnesses.
   By reading only. Nothing was compiled, tested or proved.
   Compile without tests first, then with the feature `test-support` and no tests, then with tests: `adapter-api`, `adapter-server`, `auth`, `blob`, `budget`, `catalog`, `cell`, `columnar`, `crypto`, `database`, `erasure`, `eval`, `fold-core`, `fold-persisted`, `format`, `geometry`, `history`, `host`, `identity`. Expect unused imports.

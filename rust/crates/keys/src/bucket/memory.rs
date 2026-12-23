@@ -136,7 +136,6 @@ impl BucketKeyService {
         const REPLICA: &str = "memory-replica";
         let (primary_key, replica_key) =
             MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA, effects.entropy().clone())?;
-        // Keys vanish with the process: nothing is durable, irreversible or replicated.
         Self::open_with_ceiling(
             domain,
             Medium {
@@ -147,7 +146,7 @@ impl BucketKeyService {
                 bucket: Arc::new(MemoryBucket::new(REPLICA)),
                 key: Arc::new(replica_key),
             },
-            Qualification { durable: false, irreversible_destroy: false, replica_in_step: false },
+            Qualification { replica_in_step: false },
             effects,
         )
         .await

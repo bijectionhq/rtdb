@@ -296,7 +296,8 @@ pub struct KmsKeyHome {
 }
 
 /// A local key home: both key media and the file KMS in directories under one absolute path, durable on that one disk
-/// only.
+/// only. A destroyed key may still be readable on that disk, so an erasure settled in a local cell is no evidence of
+/// physical erasure (premise X-9).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileKeyHome {

@@ -9,12 +9,6 @@ pub struct KeyName {
     pub generation: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ErasureProfile {
-    Qualified,
-    NoIrreversibleGuarantee,
-}
-
 /// A fork family, named by the id of the database that founded it. Its lineage key seals every keyring its publications
 /// use, so every fork in it opens every object any of them shares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

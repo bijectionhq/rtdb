@@ -200,6 +200,11 @@ The deployment admits that port only for two distinct, never-versioned key bucke
 During a primary outage those passes refuse `rtdb.storage/key-home-busy`, delete nothing and stay owed to their timers.
 An absence at the secondary is confirmed at the primary before it is reported as a missing keyring.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
+The deployment decides which key service a process may open, and no setting waives it.
+A cloud deployment opens `BucketKeyService::open`, which reads the posture of both buckets and both domain keys before it makes any key, and refuses `rtdb.crypt/key-media-drift` on a bucket that keeps versions, replicates, locks objects or shares the other's region, and on keys that are not enabled replicas of one multi-Region key.
+The posture is read at open only; the bucket policies keep it from changing afterwards.
+A local deployment opens `BucketKeyService::files` on one disk, and its processes listen on loopback only.
+Its keys last as long as that disk, and the disk may keep a readable copy of a destroyed key, so premise X-9 does not hold there and an erasure settled in a local cell is no evidence of physical erasure.
 
 **Premise: only RTDB's own server roles write the key buckets, each on its own paths.**
 An erase mark and a retired key hold only while nobody else replaces or deletes the object that carries them.

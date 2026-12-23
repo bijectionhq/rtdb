@@ -1,7 +1,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
+use crate::names::KeyName as ServiceGeneration;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
@@ -20,13 +20,13 @@ pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
     Ok(key)
 }
 
-/// What a key service guarantees (SPEC P5 `qualification()`).
+/// What a key service's media guarantee about regional copies.
+///
+/// Durable custody and irreversible destruction are not asked of a service: the deployment settles them where it opens
+/// one. A cloud deployment opens [`crate::BucketKeyService::open`], which refuses media that keep old versions, replicate,
+/// lock objects or share a region. A local deployment opens [`crate::BucketKeyService::files`], which promises neither.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qualification {
-    /// A generation survives the loss of any one process or host.
-    pub durable: bool,
-    /// After `destroy` returns, no stored copy of the generation exists.
-    pub irreversible_destroy: bool,
     /// The recovery-region replica holds every generation the primary holds,
     /// and destroys reach it before `destroy` returns.
     pub replica_in_step: bool,
@@ -34,37 +34,7 @@ pub struct Qualification {
 
 impl Qualification {
     /// Nothing is guaranteed. A service reports this once its media drift.
-    pub const DRIFTED: Self = Self {
-        durable: false,
-        irreversible_destroy: false,
-        replica_in_step: false,
-    };
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ErasureRequirement {
-    Irreversible,
-    AllowUnqualified,
-}
-
-pub fn qualify_key_service(
-    service: &dyn KeyService,
-    durable_database: bool,
-    requirement: ErasureRequirement,
-) -> Result<ErasureProfile> {
-    let qualification = service.qualification();
-    if !durable_database || (qualification.durable && qualification.replica_in_step) {
-        if qualification.irreversible_destroy {
-            return Ok(ErasureProfile::Qualified);
-        }
-        if requirement == ErasureRequirement::AllowUnqualified {
-            return Ok(ErasureProfile::NoIrreversibleGuarantee);
-        }
-    }
-    Err(Anomaly::from_code(
-        crate::errors::KEY_SERVICE_UNQUALIFIED,
-        "The key service cannot meet this database's durability and erasure requirements",
-    ))
+    pub const DRIFTED: Self = Self { replica_in_step: false };
 }
 
 /// Three-way point state of a generation in a [`KeyService`] (Pass L X13-g'').
@@ -269,21 +239,5 @@ pub fn record_key_failure(failure: KeyFailure) -> Anomaly {
             "The view requires an erased key generation",
         ),
         failure => failure.into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::memory::LocalKeyService;
-
-    #[test]
-    fn erasure_qualification_cannot_waive_database_key_durability() {
-        let service = LocalKeyService::new(rtdb_effects::system::entropy());
-        assert_eq!(
-            qualify_key_service(&service, false, ErasureRequirement::Irreversible).unwrap(),
-            ErasureProfile::Qualified
-        );
-        assert!(qualify_key_service(&service, true, ErasureRequirement::AllowUnqualified).is_err());
     }
 }

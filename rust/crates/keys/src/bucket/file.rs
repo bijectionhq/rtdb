@@ -2,11 +2,12 @@
 //!
 //! Both key "buckets" are directories on local disk, and the domain key is a
 //! 32-byte local file created with mode 0600. Its bytes are never logged and
-//! never appear in an error. A service on these media reports a
-//! `qualification()` with no guarantee: one host's disk does not survive the
+//! never appear in an error. These media guarantee neither durable custody nor
+//! irreversible destruction: one host's disk does not survive the
 //! loss of that host, two directories on it are not an independent replica,
 //! and a filesystem gives no assurance that an unlinked file leaves no
-//! readable copy. Never use it in production.
+//! readable copy. Never use it in production. Only `Deployment::Local` of
+//! `rtdb-deploy` opens it, whose processes listen on loopback alone.
 //!
 //! Every write goes to a temp file that is fsynced, bound under its name, and
 //! then the directory is fsynced: the states of `logkeeper_durable`. A create binds with a hard link, so it stays
@@ -39,23 +40,12 @@ const PRIMARY_REGION: &str = "local-primary";
 const REPLICA_REGION: &str = "local-replica";
 const KEY_FILE: &str = "domain.key";
 
-/// What filesystem media guarantee: durability on this one disk (every write is
-/// fsynced and bound atomically), but no independent replica and no
-/// irreversible destroy. A durable single-node database qualifies; anything
-/// that needs `ErasureRequirement::Irreversible` or a replica in step does not.
-const UNQUALIFIED: Qualification = Qualification {
-    durable: true,
-    irreversible_destroy: false,
-    replica_in_step: false,
-};
-
 impl BucketKeyService {
     /// Single node and development only. Generations live under
     /// `root/primary` and `root/replica`, and the wrapping key in
-    /// `root/domain.key`, created with mode 0600 if absent. `qualification()`
-    /// reports durable only, so `qualify_key_service` accepts it for a durable
-    /// single-node database and refuses it for `ErasureRequirement::Irreversible`
-    /// and anything that needs a replica in step.
+    /// `root/domain.key`, created with mode 0600 if absent. Every write is
+    /// fsynced and bound atomically, so keys last as long as this one disk.
+    /// `qualification()` reports no replica in step.
     pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, effects: &rtdb_effects::Effects) -> Result<Self> {
         let root = root.into();
         let runtime = effects.monotonic().clone();
@@ -72,7 +62,7 @@ impl BucketKeyService {
             Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
         })
         .await??;
-        Self::open_with_ceiling(domain, primary, replica, UNQUALIFIED, effects).await
+        Self::open_with_ceiling(domain, primary, replica, Qualification { replica_in_step: false }, effects).await
     }
 }
 

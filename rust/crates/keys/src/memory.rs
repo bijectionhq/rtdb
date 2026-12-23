@@ -106,11 +106,7 @@ impl KeyService for LocalKeyService {
 
 
     fn qualification(&self) -> Qualification {
-        Qualification {
-            durable: false,
-            irreversible_destroy: true,
-            replica_in_step: false,
-        }
+        Qualification { replica_in_step: false }
     }
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()> {

@@ -36,8 +36,8 @@ pub use compartment::{
 #[cfg(any(test, feature = "test-support"))]
 pub use faulty::FaultyKeyService;
 pub use service::{
-    ErasureRequirement, GenerationState, KeyFailure, KeyRetirement, KeyService,
-    Qualification, ServiceId, DataKey, qualify_key_service, random_key, record_key_failure,
+    GenerationState, KeyFailure, KeyRetirement, KeyService,
+    Qualification, ServiceId, DataKey, random_key, record_key_failure,
 };
 
 pub mod errors;

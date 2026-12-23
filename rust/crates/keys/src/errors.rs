@@ -19,8 +19,6 @@ pub const KEY_OBJECT_NAME: Code = Code::new("rtdb.crypt/key-object-name", Kind::
 pub const KEY_REPLICA_DIVERGED: Code = Code::new("rtdb.crypt/key-replica-diverged", Kind::Fault(FaultKind::Internal));
 pub const KEY_SERVICE_ACK_LOST: Code =
     Code::new("rtdb.crypt/key-service-ack-lost", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const KEY_SERVICE_UNQUALIFIED: Code =
-    Code::new("rtdb/key-service-unqualified", Kind::Incorrect(IncorrectKind::Invalid));
 /// A keeper round straddled a deadline (`DeadlineVerdict::Undetermined`): it admits nothing, and it is no evidence that
 /// the deadline passed; a fresh round decides.
 pub const ROUND_UNDETERMINED: Code =
