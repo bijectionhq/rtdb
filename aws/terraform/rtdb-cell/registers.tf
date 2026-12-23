@@ -21,6 +21,19 @@ locals {
     pool         = local.pool_tag
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
+  # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
+  # `pool_contract` refuses a sum above the limit.
+  inline_policies = {
+    control = concat(
+      [aws_iam_role_policy.control_registers.policy, aws_iam_role_policy.control_issuance.policy, aws_iam_role_policy.control_due_signing.policy, aws_iam_role_policy.control_witness.policy],
+      aws_iam_role_policy.control_metrics[*].policy, aws_iam_role_policy.control_recovery_source[*].policy,
+    )
+    ingress              = [aws_iam_role_policy.ingress_registers.policy, aws_iam_role_policy.ingress_issuance.policy]
+    issuer               = aws_iam_role_policy.issuer[*].policy
+    declared_loss_reader = aws_iam_role_policy.declared_loss_reader[*].policy
+    node_execution       = aws_iam_role_policy.node_execution_secrets[*].policy
+  }
+  inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
     local.registers_policy.control,

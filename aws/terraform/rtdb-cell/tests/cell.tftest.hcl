@@ -1719,7 +1719,7 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
   assert {
     condition = (
       [for statement in jsondecode(output.pool_contract.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
-      [for statement in jsondecode(output.pool_contract.grants.node) : statement.Resource if statement.Sid == "KeyObjectsRead"]
+      [for statement in jsondecode(output.pool_contract.grants.node_keys) : statement.Resource if statement.Sid == "KeyObjectsRead"]
     )
     error_message = "A read follower reads the key objects a node reads, segment keys included."
   }

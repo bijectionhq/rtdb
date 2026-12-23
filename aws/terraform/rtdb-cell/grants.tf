@@ -246,7 +246,7 @@ locals {
   ]
 
   grants = {
-    # Node: reads and writes its domain's objects, the key home and the domain key. Its deletes are in
+    # Node: reads and writes its domain's objects. Its use of the key home is in `node_keys`, its deletes are in
     # `node_disposal`, its registers the pool root's. No Logkeeper archive access: draft 4 deletes the archive as a
     # tier (IDEAL §1 "What the laws remove").
     node = concat([
@@ -272,9 +272,13 @@ locals {
       local.key_posture,
       local.key_list,
       local.key_describe,
+    ], local.bucket_encryption_write, local.recovery_serving_grants)
+    # The node's use of the key home. It stands apart because a node's statements together are longer than IAM accepts
+    # inline for one role: the pool root attaches this part as a managed policy (rtdb-pool iam.tf).
+    node_keys = concat([
       # Wrap and unwrap the pool KEKs and token-key generations.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
-    ], local.key_object_grants.node, local.bucket_encryption_write, local.recovery_serving_grants)
+    ], local.key_object_grants.node)
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
     # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or

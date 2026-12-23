@@ -359,7 +359,7 @@ locals {
   member_storage_policy = merge({
     for name, bucket in local.buckets : name => flatten([
       for role, statements in {
-        node     = concat(local.grants.node, local.grants.node_disposal)
+        node     = concat(local.grants.node, local.grants.node_keys, local.grants.node_disposal)
         worker   = local.grants.worker
         follower = local.grants.follower
         } : [

@@ -8,6 +8,24 @@
 # A node also swaps heads within its storage domain under an ETag.
 
 locals {
+  # The inline policies of each role. IAM limits their sum, without white space, and `jsonencode` writes none.
+  inline_policies = {
+    node = concat(
+      [aws_iam_role_policy.storage["node"].policy, aws_iam_role_policy.node_pool.policy, aws_iam_role_policy.node_disposal.policy],
+      aws_iam_role_policy.recovery_node[*].policy,
+      [for role, attached in aws_iam_role_policy.metrics : attached.policy if role == "node"],
+    )
+    worker = concat(
+      [aws_iam_role_policy.storage["worker"].policy, aws_iam_role_policy.registers["worker"].policy, aws_iam_role_policy.worker_pool.policy],
+      [for role, attached in aws_iam_role_policy.metrics : attached.policy if role == "worker"],
+    )
+    follower = concat(
+      [aws_iam_role_policy.storage["follower"].policy, aws_iam_role_policy.registers["follower"].policy, aws_iam_role_policy.follower_pool.policy],
+      [for role, attached in aws_iam_role_policy.metrics : attached.policy if role == "follower"],
+    )
+    node_execution = aws_iam_role_policy.member_node_secret[*].policy
+  }
+  inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
     registers  = var.cell.registers_arn
     cell       = local.cell
@@ -69,8 +87,33 @@ resource "aws_iam_role_policy" "storage" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants[each.key]) })
 }
 
+# IAM accepts 10,240 characters of inline policy for one role, and a node's statements together are longer. Its key home
+# and its registers are therefore managed policies, each with a limit of its own.
+resource "aws_iam_policy" "node" {
+  for_each = {
+    keys      = jsondecode(var.cell.grants.node_keys)
+    registers = local.registers_policy.node
+  }
+  name   = "${local.units.node.role_name}-${each.key}"
+  policy = jsonencode({ Version = "2012-10-17", Statement = each.value })
+  tags   = merge(var.tags, { rtdb_pool = var.pool })
+
+  lifecycle {
+    precondition {
+      condition     = length(jsonencode({ Version = "2012-10-17", Statement = each.value })) <= 6144
+      error_message = "The node's ${each.key} policy is longer than the 6144 characters that IAM accepts. Shorten the cell's name, cell or storage.domain, or the pool's name."
+    }
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "node" {
+  for_each   = aws_iam_policy.node
+  role       = aws_iam_role.unit["node"].name
+  policy_arn = each.value.arn
+}
+
 resource "aws_iam_role_policy" "registers" {
-  for_each = local.units
+  for_each = { for role, unit in local.units : role => unit if role != "node" }
   name     = "rtdb-${each.key}-registers"
   role     = aws_iam_role.unit[each.key].id
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy[each.key] })

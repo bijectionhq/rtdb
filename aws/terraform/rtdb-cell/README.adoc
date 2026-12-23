@@ -513,6 +513,9 @@ The policies do not stop a principal who may read the objects and use the domain
 The same holds for the folder of a file key bucket: keep it out of file-system snapshots and backups, which nothing checks.
 The module replicates no key but the domain key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
 `grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+IAM accepts 10,240 characters of inline policy for one role, all its policies together, and a node's statements are longer.
+The pool root therefore attaches the node's key home (`grants.node_keys`) and registers as managed policies, of at most 6,144 characters each, and the rest inline.
+Both roots refuse a role whose policies are above a limit. On the first apply of a cell the ARNs are unknown while it plans, so the cell root can refuse only during that apply.
 It renders the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
 
 == Network

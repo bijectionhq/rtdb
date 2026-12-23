@@ -10,7 +10,7 @@ output "pool_contract" {
     designated recovery node, null when the Cell ships nothing;
     `domain_storage` the engine's `domainStorage` timings; `configured_access` the cell's one access policy, which
     every pool's nodes take as their engine `authn` and Control records; `node_configuration_secret` the optional node
-    engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal, and a partner Cell's designated recovery node's `recovery_node`);
+    engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's key home, which is a managed policy of its own, its disposal, and a partner Cell's designated recovery node's `recovery_node`);
     `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`; `metrics` the workspace of
     `keepers.metrics`, for the agent beside each pool process, null when it is unset.
   EOT
@@ -51,6 +51,7 @@ output "pool_contract" {
     node_configuration_secret = var.node_configuration_secret
     grants = {
       node          = jsonencode(local.grants.node)
+      node_keys     = jsonencode(local.grants.node_keys)
       worker        = jsonencode(local.grants.worker)
       follower      = jsonencode(local.grants.follower)
       node_disposal = jsonencode(local.grants.node_disposal)
@@ -62,6 +63,10 @@ output "pool_contract" {
       remote_write_url = module.keepers.metrics.remote_write_url
       workspace_arn    = var.keepers.metrics.workspace_arn
     }
+  }
+  precondition {
+    condition     = alltrue([for bytes in values(local.inline_policy_bytes) : bytes <= 10240])
+    error_message = "The inline policies of a role are longer than the 10240 characters that IAM accepts: ${jsonencode(local.inline_policy_bytes)}. Shorten name, cell or storage.domain, or the lists of node secrets."
   }
   depends_on = [
     aws_ram_principal_association.member_ou,

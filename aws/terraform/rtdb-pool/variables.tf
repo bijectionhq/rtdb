@@ -25,7 +25,7 @@ variable "cell" {
     domain_storage             = string
     configured_access          = string
     node_configuration_secret  = optional(string)
-    grants                     = object({ node = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
+    grants                     = object({ node = string, node_keys = string, worker = string, follower = string, node_disposal = string, recovery_node = optional(string, "[]") })
     client_hostname            = string
     metrics = optional(object({
       region           = string

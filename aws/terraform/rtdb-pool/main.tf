@@ -395,6 +395,7 @@ resource "aws_ecs_service" "unit" {
     aws_iam_role_policy.member_node_secret,
     aws_iam_role_policy.storage,
     aws_iam_role_policy.registers,
+    aws_iam_role_policy_attachment.node,
     aws_iam_role_policy.node_pool,
     aws_iam_role_policy.node_disposal,
     aws_iam_role_policy.recovery_node,

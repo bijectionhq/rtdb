@@ -5,6 +5,9 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::234567890123:role/rtdb-test-unit" }
   }
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::234567890123:policy/rtdb-test-node" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
@@ -75,6 +78,7 @@ variables {
       node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       follower      = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+      node_keys     = "[{\"Sid\":\"KeyObjectsRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::keys/*\"}]"
       node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
     }
     client_hostname = "cell-a.example.com"
@@ -145,17 +149,17 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
         for item in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
         jsondecode(item.value)["eu-north-1a"] if item.name == "RTDB_ZONES"
       ]) == "eu-north-1b" &&
-      strcontains(aws_iam_role_policy.registers["node"].policy, var.cell.registers_arn) &&
+      strcontains(aws_iam_policy.node["registers"].policy, var.cell.registers_arn) &&
       strcontains(aws_iam_role_policy.storage["node"].policy, "arn:aws:s3:::data/*")
     )
     error_message = "Member tasks translate zone names to home and retain home register and storage authority."
   }
   assert {
     condition = alltrue([
-      for role, sid in { node = "NodeKeeperHeadsAndHints", follower = "FollowerKeeperHeadsAndHints" } :
-      length([for statement in jsondecode(aws_iam_role_policy.registers[role].policy).Statement : statement if statement.Sid == sid]) == 1 &&
+      for policy, sid in { (aws_iam_policy.node["registers"].policy) = "NodeKeeperHeadsAndHints", (aws_iam_role_policy.registers["follower"].policy) = "FollowerKeeperHeadsAndHints" } :
+      length([for statement in jsondecode(policy).Statement : statement if statement.Sid == sid]) == 1 &&
       alltrue([
-        for statement in jsondecode(aws_iam_role_policy.registers[role].policy).Statement :
+        for statement in jsondecode(policy).Statement :
         statement.Effect == "Allow" && toset(statement.Action) == toset(["s3:GetObject"]) &&
         toset(statement.Resource) == toset([
           "${var.cell.registers_arn}/head/main/*",
@@ -283,7 +287,7 @@ run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
 run "a_pool_root_writes_only_its_own_pool" {
   command = apply
   assert {
-    condition = alltrue([for statement in jsondecode(aws_iam_role_policy.registers["node"].policy).Statement :
+    condition = alltrue([for statement in jsondecode(aws_iam_policy.node["registers"].policy).Statement :
       alltrue([for resource in flatten([statement.Resource]) :
         !strcontains(resource, "/rtdb/pool/") || startswith(resource, "${var.cell.registers_arn}/registers/rtdb/pool/app/") ||
         !anytrue([for action in flatten([statement.Action]) : contains(["s3:PutObject", "s3:DeleteObject"], action)])
@@ -296,10 +300,33 @@ run "a_pool_root_writes_only_its_own_pool" {
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/due-signing/v1/cell-a/app/*") &&
       strcontains(aws_iam_role_policy.node_pool.policy, "/retry/app/v3/*") &&
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/session-state/v1/cell-a/app/*") &&
-      aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node) })
+      aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node) }) &&
+      aws_iam_policy.node["keys"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_keys) }) &&
+      toset([for attached in aws_iam_role_policy_attachment.node : attached.role]) == toset([aws_iam_role.unit["node"].name]) &&
+      length(aws_iam_role_policy_attachment.node) == 2
     )
     error_message = "A node reads its own pool's due signing keys, expires its own pool's retry receipts, and carries the cell's storage grants."
   }
+}
+
+run "a_role_whose_inline_policies_are_too_long_is_refused" {
+  command = plan
+  variables {
+    cell = merge(var.cell, { grants = merge(var.cell.grants, {
+      worker = jsonencode([{ Sid = "DataRead", Effect = "Allow", Action = "s3:GetObject", Resource = [for index in range(200) : "arn:aws:s3:::data/a-prefix-of-some-length/${index}/*"] }])
+    }) })
+  }
+  expect_failures = [output.pool]
+}
+
+run "a_node_whose_key_policy_is_too_long_is_refused" {
+  command = plan
+  variables {
+    cell = merge(var.cell, { grants = merge(var.cell.grants, {
+      node_keys = jsonencode([{ Sid = "DataRead", Effect = "Allow", Action = "s3:GetObject", Resource = [for index in range(120) : "arn:aws:s3:::data/a-prefix-of-some-length/${index}/*"] }])
+    }) })
+  }
+  expect_failures = [aws_iam_policy.node["keys"]]
 }
 
 run "a_pool_named_control_is_refused" {
