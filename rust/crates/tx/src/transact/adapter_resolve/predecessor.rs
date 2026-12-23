@@ -16,7 +16,9 @@ pub(in crate::transact) fn read_keys(
     let submit = &request.submit;
     let typed_row = |table: &TableRef, key: &[u8]| typed_row(lineage_keys, &class(table), table, key, meta.head().system_time);
     if let Some(expiry) = submit.index_stage_expiry() {
-        keys.insert(point(lineage_keys, &cells::definitions(), &entity_id(&cells::definition_id(&expiry.table))));
+        let registry = cells::definitions();
+        let iid = lineage_keys.table(&registry).of(&entity_id(&cells::definition_id(&expiry.table)));
+        keys.insert(row_read(&registry, iid, meta.head().system_time));
         return;
     }
     keys.insert(whole_table(&cells::definitions()));
@@ -251,7 +253,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let registry = cells::definitions();
             let id = entity_id(&cells::definition_id(&expiry.table));
             let iid = view.reads.entity_iid(&registry, &id)?;
-            let events = unmasked(view, &registry, view.reads.point(&registry, iid)?);
+            let events = unmasked(view, &registry, view.reads.believed(&registry, iid, view.meta().head().system_time)?);
             if let Some(StoredOperation::Put(stored)) = events.first().map(|event| &event.operation) {
                 let defined = cells::decode_definition(stored)?;
                 if defined.def.table != expiry.table { return Err(invalid_record()); }
