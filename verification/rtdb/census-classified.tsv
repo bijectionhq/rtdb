@@ -524,6 +524,12 @@ rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to t
 rust/crates/database/src/writes.rs	tx_status_anchored_via	shell	derives the place through Anchor::place and passes it on; open callees: place (database/src/read_progress.rs), tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
+rust/crates/delivery/src/delivery.rs	poll_flush	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
+rust/crates/delivery/src/delivery.rs	poll_read	shell	passes the call to the inner stream
+rust/crates/delivery/src/delivery.rs	poll_shutdown	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
+rust/crates/delivery/src/delivery.rs	poll_write	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
+rust/crates/delivery/src/delivery.rs	poll_write_vectored	shell	the handoff's check decides; then the call goes to the inner stream; open callees: check (this file)
+rust/crates/delivery/src/delivery.rs	release_deadline	shell	DeliveryDeadline::from_sample decides; open callees: from_sample (this file)
 rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
 rust/crates/deploy/src/providers.rs	read	shell	one file read
