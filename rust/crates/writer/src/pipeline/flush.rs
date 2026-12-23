@@ -33,7 +33,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots, immediate_local_predecessor};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, StagedRoot, TrimEvidence, TrimRefusal, WriterRoots, immediate_local_predecessor};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
@@ -46,7 +46,7 @@ use {
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, SegmentOpening, SegmentStart};
-use rtdb_fold_persisted::durable_roots::{RootRef, publication::{Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts}};
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};
 use rtdb_log::segment_log::next;
 
 mod commit_step;
@@ -338,8 +338,7 @@ pub(super) struct PreparedCut {
     in_force: RestorableFloor,
     floor: RestorableFloor,
     trim: Option<DeadlineTrim>,
-    root: RootRef,
-    certificate: logkeeper_contract::Checkpoint,
+    root: CertifiedRoot,
 }
 
 pub(super) enum CutWork {
@@ -557,7 +556,7 @@ impl RetentionPlan {
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);
         let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
-        let certificate = certify_root(seat, Some(self.tip), self.consumed, &root).await?;
+        let root = certify_root(seat, Some(self.tip), self.consumed, root).await?;
         #[cfg(test)]
         if let Some(gate) = self.gate {
             gate.wait().await;
@@ -565,7 +564,7 @@ impl RetentionPlan {
         }
         Ok(PreparedCut {
             pages: self.pages, snapshot: self.snapshot, pin: self.pin, tip: self.tip, segment: *segment,
-            slots, in_force, floor, trim, root, certificate,
+            slots, in_force, floor, trim, root,
         })
     }
 }
@@ -1542,8 +1541,8 @@ impl FlushWriter<'_> {
         }
         let root = prepared.root;
         let read = self.database.flush_read();
-        let retires = read.register_pending(writer_epoch, &root.root_publish, prepared.pages.retirement).await?;
-        let stored = read.store_certified(writer_epoch, &root, prepared.certificate, upload_expires).await?;
+        let (staged, retires) = read.register_pending(writer_epoch, &root.root().root_publish, prepared.pages.retirement).await?;
+        let stored = put_root(&self.database.store, &staged, &root, upload_expires).await?;
         if self.append_root(writer_epoch, stored, retires, Some(&basis.erase)).await?.is_none() {
             return Ok(Some(CutWork::Image(retry)));
         }
@@ -1572,8 +1571,8 @@ impl FlushWriter<'_> {
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
         let read = self.database.flush_read();
-        let retires = read.register_pending(writer_epoch, &root_publish, retirement).await?;
-        let stored = read.put_root_object_leased(writer_epoch, root_publish, meta.fork_depth(), upload_expires).await?;
+        let (staged, retires) = read.register_pending(writer_epoch, &root_publish, retirement).await?;
+        let stored = read.put_root_object_leased(&staged, root_publish, meta.fork_depth(), upload_expires).await?;
         Ok(Some((stored, retires)))
     }
 
@@ -2364,8 +2363,8 @@ fn boundary_end(tip: CutTip) -> Option<Lsn> {
 /// of records, so the chain must also be the one the cut's record names over them and the one the fold consumed.
 async fn certify_root(
     seat: &rtdb_log::segment_log::SeatedLog, tip: Option<CutTip>, consumed: rtdb_log::segment_log::ImageEnd,
-    root: &RootRef,
-) -> Result<logkeeper_contract::Checkpoint> {
+    root: RootRef,
+) -> Result<CertifiedRoot> {
     let (through, last_masking) = (root.through, root.last_masking);
     let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
     let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
@@ -2387,10 +2386,9 @@ async fn certify_root(
         Some(CutTip::Own(seal)) => seal.last == checkpoint.through && seal.chain == checkpoint.chain,
         Some(CutTip::Boundary { .. }) | None => true,
     };
-    if !cut_names || !consumed.admits(&checkpoint) {
-        return Err(Anomaly::from_code(crate::errors::FLUSH, "A root's checkpoint names another history than its image holds"));
-    }
-    Ok(checkpoint)
+    let another = || Anomaly::from_code(crate::errors::FLUSH, "A root's checkpoint names another history than its image holds");
+    if !cut_names { return Err(another()); }
+    CertifiedRoot::of(root, checkpoint, consumed)?.ok_or_else(another)
 }
 
 /// The checkpoint of a boundary root at `end`: the sealed segment the seat's segment continues there, named by its
@@ -2624,10 +2622,11 @@ impl FlushRead<'_> {
         reporter.report(self.database.options.database, position, &set).await
     }
 
-    /// All checkpoint paths record retirement before protecting the pending root.
+    /// All checkpoint paths record retirement before protecting the pending root. Answers that the register holds the root,
+    /// and whether files retire with it. A register that did not take the root already covers a later cut.
     async fn register_pending(
         &self, epoch: AppendAuthority, publish: &RootPublish, retirement: Option<RetirementWrite>,
-    ) -> Result<bool> {
+    ) -> Result<(StagedRoot, bool)> {
         let retires = match retirement {
             Some(write) => {
                 if write.identity() != (publish.through.0, publish.root) {
@@ -2637,20 +2636,15 @@ impl FlushRead<'_> {
             }
             None => false,
         };
-        self.register_roots(epoch, Some(publish)).await?;
+        let staged = self.register_roots(epoch, Some(publish)).await?;
         self.database.options.reclaim.admit_pending(
             self.database.options.database, publish.through.0, publish.root,
         ).await?;
 
-        Ok(retires)
-    }
-
-    async fn store_certified(
-        &self, epoch: AppendAuthority, root: &RootRef, certificate: logkeeper_contract::Checkpoint, upload_expires: u64,
-    ) -> Result<Stored<RootPublish>> {
-        rtdb_fold_persisted::durable_roots::publication::put_root_leased(
-            &self.database.store, self.database.options.database, epoch.epoch.0, root, certificate, upload_expires,
-        ).await
+        let staged = staged.ok_or_else(|| {
+            Anomaly::from_code(rtdb_reclaim_ledger::errors::ROOT_RELEASED, "The register did not take the root this writer stages")
+        })?;
+        Ok((staged, retires))
     }
 
     /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>/<catalog digest>-<object digest>`, exact at its cut's tip, the record its
@@ -2662,11 +2656,12 @@ impl FlushRead<'_> {
     pub(super) async fn put_root_object(
         &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32,
     ) -> Result<Stored<RootPublish>> {
-        self.put_root_object_leased(writer_epoch, root_publish, depth, 0).await
+        let staged = StagedRoot::fixture(self.database.options.database, writer_epoch.epoch.0, registered(&root_publish));
+        self.put_root_object_leased(&staged, root_publish, depth, 0).await
     }
 
     pub(super) async fn put_root_object_leased(
-        &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, upload_expires: u64,
+        &self, staged: &StagedRoot, root_publish: RootPublish, depth: u32, upload_expires: u64,
     ) -> Result<Stored<RootPublish>> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
@@ -2676,8 +2671,8 @@ impl FlushRead<'_> {
         let owed = self.database.unresolved_birth_erases(root_publish.frontier);
         let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let checkpoint = certify_root(seat, tip, consumed, &root).await?;
-        self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await
+        let root = certify_root(seat, tip, consumed, root).await?;
+        put_root(&self.database.store, staged, &root, upload_expires).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
@@ -2767,20 +2762,21 @@ impl FlushRead<'_> {
         Ok(WriterRoots::opened(&state.root_history, newest, replayed.head(), state.log_floor.0, stand.as_deref()))
     }
 
-    /// Project the applied log together with exact retained segment bases.
-    pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
+    /// Project the applied log together with exact retained segment bases. Answers the evidence that the register holds
+    /// `extra`.
+    pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<Option<StagedRoot>> {
         let opened = self.opened_roots()?;
         let roots = match extra {
             Some(publish) => opened.staging(registered(publish))?,
             None => opened,
         };
-        let winner = CollectionRecords::new(self.database.store.as_ref()).register_writer_roots(
+        let (winner, staged) = CollectionRecords::new(self.database.store.as_ref()).register_writer_roots(
             self.database.options.database, writer_epoch, &roots,
         ).await?;
         if roots.overtaken_by(winner) {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "A sealed boundary already names another catalog"));
         }
-        Ok(())
+        Ok(staged)
     }
 
     /// Registers a sealed head. The seal supplies the publication independently of any proposed upload, `admission` that

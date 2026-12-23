@@ -2440,7 +2440,6 @@ rust/crates/writer/src/pipeline/flush.rs	chain_at	shell	passes the call on with 
 rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	root_checkpoint	shell	passes the call on with its own arguments; open callees: opened_roots (this file), checkpoint (this file)
 rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
-rust/crates/writer/src/pipeline/flush.rs	store_certified	shell	passes the call on with its own arguments; open callees: put_root_leased (fold-persisted/src/durable_roots/publication.rs)
 rust/crates/writer/src/pipeline/fork.rs	child_root	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_birth_deadlines	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/fork.rs	folded_fork_birth	shell	passes the call on with its own arguments

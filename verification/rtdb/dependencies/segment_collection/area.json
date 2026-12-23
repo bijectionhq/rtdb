@@ -479,6 +479,10 @@
     "proof::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::Edited::staged": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::database": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::epoch": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::StagedRoot::root": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::ParkAdmission::belongs_to": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::ParkAdmission::names": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::register::RootRegister::admit_park": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -6729,6 +6733,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
           "function": "publication_occupies",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "staged_without_hold": {
+      "defect": "A root that the register does not hold gives the evidence for its object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if self.next.holds(root) { Some(StagedRoot { database, epoch, root }) } else { None }",
+          "replace": "Some(StagedRoot { database, epoch, root })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "staged",
+          "category": "postcondition not satisfied"
         }
       ]
     },

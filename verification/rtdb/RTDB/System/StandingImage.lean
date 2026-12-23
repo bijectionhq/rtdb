@@ -32,7 +32,7 @@ the files and the state.
 | Premise | What supplies it |
 | --- | --- |
 | `Presents`, field `names`: the checkpoint is the one of a root that the register published | `RootRegister::select` (Verus): the register covers the root that the evidence names. `TrimBasis` has one maker, and each call that lets records go takes it. |
-| `Presents`, field `names`: its files are there | `CrashRecovery.reach_inv` gives it for the newest published root. For the root object itself, `put_root_leased` decodes the bytes that it stores and `CollectionRecords::trim_basis` opens the stored object and compares its cut (`trim_cut::held`, Verus). That each data file landed before its root is read in the source. |
+| `Presents`, field `names`: its files are there | `CrashRecovery.reach_inv` gives it for the newest published root. For the root object itself, `CertifiedRoot::of` decodes the bytes that `put_root` stores and `CollectionRecords::trim_basis` opens the stored object and compares its cut (`trim_cut::held`, Verus). That each data file landed before its root is read in the source. |
 | `Presents`, field `runs` | As `Stored`, for the disk between two instants. It fails after the host gave up the database, so nothing is said then. |
 | `Stored`, `Rooted` | As `RecoveredState` says. |
 | `Named` | `RecoveredState.Certified.in_run`. |

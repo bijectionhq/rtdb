@@ -35,7 +35,15 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => seal\\.last == checkpoint\\.through && seal\\.chain == checkpoint\\.chain,[\\s\\S]*?if !cut_names \\|\\| !consumed\\.admits\\(&checkpoint\\) \\{\\s*return Err\\("
+        "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => seal\\.last == checkpoint\\.through && seal\\.chain == checkpoint\\.chain,[\\s\\S]*?if !cut_names \\{ return Err\\(another\\(\\)\\); \\}\\s*CertifiedRoot::of\\(root, checkpoint, consumed\\)\\?\\.ok_or_else\\(another\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/publication/certified.rs"
+      ],
+      "require": {
+        "a root is certified only by a checkpoint that names what its image folded": "pub fn of\\(root: RootRef, checkpoint: Checkpoint, consumed: ImageEnd\\) -> Result<Option<Self>> \\{\\s*if !consumed\\.admits\\(&checkpoint\\) \\{ return Ok\\(None\\); \\}"
       }
     },
     {
@@ -43,7 +51,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "a writerless boundary compares its fence with the fold": "let checkpoint = Checkpoint::boundary\\([\\s\\S]*?if !self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits\\(&checkpoint\\) \\{\\s*return Err\\([\\s\\S]*?put_root\\("
+        "a writerless boundary compares its fence with the fold": "let checkpoint = Checkpoint::boundary\\([\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?put_root\\("
       }
     },
     {

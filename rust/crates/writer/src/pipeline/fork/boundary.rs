@@ -39,7 +39,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, RootBasis, SegmentGenesis, root_digest};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdRoot, RootRef, publication::put_root, retained::RegisteredRetainedRoot},
+    durable_roots::{ColdRoot, RootRef, publication::{CertifiedRoot, put_root}, retained::RegisteredRetainedRoot},
 };
 use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, scoped_head::HeadObservation, segment_continuity::SegmentContinuation};
@@ -114,19 +114,18 @@ impl WriterCore {
             let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
             let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
                 .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
-            if !self.require_prefix()?.consumed().admits(&checkpoint) {
-                return Err(ambiguous("The carried fence names another history than the reader consumed"));
-            }
+            let root = CertifiedRoot::of(root, checkpoint.clone(), self.require_prefix()?.consumed())?
+                .ok_or_else(|| ambiguous("The carried fence names another history than the reader consumed"))?;
 
-            let registered = (end.0, root.root_publish.root);
-            records.stage_boundary(database, epoch, registered).await?
+            let registered = (end.0, root.root().root_publish.root);
+            let staged = records.stage_boundary(database, epoch, registered).await?
                 .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
             self.options.reclaim.admit_pending(database, registered.0, registered.1).await?;
 
             // The stage holds the files from here on. A claim that still has time shows that nothing took one before it.
             if !self.flush_read().has_upload_lease_margin(upload_expires).await?
                 || !self.erasure_work().masking_current(&masked_under).await? { continue; }
-            put_root(store.as_ref(), database, epoch.epoch.0, &root, checkpoint.clone()).await?;
+            put_root(store.as_ref(), &staged, &root, 0).await?;
             self.cover_boundary(registered).await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?
                 .ok_or_else(|| ambiguous("The staged boundary was retired or overtaken before promotion"))?;

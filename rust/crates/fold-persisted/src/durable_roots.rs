@@ -2565,7 +2565,7 @@ pub(crate) mod tests {
             let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
             let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap();
-            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(physical.0, [3; 32])], None).await.unwrap();
             let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
                 store.as_ref(), parent, physical, [3; 32],
@@ -2702,7 +2702,7 @@ pub(crate) mod tests {
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
             let registered = (7, root.root_publish.root);
-            assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), registered).await.unwrap(), Some(registered));
+            assert_eq!(records.stage_boundary(db, AppendAuthority::fixture(1), registered).await.unwrap().map(|staged| staged.root()), Some(registered));
             let staged = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(staged.pending(), &[registered]);
             assert!(staged.publication(registered).is_none());
@@ -2726,7 +2726,7 @@ pub(crate) mod tests {
                 assert_eq!(history.observe_seal(db, registered, &bad).unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(history, RootHistory::default());
             }
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             for _ in 0..2 {
                 assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &checkpoint).await.unwrap(), Some(registered));
                 history.observe_seal(db, registered, &checkpoint).unwrap();
@@ -2748,7 +2748,7 @@ pub(crate) mod tests {
             for digest in [3, 4] {
                 let root = root_at(7, digest);
                 records.stage_boundary(db, AppendAuthority::fixture(1), (7, root.root_publish.root)).await.unwrap().unwrap();
-                publication::put_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(&store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let winner = (7, [3; 32]);
             for digest in [3, 4] {
@@ -2781,7 +2781,7 @@ pub(crate) mod tests {
             let (store, _, writer) = seven_records(db).await;
             let root = root_at(7, 3);
             let cp = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, cp.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, cp.clone()).await.unwrap();
             CollectionRecords::new(&store).write_root_register(db, 1, [(7, [3; 32])], None).await.unwrap();
             let parent = object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&cp.reference())).await.unwrap();
             let mut fork = ForkRoot {
@@ -2816,9 +2816,9 @@ pub(crate) mod tests {
             let mut first = root_at(7, 3);
             first.owed = vec![owed(3, 1, 9)];
             let request = certified(writer.as_ref(), &first);
-            publication::put_root(&store, db, 1, &first, request.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &first, request.clone()).await.unwrap();
             let later = root_at(7, 3);
-            publication::put_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
             CollectionRecords::new(&store).write_root_register(db, 2, [(7, [3; 32])], None).await.unwrap();
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
@@ -2844,7 +2844,7 @@ pub(crate) mod tests {
             let (store, _, writer) = seven_records(db).await;
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             let records = CollectionRecords::new(&store);
             records.stage_boundary(db, AppendAuthority::fixture(1), (7, [3; 32])).await.unwrap().unwrap();
             records.cover_boundary(db, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
@@ -2852,7 +2852,7 @@ pub(crate) mod tests {
             let selected = registered.at_checkpoint(&checkpoint).unwrap();
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 2;
-            publication::put_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
             let (twin_image, retrieved) = registered.image(&store).await.unwrap();
             assert_eq!(retrieved, twin, "protection alone has no installed image constraint");
             let twin_cp = twin_image.basis.checkpoint().unwrap();
@@ -2941,7 +2941,7 @@ pub(crate) mod tests {
             let (store, _log, writer) = seven_records(db).await;
             let store = store.as_ref();
             let base = root_at(4, 3);
-            publication::put_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
             let damaged = root_key(db, Lsn(7), 1, [8; 32], b"whole").unwrap();
             store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
             let records = CollectionRecords::new(store);
@@ -3002,7 +3002,7 @@ pub(crate) mod tests {
             assert!(newest_readable(store, Uuid::from_u128(2)).await.unwrap().is_none());
 
             let base = root_at(4, 3);
-            publication::put_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &base, certified(writer.as_ref(), &base)).await.unwrap();
             assert_eq!(newest_checkpoint(store, db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(4)));
             assert_eq!(newest_cold(store, db).await.unwrap(), Some(ColdRoot::Root(base.clone())));
             let (image, damage) = crate::durable_roots::newest_replay_base(store, db, None).await.unwrap().or_older();
@@ -3045,7 +3045,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let root = root_at(7, 8);
             let records = CollectionRecords::new(store);
-            let put = async || publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await;
+            let put = async || publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await;
             records.write_root_register(db, 1, [], None).await.unwrap();
             assert_eq!(put().await.unwrap_err().code, ROOT_RELEASED);
             records.write_root_register(db, 2, [], Some((7, [8; 32]))).await.unwrap();
@@ -3067,7 +3067,7 @@ pub(crate) mod tests {
             let (store, _log, writer) = seven_records(db).await;
             let store = store.as_ref();
             for root in [root_at(4, 3), root_at(7, 8), root_at(7, 9)] {
-                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let records = CollectionRecords::new(store);
             let install = async |at: u64, digest: [u8; 32], pending: Option<(u64, [u8; 32])>| {
@@ -3111,7 +3111,7 @@ pub(crate) mod tests {
             let (store, _log, writer) = seven_records(db).await;
             let store = store.as_ref();
             for root in [root_at(4, 3), root_at(7, 8)] {
-                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+                publication::put_unstaged_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
             }
             let records = CollectionRecords::new(store);
             let install = async |at: u64, digest: [u8; 32]| {
@@ -3144,8 +3144,8 @@ pub(crate) mod tests {
             let mut older = exact.clone();
             older.root_publish.through = rtdb_value::coord::Lsn(3);
             let other = certified(writer.as_ref(), &older);
-            publication::put_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
-            publication::put_root(&store, db, 2, &older, other.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 2, &older, other.clone()).await.unwrap();
             let registered = (4, [3; 32]);
             let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
             history.publish(5, registered).unwrap();
@@ -3173,7 +3173,7 @@ pub(crate) mod tests {
             let mut root = root_at(7, 3);
             root.root_publish.through = rtdb_value::coord::Lsn(6);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(&store, db, 1, &root, checkpoint.clone()).await.unwrap();
             assert!(register_woken_root(&store, db, AppendAuthority::fixture(2), &checkpoint).await.is_err());
             assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
                 .read_root_register(db).await.unwrap().is_none());
@@ -3191,7 +3191,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let parked = root_at(7, 8);
             let checkpoint = certified(writer.as_ref(), &parked);
-            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(db, 1, [], Some((7, [8; 32]))).await.unwrap();
             assert_eq!(point_of(store, db).await, None);
             for _ in 0..2 {
@@ -3214,7 +3214,7 @@ pub(crate) mod tests {
             let store = store.as_ref();
             let parked = root_at(7, 8);
             let checkpoint = certified(writer.as_ref(), &parked);
-            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(db, 1, [(7, [9; 32])], None).await.unwrap();
             let refused = register_woken_root(store, db, AppendAuthority::fixture(2), &checkpoint).await.unwrap_err();
             assert_eq!(refused.code, crate::errors::BASIS_RETIRED);
@@ -3238,9 +3238,9 @@ pub(crate) mod tests {
             twin.root_publish.writer_history_floor = 1;
             let segment = writer.segment().id;
             let (covering, beside) = (certify(&published), certify(&twin));
-            publication::put_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
-            publication::put_root(store.as_ref(), db, 1, &twin, beside.clone()).await.unwrap();
-            publication::put_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &twin, beside.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
             let of = async |publish: &rtdb_catalog::publish::RootPublish| PublishedCheckpoint::of(store.as_ref(), db, publish).await.unwrap();
             let handover = async |segment: logkeeper_contract::SegmentId| PublishedCheckpoint::newest_in(store.as_ref(), db, segment).await.unwrap();
 
@@ -3296,7 +3296,7 @@ pub(crate) mod tests {
 
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store.as_ref()).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
 
@@ -3315,7 +3315,7 @@ pub(crate) mod tests {
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 1;
             let other = certified(writer.as_ref(), &twin);
-            publication::put_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
+            publication::put_unstaged_root(store.as_ref(), parent, 2, &twin, other.clone()).await.unwrap();
             let substituted = ColdImage::of(&ColdRoot::Fork(succ_fork),
                 RootBasis::Fork { parent: Box::new(other), cap: Lsn(7) }).unwrap();
             assert_eq!(
@@ -3376,7 +3376,7 @@ pub(crate) mod tests {
             let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
+            publication::put_unstaged_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
             let fork = ForkRoot {
                 parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,

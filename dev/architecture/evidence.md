@@ -121,7 +121,9 @@ The caller still says which head that is.
 | `coverage::Covered` | `coverage::decide`, `coverage::rebuilt` | permanent | `RootImage::publish`, which compares its database with that of the fold metadata, and `Rebuilt::write`, which compares both with the database that the root is for |
 | `masking_mark::decision::ToldThrough` | `decision::told_through`, on a fresh read of the masking mark for the newest erase that the state folded | permanent: the mark only rises, and later erases lie above the position | `RootImage::publish` and `boundary_root`, which compare its database and position with those of the root |
 | `masking_mark::decision::ProvedMark` | `decision::proved_mark`, on the listed ledger of a lost mark, the erases that the head names, open or closed, and what `told_before` shows | permanent: each erase through it was told, and the mark only rises | `MaskingMarkRegisters::restore`, which compares its database and refuses it while it owes an erase |
-| `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
+| `collection::StagedRoot` | a landed edit of the root register that holds the root: `stage_boundary`, `register_writer_roots` | permanent as a fact about that edit; a later edit can let the root go | `put_root`, which asks the register again under its claim |
+| `publication::CertifiedRoot` | `CertifiedRoot::of`, on a checkpoint over the root's own bytes that names the records the image folded | permanent | `put_root`, which compares it with the `StagedRoot` |
+| `publication::Stored` | `put_root`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
 | `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `RecordSections::files` and `RecordSections::root` |
 | `collection::ParkedObject` | `CollectionRecords::store_parked` | permanent; it names its database, epoch and checkpoint | the registration of a parked root |
 
