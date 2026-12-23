@@ -18,28 +18,6 @@ def stepOf : Report.Step → ReportStep
   | .join => .Join
   | .replace => .Replace
 
-theorem below_iff (p q : Report.Position) :
-    below p.version (sealOf p.stage) q.version (sealOf q.stage) ↔ p.cmp q = .lt := by
-  obtain ⟨v, s⟩ := p
-  obtain ⟨w, t⟩ := q
-  by_cases lower : v < w
-  · simp [below, Report.Position.cmp, lower]
-  · by_cases higher : w < v
-    · have other : ¬ v = w := by omega
-      simp [below, Report.Position.cmp, lower, higher, other]
-    · have same : v = w := by omega
-      subst same
-      cases s with
-      | cover => cases t <;> simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
-      | sealed a =>
-        cases t with
-        | cover => simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
-        | sealed b =>
-          by_cases first : a < b
-          · simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first]
-          · by_cases second : b < a <;>
-              simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first, second]
-
 theorem gt_iff (p q : Report.Position) : p.cmp q = .gt ↔ q.cmp p = .lt := by
   obtain ⟨v, s⟩ := p
   obtain ⟨w, t⟩ := q
@@ -64,15 +42,34 @@ theorem gt_iff (p q : Report.Position) : p.cmp q = .gt ↔ q.cmp p = .lt := by
 theorem link_applied (held incoming : Report.Position) :
     applied held.version (sealOf held.stage) incoming.version (sealOf incoming.stage) =
       stepOf (Report.step held incoming) := by
+  have below_iff : ∀ p q : Report.Position,
+      below p.version (sealOf p.stage) q.version (sealOf q.stage) ↔ p.cmp q = .lt := by
+    intro p q
+    obtain ⟨v, s⟩ := p
+    obtain ⟨w, t⟩ := q
+    by_cases lower : v < w
+    · simp [below, Report.Position.cmp, lower]
+    · by_cases higher : w < v
+      · have other : ¬ v = w := by omega
+        simp [below, Report.Position.cmp, lower, higher, other]
+      · have same : v = w := by omega
+        subst same
+        cases s with
+        | cover => cases t <;> simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
+        | sealed a =>
+          cases t with
+          | cover => simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf]
+          | sealed b =>
+            by_cases first : a < b
+            · simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first]
+            · by_cases second : b < a <;>
+                simp [below, Report.Position.cmp, Report.Stage.cmp, sealOf, first, second]
   unfold applied Report.step
   have less := below_iff incoming held
   have more := (below_iff held incoming).trans (gt_iff incoming held).symm
-  have heldCover : sealOf held.stage = none ↔ held.stage.isCover = true := by
-    cases held.stage <;> simp [sealOf, Report.Stage.isCover]
-  have cover : sealOf incoming.stage = none ↔ incoming.stage.isCover = true := by
-    cases incoming.stage <;> simp [sealOf, Report.Stage.isCover]
-  cases order : incoming.cmp held <;> cases a : held.stage.isCover <;> cases b : incoming.stage.isCover <;>
-    simp [less, more, order, heldCover, cover, a, b, stepOf, Option.isSome_iff_ne_none, Option.isNone_iff_eq_none]
+  simp only [less, more]
+  cases order : incoming.cmp held <;> cases h : held.stage <;> cases i : incoming.stage <;>
+    simp [sealOf, Report.Stage.isCover, stepOf]
 
 theorem link_first (a b : Option Int) : first a b = Report.minOpt a b := by
   cases a with

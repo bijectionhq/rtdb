@@ -5,7 +5,7 @@
     "find": "    match cap { Some(marker) => capped_at <= marker, None => false }",
     "replace": "    match cap { Some(marker) => capped_at < marker, None => false }",
     "theorem": "link_reached",
-    "also_fails": ["link_needs"]
+    "also_fails": ["link_needs_spec"]
   },
   {
     "name": "needs_whatever_the_edge",

@@ -690,6 +690,7 @@ def store_lean_build(
 
 def clone_tree(source: Path, target: Path) -> bool:
     """Copy a directory, sharing its blocks where the file system can."""
+    source = source.resolve()
     if not source.is_dir() or target.exists():
         return False
     target.parent.mkdir(parents=True, exist_ok=True)

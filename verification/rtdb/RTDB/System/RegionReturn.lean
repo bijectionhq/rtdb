@@ -115,7 +115,7 @@ structure Sound (record : Record) : Prop where
 theorem step_sound {record : Record} (sound : Sound record) (event : Event) : Sound (step true record event) := by
   cases event with
   | pass pass =>
-    simp only [step]
+    simp only [step, ite_true]
     split
     · rename_i taken
       obtain ⟨complete, goes⟩ := taken

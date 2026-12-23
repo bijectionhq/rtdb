@@ -624,10 +624,13 @@ class Emitter:
         self.shapes = dict(shapes)
         self.enums = dict(enums)
         self.records = {}
-        self.algebraic = {item.name: item for item in algebraic}
+        self.algebraic = {}
         for item in algebraic:
-            if item.name in self.shapes or item.name in self.enums:
+            if item.name in self.algebraic:
                 raise Unsupported(f"type {item.name} already has a representation")
+            self.algebraic[item.name] = item
+            self.shapes.pop(item.name, None)
+            self.enums.pop(item.name, None)
             lean = ident(item.name)
             if item.fields is not None:
                 self.shapes[item.name] = (lean, item.generics, {
@@ -731,9 +734,12 @@ class Emitter:
         if tag == "binary":
             if p[0] in ("/", "%"):
                 divisor = p[2]
-                if self.infer(p[1], env) == NAT and (
+                lhs = self.infer(p[1], env)
+                rhs = self.infer(divisor, env)
+                nat_like = {"nat", "u8", "u16", "u32", "u64", "u128", "usize"}
+                if lhs and lhs.name in nat_like and (
                     (divisor[0] == "literal" and divisor[2] in (None, "nat") and int(divisor[1]) > 0)
-                    or self.infer(divisor, env) == NAT
+                    or (rhs and rhs.name in nat_like)
                 ):
                     return NAT
                 raise Unsupported(f"{p[0]} requires nat operands")

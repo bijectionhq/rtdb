@@ -86,7 +86,7 @@ pub(super) open spec fn seat_fresh() -> SeatModel {
 
 /// The seat after one event.
 // lean-link: seat_machine = RTDB.System.SuccessorCut.Seat.step
-pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
+pub(super) open spec fn seat_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (SeatEpochs, Option<u64>, ISet<u64>) {
     let (marks, serving, held) = s;
     match ev {
         SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) { (epoch_occupied(marks, e), Some(e), held) } else { s },
@@ -109,7 +109,7 @@ pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
 /// `Confirmed::acknowledge` moves the writer's end by `ack_move` of exactly this step (Lean `SeatEvent.ackStep`, link
 /// area `seat_machine`).
 // lean-link: seat_machine = RTDB.System.SuccessorCut.SeatEvent.ackStep
-pub open spec fn ack_step(s: SeatModel, ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
+pub open spec fn ack_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (Option<u64>, (u64, u64)) {
     let (marks, serving, held) = s;
     match ev {
         SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),

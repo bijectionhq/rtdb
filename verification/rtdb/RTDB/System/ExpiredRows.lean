@@ -43,7 +43,7 @@ namespace RTDB.System.ExpiredRows
 open RTDB.Read.VisibleWindow (Version)
 open RTDB.Read.ServedPage (Page)
 open RTDB.System.CommittedRead (told)
-open RTDB.Transaction.StoredHistory (live)
+open RTDB.System.Compose.StoredHistory (live)
 
 section
 variable {R : Type}

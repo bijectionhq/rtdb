@@ -8,7 +8,7 @@ namespace RTDB.Link.root_chain
 
 open RTDB.Multi.RootChain
 
-theorem link_counted {C : Type} [Nonempty C] (seed : C) (step : C → List UInt8 → C) (log : Int → List UInt8)
+theorem link_counted (seed : List UInt8) (step : List UInt8 → List UInt8 → List UInt8) (log : Int → List UInt8)
     (base : Nat) : ∀ count : Nat,
     counted seed step log (base : Int) count =
       linkN step (fun position => log (position : Int)) seed (base + 1) count

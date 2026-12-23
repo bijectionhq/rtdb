@@ -66,7 +66,7 @@ pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> 
     match within {
         None => WindowDecision::Admitted,
         Some(window) => match window_verdict(window, assigned) {
-            Ok(()) => WindowDecision::Admitted,
+            Ok(_) => WindowDecision::Admitted,
             Err(side) => WindowDecision::Outside(side),
         },
     }

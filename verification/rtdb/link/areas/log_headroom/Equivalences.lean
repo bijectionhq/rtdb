@@ -36,20 +36,21 @@ theorem link_stocked (quota : Option Nat) (held bytes : Nat) (c : LogHeadroom.Cl
   | none =>
     simp only [stocked, RecordCharge.admitWord, sum, RecordCharge.checkedAdd, RecordCharge.word]
     by_cases fits : held + bytes < 18446744073709551616
-    · rw [ite_eq_left (by omega), ite_eq_left fits]
-      simp
-    · rw [ite_eq_right (by omega), ite_eq_right fits]
-      rfl
+    · have fits' : (held : Int) + (bytes : Int) ≤ (18446744073709551615 : Int) := by omega
+      simp [fits, fits']
+    · have fits' : ¬ ((held : Int) + (bytes : Int) ≤ (18446744073709551615 : Int)) := by omega
+      simp [fits, fits']
   | some total =>
     simp only [stocked, RecordCharge.admitWord, sum, RecordCharge.checkedAdd, RecordCharge.word, link_ceiling]
     by_cases room : bytes ≤ LogHeadroom.ceiling total c - held
-    · by_cases fits : held + bytes < 18446744073709551616
-      · rw [ite_eq_left (by omega), ite_eq_left room, ite_eq_left fits]
-        simp
-      · rw [ite_eq_right (by omega), ite_eq_left room, ite_eq_right fits]
-        rfl
-    · rw [ite_eq_right (by omega), ite_eq_right room]
-      rfl
+    · have room' : bytes = 0 ∨ (held : Int) + (bytes : Int) ≤ (LogHeadroom.ceiling total c : Int) := by omega
+      by_cases fits : held + bytes < 18446744073709551616
+      · have fits' : (held : Int) + (bytes : Int) ≤ (18446744073709551615 : Int) := by omega
+        simp [room, room', fits, fits']
+      · have fits' : ¬ ((held : Int) + (bytes : Int) ≤ (18446744073709551615 : Int)) := by omega
+        simp [room, room', fits, fits']
+    · have room' : ¬ (bytes = 0 ∨ (held : Int) + (bytes : Int) ≤ (LogHeadroom.ceiling total c : Int)) := by omega
+      simp [room, room']
 
 #print axioms link_reserve
 #print axioms link_ceiling

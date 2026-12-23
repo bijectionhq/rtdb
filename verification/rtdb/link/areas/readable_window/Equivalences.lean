@@ -9,7 +9,7 @@ namespace RTDB.Link.readable_window
 theorem link_readable (window default : Nat) :
     readable window default = RTDB.Core.FoldMetaLaws.readableWindow window default := by
   unfold readable RTDB.Core.FoldMetaLaws.readableWindow
-  split <;> simp_all
+  by_cases h : window = 0 <;> simp [h]
 
 #print axioms link_readable
 

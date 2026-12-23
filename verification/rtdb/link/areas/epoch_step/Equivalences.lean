@@ -80,7 +80,9 @@ def rowChangeOf : RTDB.Read.EpochFold.RowChange → RowChange
 
 theorem link_change_of (kind : RTDB.Read.EpochFold.Kind) :
     change_of (kindOf kind) = (RTDB.Read.EpochFold.changeOf kind).map rowChangeOf := by
-  cases kind <;> simp [change_of, kindOf, rowChangeOf, RTDB.Read.EpochFold.changeOf]
+  cases kind <;>
+    (dsimp only [change_of, kindOf, RTDB.Read.EpochFold.changeOf, Option.map, rowChangeOf];
+     simp only [or_true, or_false, ite_true, ite_false])
 
 theorem link_unnamed (kind : RTDB.Read.EpochFold.Kind) :
     unnamed (kindOf kind) ↔ RTDB.Read.EpochFold.unnamed kind = true := by

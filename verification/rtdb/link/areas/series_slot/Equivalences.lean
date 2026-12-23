@@ -60,7 +60,7 @@ theorem counted (cut : Nat) : ∀ versions : List Nat, versions.Pairwise (· < �
 theorem link_seen_prefix (cut : Nat) (versions : List Nat) (up : versions.Pairwise (· < ·)) (n : Nat) :
     seen_prefix versions cut (n : Int) ↔ n = seenAt cut versions := by
   obtain ⟨fits, low, high⟩ := counted cut versions up
-  simp only [seen_prefix, and_assoc]
+  simp only [seen_prefix]
   constructor
   · intro held
     obtain ⟨_, top, before, after⟩ := held
@@ -120,32 +120,34 @@ theorem named_bit (stamps : List Nat) (names : List Bool) (same : names.length =
     simp only [bitsOf, List.mem_map, List.mem_filter]
     exact ⟨_, ⟨there, on⟩, rfl⟩
 
-theorem masked_names (base : Bool) (stamps : List Nat) (names : List Bool) (same : names.length = stamps.length)
-    (cut : Nat) :
-    masked base stamps names cut ↔ base = true ∨ ∃ v ∈ bitsOf stamps names, v ≤ cut := by
-  rw [named_bit stamps names same]
-  simp only [masked, and_assoc]
-  apply or_congr Iff.rfl
-  constructor
-  · intro ⟨i, low, top, on, early⟩
-    obtain ⟨n, rfl⟩ := Int.eq_ofNat_of_zero_le low
-    have here : n < stamps.length := by omega
-    rw [index_at names n (by omega)] at on
-    rw [index_at stamps n here] at early
-    exact ⟨n, here, on, early⟩
-  · intro ⟨n, here, on, early⟩
-    refine ⟨(n : Int), by omega, by omega, ?_, ?_⟩
-    · rw [index_at names n (by omega)]
-      exact on
-    · rw [index_at stamps n here]
-      exact early
-
 /-- A slot is open where its block was made by the cut and `masked` does not hold of it. -/
 theorem link_masked (row : α) (born : Nat) (base : Bool) (stamps : List Nat) (names : List Bool)
     (same : names.length = stamps.length) (cut : Nat) :
     (Slot.mk row born base (bitsOf stamps names)).openAt cut = true ↔
       born ≤ cut ∧ ¬ masked base stamps names cut := by
-  rw [masked_names base stamps names same]
+  have masked_names : masked base stamps names cut ↔ base = true ∨ ∃ v ∈ bitsOf stamps names, v ≤ cut := by
+    rw [named_bit stamps names same]
+    simp only [masked, and_assoc]
+    apply or_congr Iff.rfl
+    constructor
+    · intro h
+      obtain ⟨i, h1⟩ := h
+      have low : 0 ≤ i := And.left h1
+      have h2 := And.right h1
+      have top : i < (stamps.length : Int) := And.left h2
+      have h3 := And.right h2
+      have on : seqIndex names i = true := And.left h3
+      have early : seqIndex stamps i ≤ cut := And.right h3
+      obtain ⟨n, rfl⟩ := Int.eq_ofNat_of_zero_le low
+      have here : n < stamps.length := by omega
+      rw [index_at names n (by omega)] at on
+      rw [index_at stamps n here] at early
+      exact ⟨n, here, on, early⟩
+    · intro h
+      obtain ⟨n, here, on, early⟩ := h
+      exact Exists.intro (n : Int) (And.intro (by omega) (And.intro (by omega)
+        (And.intro (by rw [index_at names n (by omega)]; exact on) (by rw [index_at stamps n here]; exact early))))
+  rw [masked_names]
   cases base <;> simp [Slot.openAt]
 
 theorem link_open_slot (s : Slot α) (cut : Nat) :

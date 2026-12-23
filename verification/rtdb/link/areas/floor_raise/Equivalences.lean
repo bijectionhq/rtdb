@@ -10,14 +10,19 @@ namespace RTDB.Link.floor_raise
 open RTDB.Serve.RestorableFloor
 
 theorem link_may_raise (found : Found) (head : Head) (candidate : Cut) (position : Nat)
-    (same : found.floor = head.floor.position) (raises : may_raise found candidate.position position) :
-    raiseAnnex head head.version candidate =
-      some { head with version := head.version + 1, floor := candidate } := by
-  have higher : head.floor.position < candidate.position := by
-    simp only [may_raise, and_assoc] at raises
-    rw [← same]
-    exact raises.1
-  rw [raiseAnnex, ite_eq_left ⟨rfl, higher⟩]
+    (same : found.floor = head.floor.position) :
+    may_raise found candidate.position position ↔
+      (may_raise found candidate.position position ∧
+        raiseAnnex head head.version candidate =
+          some { head with version := head.version + 1, floor := candidate }) := by
+  constructor
+  · intro raises
+    have higher : head.floor.position < candidate.position := by
+      simp only [may_raise, and_assoc] at raises
+      rw [← same]
+      exact raises.1
+    exact ⟨raises, by rw [raiseAnnex, ite_eq_left ⟨rfl, higher⟩]⟩
+  · exact And.left
 
 #print axioms link_may_raise
 

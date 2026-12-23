@@ -17,8 +17,13 @@ def sourceOf : ClaimCut.Source → CutSource
 theorem link_source (same : Bool) (version head applied : Nat) (belowRoot : Bool) :
     source same version head applied belowRoot =
       sourceOf (ClaimCut.source same version head applied belowRoot) := by
-  by_cases beyond : applied < version <;> by_cases own : version = head <;> by_cases past : head ≤ version <;>
-    cases same <;> cases belowRoot <;> simp [source, ClaimCut.source, sourceOf, beyond, own, past]
+  by_cases own : version = head
+  · subst own
+    by_cases beyond : applied < version <;> cases same <;> cases belowRoot <;>
+      simp [source, ClaimCut.source, sourceOf, beyond]
+  · by_cases beyond : applied < version <;> by_cases past : head ≤ version <;>
+      cases same <;> cases belowRoot <;>
+      simp [source, ClaimCut.source, sourceOf, beyond, own, past]
 
 theorem link_recorded (found : Option Int) (position : Nat) :
     recorded found position = ClaimCut.recordedTime found position := by

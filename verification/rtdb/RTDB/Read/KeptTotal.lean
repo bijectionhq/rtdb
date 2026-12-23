@@ -120,7 +120,7 @@ theorem parts_are_exact [DecidableEq I] {amount : I → Int} {t : Total I} (reac
     | leave row stays counted =>
       have fewer := sum_erase amount counted
       constructor
-      · show _ - amount row = sum amount _
+      · dsimp only
         rw [ih.1]
         omega
       · cases stays with

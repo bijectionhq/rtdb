@@ -2,8 +2,8 @@
   {
     "name": "a_position_ignores_the_offset",
     "file": "rust/crates/history/src/frame_header/version_line.rs",
-    "find": "{ Some(version - offset) } else",
-    "replace": "{ Some(version as int) } else",
+    "find": "Some((version as int) - (offset as int))",
+    "replace": "Some(version as int)",
     "theorem": "link_located"
   },
   {

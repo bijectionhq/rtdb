@@ -27,7 +27,9 @@ def modelTurn (turn : EraseTurn) : FrameBound.Turn := ⟨turn.mask, turn.distanc
 
 theorem link_takes_before (other erase : EraseTurn) :
     takes_before other erase ↔ FrameBound.takesBefore (modelTurn other) (modelTurn erase) = true := by
-  simp [takes_before, FrameBound.takesBefore, modelTurn]
+  unfold FrameBound.takesBefore
+  rw [decide_eq_true_eq]
+  simp [takes_before, modelTurn]
 
 theorem link_retired_after (oldest : Option Nat) (at_ : Nat) (roots : List Images.Root) (reflectedAt : Option Nat)
     (dropped : Images.Root) :

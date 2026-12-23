@@ -68,7 +68,7 @@ pub open spec fn outlives_rows_spec(staged_at: u64, floor: u64, changed: bool) -
 // lean-link: section_activation = RTDB.Read.SectionHistory.trainsAgain
 pub open spec fn trains_again_spec(now: i64, taken_at: Option<i64>, pause: u32) -> bool {
     match taken_at {
-        Some(at) => now >= pause && now - pause >= at,
+        Some(at) => (now as int) >= (pause as int) && (now as int) - (pause as int) >= (at as int),
         None => true,
     }
 }

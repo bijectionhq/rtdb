@@ -10,7 +10,7 @@ verus! {
 /// The storage key of the row `id` at `place`. A length past two bytes is written as the largest one.
 // lean-link: change_posting = RTDB.Core.ChangePosting.rowKey
 pub open spec fn row_key_spec(place: Seq<u8>, id: Seq<u8>) -> Seq<u8> {
-    let length = if place.len() < 65535 { place.len() as int } else { 65535 };
+    let length = if place.len() < 65535 { place.len() as nat } else { 65535 };
     seq![(length / 256) as u8, (length % 256) as u8] + place + id
 }
 }

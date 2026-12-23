@@ -11,14 +11,20 @@ verus! {
     /// The log position of the frame at `version` (Lean `FrameAddress.position`; link area `frame_address`).
     // lean-link: frame_address = RTDB.Log.FrameAddress.position
     pub open spec fn located(version: u64, offset: i64) -> Option<int> {
-        if 0 <= version - offset && version - offset <= u64::MAX { Some(version - offset) } else { None }
+        if 0 <= (version as int) - (offset as int) && (version as int) - (offset as int) <= u64::MAX {
+            Some((version as int) - (offset as int))
+        } else {
+            None
+        }
     }
 
     /// Whether a publication's cut lies below it at the version it names (Lean `FrameAddress.earlierCut`).
     // lean-link: frame_address = RTDB.Log.FrameAddress.earlierCut
     pub open spec fn names_earlier(publication: u64, through: u64, frontier: u64, offset: i64) -> Option<bool> {
         if publication <= through { Some(false) }
-        else if 0 <= through + offset && through + offset <= u64::MAX { Some(through + offset == frontier) }
+        else if 0 <= (through as int) + (offset as int) && (through as int) + (offset as int) <= u64::MAX {
+            Some((through as int) + (offset as int) == frontier as int)
+        }
         else { None }
     }
 }

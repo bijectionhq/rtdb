@@ -311,7 +311,7 @@ fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
 /// The chain at `base` linked over the next `count` frames.
 // lean-link: root_chain = RTDB.Multi.RootChain.linkN
 spec fn counted<C>(seed: C, step: spec_fn(C, Seq<u8>) -> C, log: spec_fn(int) -> Seq<u8>, base: int, count: nat) -> C
-    decreases count
+    decreases count,
 {
     if count == 0 { seed } else { step(counted(seed, step, log, base, (count - 1) as nat), log(base + count)) }
 }

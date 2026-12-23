@@ -194,7 +194,7 @@ pub type Sees<R> = spec_fn(R) -> Seen;
 
 /// None of `rows` is `picked`. Lean `RTDB.Transaction.GuardAnswers.NonePicked`.
 // lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.NonePicked
-pub open spec fn none_picked<R>(rows: Picks<R>, picked: Picks<R>) -> bool {
+pub open spec fn none_picked<R>(rows: spec_fn(R) -> bool, picked: spec_fn(R) -> bool) -> bool {
     forall|row: R| #[trigger] rows(row) ==> !picked(row)
 }
 

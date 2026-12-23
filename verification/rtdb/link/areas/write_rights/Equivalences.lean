@@ -23,7 +23,8 @@ theorem link_needs (path : WritePath) (used : WriteUse) :
     writeNeedsOf (needs path used) = RTDB.Transaction.WriteRights.needs (writePathOf path) (writeUseOf used) := by
   obtain ⟨erases, writes, reads⟩ := used
   cases path <;> cases erases <;> cases writes <;> cases reads <;>
-    simp [needs, RTDB.Transaction.WriteRights.needs, writeNeedsOf, writeUseOf, writePathOf]
+    (dsimp only [needs, RTDB.Transaction.WriteRights.needs, writeNeedsOf, writeUseOf, writePathOf];
+     simp [BEq.beq])
 
 #print axioms link_needs
 

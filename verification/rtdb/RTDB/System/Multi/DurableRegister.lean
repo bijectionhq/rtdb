@@ -292,7 +292,7 @@ theorem run_chain {issued : Command V → Prop}
     obtain ⟨chain, nodup⟩ := ih
     by_cases applied : (c.send h.head?).2 = true
     · have over := applied_over_newest c h applied
-      rw [after, if_pos applied]
+      rw [after, ite_eq_left applied]
       refine ⟨by simp only [Chain]; exact ⟨⟨c, asked, rfl, over⟩, chain⟩, List.nodup_cons.mpr ⟨fun back => ?_, nodup⟩⟩
       obtain ⟨front, rest, whole, pre⟩ := stored_over distinct asked h chain back
       have same : newest rest = newest h := pre.symm.trans over
@@ -304,7 +304,7 @@ theorem run_chain {issued : Command V → Prop}
       | cons x f =>
         simp only [List.cons_append] at same nodup
         exact (List.nodup_cons.mp nodup).1 (by simp [newest_mem same])
-    · rw [after, if_neg applied]
+    · rw [after, ite_eq_right applied]
       exact ⟨chain, nodup⟩
 
 /-- A register whose every write carries an identity of its own, and that is
@@ -321,7 +321,7 @@ theorem a_late_write_changes_nothing {issued : Command V → Prop}
     (distinct : ∀ a b, issued a → issued b → a.bytes.write = b.bytes.write → a = b)
     {b q : Stored V} {rest : List (Stored V)} (run : Run issued (b :: rest)) (c : Command V)
     (observed : c.pre = .holds q) (earlier : q ∈ rest) : after (b :: rest) c = b :: rest := by
-  rw [after, if_neg]
+  rw [after, ite_eq_right]
   intro applied
   have over := applied_over_newest c (b :: rest) applied
   rw [observed] at over
