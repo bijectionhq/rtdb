@@ -4031,7 +4031,6 @@ dependencies = [
 name = "rtdb-delivery"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",

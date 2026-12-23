@@ -13,18 +13,17 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_value::relay::RelayWitness;
 use rtdb_observe::CertifiedRead;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use rtdb_blob::{HeldView, ReadContext, ReadLease};
+use rtdb_blob::{HeldView, ReadLease};
 pub use rtdb_log::region_answer::RegionServed;
 
-/// Sample before consulting the key owner. An issuer cannot extend this window
-/// by delaying its reply or by reusing a successful earlier read.
+/// How long an answer may take from its capture to its handoff. The window is sampled before a release check is asked, so
+/// neither a slow check nor an earlier one extends it.
 const GRANT_WINDOW: Duration = Duration::from_secs(30);
 
 pub const PLAINTEXT_DELIVERY_WINDOW: Duration = GRANT_WINDOW;
@@ -79,21 +78,6 @@ impl DeliveryDeadline {
             through_suspend: through_suspend.unwrap_or(Duration::ZERO..Duration::ZERO),
             monotonic,
         }
-    }
-
-    /// The grant check may have suspended. Shorten every original arm
-    /// without sampling a new boot origin. Round a wall trim outwards.
-    fn after_check(mut self, until: Option<Tick>) -> Option<Self> {
-        if let Some(until) = until.filter(|end| *end < self.instant) {
-            let trim = self.instant.checked_duration_since(until)?;
-            self.instant = until;
-            self.through_suspend.end = self.through_suspend.end.checked_sub(trim)?;
-            if let Some((end, _)) = &mut self.wall {
-                let micros = u64::try_from(trim.as_nanos().div_ceil(1_000)).ok()?;
-                *end = end.checked_sub(Duration::from_micros(micros))?;
-            }
-        }
-        self.is_live().then_some(self)
     }
 
     /// Bound a transport by the allowance at one original clock sample.
@@ -284,33 +268,11 @@ impl DeliveryDeadline {
     }
 }
 
-/// Passive key-grant port checked at plaintext answer delivery time.
-#[async_trait::async_trait]
-pub trait KeyGrantCheck: Send + Sync {
-    async fn check_grant(
-        &self,
-        key: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<(Option<Tick>, Option<Arc<dyn Send + Sync>>)>;
-    fn delivery_deadline(&self) -> Option<Tick> {
-        None
-    }
-}
-
-struct TrackedUnit {
-    grant: Arc<dyn KeyGrantCheck>,
-    name: ObjectKey,
-    expires: Mutex<Option<DeliveryDeadline>>,
-    read_lease: Mutex<Option<Arc<ReadLease>>>,
-    _allocation: Arc<MemoryReservation>,
-}
-
-/// A conservative inventory of the exact keys and checks for an execution's answer.
+/// The checks, read leases and held views that an execution's answer depends on until it leaves.
 pub struct PlaintextView {
     monotonic: Arc<dyn Monotonic>,
     wall: Option<Arc<dyn WallClock>>,
     memory: Arc<MemoryBudget>,
-    units: Mutex<BTreeMap<(usize, ObjectKey), Arc<TrackedUnit>>>,
     certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
     protected_cuts: Mutex<Vec<ProtectedCut>>,
     release_checks: Mutex<BTreeMap<[u8; 32], Arc<CheckedRelease>>>,
@@ -338,7 +300,6 @@ impl PlaintextView {
             monotonic,
             wall,
             memory,
-            units: Mutex::new(BTreeMap::new()),
             certified_reads: Mutex::new(BTreeMap::new()),
             protected_cuts: Mutex::new(Vec::new()),
             release_checks: Mutex::new(BTreeMap::new()),
@@ -388,115 +349,9 @@ impl PlaintextView {
         Ok(())
     }
 
-    pub fn track(
-        &self,
-        grant: &Arc<dyn KeyGrantCheck>,
-        name: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<()> {
-        self.track_at(grant, name, ctx.lease().cloned())
-    }
-
-    fn track_at(
-        &self,
-        grant: &Arc<dyn KeyGrantCheck>,
-        name: &ObjectKey,
-        lease: Option<Arc<ReadLease>>,
-    ) -> Result<()> {
-        let key = (Arc::as_ptr(grant) as *const () as usize, name.clone());
-        let mut units = self.units.lock();
-        if let Some(unit) = units.get(&key) {
-            if let Some(lease) = &lease {
-                let mut original = unit.read_lease.lock();
-                *original = Some(
-                    original
-                        .take()
-                        .map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())),
-                );
-            }
-        } else {
-            let bytes = name.as_str().len().saturating_mul(2).saturating_add(512);
-            let allocation = self.memory.reserve(bytes).map_err(|_| Error::MemoryLimit {
-                requested: bytes,
-                limit: self.memory.limit_bytes(),
-                retained: self.memory.used_bytes(),
-            })?;
-            units.insert(
-                key,
-                Arc::new(TrackedUnit {
-                    grant: Arc::clone(grant),
-                    name: name.clone(),
-                    expires: Mutex::new(None),
-                    read_lease: Mutex::new(lease),
-                    _allocation: allocation,
-                }),
-            );
-        }
-        Ok(())
-    }
-
     pub async fn grant(&self) -> rtdb_value::error::Result<PlaintextDelivery> {
-        let (allocation, units) = {
-            let units = self.units.lock();
-            let element = std::mem::size_of::<Arc<TrackedUnit>>() + std::mem::size_of::<Arc<dyn Send + Sync>>();
-            let bytes = units
-                .len()
-                .saturating_mul(element)
-                .saturating_add(std::mem::size_of::<PlaintextDelivery>());
-            (self.memory.reserve(bytes)?, units.values().cloned().collect::<Vec<_>>())
-        };
-        let mut deadline = None;
-        let mut holds = Vec::new();
-        for unit in units {
-            if rtdb_effects::buggify!("delivery::delay_unit_grant") {
-                rtdb_effects::yield_now().await;
-            }
-            let now = self.monotonic.now();
-            let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
-            let mut cutoff = now.saturating_add(GRANT_WINDOW);
-            let read_lease = unit.read_lease.lock().clone();
-            if let Some(lease) = &read_lease {
-                lease.check()?;
-                if let Some(read_cutoff) = now.checked_add(lease.remaining()) {
-                    cutoff = cutoff.min(read_cutoff);
-                }
-            }
-            if let Some(provider) = unit.grant.delivery_deadline() {
-                cutoff = cutoff.min(provider);
-            }
-            if cutoff <= now {
-                return Err(expired());
-            }
-            let sampled = DeliveryDeadline::sampled(now, wall, cutoff, Arc::clone(&self.monotonic));
-            if !sampled.is_live() { return Err(expired()); }
-            let cached = if rtdb_effects::buggify!("delivery::renew_cached_grant") {
-                None
-            } else {
-                unit.expires.lock().clone()
-            };
-            let expires = match cached
-                .filter(|expires| expires.is_live() && expires.instant > now.saturating_add(Duration::from_secs(1)))
-            {
-                Some(expires) => expires.earlier(&sampled),
-                None => {
-                    let ctx = ReadContext::foreground().with_lease(read_lease);
-                    let check = unit.grant.check_grant(&unit.name, &ctx);
-                    let (until, held) = tokio::select! {
-                        biased;
-                        res = check => res?,
-                        () = self.monotonic.sleep_until(cutoff) => return Err(expired()),
-                    };
-                    let cutoff = sampled.after_check(until).ok_or_else(expired)?;
-                    if let Some(held) = held {
-                        holds.push(held);
-                    } else {
-                        *unit.expires.lock() = Some(cutoff.clone());
-                    }
-                    cutoff
-                }
-            };
-            deadline = Some(deadline.map_or(expires.clone(), |prior: DeliveryDeadline| prior.earlier(&expires)));
-        }
+        let allocation = self.memory.reserve(std::mem::size_of::<PlaintextDelivery>())?;
+        let mut deadline: Option<DeliveryDeadline> = None;
         let (_check_charge, checks) = {
             let checks = self.release_checks.lock();
             let charge = self
@@ -529,12 +384,12 @@ impl PlaintextView {
             deadline,
             views: Vec::new(),
             lease: None,
-            _holds: holds,
+            _view_bytes: Vec::new(),
             _allocation: allocation,
         };
         for cut in self.protected_cuts.lock().iter() {
             let charge = self.memory.reserve(std::mem::size_of::<Arc<HeldView>>())?;
-            delivery._holds.push(charge);
+            delivery._view_bytes.push(charge);
             delivery = delivery.holding(Arc::clone(&cut.view), Some(Arc::clone(&cut.lease)));
         }
         delivery.check()?;
@@ -542,39 +397,10 @@ impl PlaintextView {
     }
 }
 
-/// The original object keys needed by a replayed in-memory snapshot.
-pub struct PlaintextDependencies {
-    units: Vec<Arc<TrackedUnit>>,
-    _allocation: Arc<MemoryReservation>,
-}
-
-impl PlaintextDependencies {
-    pub fn capture(
-        view: &PlaintextView,
-        memory: &Arc<MemoryBudget>,
-    ) -> rtdb_value::error::Result<Self> {
-        let units = view.units.lock();
-        let bytes = units
-            .len()
-            .saturating_mul(std::mem::size_of::<Arc<TrackedUnit>>());
-        let allocation = memory.reserve(bytes)?;
-        let units = units.values().cloned().collect();
-        Ok(Self { units, _allocation: allocation })
-    }
-
-    pub fn admit(&self, view: &PlaintextView) -> Result<()> {
-        for unit in &self.units {
-            let lease = unit.read_lease.lock().clone();
-            view.track_at(&unit.grant, &unit.name, lease)?;
-        }
-        Ok(())
-    }
-}
-
 fn expired() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(
         crate::errors::PLAINTEXT_DELIVERY_EXPIRED,
-        "The live unit-key grant expired during answer delivery",
+        "The delivery window of the answer ended before it was handed on",
     )
 }
 
@@ -588,7 +414,7 @@ pub struct PlaintextDelivery {
     deadline: Option<DeliveryDeadline>,
     views: Vec<Arc<HeldView>>,
     lease: Option<Arc<ReadLease>>,
-    _holds: Vec<Arc<dyn Send + Sync>>,
+    _view_bytes: Vec<Arc<MemoryReservation>>,
     _allocation: Arc<MemoryReservation>,
 }
 
@@ -819,15 +645,6 @@ mod tests {
 
     use super::*;
 
-    struct AvailableKey;
-
-    #[async_trait::async_trait]
-    impl KeyGrantCheck for AvailableKey {
-        async fn check_grant(&self, _: &ObjectKey, _: &ReadContext) -> Result<(Option<Tick>, Option<Arc<dyn Send + Sync>>)> {
-            Ok((None, None))
-        }
-    }
-
     #[test]
     fn an_answer_window_closes_on_the_runtime_clock() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -882,8 +699,7 @@ mod tests {
         let window = DeliveryDeadline::sampled(now, None, now.saturating_add(GRANT_WINDOW), Arc::clone(&monotonic));
         assert!(window.is_live());
         suspending.suspended_ms.store(5_000, Ordering::SeqCst);
-        assert!(window.clone().after_check(Some(now.saturating_add(Duration::from_secs(5)))).is_none());
-        assert!(window.clone().after_check(Some(now.saturating_add(Duration::from_secs(6)))).is_some());
+        assert!(window.is_live(), "a short suspend leaves the rest of the window");
         suspending.suspended_ms.store(u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
         assert!(monotonic.now() < window.instant(), "the scheduling clock did not move");
         assert!(!window.is_live(), "the suspend closed the window");
@@ -1021,24 +837,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
-        let memory = MemoryBudget::new(64 << 10);
-        let original = PlaintextView::new(memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
-        let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
-        let name = ObjectKey::new("tables/data").unwrap();
-        let ctx = ReadContext::foreground();
-        original.track(&key, &name, &ctx).unwrap();
-        let dependencies = PlaintextDependencies::capture(&original, &memory).unwrap();
-
-        let reply = PlaintextView::new(memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
-        let reply_for_task = Arc::clone(&reply);
-        tokio::spawn(async move { dependencies.admit(&reply_for_task).unwrap() })
-            .await
-            .unwrap();
-        assert!(reply.grant().await.unwrap().is_bounded());
-    }
-
-    #[tokio::test]
     async fn socket_write_checks_again_after_work_runs_in_the_same_poll() {
         use tokio::io::AsyncWriteExt;
 
@@ -1070,16 +868,13 @@ mod tests {
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
         let view = PlaintextView::new(memory, rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
-        let key: Arc<dyn KeyGrantCheck> = Arc::new(AvailableKey);
-        let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));
         let clock = {
             let now = Arc::clone(&now);
             Arc::new(move || now.load(Ordering::Relaxed))
         };
         let lease = Arc::new(ReadLease::new(5_000_000, clock));
-        let ctx = ReadContext::foreground().with_lease(Some(lease));
-        view.track(&key, &name, &ctx).unwrap();
+        view.track_protected_cut(HeldView::new(Arc::new(())), lease).unwrap();
         assert!(view.grant().await.unwrap().is_bounded());
 
         now.store(5_000_000, Ordering::Relaxed);
