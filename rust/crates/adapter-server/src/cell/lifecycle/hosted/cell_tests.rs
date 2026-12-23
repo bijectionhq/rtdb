@@ -28,13 +28,19 @@ struct RecordingDispatcher {
     forks: Mutex<std::collections::BTreeMap<Option<Db>, rtdb_cell::lifecycle::desk::ForksView>>,
     /// What the pool answers to the replay of a fork.
     fork: Mutex<Option<LifecycleReadAnswer>>,
+    /// The pool bears nothing and has fenced every id.
+    fenced: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
 impl ActDispatcher for RecordingDispatcher {
+    async fn ended_unborn(&self, _pool: &Pool, _db: Db) -> Result<bool> { Ok(self.fenced.load(std::sync::atomic::Ordering::SeqCst)) }
+
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         self.acts.lock().push(act.clone());
         match act {
+            LifecycleAct::Create { .. } if self.fenced.load(std::sync::atomic::Ordering::SeqCst) =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, "the id is spent")),
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
                 database: db,
                 writer_epoch: 1,
@@ -105,7 +111,10 @@ impl ActDispatcher for RecordingDispatcher {
     }
 }
 
-fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) {
+fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) { api_harness_for(false) }
+
+/// With `id_chosen` a birth belongs to its caller under every key, as Control places it.
+fn api_harness_for(id_chosen: bool) -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords) {
     let records = ControlRecords::on(RegisterStore::in_memory());
     let dispatcher = Arc::new(RecordingDispatcher::default());
     let desk = Arc::new(LifecycleDesk::new(
@@ -119,13 +128,13 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let api = LifecycleApi::new(
-        desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk }),
+        desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk, id_chosen }),
         &rtdb_history::frame_facts::AlignedFacts,
     );
     (api, dispatcher, records)
 }
 
-struct PlaceInPool { desk: Arc<LifecycleDesk> }
+struct PlaceInPool { desk: Arc<LifecycleDesk>, id_chosen: bool }
 
 #[async_trait::async_trait]
 impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
@@ -135,7 +144,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
-                stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
+                stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: self.id_chosen,
             },
             custody_edep: None,
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
@@ -764,6 +773,36 @@ async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it
     let stranger = assigned(&api, 9, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
     assert_eq!(stranger.create(create(9)).await, Err(Reason::Forbidden(Empty {})), "a grant over the cell says nothing about whose the id is");
     assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordered_it() {
+    use rtdb_cell_records::records::UnbornBirth;
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness_for(true);
+    dispatcher.fenced.store(true, std::sync::atomic::Ordering::SeqCst);
+    let own = Uuid::from_u128(1);
+    let (cell, db) = (Cell::new("cell-1"), Db(own));
+    let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
+        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
+        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+    }).unwrap();
+    let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
+        Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
+    let stranger = assigned(&api, 9, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
+    let (ended, forbidden) = (Err(Reason::BirthEndedUnborn(Empty {})), Err(Reason::Forbidden(Empty {})));
+
+    grant.create(create(7)).await.unwrap_err();
+    assert_eq!(grant.create(create(8)).await, ended);
+    assert_eq!(stranger.create(create(9)).await, forbidden);
+
+    let reserved = records.named(&cell, db).await.unwrap().unwrap().value.provisioned.unwrap();
+    records.record_unborn(&cell, db, &UnbornBirth::of(db, &reserved).unwrap()).await.unwrap();
+    records.forget_named(&cell, db).await.unwrap();
+    assert_eq!(grant.create(create(10)).await, ended, "also after disposal");
+    assert_eq!(stranger.create(create(11)).await, forbidden);
 }
 
 /// The caller sends the discard as its original fork request. The receipt of the fork made it a key conflict, for as long as
