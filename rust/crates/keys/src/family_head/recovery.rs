@@ -14,6 +14,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{DataKey, StorageDomain, errors::{KEY_HOME, KEY_HOME_FAULT}, keyrings::LineageKey};
+use bucket_step::Admission;
 use super::{FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterialRead, FamilyWitnessRead, HeadIdentity, open_checked};
 
 pub mod witness;
@@ -23,6 +24,7 @@ pub mod family_state;
 pub mod custody;
 pub mod image;
 pub mod replaced;
+mod bucket_step;
 mod cose;
 
 const BUCKET: &str = "rtdb.recovery-bucket/v2";
@@ -98,21 +100,20 @@ pub struct Window {
 }
 
 impl Bucket {
+    fn term(&self, policy: Window) -> Result<bucket_step::Term> {
+        bucket_step::term(self.start.0, policy.width_micros.get(), policy.window_micros.get()).ok_or_else(invalid_bucket)
+    }
+
     fn end(&self, policy: Window) -> Result<Timestamp> {
-        let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
-        self.start.0.checked_add(width).map(Timestamp).ok_or_else(invalid_bucket)
+        Ok(Timestamp(self.term(policy)?.end))
     }
 
     fn check(&self, policy: Window, at: Timestamp) -> Result<()> {
         StorageDomain::new(self.domain.as_str())?;
         self.checked_generations()?;
-        let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
-        let window = i64::try_from(policy.window_micros.get()).map_err(|_| invalid_bucket())?;
-        let next = self.end(policy)?;
-        let expiry = self.start.0.checked_add(window).ok_or_else(invalid_bucket)?;
-        if self.founder.is_nil() || self.class.is_empty()
-            || window < width || self.start == Timestamp::MIN || self.expires_at != Timestamp(expiry)
-            || at < self.start || at >= next
+        let term = self.term(policy)?;
+        if self.founder.is_nil() || self.class.is_empty() || self.expires_at.0 != term.expires_at
+            || at.0 < term.start || at.0 >= term.end
         {
             return Err(invalid_bucket());
         }
@@ -771,13 +772,15 @@ fn check_live_bucket(expected: &Bucket, actual: &Bucket, window: Window, now: Ti
         return Err(fault("Recovery authority opened a different bucket"));
     }
     expected.check(window, expected.start)?;
-    if now == Timestamp::MIN || now < expected.start {
-        return Err(Anomaly::from_code(KEY_HOME, "Recovery requires an admission time in the bucket's lifetime"));
+    match bucket_step::admission(expected.start.0, expected.expires_at.0, now.0) {
+        Admission::Open => Ok(()),
+        Admission::TooEarly => {
+            Err(Anomaly::from_code(KEY_HOME, "Recovery requires an admission time in the bucket's lifetime"))
+        }
+        Admission::Expired => {
+            Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"))
+        }
     }
-    if now >= expected.expires_at {
-        return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket has expired"));
-    }
-    Ok(())
 }
 
 pub struct CommittedRecoveryState {

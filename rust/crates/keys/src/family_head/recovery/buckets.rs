@@ -18,7 +18,7 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Bucket, Generation, RegionalKey, Window, cell::LiveBucket, fault};
+use super::{Bucket, Generation, RegionalKey, Window, bucket_step, cell::LiveBucket, fault};
 use crate::{KeyRetirement, KeyService, StorageDomain, names::KeyName};
 
 const BUCKET_SPACE: &[u8] = b"rtdb.recovery-bucket-space/v1\0";
@@ -32,8 +32,9 @@ pub fn generation_name(generation: Generation) -> KeyName {
 }
 
 fn epoch_generations(database: Uuid, epoch: NonZeroU64) -> Result<[Generation; 3]> {
-    let last = epoch.get().checked_mul(3).ok_or_else(|| fault("Recovery bucket generations exhausted"))?;
-    Ok([last - 2, last - 1, last].map(|number| Generation { database, number }))
+    let (first, second, escrow) = bucket_step::generation_numbers(epoch.get())
+        .ok_or_else(|| fault("Recovery bucket generations exhausted"))?;
+    Ok([first, second, escrow].map(|number| Generation { database, number }))
 }
 
 impl Bucket {
@@ -81,17 +82,17 @@ impl BucketSchedule {
     /// The bucket of `database`'s family `founder` whose width covers the witnessed time `at`.
     pub fn covering(&self, database: Uuid, founder: Uuid, at: Timestamp) -> Result<Bucket> {
         let width = self.window.width_micros.get();
-        let at = u64::try_from(at.0).map_err(|_| fault("A recovery bucket covers only times after the epoch"))?;
-        self.at_epoch(database, founder, NonZeroU64::new(at / width + 1).ok_or_else(|| fault("Recovery bucket epoch exhausted"))?)
+        let epoch = bucket_step::epoch_at(at.0, width).and_then(NonZeroU64::new)
+            .ok_or_else(|| fault("A recovery bucket covers only times after the epoch"))?;
+        self.at_epoch(database, founder, epoch)
     }
 
     /// The bucket of epoch `epoch`.
     pub fn at_epoch(&self, database: Uuid, founder: Uuid, epoch: NonZeroU64) -> Result<Bucket> {
         let exhausted = || fault("Recovery bucket coordinates exhausted");
-        let start = (epoch.get() - 1).checked_mul(self.window.width_micros.get()).ok_or_else(exhausted)?;
-        let start = i64::try_from(start).map_err(|_| exhausted())?;
-        let window = i64::try_from(self.window.window_micros.get()).map_err(|_| exhausted())?;
-        let expires_at = start.checked_add(window).ok_or_else(exhausted)?;
+        let width = self.window.width_micros.get();
+        let start = bucket_step::start_of(epoch.get(), width).ok_or_else(exhausted)?;
+        let term = bucket_step::term(start, width, self.window.window_micros.get()).ok_or_else(exhausted)?;
         let [first_key, second_key, escrow] = epoch_generations(database, epoch)?;
         let [first, second] = &self.regions;
         Ok(Bucket {
@@ -100,8 +101,8 @@ impl BucketSchedule {
             founder,
             class: self.class.clone(),
             epoch,
-            start: Timestamp(start),
-            expires_at: Timestamp(expires_at),
+            start: Timestamp(term.start),
+            expires_at: Timestamp(term.expires_at),
             regional_keys: [
                 RegionalKey { region: first.clone(), generation: first_key },
                 RegionalKey { region: second.clone(), generation: second_key },

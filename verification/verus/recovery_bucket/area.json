@@ -1,0 +1,91 @@
+{
+  "summary": "The recovery buckets of one class. The bucket of an epoch covers one width and expires one window after its start (epoch_at, start_of, term), so consecutive buckets leave no gap and each covered time is admitted. Two epochs share no generation (generation_numbers), and an expired bucket is never admitted again (admission).",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery.rs",
+    "rust/crates/keys/src/family_head/recovery/buckets.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bucket_step::epoch_at": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::bucket_step::term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::bucket_step::generation_numbers": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::bucket_step::admission": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+    "proof::laws::a_time_is_covered_and_admitted": "verification/verus/recovery_bucket/laws.rs",
+    "proof::laws::consecutive_buckets_leave_no_gap": "verification/verus/recovery_bucket/laws.rs",
+    "proof::laws::two_buckets_share_no_generation": "verification/verus/recovery_bucket/laws.rs",
+    "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
+  },
+  "controls": {
+    "a_bucket_is_used_at_its_expiry": {
+      "defect": "A bucket is used at the instant at which its keys may go.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "} else if now >= expires_at {",
+          "replace": "} else if now > expires_at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_shorter_than_the_width": {
+      "defect": "A bucket may expire before the width that it covers ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": " || window < width || ",
+          "replace": " || "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "term",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_epochs_share_a_generation": {
+      "defect": "The escrow of one bucket is the first regional generation of the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "Some((last - 2, last - 1, last))",
+          "replace": "Some((last - 3, last - 1, last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "generation_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_starts_one_width_late": {
+      "defect": "The bucket of an epoch starts where it should end.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "let before = epoch - 1;",
+          "replace": "let before = epoch;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "start_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
