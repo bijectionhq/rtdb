@@ -102,7 +102,9 @@ These are leftovers. A decoder reads each of them today only to refuse it:
 | the log | `FrameHeader::Extension` and `Record::Extension`, if the lanes of these crates agree |
 
 With new databases no old record can meet a decoder, so the refusal by hand can go, and an unknown family or field is refused in the general way.
-Two are not settled and stay until they are: the anchor place in a request, and the owner corrections in `text_epochs.proto`.
+The anchor place in a request is no leftover: a native client names it, and a recorded request stores it.
+The owner corrections in `text_epochs.proto` (`TextEpochsSnapshot` 8 and 9, and the record `TextSamplePublished`) have no writer in production, by reading alone.
+A head and a replay still decode them, so they go only with the reset, after a search has shown that nothing writes them.
 
 ## The order
 
