@@ -104,7 +104,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     }
     let visibility = &adapter.visibility;
     // The refusal comes before any global or counter is read, so it tells nothing of one.
-    if !submit.admits_global_writes(visibility) || !submit.admits_counter_settlement(visibility) {
+    if !submit.admits_unlabelled_writes(visibility) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
     if let Some(mutation) = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))

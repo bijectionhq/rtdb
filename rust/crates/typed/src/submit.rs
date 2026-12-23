@@ -11,10 +11,12 @@ mod erase_only;
 mod fit;
 pub mod global_changes;
 mod instant;
+mod label_ceiling;
 pub mod reaction;
 mod recorded;
 
 use disclosure::{RestsOn, tells_of_rows};
+use label_ceiling::Unlabelled;
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
@@ -1334,16 +1336,11 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
     }
 
-    /// Whether the caller may set the named globals of the submission. A global has no label and the guards of every writer
-    /// can name it, so it takes Read and Write over every label.
-    pub fn admits_global_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        !self.sets_global() || visibility.covers_every_label()
-    }
-
-    /// Whether the caller may settle the owner counters of the submission. A settlement ends the counter of any actor, and
-    /// only a reader of every label learns that actor, so it takes Read and Write over every label.
-    pub fn admits_counter_settlement(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        !self.all_ops().any(|op| matches!(op, Mutation::SettleOwnerCounter(_))) || visibility.covers_every_label()
+    /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
+    /// both take Read and Write over every label.
+    pub fn admits_unlabelled_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+        let settles = self.all_ops().any(|op| matches!(op, Mutation::SettleOwnerCounter(_)));
+        Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.sets_global() || settles, visibility)
     }
 
     pub fn has_fence_writes(&self) -> bool {
@@ -1353,7 +1350,11 @@ impl Submit {
     /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
     /// label, so it takes Write over every label.
     pub fn admits_fence_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        !self.has_fence_writes() || visibility.writes_every_label()
+        Self::admits_writes_to(Unlabelled::Fence, self.has_fence_writes(), visibility)
+    }
+
+    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+        label_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
     }
 
     pub fn adds_owner_counters(&self) -> bool {

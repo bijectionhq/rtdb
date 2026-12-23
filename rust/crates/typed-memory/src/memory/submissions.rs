@@ -262,7 +262,7 @@ impl MemoryDatabase {
         if request.has_reaction_edits() {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
-        if !request.admits_global_writes(visibility) { return Err(Refusal::Unauthorized); }
+        if !request.admits_unlabelled_writes(visibility) { return Err(Refusal::Unauthorized); }
         let normalized = Self::normalized_submit(request);
         let request = normalized.as_ref().unwrap_or(request);
         let family = Arc::clone(&self.erasures);

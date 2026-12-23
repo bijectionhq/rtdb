@@ -1,0 +1,53 @@
+{
+  "summary": "Which labels a write to state without a label needs: a fence takes Write over every label, and a global or a counter settlement takes Read as well. The three writers of such state ask this one step.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+    "rust/crates/typed-memory/src/memory/submissions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::label_ceiling::admits": "rust/crates/typed/src/submit/label_ceiling.rs",
+    "proof::laws::a_writer_of_some_labels_is_refused": "verification/verus/label_ceiling/laws.rs",
+    "proof::laws::a_reader_of_some_labels_settles_nothing": "verification/verus/label_ceiling/laws.rs",
+    "proof::laws::an_ordinary_submission_is_not_refused": "verification/verus/label_ceiling/laws.rs"
+  },
+  "controls": {
+    "a_scoped_writer_fences": {
+      "defect": "A writer of some labels holds back the writes of the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/label_ceiling.rs",
+          "find": "Unlabelled::Fence => writes_every_label,",
+          "replace": "Unlabelled::Fence => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/label_ceiling.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scoped_reader_settles": {
+      "defect": "A caller that cannot read every label settles the counter of an actor that it cannot name.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/label_ceiling.rs",
+          "find": "Unlabelled::GlobalOrCounter => writes_every_label && reads_every_label,",
+          "replace": "Unlabelled::GlobalOrCounter => writes_every_label,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/label_ceiling.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

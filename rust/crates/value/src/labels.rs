@@ -281,9 +281,6 @@ impl DecisionVisibility {
 
     pub fn writes_every_label(&self) -> bool { self.writes == WriteLabels::All }
 
-    /// Whether the caller reads and writes every label, as an act on state of the whole database that has no label takes.
-    pub fn covers_every_label(&self) -> bool { self.is_unrestricted() && self.writes_every_label() }
-
     pub fn admits_write_label(&self, label: &[u8]) -> bool {
         match &self.writes {
             WriteLabels::All => true,
