@@ -3,7 +3,8 @@
 //! A page of timestamps stores its first row, the step to its second one, and for each later row how its step differs from
 //! the step before. [`code_rows`] makes them and [`rows_of`] gives the same rows back, also over a jump between the ends of
 //! `i64`, because a step is taken modulo 2^64. A page of decimals stores each integer as its distance [`above`] the least
-//! one, and [`raised`] gives it back. [`width_of`] is a width that holds every code, so packing loses no bit.
+//! one, and [`raised`] gives it back; [`exceptions_of`] lists the rows that no integer stands for, and [`apart_of`] reads
+//! the list. [`width_of`] is a width that holds every code, so packing loses no bit.
 //! `verification/verus/page_codes` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -40,6 +41,23 @@ pub open spec fn coded(rows: Seq<i64>, delta: i64, codes: Seq<u64>) -> bool {
     &&& rows.len() >= 2 ==> gap(rows, 1) == delta
     &&& forall|k: int| 0 <= k < rows.len() - 2 ==>
         gap(rows, k + 2) == wrapped(gap(rows, k + 1) + varint::decoded_signed(#[trigger] codes[k]))
+}
+
+/// The rows of `listed` ascend, and each is one of the first `count`.
+pub open spec fn listable(listed: Seq<(usize, u64)>, count: int) -> bool {
+    &&& forall|i: int, j: int| 0 <= i < j < listed.len() ==> (#[trigger] listed[i]).0 < (#[trigger] listed[j]).0
+    &&& forall|i: int| 0 <= i < listed.len() ==> (#[trigger] listed[i]).0 < count
+}
+
+pub open spec fn names(listed: Seq<(usize, u64)>, row: int) -> bool {
+    exists|i: int| 0 <= i < listed.len() && (#[trigger] listed[i]).0 == row
+}
+
+/// `listed` names each row that `apart` holds bits for, with these bits, and no other row.
+pub open spec fn lists(listed: Seq<(usize, u64)>, apart: Seq<Option<u64>>, count: int) -> bool {
+    &&& listable(listed, count)
+    &&& forall|i: int| 0 <= i < listed.len() ==> apart[(#[trigger] listed[i]).0 as int] == Some(listed[i].1)
+    &&& forall|row: int| 0 <= row < apart.len() && (#[trigger] apart[row]) is Some ==> names(listed, row)
 }
 
 proof fn a_difference_leads_there(from: i64, to: i64)
@@ -171,9 +189,114 @@ pub(crate) fn raised(low: i64, code: u64) -> Option<i64> {
     Some(value as i64)
 }
 
+/// The rows that a decimal page stores apart from its frame, in their order, each with its bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count <= 128, forall|row: int| count <= row < 128 ==> (#[trigger] apart@[row]) is None,
+    ensures lists(out@, apart@, count as int),
+))]
+pub(crate) fn exceptions_of(apart: &[Option<u64>; ROWS], count: usize) -> Vec<(usize, u64)> {
+    let mut listed: Vec<(usize, u64)> = Vec::new();
+    let mut row = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= count <= 128,
+            listable(listed@, row as int),
+            forall|i: int| 0 <= i < listed@.len() ==> apart@[(#[trigger] listed@[i]).0 as int] == Some(listed@[i].1),
+            forall|at: int| 0 <= at < row && (#[trigger] apart@[at]) is Some ==> names(listed@, at),
+        decreases count - row,
+    ))]
+    while row < count {
+        if let Some(bits) = apart[row] {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = listed@; }
+            listed.push((row, bits));
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|at: int| 0 <= at <= row && (#[trigger] apart@[at]) is Some implies names(listed@, at) by {
+                    if at == row {
+                        assert(listed@[before.len() as int].0 == at);
+                    } else {
+                        let i = choose|i: int| 0 <= i < before.len() && (#[trigger] before[i]).0 == at;
+                        assert(listed@[i].0 == at);
+                    }
+                }
+            }
+        }
+        row += 1;
+    }
+    listed
+}
+
+/// The bits of each row that `listed` names. `None` where its rows do not ascend, or one is not of the first `count`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count <= 128,
+    ensures
+        out is Some <==> listable(listed@, count as int),
+        out matches Some(apart) ==> lists(listed@, apart@, count as int),
+))]
+pub(crate) fn apart_of(listed: &[(usize, u64)], count: usize) -> Option<[Option<u64>; ROWS]> {
+    let mut apart = [None::<u64>; ROWS];
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= listed@.len(),
+            count <= 128,
+            listable(listed@.take(i as int), count as int),
+            forall|j: int| 0 <= j < i ==> apart@[(#[trigger] listed@[j]).0 as int] == Some(listed@[j].1),
+            forall|row: int| 0 <= row < 128 && (#[trigger] apart@[row]) is Some ==> names(listed@.take(i as int), row),
+        decreases listed@.len() - i,
+    ))]
+    while i < listed.len() {
+        let (row, bits) = listed[i];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = listed@.take(i as int);
+            let ghost after = listed@.take(i + 1);
+        }
+        if row >= count || (i > 0 && listed[i - 1].0 >= row) { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|j: int| 0 <= j < i implies (#[trigger] listed@[j]).0 < row by {
+                assert(before[j] == listed@[j] && before[i - 1] == listed@[i - 1]);
+            }
+            assert(after =~= before.push((row, bits)));
+        }
+        apart[row] = Some(bits);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: int| 0 <= at < 128 && (#[trigger] apart@[at]) is Some implies names(after, at) by {
+                if at == row {
+                    assert(after[i as int].0 == at);
+                } else {
+                    let j = choose|j: int| 0 <= j < before.len() && (#[trigger] before[j]).0 == at;
+                    assert(after[j].0 == at);
+                }
+            }
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(listed@.take(i as int) =~= listed@); }
+    Some(apart)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ROWS, above, code_rows, raised, rows_of, width_of};
+    use super::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, width_of};
+
+    #[test]
+    fn the_rows_stored_apart_read_back_and_a_list_out_of_order_is_none() {
+        let mut apart = [None; ROWS];
+        for rows in [&[][..], &[0], &[127], &[0, 1, 64, 126, 127]] {
+            for &row in rows { apart[row] = Some(row as u64 ^ 0x7ff8_0000_0000_0000); }
+            let listed = exceptions_of(&apart, ROWS);
+            assert!(listed.is_sorted());
+            assert_eq!(apart_of(&listed, ROWS), Some(apart));
+        }
+        assert_eq!(apart_of(&[(3, 9)], 3), None, "past the page");
+        assert_eq!(apart_of(&[(1, 9), (1, 9)], 3), None);
+        assert_eq!(apart_of(&[(2, 9), (1, 9)], 3), None);
+    }
 
     #[test]
     fn a_page_reads_back_and_its_width_holds_every_code() {

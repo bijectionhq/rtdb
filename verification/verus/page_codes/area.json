@@ -1,5 +1,5 @@
 {
-  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; and the stored width holds every code.",
+  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; the rows that a decimal page stores apart read back with their bits, and a list out of order is refused; and the stored width holds every code.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs",
     "rust/crates/format/src/alp.rs",
@@ -18,7 +18,11 @@
     "proof::page_codes::raised": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::laws::a_page_has_one_reading": "verification/verus/page_codes/laws.rs",
     "proof::laws::a_page_reads_back": "verification/verus/page_codes/laws.rs",
-    "proof::laws::a_frame_reads_back": "verification/verus/page_codes/laws.rs"
+    "proof::laws::a_frame_reads_back": "verification/verus/page_codes/laws.rs",
+    "proof::page_codes::exceptions_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::apart_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::laws::a_list_has_one_reading": "verification/verus/page_codes/laws.rs",
+    "proof::laws::the_rows_stored_apart_read_back": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
     "a_width_is_one_short": {
@@ -103,6 +107,40 @@
           "file": "rust/crates/format/src/series_pack/page_codes.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exception_is_not_listed": {
+      "defect": "A row that no integer stands for reads back as the least value of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if let Some(bits) = apart[row] {\n            #[cfg(verus_keep_ghost)]\n            proof_decl!",
+          "replace": "if let (Some(bits), true) = (apart[row], row > 0) {\n            #[cfg(verus_keep_ghost)]\n            proof_decl!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "exceptions_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_may_be_listed_twice": {
+      "defect": "A list may name a row twice, and the second bits replace the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "listed[i - 1].0 >= row",
+          "replace": "listed[i - 1].0 > row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "apart_of",
+          "category": "assertion failed"
         }
       ]
     }

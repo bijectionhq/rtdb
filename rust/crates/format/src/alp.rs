@@ -1,7 +1,7 @@
 //! ALP decimal frames with bit-exact exceptions and independent XOR or raw pages.
 use crate::{
     float_xor,
-    series_pack::{Packed, ROWS, above, open, pack, raised, read, seal, take, width_of},
+    series_pack::{Packed, ROWS, above, apart_of, exceptions_of, open, pack, raised, read, seal, take, width_of},
     timeseries::invalid,
 };
 use rtdb_value::error::Result;
@@ -76,26 +76,29 @@ impl Scale {
 fn decimal(page: &[f64]) -> Vec<u8> {
     let scale = Scale::choose(page);
     let mut ints = Vec::with_capacity(page.len());
-    let mut exceptions = Vec::new();
+    let mut apart = [None; ROWS];
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-    for (i, &v) in page.iter().enumerate() {
+    for (&v, apart) in page.iter().zip(&mut apart) {
         let integer = scale.integer(v);
         ints.push(integer);
         if let Some(q) = integer {
             lo = lo.min(q);
             hi = hi.max(q);
         } else {
-            exceptions.extend_from_slice(&(i as u16).to_le_bytes());
-            exceptions.extend_from_slice(&v.to_bits().to_le_bytes());
+            *apart = Some(v.to_bits());
         }
     }
+    let exceptions = exceptions_of(&apart, page.len());
     let width = width_of(hi.abs_diff(lo));
-    let mut out = vec![scale.e, scale.f, width, (exceptions.len() / 10) as u8];
+    let mut out = vec![scale.e, scale.f, width, exceptions.len() as u8];
     out.extend_from_slice(&lo.to_le_bytes());
     // An exception keeps its place with a zero code.
     let codes = ints.into_iter().map(|q| q.map_or(0, |q| above(lo, q)));
     pack(&mut out, codes, width);
-    out.extend(exceptions);
+    for (row, bits) in exceptions {
+        out.extend_from_slice(&(row as u16).to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+    }
     out
 }
 
@@ -301,34 +304,32 @@ fn scan(
                     *int = raised(base, code)
                         .ok_or_else(|| invalid("Decimal frame overflow"))?;
                 }
-                let mut next = lo;
-                let mut previous = None;
+                let mut listed = Vec::with_capacity(k as usize);
                 for _ in 0..k {
                     let index = u16::from_le_bytes(read(&mut page)?) as usize;
                     let bits = u64::from_le_bytes(read(&mut page)?);
-                    if index >= n || previous.is_some_and(|p| p >= index) || codes.get(index) != Some(&0) {
+                    if codes.get(index) != Some(&0) {
                         return Err(invalid("Invalid decimal exception index"));
                     }
-                    previous = Some(index);
-                    if (lo..hi).contains(&index) {
-                        let run = ints
-                            .get(next..index)
-                            .ok_or_else(|| invalid("Invalid decimal exception index"))?;
-                        if !run.is_empty() {
-                            visit(Run::Integers(scale, run));
-                        }
-                        visit(Run::Float(f64::from_bits(bits)));
-                        next = index + 1;
-                    }
+                    listed.push((index, bits));
                 }
+                let apart = apart_of(&listed, n).ok_or_else(|| invalid("Invalid decimal exception index"))?;
                 if !page.is_empty() {
                     return Err(invalid("Trailing decimal page bytes"));
                 }
-                let run = ints
-                    .get(next..hi)
-                    .ok_or_else(|| invalid("Invalid decimal exception index"))?;
-                if !run.is_empty() {
-                    visit(Run::Integers(scale, run));
+                // Each group of rows is one row stored apart, or a run of integers.
+                let mut rows = ints.iter().zip(&apart).take(hi).skip(lo).peekable();
+                let mut run = Vec::with_capacity(hi - lo);
+                while let Some((&int, apart)) = rows.next() {
+                    if let Some(bits) = apart {
+                        visit(Run::Float(f64::from_bits(*bits)));
+                        continue;
+                    }
+                    run.push(int);
+                    if rows.peek().is_none_or(|(_, next)| next.is_some()) {
+                        visit(Run::Integers(scale, &run));
+                        run.clear();
+                    }
                 }
             }
             _ => return Err(invalid("Unknown float encoding")),

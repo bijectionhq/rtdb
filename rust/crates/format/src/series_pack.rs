@@ -8,7 +8,7 @@ mod bit_lanes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_codes;
 use bit_lanes::{Carry, eight};
-pub(crate) use page_codes::{ROWS, above, code_rows, raised, rows_of, width_of};
+pub(crate) use page_codes::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, width_of};
 
 /// The bytes of the digest that close a stream.
 const CHECK: usize = 8;
