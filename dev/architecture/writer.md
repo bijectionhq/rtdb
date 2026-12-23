@@ -809,7 +809,8 @@ The table is read from the code. Only the rows that name a test have one, and no
 It opens the database again after each stop and compares the visible rows and the receipts.
 `a_drop_that_stops_between_any_two_record_keys_loses_no_row_and_no_receipt` stops a drop before each record key of its segment.
 The collector's pass runs behind the same fault (`Cell::faulted_passes`), and each deletion counts as a write.
-Its deletions of key series do not stop, because the fixture's key service has no fault.
+A pass over a live database deletes no key series, only the disposal of an ended one does.
+`a_disposal_that_stops_between_any_two_key_series_is_finished_by_the_next_passes` stops that disposal before each key in turn.
 The collection that a writer starts inside another act still runs past the fault.
 
 | Removal | It stops after | What stands | Does a writer open |

@@ -5,6 +5,10 @@ use std::fmt::Debug;
 use std::sync::atomic::AtomicU64;
 
 use rtdb_history::frame_header::{FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening};
+use rtdb_keys::{
+    DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId,
+    database_keys::DatabaseKeys, memory::LocalKeyService, names::KeyName,
+};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 
 use super::*;
@@ -92,6 +96,51 @@ impl RecordProtection for StoppedKeys {
     async fn fault(&self, segment: &SegmentRef, at: logkeeper_contract::Lsn, seal: BatchSeal) {
         self.keys.fault(segment, at, seal).await;
     }
+}
+
+/// A key service that lets `left` more keys be destroyed and refuses the rest.
+struct StoppedKeyService {
+    keys: LocalKeyService,
+    left: AtomicU64,
+    refused: AtomicU64,
+}
+
+impl StoppedKeyService {
+    fn after(keys: &LocalKeyService, left: u64) -> (Arc<Self>, KeyRetirement) {
+        KeyRetirement::for_provider(
+            Self { keys: keys.clone(), left: AtomicU64::new(left), refused: AtomicU64::new(0) },
+            |service, generation| Box::pin(service.destroy(generation)),
+        )
+    }
+
+    async fn destroy(&self, generation: KeyName) -> Result<()> {
+        if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
+            self.refused.fetch_add(1, Ordering::SeqCst);
+            return Err(rtdb_log::log_error(Refusal::Unreachable));
+        }
+        self.keys.destroy_fixture_generation(generation).await
+    }
+}
+
+#[async_trait::async_trait]
+impl KeyService for StoppedKeyService {
+    fn service_id(&self) -> ServiceId { self.keys.service_id() }
+
+    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.keys.entropy() }
+
+    fn qualification(&self) -> Qualification { self.keys.qualification() }
+
+    async fn create(&self, generation: KeyName) -> Result<()> { self.keys.create(generation).await }
+
+    async fn wrap(&self, generation: KeyName, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+        self.keys.wrap(generation, key, context).await
+    }
+
+    async fn unwrap(&self, generation: KeyName, wrapped: &[u8], context: &[u8]) -> std::result::Result<DataKey, KeyFailure> {
+        self.keys.unwrap(generation, wrapped, context).await
+    }
+
+    async fn state(&self, generation: KeyName) -> Result<GenerationState> { self.keys.state(generation).await }
 }
 
 /// Three committed rows, of which a root holds the first at least, and what an [`Act`] needs before it begins.
@@ -327,6 +376,61 @@ async fn a_drop_that_stops_between_any_two_record_keys_loses_no_row_and_no_recei
         if !stopped {
             assert!(step > 1, "the drop destroyed fewer than two record keys");
             break;
+        }
+    }
+}
+
+/// The disposal of an ended database destroys its key series one by one, first the generation that a writer would need to
+/// mint another. It stops before each of them in turn. No stop is told as the end, and the next passes destroy the rest.
+#[tokio::test]
+async fn a_disposal_that_stops_between_any_two_key_series_is_finished_by_the_next_passes() {
+    const SERIES: u64 = 3;
+    for step in 0..=SERIES {
+        let case = format!("the disposal stops after {step} keys");
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "disposed")).await.unwrap();
+        drop(writer);
+        let keys = DatabaseKeys::new(cell.keys.clone(), DATABASE, rtdb_fold_persisted::catalog::database_id(DATABASE));
+        for generation in 1..=SERIES { keys.create(generation).await.unwrap(); }
+        let log = cell.logs.observer(DATABASE);
+        let ended = cell.end(DATABASE).await;
+        let (service, stopped) = StoppedKeyService::after(&cell.keys, step);
+        let refused = || service.refused.load(Ordering::SeqCst) > 0;
+
+        let mut now = 100_000_000_000;
+        let mut pass = async |retirement: &KeyRetirement| {
+            now += 100_000_000_000;
+            cell.at(now);
+            cell.past_lease();
+            rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(retirement)
+                .collect_disposed(&log).await
+        };
+        let first = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&stopped, &log, ended).await;
+        assert!(first.is_ok() || refused(), "{case}: nothing stopped it, but {first:?}");
+        for _ in 0..4 {
+            if refused() { break; }
+            let ended = pass(&stopped).await;
+            assert!(ended.is_ok() || refused(), "{case}: nothing stopped it, but {ended:?}");
+        }
+        assert_eq!(refused(), step < SERIES, "{case}");
+        for generation in 1..=SERIES {
+            let expected = if generation <= step { GenerationState::Destroyed } else { GenerationState::Live };
+            assert_eq!(keys.state(generation).await.unwrap(), expected, "{case}: key {generation}");
+        }
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+        assert!(step == SERIES || records.finish_disposal(DATABASE).await.unwrap().is_none(), "{case}: told as the end");
+
+        let mut gone = false;
+        for _ in 0..8 {
+            gone = matches!(pass(&cell.key_retirement).await.unwrap_or_else(|error| panic!("{case}: {error:?}")),
+                rtdb_erasure::DisposalProgress::Gone(_));
+            if gone { break; }
+        }
+        assert!(gone, "{case}: the disposal never ends");
+        for generation in 1..=SERIES {
+            assert_eq!(keys.state(generation).await.unwrap(), GenerationState::Destroyed, "{case}: key {generation}");
         }
     }
 }

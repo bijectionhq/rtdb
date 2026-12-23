@@ -131,6 +131,8 @@ pub struct Cell {
     lease: Arc<ManualLeaseClock>,
     /// What destroys the key series of a disposed database.
     pub key_retirement: rtdb_keys::KeyRetirement,
+    /// The keys that [`Self::key_retirement`] destroys.
+    pub keys: Arc<LocalKeyService>,
 }
 
 /// The units a provider `leaf` holds, opened under `keyrings` and `tier` as another node would open them.
@@ -331,7 +333,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes, faulted_passes }
+        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes, faulted_passes, keys }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
