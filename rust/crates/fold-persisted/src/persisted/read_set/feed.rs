@@ -287,8 +287,9 @@ impl<'a> FeedReader<'a> {
     }
 
     /// The history of each row that a page needs. With a window a row is read down to the versions that stood at its start, so
-    /// a page costs the same for a row of two versions and for one of a million. A row is read whole where that says too
-    /// little: no version held names it, or a reader of labels is to be told of an erase by an older put that he could read.
+    /// a page costs the same for a row of two versions and for one of a million. Below a delete the read goes on to the newest
+    /// put, which names the row. A row is read whole where that says too little: only a put after the page names it, or a mask
+    /// took the put, or a reader of labels is to be told of an erase by an older put that he could read.
     async fn page_histories(&mut self, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
         if iids.is_empty() { return Ok(Vec::new()); }
         let Some(window) = self.needs.window else {
@@ -770,6 +771,19 @@ mod tests {
             assert_eq!(held, [through as i64, through as i64 - 1]);
             assert_eq!((visited, judged), (pages, pages * 1_000));
         }
+    }
+
+    /// A finished task: written often, then deleted. Negative control: a page that reads such a row whole visits 100 pages more.
+    #[tokio::test]
+    async fn a_page_of_a_deleted_row_reads_down_to_the_put_that_names_it() {
+        let store = Store::new();
+        let operation = |at| if at < 99_999 { put(at) } else { StoredOperation::DELETE };
+        let pages = (0..100).map(|page| {
+            (1..=1_000).rev().map(|at| page * 1_000 + at).map(|at| version(at, Interval::ALL, operation(at))).collect()
+        }).collect();
+        let files = vec![store.file(1, dated(100_000), pages).await];
+        let (held, visited, _) = page_in(&store, store.snapshot(files), FeedWindow { since: 99_999, through: 100_000 }).await;
+        assert_eq!((held, visited), (vec![100_000, 99_999, 99_998], 1));
     }
 
     /// Row versions 2, 3 and 5 are erased, and 4 is an erase that an earlier commit wrote. Negative control: a read that ends at

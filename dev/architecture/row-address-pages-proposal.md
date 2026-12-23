@@ -71,14 +71,15 @@ The sweep of the deadline index (`page_sweep.rs`) is not reused. Its pages hang 
 ### 2. Everything that keeps a root keeps its runs
 
 Collection, the export of an image and the accounting of the pages of a root all use one walk, `walk_pages` (`catalog/pages/read.rs`). A run is one more kind of page in it.
-The walk, the image and the section land in one commit, so no build writes a run that its own collector does not know.
+The difference between two roots, from which the pages of a superseded root are retired, has a list of its own (`BoundedCatalog::changes_to`), and a run has to join it.
+The walk, the difference, the image and the section land in one commit, so no build writes a run that its own collector does not know.
 
 | Operation | What happens to runs |
 |---|---|
 | Fork | the child starts with none. The addresses belong to the parent, as today |
 | Restore to a version | runs above it are dropped. The run that contains it stays whole, and the list says where it ends now, so nothing after that is read |
 | Raised history floor | whole runs below the floor are dropped, and the list says where the first one that is left begins |
-| Export, import, regional copy | the pages go with the root through the same walk. To be read before the code: each importer that copies a root by a list of its own |
+| Export, import, regional copy | the pages go with the root. The export lists them by the same walk, and an import stores what the image holds without a list of its own |
 | End of a database | the pages go with the other pages of its roots |
 
 **A rolling upgrade.** The section is a new schema family that is admitted at its first use (`SchemaInventory::add_lazy`).
@@ -86,7 +87,7 @@ The walk, the image and the section land in one commit, so no build writes a run
 - A node of an older build that opens the database after that answers `behind-schema`, and a newer node serves it. Nothing is written.
 - Such a node could also collect. Collection reads the top page of each root before the admitted families, and an unknown field there would be skipped, so the older collector would take the runs for garbage.
   So a top page that names a run has a new format number. An older build refuses that page, and a collection that cannot read a live root deletes nothing.
-  One walk differs: a gap in the catalog that a fork was born from is no fault (`birth_names`). Before the code it has to be read whether an old node may take a refused page there for such a gap.
+  One walk differs: a gap in the catalog that a fork was born from is no fault (`birth_names`). It passes over a page that is missing or lost its key, and nothing else (`birth_page_went`), so a refused page number stops it like any other walk.
 - While older nodes still run in a cell, a database that moves its addresses can only be served by the newer ones. The first move comes hours or days after the upgrade of its writer, but nothing makes it wait for the last old node.
 
 ### 3. An erase
@@ -146,13 +147,13 @@ With a window of 100 years neither moves, so what only they trim is never trimme
 | Row addresses | about 155 bytes for each commit of one row | raise | 13 MB a day: this proposal |
 | Counts of text indexes (`TextEpochs`) | **each version of an indexed row**, about 56 bytes for each different term and 150 more | erase of the row only, not even by a raise | about 500 MB a day with 100 terms in each row. [Row 24](format-changes-before-first-data.md) removes it |
 | Instant series | each sample, 350 to 640 bytes, and each removal | raise, read floor, erase of the units | refused above 64 MiB. A new stored form is needed |
-| Versions of globals (`GlobalGenerations`) | about 5 bytes for each `SetGlobal` | **nothing** | 160 MB a year, if each commit sets one |
+| Versions of globals (`GlobalGenerations`) | about 5 bytes for each `SetGlobal` | **nothing** | 160 MB a year, if each commit sets one ([row 65](format-changes-before-first-data.md)) |
 | Owner counters | each add and each settlement keeps an image, about 30 bytes | raise | 1 GB a year, if each commit counts |
 | Cover of custody (`CustodyEdepHistory`) | about 10 bytes for each rise of the dependency | raise | small: it rises with erases and imports |
 | Kept counts of erased rows | one for each projection, place and time of an erase | read floor | with erases only |
 | Copies held for an erase (`held_copies`) | one for each preparation of an erase | raise | with erases only |
 | Applied erases of a fork family | one for each erase of another member | raise | with erases only |
-| Destroyed keyrings (`punctured`) | 24 bytes and framing for each exchange of a keyring | **nothing** | with erases only. **No code reads the list** |
+| Destroyed keyrings (`punctured`) | 24 bytes and framing for each exchange of a keyring | **nothing** | with erases only. **No code reads the list** ([row 64](format-changes-before-first-data.md)) |
 | Principals revoked for good | one for each | nothing | with people, not with commits |
 | Fences | one for each key and each sealed lineage | nothing | with fence keys |
 | Restores beyond the newest 64 | one small link for each | nothing | with restores |

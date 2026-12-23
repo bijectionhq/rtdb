@@ -161,6 +161,23 @@ pub(super) fn after_the_page(through: Option<u64>, position: Option<u64>, erases
     }
 }
 
+/// How many of the versions a page takes whose first `settled` ones settle the row, where `put` is the place of the first put.
+/// The page names the row by a put, so it goes on to the first one, and without one it does not end here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires put matches Some(at) ==> at < usize::MAX,
+    ensures match put {
+        Some(at) => out matches Some(count) && count >= settled && count > at && (count == settled || count == at + 1),
+        None => out is None,
+    },
+))]
+pub(super) fn down_to_a_name(settled: usize, put: Option<usize>) -> Option<usize> {
+    match put {
+        Some(at) if at < settled => Some(settled),
+        Some(at) => Some(at + 1),
+        None => None,
+    }
+}
+
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(view): Ghost<View<E>>

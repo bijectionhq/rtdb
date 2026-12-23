@@ -232,6 +232,7 @@ impl Reader<'_> {
         if located.is_empty() { return Ok(()); }
         let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
         let wanted = history.wanted(&headers);
+        let older = wanted < headers.len();
         let erased = self.snapshot.lineage_erasures();
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {
@@ -246,6 +247,7 @@ impl Reader<'_> {
             charge(&event)?;
             events.push(event);
         }
+        if older { history.leave_older(); }
         history.take(events);
         Ok(())
     }

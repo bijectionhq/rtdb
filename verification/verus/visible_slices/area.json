@@ -29,6 +29,7 @@
     "proof::gather::file_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::stood_at": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::after_the_page": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::down_to_a_name": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::place": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::settles": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
@@ -592,6 +593,40 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
           "function": "stood_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_at_a_delete_that_names_no_row": {
+      "defect": "A page ends at the versions that settle a deleted row, though none of them is a put, so the row has no name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "        Some(at) => Some(at + 1),",
+          "replace": "        Some(_) => Some(settled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "down_to_a_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_without_a_put_so_far_ends": {
+      "defect": "A page ends in a source that holds only deletes of the row, so an older source that names it stays closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "        Some(at) => Some(at + 1),\n        None => None,",
+          "replace": "        Some(at) => Some(at + 1),\n        None => Some(settled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "down_to_a_name",
           "category": "postcondition not satisfied"
         }
       ]
