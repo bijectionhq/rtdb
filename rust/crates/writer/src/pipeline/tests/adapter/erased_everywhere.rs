@@ -21,7 +21,7 @@
 //! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
 //! - The memory of a process, its caches, spilled files, metrics and messages.
 //! - An answer that the server holds for a client: no session runs here. The host test
-//!   `a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it` looks at one.
+//!   `a_held_answer_names_its_units_and_places_under_a_key_alone` looks at one.
 //! - A row that the unit filter of its file leaves out, which stays until a merge reads the file.
 //! - What a client, a backup or a provider that keeps old versions has.
 

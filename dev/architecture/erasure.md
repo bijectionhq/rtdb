@@ -703,6 +703,11 @@ This is what an erase does with each form, and what of the row can be computed f
 - **Unit filter and unit set of a file.** The pass drops and punctures the unit set of a file that it reaches. The unit filter stays until a merge. It lies under a key and answers only a guess of the unit's name.
 - **Text statistics.** The erase subtracts the counts of the erased versions from each retained sample. A term whose live count falls to zero leaves the live counts. The history of a term exists only for one that 4,096 rows held.
 - **Totals.** An ordinary total is computed from the entries that stay. A total that keeps erased rows keeps their contribution by declaration: if one row was erased, the total less the sum of the rows that stay is the measure of that row. The admission of such a total allows no measure that an erased unit covers.
+- **Census.** The erase takes the row out of the live count, the summed sizes and the counter of its group, for every later cut. The rows of the census pages hold sizes, a counter value and coordinates by row id, and the erase removes those of the row.
+  The moment of a group is the sum of each change times its commit time. An erase enters it as a delete does, so it keeps the size of the row times the time that it was stored.
+  The size of an erased row follows from it and the two times, if nothing else in the group changed in between. The size gives no value.
+  A counter has a moment too, and there the value of the counter field follows. An erase that reaches the row of a counter keeps its purge open until the operator replaces the declaration without that counter (`ImagesHeld::CensusKey`), and the new aggregate has no moment for it.
+  The names of groups and counters are configuration and stay.
 - **Bit-packed and delta-coded columns.** The pass decodes a page or a block of samples, takes the erased values out and encodes the rest again, so no neighbour holds a difference to an erased value. A block of samples has no slot for the erased one.
   A patched Arrow page keeps the slot and the exact length of the page before the erase. The padding thus gives the summed size of the erased values in the page to a holder of the key, until a merge writes the file again.
 

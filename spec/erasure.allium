@@ -251,6 +251,7 @@ rule EraseByUnit {
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- Where several erases of one submit reach a row, a later one names it only for a version or a unit that none before it named. The record keeps every erase with its permit, and each has its own answer.
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
+    -- The totals of a group then count the rows that stay. Its moment, from which use over time is measured, keeps what the erased version used from its write to its erase, as it does for a deleted row (census GroupTotals.transition). The size of the version follows from that number and the two times, if no other row of the group changed. No value of a column follows, except that of a counter field, and the counter of an erased row holds the purge (PurgeWaitsForCensusKeys).
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
@@ -1347,6 +1348,7 @@ rule PurgeWaitsForTurns {
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
 -- The name of a held answer is keyed by the lineage secret over the digest of its body, so whoever only lists the bucket cannot test a guess of an answer against it. The cut in the name is plain, because a floor retires by cut.
+-- The body of a held answer names the units and the places of the rows that the answer read, so it is stored under a key of the lineage, bound to its name. A body that does not open there is no answer: a read refuses it as InvalidReadWitness, and the next purge or floor pass retires it. That holds of a body that an earlier build stored without a key.
 -- The name goes with the object: at the purge of an erase that reaches it, or at the first collection after a restore, an explicit raise or the history window passes its cut.
 -- The window ends an answer only where the head already refuses its cut to every read and guard. The floor in force can lead that read floor, and an answer that ended between the two could refuse a repeat while an earlier send of the same request still applies.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.

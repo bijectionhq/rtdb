@@ -907,6 +907,9 @@ Coverage from an earlier selector cannot certify a mask until a new audit passes
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
 The purge retires recognized answers issued under the obsolete held-image attachment premise.
 The name of a held answer is an HMAC of the digest of its body under the object-name key of its lineage, under its database and its cut ([`AnswerHome::key`](../../rust/crates/unit-store/src/ephemeral.rs)), so a listing of the bucket confirms no guess of an answer.
+Its body is sealed under a key that the same lineage key gives, bound to the name (`AnswerHome::seal`), because it names units by plain digest and spells places.
+The seal is deterministic, since a second reader at one cut compares what it finds with what it would store.
+A body from before the seal lies under another name and is never opened: its handle is refused as `InvalidReadWitness`, as one past the floor is, and the next purge or the floor retires it.
 An answer and its name go when an erase that reaches the answer purges it, at the first collection after a restore, an explicit raise or the history window passed its cut, or with the database.
 The window ends an answer only at a cut that the head refuses to every read and guard (`WriterCore::end_passed_answers`), so the end changes no decision. A repeat of a recorded request is answered from its receipt, which names no answer. A request without a receipt is refused as `InvalidReadWitness` and applies nothing.
 The window is measured on the time of the data. A database that is parked or gets no new root keeps the answers of its last window, as it keeps that history.

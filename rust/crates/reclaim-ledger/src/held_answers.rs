@@ -11,9 +11,9 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use rtdb_unit_store::{ephemeral::{AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
+use rtdb_unit_store::{ephemeral::{ANSWER_SEAL_BYTES, AnswerHome, WitnessAdmission, WitnessBatch}, unit_store::UnitStore};
 
-use rtdb_blob::{error::Error, key::ObjectKey, spaces::LeaseSpace};
+use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
@@ -23,6 +23,7 @@ use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
 const MAX_HELD_ANSWER_BYTES: usize = 256 * 1024 * 1024;
+const MAX_STORED_ANSWER_BYTES: usize = MAX_HELD_ANSWER_BYTES + ANSWER_SEAL_BYTES;
 
 /// How a read witness's lease ended: the floor passed its cut, or its custody lost it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,14 +106,14 @@ impl HeldAnswers {
         if handle.position < before.floor { return Err(AnswerReadToken::invalid()); }
         let key = self.key(handle)?;
         let size = match self.custody.head_fresh(&key).await {
-            Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
+            Ok(head) => usize::try_from(head.size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES)
                 .ok_or_else(AnswerReadToken::invalid)?,
             Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),
             Err(error) => return Err(error.into()),
         };
         let body = match self.custody.read_exact(&key, size).await {
-            Ok(body) if !LeaseSpace::is_pending(&body) && AnswerHandle::from_body(handle.position, &body) == handle => Some(body),
-            Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
+            Ok(stored) => self.home.open(&key, &stored).filter(|body| AnswerHandle::from_body(handle.position, body) == handle),
+            Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
             Err(error) => return Err(error.into()),
         };
         let fence = self.custody.fence(self.home.database()).await?;
@@ -145,15 +146,15 @@ impl HeldAnswers {
     }
 
     async fn remove(&self, key: &ObjectKey, position: u64, size: u64, matches: &impl Fn(AnswerHandle, &[u8]) -> Result<bool>) -> Result<bool> {
-        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES) else { return Ok(true) };
-        let body = match self.custody.read_exact(key, size).await {
-            Ok(body) => body,
+        let Some(size) = usize::try_from(size).ok().filter(|size| *size <= MAX_STORED_ANSWER_BYTES) else { return Ok(true) };
+        let stored = match self.custody.read_exact(key, size).await {
+            Ok(stored) => stored,
             Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => return Ok(true),
             Err(error) => return Err(error.into()),
         };
         // A digest is only meaningful at the exact name the issuer constructs.
-        // Never interpret fragments, aliases, torn bytes or pending markers.
-        if LeaseSpace::is_pending(&body) { return Ok(true); }
+        // Never interpret fragments, aliases, torn bytes or pending markers. None of them opens under its name.
+        let Some(body) = self.home.open(key, &stored) else { return Ok(true) };
         let address = AnswerHandle::from_body(position, &body);
         if &self.key(address)? != key { return Ok(true); }
         matches(address, &body)
@@ -322,8 +323,9 @@ mod tests {
         let handle = AnswerHandle::from_body(7, b"clean");
         let key = holds.key(handle).unwrap();
         let alias = ObjectKey::new(key.as_str().replace("/0000000000000007/", "/7/")).unwrap();
+        let stored = holds.home.seal(&key, b"clean").unwrap();
         for path in [&key, &alias] {
-            leaf.create(&stored_key(path).unwrap(), bytes::Bytes::from_static(b"clean")).await.unwrap();
+            leaf.create(&stored_key(path).unwrap(), stored.clone()).await.unwrap();
         }
         holds.purge_matching(&store, &retirement, |address, body| {
             assert_eq!(address, handle);
@@ -332,6 +334,24 @@ mod tests {
         }).await.unwrap();
         assert_eq!(holds.get(handle).await.unwrap().as_ref(), b"clean");
         assert!(matches!(holds.custody.head_fresh(&alias).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn a_body_that_was_stored_without_a_key_is_refused_and_leaves_with_the_next_purge() {
+        use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
+        use rtdb_unit_store::unit_name::stored_key;
+
+        let leaf = MemoryBlobStore::new("plain-answer");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let (_, deletion) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
+        let retirement = ObjectRetirement::new(Arc::new(deletion));
+        let holds = home_of(store.ephemeral_custody(), Uuid::nil());
+        let handle = AnswerHandle::from_body(7, b"plain");
+        let key = holds.key(handle).unwrap();
+        leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"plain")).await.unwrap();
+        assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        holds.purge_matching(&store, &retirement, |_, _| panic!("judged a body that does not open")).await.unwrap();
+        assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]

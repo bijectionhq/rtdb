@@ -5662,8 +5662,8 @@ class ControlPlaneShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "Ok(body) if !LeaseSpace::is_pending(&body) && AnswerHandle::from_body(handle.position, &body) == handle => Some(body),",
-            ("Ok(body) => Some(body),",),
+            "Ok(stored) => self.home.open(&key, &stored).filter(|body| AnswerHandle::from_body(handle.position, body) == handle),",
+            ("Ok(stored) => Some(stored),", "Ok(stored) => self.home.open(&key, &stored),"),
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",

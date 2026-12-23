@@ -3808,11 +3808,10 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!(rows[0].0.id, b"surviving");
 }
 
-/// No key protects the body of a held answer. It names the units of the rows that the answer read by a plain digest, and the
-/// places of its query as they are (`Open` under `LogicalErasure` in `spec/rtdb.allium`). The pass of an erase that reaches the
-/// answer takes the body away. If the body is sealed, the first assertion fails and that line of the spec is out of date.
+/// The body of a held answer names the units of the rows that the answer read by a plain digest, and the places of its query as
+/// they are. It is stored under a key of the lineage, and the pass of an erase that reaches the answer takes it away.
 #[tokio::test]
-async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_reaches_it() {
+async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
     use rtdb_value::unit_digest::UnitDigest;
@@ -3846,10 +3845,12 @@ async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_re
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let observation = page.recorded_answers[0].clone().unwrap();
     page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
-    for needle in [address.as_slice(), PLACE] {
-        let held = in_the_clear(needle).await;
-        assert!(matches!(held.as_slice(), [object] if object.contains("held-answers/")), "{held:?}");
-    }
+    let held = async || {
+        let prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(id).unwrap().into_key();
+        cell.store().list(Some(&prefix)).await.unwrap().len()
+    };
+    assert_eq!(held().await, 1, "the answer is held");
+    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "and nobody reads it without the key");
     drop(page);
 
     let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], hold: None, requested_at: None });
@@ -3857,7 +3858,7 @@ async fn a_held_answer_names_its_units_and_places_in_the_clear_until_an_erase_re
         DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.collector().run_erasures(id).await.unwrap();
-    assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "the pass retires the answer");
+    assert_eq!(held().await, 0, "the pass retires the answer");
 }
 
 #[tokio::test]

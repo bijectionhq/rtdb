@@ -29,6 +29,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, sync::{Arc, Weak}};
 use rtdb_keys::lineage::ObjectNameKey;
+use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
+use sha2::{Digest as _, Sha256};
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use uuid::Uuid;
 
@@ -135,7 +137,21 @@ impl WitnessBatch {
     pub fn floor(&self) -> u64 { self.admission.fence.floor }
 }
 
-/// Where the held answers of one database are kept, and the lineage key that names them.
+/// The key of the bodies of a lineage's held answers.
+struct HeldAnswerKey;
+
+impl KeySource for HeldAnswerKey {
+    const DOMAIN: &'static str = "rtdb/held-answer/body/v1";
+}
+
+/// How much longer a stored answer is than its body.
+pub const ANSWER_SEAL_BYTES: usize = match Record::sealed_size(false, 0) { Some(bytes) => bytes, None => 0 };
+
+/// Where the held answers of one database are kept, and the lineage key that names and seals them.
+///
+/// A body names the units and the places of the rows that the answer read, so it is stored under a key of the lineage. The
+/// same body at the same address gives the same bytes, because a second reader compares what it finds with what it would
+/// store. A body that does not open is no answer, also one that an earlier build stored without a key.
 ///
 /// The digest of an answer's body is no part of its object's name. A lister of the bucket could compare it with the digest
 /// of a guessed answer until the lease ends, without a read of the body.
@@ -150,13 +166,32 @@ impl AnswerHome {
 
     pub fn database(&self) -> Uuid { self.database }
 
-    /// The object that holds the answer of `handle`. Its cut stays readable, because a floor retires by cut.
+    /// The object that holds the answer of `handle`. Its cut stays readable, because a floor retires by cut. No body without a
+    /// key stands under such a name.
     pub fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
         let mut name = format!("held-answers/{}/{:016x}/", self.database.simple(), handle.position);
-        for byte in self.names.name(&handle.digest) {
+        let address = Sha256::new_with_prefix(b"rtdb/held-answer/sealed-name/v1\0").chain_update(handle.digest).finalize().into();
+        for byte in self.names.name(&address) {
             write!(&mut name, "{byte:02x}").map_err(|error| Error::Task(error.to_string()))?;
         }
         ObjectKey::new(name)
+    }
+
+    fn body_key(&self) -> KeyMaterial<HeldAnswerKey> {
+        KeyMaterial::new(self.names.name(&Sha256::digest(b"rtdb/held-answer/body-key/v1\0").into()))
+    }
+
+    fn binding(key: &ObjectKey) -> Binding { Binding::new("rtdb/held-answer").with_str(key.as_str()) }
+
+    /// The bytes stored under `key` for the answer `body`.
+    pub fn seal(&self, key: &ObjectKey, body: &[u8]) -> rtdb_value::error::Result<Bytes> {
+        Ok(Record::seal(&self.body_key(), &Self::binding(key), NonceMode::Derived, body)?.into_bytes())
+    }
+
+    /// The answer that the bytes `sealed` under `key` hold, if they are one.
+    pub fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Option<Bytes> {
+        let body = Record::open_bytes(&self.body_key(), &Self::binding(key), sealed).ok()?;
+        Some(Bytes::copy_from_slice(&body))
     }
 }
 
@@ -253,11 +288,12 @@ impl EphemeralCustody {
             return Err(AnswerReadToken::invalid());
         }
         let key = home.key(handle)?;
+        let sealed = home.seal(&key, &bytes)?;
         let slot = batch.slots.get_mut(&handle).ok_or_else(AnswerReadToken::invalid)?;
         // Spend the tag before sending. Cancellation or an unknown outcome leaves
         // only exact readback, never a second conditional send from this slot.
         if let WitnessSlot::Reserved(tag) = std::mem::replace(slot, WitnessSlot::Compare) {
-            match self.inner.leases.fill(&key, &tag, bytes.clone()).await? {
+            match self.inner.leases.fill(&key, &tag, sealed.clone()).await? {
                 ReplaceOutcome::Replaced(_) => {
                     *slot = WitnessSlot::Held;
                     return Ok(());
@@ -265,8 +301,8 @@ impl EphemeralCustody {
                 ReplaceOutcome::Conflict => {}
             }
         }
-        match self.read_exact(&key, bytes.len()).await {
-            Ok(found) if found == bytes => {
+        match self.read_exact(&key, sealed.len()).await {
+            Ok(found) if found == sealed => {
                 *slot = WitnessSlot::Held;
                 Ok(())
             }
@@ -358,7 +394,11 @@ mod tests {
         assert_eq!(REGISTER_READS.get(), before + 2);
         custody.confirm(&admission, db).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 3);
-        assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
+        let stored = custody.read_exact(&key, bytes.len() + ANSWER_SEAL_BYTES).await.unwrap();
+        assert!(!stored.windows(bytes.len()).any(|window| window == bytes), "the body is stored under a key");
+        assert_eq!(home(db).open(&key, &stored).unwrap(), bytes);
+        assert!(home(db).open(&home(db).key(other).unwrap(), &stored).is_none(), "and opens at its own address alone");
+        assert!(home(db).open(&key, &bytes).is_none(), "a body without a key is no answer");
         assert!(custody.hold(&mut admission, &home(Uuid::from_u128(1)), lease, bytes.clone()).await.is_err());
         assert!(crate::memory::units().ephemeral_custody().hold(&mut admission, &home(db), lease, bytes.clone()).await.is_err());
         assert!(matches!(store.put(&key, bytes).await, Err(Error::InvalidKey(_))));
@@ -397,7 +437,8 @@ mod tests {
         assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(custody.hold(&mut old, &home(db), handle, bytes.clone()).await.is_err());
         reopened.hold(&mut fresh, &home(db), handle, bytes.clone()).await.unwrap();
-        assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
+        let stored = reopened.read_exact(&key, bytes.len() + ANSWER_SEAL_BYTES).await.unwrap();
+        assert_eq!(home(db).open(&key, &stored).unwrap(), bytes);
     }
 
     #[tokio::test]
