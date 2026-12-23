@@ -1607,6 +1607,7 @@ entity TypedFeedPage {
     -- A cursor that names an edit by its place or its series, as an earlier build wrote it, ends as an expired cursor does, because the order of the receipts of that edit can have changed.
     -- A reader who gets an erased address for a series compares his copy of the table with a read. An erased put can have replaced a sample that he was given before, and no other event says that it is gone.
     -- A follower whose cursor is at or after the first commit and before the erase, and who may hold the sample, is not left to that address: his feed ends at the mark of the erase.
+    -- So a follower of a series holds each sample of the table, or he was told to compare, or his feed ends at the newest mark, which covers every earlier erase (`RTDB.Read.SeriesCopy`).
     -- A sample leaves the history only when the floor passes the edit that removed it, and a cursor before that edit has expired by then.
     -- A put whose new image an interest does not select still ends the selected image that it replaced.
     -- If that image expired before the put and no sweep had removed it, the interest gets a delete without a before-image.
