@@ -303,6 +303,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`period_relation`](areas/period_relation/Equivalences.lean) | `link_holds`, `link_covers`, `link_spans` |
 | [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |
 | [`plaintext_hold`](areas/plaintext_hold/Equivalences.lean) | `link_hold_seconds`, `link_still_held_spec` |
+| [`point_announcement`](areas/point_announcement/Equivalences.lean) | `link_answer_covers`, `link_claims_beside` |
 | [`puncture_cover`](areas/puncture_cover/Equivalences.lean) | `link_disjoint` |
 | [`quarantine_bound`](areas/quarantine_bound/Equivalences.lean) | `link_own_spec`, `link_excluded_spec`, `link_reaches_acknowledged`, `link_bounds` |
 | [`range_cut`](areas/range_cut/Equivalences.lean) | `link_keeps_above`, `link_keeps_below`, `link_lower_cut`, `link_upper_cut` |
