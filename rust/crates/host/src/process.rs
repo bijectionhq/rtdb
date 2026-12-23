@@ -1220,7 +1220,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     let read_placement = {
         let read_clock = Arc::clone(effects.monotonic());
-        Some(Arc::new(move || demand.placement(read_clock.now())) as Arc<dyn Fn() -> rtdb_cell_records::records::ReadPlacement + Send + Sync>)
+        Some(Arc::new(move || demand.placement(read_clock.now())) as Arc<dyn Fn() -> rtdb_cell_records::records::ReadPlacementLoad + Send + Sync>)
     };
     #[cfg(not(feature = "servers"))]
     let read_placement = None;
