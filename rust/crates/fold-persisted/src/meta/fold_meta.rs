@@ -537,36 +537,20 @@ impl DbHead {
     }
 
     pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
-        if basis.database_id() != self.index.cut.basis.database_id() {
-            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
-        }
-        Ok(())
+        self.index.require_database_id(basis)
     }
 
-    /// Checks that `basis` names an applied position of this database id; batch times live in `rtdb$batches`.
-    pub fn require_applied(&self, basis: Basis) -> Result<()> {
-        self.require_database_id(basis)?;
-        if basis.version() > self.index.cut.basis.version() {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
-        }
-        Ok(())
-    }
+    /// [`IndexHead::require_applied`].
+    pub fn require_applied(&self, basis: Basis) -> Result<()> { self.index.require_applied(basis) }
 
     /// The live definition of `table` at the head.
-    pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.index.definitions.definition(table, self.lookup_basis(self.index.cut.basis)).filter(|definition| !definition.dropped)
-    }
+    pub fn table(&self, table: &TableRef) -> Option<&BranchTable> { self.index.table(table) }
 
-    /// The head lookup sees the installed definitions. Historical lookups use the requested basis.
-    pub(crate) fn lookup_basis(&self, basis: Basis) -> Basis {
-        if basis == self.index.cut.basis { Basis::new(basis.database_id(), u64::MAX) } else { basis }
-    }
+    /// [`IndexHead::lookup_basis`].
+    pub(crate) fn lookup_basis(&self, basis: Basis) -> Basis { self.index.lookup_basis(basis) }
 
-    /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
-    /// index, or a ranked one (search, spatial or vector).
-    pub fn declares_accelerators(&self, table: &TableRef) -> bool {
-        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
-    }
+    /// [`IndexHead::declares_accelerators`].
+    pub fn declares_accelerators(&self, table: &TableRef) -> bool { self.index.declares_accelerators(table) }
 
     /// Whether the files of `table` that a cap still covers are rewritten before ordinary compaction. A partition's
     /// accelerators stand aside until its last capped file is gone. And after a restore in place every erase by unit reads
@@ -799,9 +783,9 @@ impl DbHead {
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.index.lineage.succeeds_loss() }
 
-    pub fn changed_catalog(&self) -> Option<Basis> { self.index.definitions.changed_catalog() }
+    pub fn changed_catalog(&self) -> Option<Basis> { self.index.changed_catalog() }
 
-    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.index.definitions.defined_at(table) }
+    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> { self.index.defined_at(table) }
 
     /// An ordered definition edit can interrupt a retained projection without changing the table generation.
     pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_value::coord::Version, through: Basis) -> bool {
@@ -812,11 +796,11 @@ impl DbHead {
     }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.index.definitions.definition(table, self.lookup_basis(basis))
+        self.index.definition(table, basis)
     }
 
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
-        self.index.definitions.definition_at(table, time)
+        self.index.definition_at(table, time)
     }
 
     /// Definition at an explicit version, including at a shard's own head when it has folded later global metadata.
@@ -829,7 +813,7 @@ impl DbHead {
     }
 
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
-        self.index.definitions.group_count_epoch(table, constraint)
+        self.index.group_count_epoch(table, constraint)
     }
 
     pub fn visibility(&self, table: &TableRef) -> Option<&Visibility> {
@@ -848,14 +832,14 @@ impl DbHead {
         ).map(|visibility| visibility.column.as_str())
     }
 
-    pub fn has_visibility_history(&self) -> bool { self.index.definitions.has_visibility_history() }
+    pub fn has_visibility_history(&self) -> bool { self.index.has_visibility_history() }
 
     pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.index.definitions.tables(self.lookup_basis(basis))
+        self.index.tables(basis)
     }
 
     pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.index.definitions.tables_at(time)
+        self.index.tables_at(time)
     }
 
     /// The tables a drop ended whose stored rows no live definition leads to any more.

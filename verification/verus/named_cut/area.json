@@ -1,0 +1,68 @@
+{
+  "summary": "Where a cut that a reader names lies on the line of a head, and what a lookup of a definition at it reads. A cut of another database is foreign whatever its version, and one above the head names no transaction. A lookup at the head reads every installed definition, and any other reads those set at or below the cut that it names.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::named_cut::place": "rust/crates/fold-persisted/src/history/named_cut.rs",
+    "proof::named_cut::reads_at": "rust/crates/fold-persisted/src/history/named_cut.rs",
+    "proof::laws::a_lookup_reads_what_the_named_cut_holds": "verification/verus/named_cut/laws.rs",
+    "proof::laws::only_the_head_reads_a_later_record": "verification/verus/named_cut/laws.rs"
+  },
+  "controls": {
+    "the_head_is_ahead_of_itself": {
+      "defect": "A cut at the head is refused as one that no transaction has.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "find": "if head.version.0 < named.version.0 {",
+          "replace": "if head.version.0 <= named.version.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_cut_is_compared": {
+      "defect": "A cut of another database is judged by its version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "find": "    if !named.database.same(head.database) { return Place::Foreign; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lookup_at_the_head_stops_there": {
+      "defect": "A lookup at the head misses a definition of a later global record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "find": "{ Cut::new(named.database_id(), u64::MAX) } else { named }",
+          "replace": "{ Cut::new(named.database_id(), named.position()) } else { named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_cut.rs",
+          "function": "reads_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

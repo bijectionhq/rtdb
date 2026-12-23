@@ -1404,12 +1404,14 @@ class HistoryShellTests(ShellCase):
         shell = "fold-meta"
         for law, original, replacement in (
             ("a lookup at the head reads unbounded and any other basis reads at itself",
-             "if basis == self.index.cut.basis { Basis::new", "if basis >= self.index.cut.basis { Basis::new"),
+             "named_cut::reads_at(self.cut.basis, basis)", "basis"),
             ("the head's table lookup goes through lookup_basis",
-             "self.index.definitions.definition(table, self.lookup_basis(self.index.cut.basis))",
-             "self.index.definitions.definition(table, self.index.cut.basis)"),
+             "self.definitions.definition(table, self.lookup_basis(self.cut.basis))",
+             "self.definitions.definition(table, self.cut.basis)"),
             ("positional definition and table lookups go through lookup_basis",
-             "self.index.definitions.tables(self.lookup_basis(basis))", "self.index.definitions.tables(basis)"),
+             "self.definitions.tables(self.lookup_basis(basis))", "self.definitions.tables(basis)"),
+            ("a database head answers its lookups from the lookups of its index",
+             "self.index.tables(basis)", "self.index.definitions.tables(basis)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -9,6 +9,7 @@ mod cold_archive;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use clearance::TotalClearance;
+use named_cut::Place;
 mod addresses;
 pub(crate) mod declared_line;
 mod definitions;
@@ -30,6 +31,7 @@ mod group_counts;
 mod lineage;
 pub mod lineage_mask;
 mod missing_key;
+mod named_cut;
 mod pins;
 mod principal_revocations;
 mod reaction_retirement;
@@ -259,6 +261,10 @@ impl IndexFamily {
             _ => Ok(None),
         }
     }
+}
+
+fn foreign_basis() -> Anomaly {
+    Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id")
 }
 
 impl IndexHead {
@@ -547,21 +553,25 @@ impl IndexHead {
     pub fn catalog(&self) -> &CatalogHead { &self.catalog }
 
 
-    /// The basis a positional lookup at `basis` reads at: at the head, everything folded; below it, what was set at or
-    /// below `basis` ([`crate::history::DbHead`]'s lookup, which the switch retires).
-    fn lookup_basis(&self, basis: Cut) -> Cut {
-        if basis == self.cut.basis { Cut::new(basis.database_id(), u64::MAX) } else { basis }
+    /// The cut that a definition lookup at `basis` reads at.
+    pub(crate) fn lookup_basis(&self, basis: Cut) -> Cut { named_cut::reads_at(self.cut.basis, basis) }
+
+    /// Checks that `basis` lies on the line of this database, at any version.
+    pub(crate) fn require_database_id(&self, basis: Cut) -> Result<()> {
+        match named_cut::place(self.cut.basis, basis) {
+            Place::Foreign => Err(foreign_basis()),
+            Place::Ahead | Place::Folded => Ok(()),
+        }
     }
 
-    /// Checks that `basis` names an applied version of this database.
+    /// Checks that `basis` names an applied version of this database; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Cut) -> Result<()> {
-        if basis.database_id() != self.cut.basis.database_id() {
-            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
+        match named_cut::place(self.cut.basis, basis) {
+            Place::Foreign => Err(foreign_basis()),
+            Place::Ahead =>
+                Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis")),
+            Place::Folded => Ok(()),
         }
-        if basis.version() > self.cut.basis.version() {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
-        }
-        Ok(())
     }
 
     /// The live definition of `table` at the head.
@@ -597,7 +607,8 @@ impl IndexHead {
 
     pub fn has_visibility_history(&self) -> bool { self.definitions.has_visibility_history() }
 
-    /// Whether the live definition of `table` declares an index an accelerator answers from.
+    /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
+    /// index, or a ranked one (search, spatial or vector).
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
     }
