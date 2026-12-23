@@ -266,7 +266,10 @@ fn triage(a: Vector, b: Vector, c: Vector, ulps: f64) -> i8 {
     if magnitude <= 1e-280 || !magnitude.is_finite() {
         return 0;
     }
-    let error = ulps * f64::EPSILON * magnitude;
+    // A product of two factors that underflows is off by an absolute amount,
+    // which a huge first factor makes visible.
+    let underflow = 1e-321 * (a[0].abs() + a[1].abs() + a[2].abs());
+    let error = ulps * f64::EPSILON * magnitude + underflow;
     if det > error {
         1
     } else if det < -error {
@@ -385,6 +388,52 @@ pub fn exact_sign(
         &Point::vertex(c),
         work,
     )
+}
+
+/// Whether the arc a-b, which runs eastward and off the poles, falls (+1) or
+/// climbs (-1) where it passes the longitude of `at`, exactly.
+pub(crate) fn descent(a: Vector, b: Vector, at: Vector, work: &mut GeometryWork) -> Result<i8, GeometryRefusal> {
+    work.charge(1)?;
+    let n = cross(a, b);
+    let value = at[0] * n[1] - at[1] * n[0];
+    let size = at[0].abs() * ((a[2] * b[0]).abs() + (a[0] * b[2]).abs())
+        + at[1].abs() * ((a[1] * b[2]).abs() + (a[2] * b[1]).abs());
+    // Two rounded products, their difference, a product and a difference.
+    if size > 1e-280 && value.abs() > 8.0 * f64::EPSILON * size {
+        return Ok(if value > 0.0 { 1 } else { -1 });
+    }
+    let (a, b, at) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64(at, work)?);
+    exact::arithmetic(work, &values(&[&a, &b, &at]), || {
+        let n = exact_cross(&a, &b);
+        signum(&(&at[0] * &n[1] - &at[1] * &n[0]))
+    })
+}
+
+/// How the highest point of the great circle through a and b stands to the
+/// parallel whose directions have the third coordinate `height`, exactly. The
+/// lowest point stands to `-height` the other way round.
+pub(crate) fn summit(a: Vector, b: Vector, height: f64, work: &mut GeometryWork) -> Result<std::cmp::Ordering, GeometryRefusal> {
+    work.charge(1)?;
+    if height < 0.0 {
+        return Ok(std::cmp::Ordering::Greater);
+    }
+    let n = cross(a, b);
+    let square = |x: f64| x * x;
+    let value = square(n[0]) + square(n[1]) - square(height * n[2]);
+    let size = square((a[1] * b[2]).abs() + (a[2] * b[1]).abs())
+        + square((a[2] * b[0]).abs() + (a[0] * b[2]).abs())
+        + square(height * ((a[0] * b[1]).abs() + (a[1] * b[0]).abs()));
+    // Each square holds a normal's coordinate off by three halves of a unit
+    // in the last place of its terms, twice, and two more roundings.
+    if size > 1e-280 && size.is_finite() && value.abs() > 16.0 * f64::EPSILON * size {
+        return Ok(value.total_cmp(&0.0));
+    }
+    let (a, b, height) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64([height; 3], work)?);
+    exact::arithmetic(work, &values(&[&a, &b, &height]), || {
+        let [x, y, z] = exact_cross(&a, &b);
+        let z = z * &height[0];
+        (&x * &x + &y * &y).cmp(&(&z * &z))
+    })
 }
 
 /// S2's symbolic perturbation of det[a, b, c] for exactly coplanar a < b < c,

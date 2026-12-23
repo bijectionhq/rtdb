@@ -9,20 +9,21 @@
 //! its part between the box's meridians reaches the box's latitudes; that
 //! part's latitudes run between its ends and the plane's vertex, when the
 //! vertex lies on it. An edge whose plane holds the poles runs along one or
-//! two meridians. Where no edge of an area meets the box, the area holds the
+//! two meridians. An edge against a corner of the box is the sign of a determinant,
+//! and its highest and lowest points against a parallel are signs of rational
+//! numbers, so both are decided exactly on the directions. Where no edge of an area meets the box, the area holds the
 //! whole box or none of it, and the box's middle settles which: an edge that
 //! passes a corner by less than rounding can leave that corner on either side.
 //!
 //! Positions keep the [`BoxRegion`] rule of `classify_box`: longitudes -180
 //! and 180 name one meridian, and every longitude at a pole names the pole.
+use std::cmp::Ordering;
+
 use crate::{
     Coords, Geometry, GeometryRefusal, GeometryWork, Kind, Pos,
-    arcs::{Vector, direction},
-    geodesy,
+    arcs::{self, Vector, direction},
     predicates::{BoxRegion, prepared::PreparedGeometry},
 };
-
-const F1: f64 = 1.0 - geodesy::FLATTENING;
 
 /// The sine of the longitudes' difference below which two directions stand on
 /// one meridian or on opposite ones: rounding leaves its sign unknown there.
@@ -45,7 +46,11 @@ pub fn box_intersects(
         work.charge(4)?;
         match piece {
             Piece::Point(p) => met |= lune.holds(p),
-            Piece::Edge(p, q) => met |= edge(p, q).iter().any(|run| run.meets(&lune)),
+            Piece::Edge(p, q) => {
+                for run in edge(p, q, work)? {
+                    met |= run.meets(&lune, work)?;
+                }
+            },
             Piece::Area => areas = true,
         }
         Ok(met)
@@ -77,7 +82,11 @@ pub fn box_covers(
         work.charge(4)?;
         match piece {
             Piece::Point(p) => outside |= !lune.holds(p),
-            Piece::Edge(p, q) => outside |= !edge(p, q).iter().all(|run| run.within(&lune)),
+            Piece::Edge(p, q) => {
+                for run in edge(p, q, work)? {
+                    outside |= !run.within(&lune, work)?;
+                }
+            },
             Piece::Area => areas = true,
         }
         Ok(outside)
@@ -101,6 +110,8 @@ pub fn box_covers(
 /// 180 where it crosses the antimeridian, and its latitudes.
 #[derive(Clone, Copy)]
 struct Lune {
+    /// The longitudes of the two meridians as the box names them.
+    sides: [f64; 2],
     west: f64,
     east: f64,
     south: f64,
@@ -110,7 +121,7 @@ struct Lune {
 impl Lune {
     fn of(area: BoxRegion) -> Self {
         let east = if area.west > area.east { area.east + 360.0 } else { area.east };
-        Self { west: area.west, east, south: area.south, north: area.north }
+        Self { sides: [area.west, area.east], west: area.west, east, south: area.south, north: area.north }
     }
 
     /// The position farthest from the box's sides, which is the box itself
@@ -158,6 +169,15 @@ impl Lune {
             .collect()
     }
 
+    /// The parts of an arc between the box's meridians, each by its two ends.
+    fn parts(&self, arc: &Arc) -> Vec<[End; 2]> {
+        let (start, stop) = (End::vertex(arc.west, arc.from.1), End::vertex(arc.east, arc.to.1));
+        self.clip(arc.from.0, arc.to.0).into_iter().map(|(low, high)| [
+            if low == arc.from.0 { start } else { End::side(self.sides[0]) },
+            if high == arc.to.0 { stop } else { End::side(self.sides[1]) },
+        ]).collect()
+    }
+
     /// Whether all of `[from, to]` lies between the box's meridians.
     fn keeps(&self, from: f64, to: f64) -> bool {
         self.clip(from, to).contains(&(from, to))
@@ -178,106 +198,157 @@ impl Lune {
     }
 }
 
-/// One stretch of an edge: a part along one meridian, or a part whose
-/// plane misses the poles.
+/// One end of an arc's part: a vertex of the arc, or where it passes a side.
+#[derive(Clone, Copy)]
+struct End {
+    /// A direction on the end's meridian.
+    meridian: Vector,
+    /// The vertex's latitude, or the longitude of the side.
+    at: Reach,
+}
+
+#[derive(Clone, Copy)]
+enum Reach {
+    Vertex { latitude: f64 },
+    Side { longitude: f64 },
+}
+
+impl End {
+    fn vertex(meridian: Vector, latitude: f64) -> Self {
+        Self { meridian, at: Reach::Vertex { latitude } }
+    }
+
+    fn side(longitude: f64) -> Self {
+        Self { meridian: direction([longitude, 0.0]), at: Reach::Side { longitude } }
+    }
+}
+
+/// An arc whose plane misses the poles, from its western end to its eastern
+/// one, each as a direction and as (unwrapped longitude, latitude).
+struct Arc {
+    west: Vector,
+    east: Vector,
+    from: (f64, f64),
+    to: (f64, f64),
+}
+
+impl Arc {
+    /// The latitude of the arc at an end of a part, against `latitude`.
+    fn at(&self, end: End, latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
+        Ok(match end.at {
+            Reach::Vertex { latitude: own } if own < latitude => Ordering::Less,
+            Reach::Vertex { latitude: own } if own > latitude => Ordering::Greater,
+            Reach::Vertex { .. } => Ordering::Equal,
+            // A position north of an eastward arc is on its left.
+            Reach::Side { longitude } => arcs::exact_sign(self.west, self.east, direction([longitude, latitude]), work)?
+                .cmp(&0)
+                .reverse(),
+        })
+    }
+
+    /// The highest latitude of a part of the arc, against `latitude`.
+    fn highest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
+        let [low, high] = ends;
+        let reached = self.at(low, latitude, work)?.max(self.at(high, latitude, work)?);
+        if reached == Ordering::Greater || latitude == 90.0
+            || arcs::descent(self.west, self.east, low.meridian, work)? >= 0
+            || arcs::descent(self.west, self.east, high.meridian, work)? <= 0
+        {
+            return Ok(reached);
+        }
+        // It climbs at the western end and falls at the eastern one.
+        Ok(reached.max(arcs::summit(self.west, self.east, height(latitude), work)?))
+    }
+
+    /// The lowest latitude of a part of the arc, against `latitude`.
+    fn lowest(&self, ends: [End; 2], latitude: f64, work: &mut GeometryWork) -> Result<Ordering, GeometryRefusal> {
+        let [low, high] = ends;
+        let reached = self.at(low, latitude, work)?.min(self.at(high, latitude, work)?);
+        if reached == Ordering::Less || latitude == -90.0
+            || arcs::descent(self.west, self.east, low.meridian, work)? <= 0
+            || arcs::descent(self.west, self.east, high.meridian, work)? >= 0
+        {
+            return Ok(reached);
+        }
+        Ok(reached.min(arcs::summit(self.west, self.east, -height(latitude), work)?.reverse()))
+    }
+}
+
+/// The third coordinate of the directions on a parallel: infinite at a pole.
+fn height(latitude: f64) -> f64 {
+    if latitude.abs() == 90.0 { f64::INFINITY.copysign(latitude) } else { direction([0.0, latitude])[2] }
+}
+
+/// One stretch of an edge: a part along one meridian, or an arc whose plane
+/// misses the poles.
 enum Run {
     /// Latitudes `[from, to]` along one meridian, which the edge's ends may
     /// name by unwrapped longitudes a rounding apart, `west` and `east`.
     Meridian { west: f64, east: f64, from: f64, to: f64 },
-    /// An arc in the plane with normal `normal`, from its western end to its
-    /// eastern one, each as (unwrapped longitude, latitude).
-    Arc { normal: Vector, from: (f64, f64), to: (f64, f64) },
+    Arc(Arc),
 }
 
 impl Run {
-    fn meets(&self, lune: &Lune) -> bool {
-        match *self {
-            Run::Meridian { west, east, from, to } => {
+    fn meets(&self, lune: &Lune, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        Ok(match self {
+            &Run::Meridian { west, east, from, to } => {
                 let (low, high) = (from.min(to), from.max(to));
                 (high == 90.0 && lune.north == 90.0)
                     || (low == -90.0 && lune.south == -90.0)
                     || (!lune.clip(west, east).is_empty() && low <= lune.north && high >= lune.south)
             },
-            Run::Arc { normal, from, to } => lune.clip(from.0, to.0).into_iter().any(|(low, high)| {
-                let (south, north) = latitudes(normal, from, to, low, high);
-                south <= lune.north && north >= lune.south
-            }),
-        }
+            Run::Arc(arc) => {
+                for ends in lune.parts(arc) {
+                    if arc.highest(ends, lune.south, work)? != Ordering::Less
+                        && arc.lowest(ends, lune.north, work)? != Ordering::Greater
+                    {
+                        return Ok(true);
+                    }
+                }
+                false
+            },
+        })
     }
 
-    fn within(&self, lune: &Lune) -> bool {
-        match *self {
-            Run::Meridian { west, east, from, to } => {
+    fn within(&self, lune: &Lune, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        Ok(match self {
+            &Run::Meridian { west, east, from, to } => {
                 let (low, high) = (from.min(to), from.max(to));
                 // A part that is only a pole is a position of every meridian.
                 let longitude_held = lune.keeps(west, east) || low.abs() == 90.0 && low == high;
                 longitude_held && low >= lune.south && high <= lune.north
             },
-            Run::Arc { normal, from, to } => {
-                let (south, north) = latitudes(normal, from, to, from.0, to.0);
-                lune.keeps(from.0, to.0) && south >= lune.south && north <= lune.north
+            Run::Arc(arc) => {
+                let ends = [End::vertex(arc.west, arc.from.1), End::vertex(arc.east, arc.to.1)];
+                lune.keeps(arc.from.0, arc.to.0)
+                    && arc.lowest(ends, lune.south, work)? != Ordering::Less
+                    && arc.highest(ends, lune.north, work)? != Ordering::Greater
             },
-        }
+        })
     }
-}
-
-/// The least and greatest latitude of an arc's part between unwrapped
-/// longitudes `low` and `high`, inside the arc's own `[from, to]`.
-fn latitudes(normal: Vector, from: (f64, f64), to: (f64, f64), low: f64, high: f64) -> (f64, f64) {
-    let at = |longitude: f64| {
-        if longitude == from.0 {
-            return from.1;
-        }
-        if longitude == to.0 {
-            return to.1;
-        }
-        latitude_at(normal, longitude)
-    };
-    let (mut south, mut north) = {
-        let (a, b) = (at(low), at(high));
-        (a.min(b), a.max(b))
-    };
-    // The plane's highest and lowest directions, where its latitude turns.
-    let vertex = normal[1].atan2(normal[0]).to_degrees();
-    for turn in -3..=3 {
-        let longitude = vertex + 180.0 * f64::from(turn);
-        if low < longitude && longitude < high {
-            let latitude = latitude_at(normal, longitude);
-            south = south.min(latitude);
-            north = north.max(latitude);
-        }
-    }
-    (south, north)
-}
-
-/// The geodetic latitude of the arc's plane at a longitude: `n_z ≠ 0`.
-fn latitude_at(normal: Vector, longitude: f64) -> f64 {
-    let (sin, cos) = longitude.to_radians().sin_cos();
-    let t = -(normal[0] * cos + normal[1] * sin) / normal[2];
-    (t / F1).atan().to_degrees()
 }
 
 /// The runs of the great elliptic arc from `p` to `q`.
-fn edge(p: Pos, q: Pos) -> Vec<Run> {
+fn edge(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRefusal> {
     let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { west: longitude, east: longitude, from, to };
     if p == q {
-        return vec![meridian(p[0], p[1], p[1])];
+        return Ok(vec![meridian(p[0], p[1], p[1])]);
     }
     // An end at a pole names every meridian: the arc runs along the other end's.
     if p[1].abs() == 90.0 {
-        return vec![meridian(q[0], p[1], q[1])];
+        return Ok(vec![meridian(q[0], p[1], q[1])]);
     }
     if q[1].abs() == 90.0 {
-        return vec![meridian(p[0], p[1], q[1])];
+        return Ok(vec![meridian(p[0], p[1], q[1])]);
     }
     let (a, b) = (direction(p), direction(q));
-    let normal = cross(a, b);
-    if normal[2].abs() <= MERIDIAN && a[0] * b[0] + a[1] * b[1] < 0.0 {
+    let turn = a[0] * b[1] - a[1] * b[0];
+    if turn.abs() <= MERIDIAN && a[0] * b[0] + a[1] * b[1] < 0.0 {
         // Opposite meridians are joined over the nearer pole. Rounding does
         // not tell on which side of it the arc passes. Admission refuses
         // antipodal ends.
         let pole = if p[1] + q[1] > 0.0 { 90.0 } else { -90.0 };
-        return vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])];
+        return Ok(vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]);
     }
     // The far end is taken as written, or a whole turn on, so an arc ends at
     // its vertex exactly.
@@ -289,22 +360,22 @@ fn edge(p: Pos, q: Pos) -> Vec<Run> {
     } else {
         q[0]
     };
-    if normal[2] == 0.0 || (normal[2] > 0.0) != (far > p[0]) {
+    let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
+    if eastward == 0 || (eastward > 0) != (far > p[0]) {
         // The ends' longitudes differ by less than their directions resolve.
-        return vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }];
+        return Ok(vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }]);
     }
     let (start, end) = ((p[0], p[1]), (far, q[1]));
-    let (from, to) = if far >= p[0] { (start, end) } else { (end, start) };
-    vec![Run::Arc { normal, from, to }]
+    Ok(vec![Run::Arc(if eastward > 0 {
+        Arc { west: a, east: b, from: start, to: end }
+    } else {
+        Arc { west: b, east: a, from: end, to: start }
+    })])
 }
 
 fn wrap(longitude: f64) -> f64 {
     let wrapped = (longitude + 180.0).rem_euclid(360.0) - 180.0;
     if wrapped == -180.0 && longitude > 0.0 { 180.0 } else { wrapped }
-}
-
-fn cross(a: Vector, b: Vector) -> Vector {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 enum Piece {
@@ -500,6 +571,42 @@ mod tests {
             assert!(box_intersects(&polygon, area(27.1, -11.8, 28.1, -10.8), work)?, "{latitude}");
             latitude = latitude.next_up();
         }
+        Ok(())
+    }
+
+    /// A box whose corner is a position on the edge, or a rounding beside it: the exact side of that corner decides.
+    #[test]
+    fn a_box_that_touches_an_edge_is_decided_by_the_exact_side_of_its_corner() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for step in 1..100 {
+            let (p, q) = ([10.0, 20.0 + f64::from(step) / 7.0], [31.0, 35.0 - f64::from(step) / 9.0]);
+            let line = prepared(Kind::LineString, Coords::Points(vec![p, q]));
+            let on = arcs::position(arcs::interpolate(direction(p), direction(q), f64::from(step) / 100.0));
+            for latitude in [on[1].next_down(), on[1], on[1].next_up()] {
+                let side = arcs::exact_sign(direction(p), direction(q), direction([on[0], latitude]), work)?;
+                // The box lies on the side where the edge is lower, so only its southern corner can touch the edge.
+                let falls = arcs::descent(direction(p), direction(q), direction([on[0], 0.0]), work)? > 0;
+                let (west, east) = if falls { (on[0], 36.0) } else { (5.0, on[0]) };
+                let met = box_intersects(&line, area(west, latitude, east, 60.0), work)?;
+                assert_eq!(met, side <= 0, "{step}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_summit_of_an_edge_is_compared_with_the_parallel_exactly() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let (a, b) = (direction([-30.0, 40.0]), direction([30.0, 40.0]));
+        let top = arcs::position(arcs::interpolate(a, b, 0.5))[1];
+        assert_eq!(arcs::summit(a, b, height(top + 1e-9), work)?, Ordering::Less);
+        assert_eq!(arcs::summit(a, b, height(top - 1e-9), work)?, Ordering::Greater);
+        // On the equator the edge is its own parallel.
+        let (a, b) = (direction([-30.0, 0.0]), direction([30.0, 0.0]));
+        assert_eq!(arcs::summit(a, b, 0.0, work)?, Ordering::Equal);
+        let equator = prepared(Kind::LineString, Coords::Points(vec![[-30.0, 0.0], [30.0, 0.0]]));
+        assert!(box_intersects(&equator, area(-5.0, 0.0, 5.0, 10.0), work)?);
+        assert!(!box_intersects(&equator, area(-5.0, 1e-300, 5.0, 10.0), work)?);
         Ok(())
     }
 }
