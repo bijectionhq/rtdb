@@ -10,6 +10,7 @@ use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::{ScalarColumn, ScalarKey}};
 use rtdb_value::{
+    algebra::heap,
     error::Result,
     id::Iid,
     logical::{LogicalType, ScalarType},
@@ -339,43 +340,18 @@ impl BatchSort {
                 .batch_rows
                 .min(usize::try_from(remaining).unwrap_or(usize::MAX));
             let mut positions = Vec::with_capacity(size);
-            let mut comparisons = [[None; MERGE_FAN_IN]; MERGE_FAN_IN];
+            let mut lanes: Vec<usize> = (0..runs.len()).filter(|&lane| runs[lane].key().is_some()).collect();
+            heap::arrange(&mut lanes, |lane| (runs[lane].key(), lane), |left, right| Run::precedes(left, right, plan));
             while positions.len() < size {
                 context.check_cancelled()?;
-                let mut winner: Option<usize> = None;
-                for lane in 0..runs.len() {
-                    let Some((run_row, run_key)) = runs[lane].head() else {
-                        continue;
-                    };
-                    if let Some(first) = winner {
-                        let (other_row, other_key) = runs[first]
-                            .head()
-                            .expect("winning lane holds a ready run state");
-                        let rows = (run_row, other_row);
-                        let cached = &mut comparisons[lane][first];
-                        let comparison = match *cached {
-                            Some((previous, comparison)) if previous == rows => comparison,
-                            _ => {
-                                let comparison = run_key.compare(other_key, plan)?;
-                                *cached = Some((rows, comparison));
-                                comparison
-                            }
-                        };
-                        if !comparison.is_lt() {
-                            continue;
-                        }
-                    }
-                    winner = Some(lane);
-                }
-                let Some(lane) = winner else {
-                    break;
-                };
+                let Some(&lane) = lanes.first() else { break };
                 let (row, reached_end) = runs[lane].advance(plan, key_columns)?;
                 positions.push((lane, row));
                 // Keep every source batch alive until this output page has been gathered.
                 if reached_end {
                     break;
                 }
+                heap::sift(&mut lanes, 0, |lane| (runs[lane].key(), lane), |left, right| Run::precedes(left, right, plan));
             }
             if positions.is_empty() {
                 break;
@@ -922,15 +898,11 @@ struct Key {
 }
 
 impl Key {
-    fn compare(&self, other: &Self, plan: &SortPlan) -> Result<Ordering> {
-        for (index, order) in plan.order.iter().enumerate() {
-            let dir = Direction::new(order.descending, order.nulls_first);
-            let comparison = dir.compare_key(&self.cells[index], &other.cells[index]);
-            if !comparison.is_eq() {
-                return Ok(comparison);
-            }
-        }
-        Ok(Ordering::Equal)
+    fn compare(&self, other: &Self, plan: &SortPlan) -> Ordering {
+        plan.order.iter().zip(self.cells.iter().zip(&other.cells))
+            .map(|(order, (left, right))| Direction::new(order.descending, order.nulls_first).compare_key(left, right))
+            .find(|comparison| !comparison.is_eq())
+            .unwrap_or(Ordering::Equal)
     }
 }
 
@@ -963,10 +935,8 @@ impl BlockKeys {
     ) -> Result<Ordering> {
         self.load(left, read)?;
         self.load(right, read)?;
-        self.keys[left]
-            .as_ref()
-            .expect("loaded sort key")
-            .compare(self.keys[right].as_ref().expect("loaded sort key"), plan)
+        let [left, right] = [left, right].map(|index| self.keys[index].as_ref().expect("loaded sort key"));
+        Ok(left.compare(right, plan))
     }
 }
 
@@ -1013,11 +983,20 @@ impl Run {
         }
     }
 
-    fn head(&self) -> Option<(usize, &Key)> {
+    /// The key of the next row, or `None` until the run holds one.
+    fn key(&self) -> Option<&Key> {
         match &self.state {
-            RunState::Ready { row, key, .. } => Some((*row, key)),
+            RunState::Ready { key, .. } => Some(key),
             RunState::Empty | RunState::Drained { .. } | RunState::Exhausted => None,
         }
+    }
+
+    /// Whether the left run gives the next row. Among equal keys the earlier run does, which keeps the sort stable.
+    fn precedes(left: (Option<&Key>, usize), right: (Option<&Key>, usize), plan: &SortPlan) -> bool {
+        let ((Some(left_key), left), (Some(right_key), right)) = (left, right) else {
+            unreachable!("a merge compares runs that hold a row")
+        };
+        left_key.compare(right_key, plan).then(left.cmp(&right)).is_lt()
     }
 
     fn batch(&self) -> Option<&ColumnBatch> {
@@ -1301,7 +1280,7 @@ fn sort_keys_compare_high_precision_decimals_exactly_without_f64_rounding() {
     let batch = ColumnBatch::settled(vec![col], 2, lease).unwrap();
     let k0 = comparison_key(&batch, 0, &plan, &[0], BatchShape::Native).unwrap();
     let k1 = comparison_key(&batch, 1, &plan, &[0], BatchShape::Native).unwrap();
-    assert_eq!(k1.compare(&k0, &plan).unwrap(), Ordering::Less);
+    assert_eq!(k1.compare(&k0, &plan), Ordering::Less);
 }
 
 #[cfg(test)]

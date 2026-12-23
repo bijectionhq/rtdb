@@ -288,5 +288,8 @@
         }
       ]
     }
-  }
+  },
+  "caller_sources": [
+    "rust/crates/query-operators/src/sort/batches.rs"
+  ]
 }

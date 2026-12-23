@@ -217,6 +217,8 @@ pub proof fn least_survives<T, K>(order: Order<T, K>, head: T, from: Seq<T>, to:
 
 }
 
+/// Lets the head at `start` sink to its place among those below it, which are arranged already. When a caller changes the
+/// key of the least head in place, sinking from zero arranges the heads again.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     with Ghost(order): Ghost<Order<T, K>>
     requires
@@ -230,7 +232,7 @@ pub proof fn least_survives<T, K>(order: Order<T, K>, head: T, from: Seq<T>, to:
         all_valid(order, final(heads)@),
         ordered_from(order, final(heads)@, start as int),
 ))]
-fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
+pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     heads: &mut Vec<T>, start: usize, key_of: F, precedes: P,
 ) {
     let node = heads[start];
@@ -509,5 +511,23 @@ mod tests {
             assert_eq!(merged(&runs), expected);
         }
         assert!(merged(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_least_run_that_moves_on_in_place_sinks_to_its_turn() {
+        let runs = [vec![1, 4, 4, 9], vec![4, 10], vec![0, 2, 9, 9, 11], vec![3, 4, 12]];
+        let mut at = [0; 4];
+        let mut heads: Vec<usize> = (0..4).collect();
+        let before = |left: (u8, usize), right: (u8, usize)| left < right;
+        arrange(&mut heads, |run| (runs[run][at[run]], run), before);
+        let mut out = Vec::new();
+        loop {
+            let run = heads[0];
+            out.push((runs[run][at[run]], run));
+            at[run] += 1;
+            if at[run] == runs[run].len() { break; }
+            sift(&mut heads, 0, |run| (runs[run][at[run]], run), before);
+        }
+        assert_eq!(out, [(0, 2), (1, 0), (2, 2), (3, 3), (4, 0), (4, 0), (4, 1), (4, 3), (9, 0)]);
     }
 }
