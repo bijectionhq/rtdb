@@ -180,6 +180,8 @@
 -- It verifies that exact identity against the retained register or live lineage edge before use.
 -- An uncovered opening stays withheld and owes erase work from the start of every ledger over its replacement, even on an idle writer.
 -- An authenticated imported birth supplies its own observation at zero.
+-- The register keeps that catalog but does not publish it as a root of the database, since no root object stands for it.
+-- Until the first root of its own the birth root answers every reader, a declared loss and a disposal included.
 -- A Cold head, a matching wake genesis or a covered writerless predecessor binds a sealed observation to its checkpoint object digest.
 -- A listed object alone supplies no observation.
 -- The epoch-fenced register projects the replay fold at the newest covered position and retained physical boundaries.

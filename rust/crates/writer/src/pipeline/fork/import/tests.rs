@@ -1597,6 +1597,61 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
     }
 }
 
+/// A replacement is lost before it cut a root of its own, once after a writer opened on it and once before any did. The
+/// loss finds its birth as the durable point, and its imported files stay until the successor that reads them has a root.
+#[tokio::test]
+async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_that_reads_them() {
+    use logkeeper_contract::{DurablePoint, Next, SealEnvelope, Sealed};
+    use rtdb_erasure::{LossReleaseRefusal, Reclamation};
+    use rtdb_fold_persisted::durable_roots::{durable_point, put_unflushed_loss_successor};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use crate::test_support::CHILD;
+
+    for opened in [true, false] {
+        let (_source_cell, image, _) = source().await;
+        let cell = partner().await;
+        let store = cell.store.as_ref();
+        let records = CollectionRecords::new(store);
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+        cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        if opened {
+            drop(cell.writer(REPLACEMENT, 1).await);
+        } else {
+            let log = cell.logs.observer(REPLACEMENT);
+            let version = log.head().await.unwrap().version;
+            let next = Next::Hot { checkpoint: None, last_allowed: None };
+            let sealed = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap();
+            assert!(matches!(sealed, Sealed::Hot { .. }));
+        }
+        assert_eq!(records.read_root_register(REPLACEMENT).await.unwrap().is_some(), opened);
+        let (point, _) = durable_point(store, REPLACEMENT).await.unwrap().unwrap();
+        assert!(matches!(point, DurablePoint::Empty), "no root object stands for the imported catalog");
+
+        let witnessed = cell.logs.keeper_time(REPLACEMENT).witness().await.unwrap();
+        let (born, _) = put_unflushed_loss_successor(store, REPLACEMENT, CHILD, witnessed, None).await.unwrap();
+        cell.logs.bear(CHILD, &born).await.unwrap();
+        let lost = cell.logs.declare_loss(REPLACEMENT, CHILD, 0).await.unwrap();
+        drop(cell.writer(CHILD, 1).await);
+        assert!(records.has_registered_root(CHILD).await.unwrap() && !records.has_published_root(CHILD).await.unwrap());
+
+        let release = async || Reclamation::over(&cell.passes, cell.keeper_time(REPLACEMENT))
+            .with_retirement(&cell.key_retirement).release_lost(lost).await;
+        assert_eq!(release().await.unwrap_err(),
+            LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }));
+        let mut successor = cell.writer(CHILD, 1).await;
+        let inherited = rows_at(&successor, docs(), successor.head().cut()).await;
+        assert_eq!(inherited.len(), 2, "the successor reads the imported rows");
+
+        successor.apply_transaction(&put(4, 4, "own")).await.unwrap();
+        successor.flush_writer().flush().await.unwrap().expect("live rows are due");
+        assert!(records.has_published_root(CHILD).await.unwrap());
+        release().await.unwrap();
+        drop(successor);
+        let reopened = cell.writer(CHILD, 2).await;
+        assert_eq!(rows_at(&reopened, docs(), reopened.head().cut()).await.len(), 3);
+    }
+}
+
 /// P6-07 (unrun). A replacement restores to the certified cut it was born at, and a later writer replays that marker. The
 /// receipt of a parked restore to the same floor is judged in `rtdb_tx::restore_proof`.
 #[tokio::test]

@@ -214,14 +214,16 @@ impl CellLogs {
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
     }
 
-    /// Seals a declared loss from a Hot head using the checkpoint its successor inherited.
+    /// Seals a declared loss from a Hot head using the checkpoint its successor inherited, or none at its empty birth basis.
     pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
         use logkeeper_contract::LossEvidence;
 
         let image = rtdb_fold_persisted::durable_roots::newest_object_through(self.store.as_ref(), lost, Some(Lsn(at))).await?
             .filter(|image| image.through == Lsn(at)).expect("a durable loss point has a root object");
-        let RootBasis::Checkpoint(checkpoint) = image.basis else {
-            panic!("a durable loss point has a checkpoint");
+        let durable = match image.basis {
+            RootBasis::Checkpoint(checkpoint) => Some(*checkpoint),
+            RootBasis::Empty => None,
+            _ => panic!("a durable loss point has a checkpoint or an empty birth basis"),
         };
         let head = self.head(lost).await?;
         let Head::Hot { genesis, .. } = head.value else {
@@ -236,7 +238,7 @@ impl CellLogs {
         tokio::time::sleep(QUIET).await;
         let next = Next::End(Ending::Lost {
             evidence: LossEvidence { keepers, statement: bytes::Bytes::from_static(b"lost quorum") },
-            durable: Some(*checkpoint),
+            durable,
             successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, successor)),
         });
         let sealed = log.seal(head.version, next).await.map_err(write_anomaly)?.into_head();

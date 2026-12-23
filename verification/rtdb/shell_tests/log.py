@@ -1386,6 +1386,8 @@ class LogShellTests(ShellCase):
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
         law = "live registry open edges and birth roots all count as current"
         for original, mutant in (
+            ("cut.live.retain(|&(_, at, _)| at != 0);",
+             ""),
             ("cut.live.extend(fork_pins.iter().copied());",
              ""),
             ("live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),",

@@ -546,6 +546,7 @@ The committed birth digest is the digest of the birth root's bytes, which the he
 Replay opens an `Imported` birth with `roots::open_imported_birth` and continues at position one on the aligned stream.
 Collection walks the imported catalog as the replacement's current root, and erasure reaches every imported object through it, until a root of the replacement's own supersedes it.
 A boundary root recovered without a writer from a replacement's history carries what is still unresolved as `RootRef::owed`, and a child born on that root as `ForkRoot::owed` ([erasure](erasure.md)).
+The root register keeps the imported catalog at position zero from the first wake on, and `RootRegister::published_objects` leaves that entry out, so a replacement without a root of its own counts as unflushed for a declared loss, a disposal, an erase and a recovery copy.
 An in-Cell loss successor of a replacement that never flushed inherits its imported root, naming the replacement as `lost` and reading its catalog through a birth root reference.
 Exporting a replacement's image before its first root of its own stays refused, as for any database.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.

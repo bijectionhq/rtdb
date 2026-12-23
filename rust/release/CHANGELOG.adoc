@@ -1015,6 +1015,13 @@ Both now work. Nothing stored changes.
 The recovery of a database whose writer was lost refused a segment that ended in a record of RTDB's own, such as the Beacon of an idle writer, with `rtdb.multi/loss-boundary-ambiguous`, and every repeat refused again.
 It now takes such a segment, and its root covers these records.
 
+=== An imported database can be declared lost before its first flush
+
+A replacement in another region that had been awake and had written no root of its own could not be declared lost: the order was refused with `rtdb/basis-retired`, or because no durable point was found.
+Its newest root, its erases and its recovery copy could not be read either until that first root.
+All of them now start from the root it was born on.
+A successor of such a database also keeps the imported files until it has a root of its own. Nothing stored changes.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.

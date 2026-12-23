@@ -1581,6 +1581,11 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     let register = records.read_root_register(member).await?;
     let pending: BTreeSet<_> = register.as_ref().map(|register| register.pending().iter().copied().collect()).unwrap_or_default();
     let mut cut = retained_cut(member, register.as_ref());
+    // The register names no owner. The successor of a lost replacement was born on a catalog of that one, which its birth and
+    // its reference name, so nothing of its own lies at position zero.
+    if cut.live.iter().any(|&(_, at, _)| at == 0) && lineage::incoming_birth_catalog(store, member).await?.is_some() {
+        cut.live.retain(|&(_, at, _)| at != 0);
+    }
     admit_entries(0, cut.live.len(), limit)?;
     let manifest = lineage::lineage(store, member).await?;
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())

@@ -3911,12 +3911,14 @@ mod tests {
         assert_eq!(project(&late), encoded);
         let (held, _) = RootRegister::decode(&encoded).unwrap();
         assert!(held.published_image(root, &[2; 32]).is_some());
+        assert!(held.holds(root) && held.root_published().next().is_none(), "the birth catalog is kept and is no root of its own");
         let mut sealed = late.clone();
         sealed.resume_seal(test_seal(root));
         let installed = project(&sealed);
         assert_ne!(installed, encoded);
         let (strict, _) = RootRegister::decode(&installed).unwrap();
         assert!(strict.published_image(root, &root.1).is_some());
+        assert_eq!(strict.root_published().collect::<Vec<_>>(), [root], "a sealed root names an object wherever it lies");
         assert!(strict.published_image(root, &[2; 32]).is_none());
     }
 
