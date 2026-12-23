@@ -281,6 +281,11 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+* `PurgeReceipt.key_home` (field 21) is new and part of the sealed content.
+It says whether the keys of the erase lay in two attested buckets or in local files, where a purge proves nothing.
+An older client that verifies refuses a receipt with this field, so both sides of a call move together.
+`evidence::purge::verify` takes attested buckets alone: it refuses local files, and a receipt that states nothing, as every one from an earlier build.
+A stack that runs on local key files calls `verify_accepting` with `AcceptedKeyHomes::Any`.
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
 

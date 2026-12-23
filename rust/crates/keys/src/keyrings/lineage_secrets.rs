@@ -5,10 +5,41 @@ use std::sync::Arc;
 
 use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
+use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{LineageId, LineageKey, custody, leases::Leases, page};
+use crate::bucket::{KeyBucket, pair_drift};
 use crate::key_state::{self, CreateKey, KeyState};
+
+/// What the opener of a key home knows of its two buckets.
+#[derive(Clone)]
+pub enum HomeMedium {
+    /// Nothing is claimed.
+    Unstated,
+    /// Both buckets are directories.
+    LocalFiles,
+    /// Both buckets are said to lie in an object store. The home reads these postures of the same two buckets before it
+    /// states so, and does not open where they show otherwise.
+    ObjectStore { primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket> },
+}
+
+impl HomeMedium {
+    async fn kind(&self, primary: &str, replica: &str) -> Result<Option<KeyHomeKind>> {
+        let (first, second) = match self {
+            Self::Unstated => return Ok(None),
+            Self::LocalFiles => return Ok(Some(KeyHomeKind::LocalFiles)),
+            Self::ObjectStore { primary, replica } => (primary, replica),
+        };
+        let unread = |error: rtdb_value::error::Anomaly| Error::Unavailable(format!("A key bucket's settings cannot be read: {error}"));
+        let (first, second) = (first.posture().await.map_err(unread)?, second.posture().await.map_err(unread)?);
+        let mut drift = pair_drift(&first, &second);
+        if first.object_store.as_deref() != Some(primary) || second.object_store.as_deref() != Some(replica) {
+            drift.push("the settings are not those of the key home's two buckets".to_owned());
+        }
+        if drift.is_empty() { Ok(Some(KeyHomeKind::AttestedBuckets)) } else { Err(Error::Invalid(drift.join("; "))) }
+    }
+}
 
 /// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
 ///
@@ -21,22 +52,40 @@ use crate::key_state::{self, CreateKey, KeyState};
 pub struct PublicationKeyHome {
     home: Arc<KeyHome>,
     primary: RecoveryReplica,
+    kind: Option<KeyHomeKind>,
 }
 
 impl PublicationKeyHome {
+    /// Opens over any two buckets and states nothing about them.
     pub async fn open(
         domain: &str,
         primary: Arc<dyn Bucket>,
         replica: Arc<dyn Bucket>,
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
+        Self::open_on(domain, primary, replica, &HomeMedium::Unstated, runtime).await
+    }
+
+    pub async fn open_on(
+        domain: &str,
+        primary: Arc<dyn Bucket>,
+        replica: Arc<dyn Bucket>,
+        medium: &HomeMedium,
+        runtime: keyhome::KeyRuntime,
+    ) -> Result<Self> {
+        let kind = medium.kind(primary.name(), replica.name()).await?;
         // The key home exports its one-bucket reader under the name of its first caller, a recovery region.
         let deciding = RecoveryReplica::open(domain, Arc::clone(&primary))?;
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding })
+        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, kind })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
         &self.home
+    }
+
+    /// Where its keys lie, `None` where the opener claimed nothing.
+    pub fn kind(&self) -> Option<KeyHomeKind> {
+        self.kind
     }
 }
 
@@ -117,6 +166,11 @@ impl LineageSecrets {
 
     pub(super) fn home(&self) -> &KeyHome {
         self.home.storage()
+    }
+
+    /// [`PublicationKeyHome::kind`].
+    pub fn home_kind(&self) -> Option<KeyHomeKind> {
+        self.home.kind()
     }
 
     /// The primary bucket alone: it never answers from the secondary, and refuses while the primary is unreachable.
@@ -328,6 +382,40 @@ mod tests {
 
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
             self.bucket.delete(path)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_home_is_attested_only_by_the_clean_settings_of_its_own_two_buckets() {
+        use crate::bucket::{BucketPosture, MemoryBucket};
+        let posture = |name: &str, region: &str| BucketPosture {
+            region: region.into(), versioning_never_enabled: true, replication: false, object_lock: false, object_store: Some(name.into()),
+        };
+        let open = async |medium: HomeMedium| {
+            let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+            PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.map(|home| home.kind())
+        };
+        let stored = async |first: BucketPosture, second: BucketPosture| {
+            let bucket = |posture: BucketPosture| {
+                let bucket = MemoryBucket::new(posture.region.clone());
+                bucket.set_posture(posture);
+                Arc::new(bucket)
+            };
+            open(HomeMedium::ObjectStore { primary: bucket(first), replica: bucket(second) }).await
+        };
+        assert_eq!(open(HomeMedium::Unstated).await.unwrap(), None);
+        assert_eq!(open(HomeMedium::LocalFiles).await.unwrap(), Some(KeyHomeKind::LocalFiles));
+        let (first, second) = (posture("a", "north"), posture("b", "south"));
+        assert_eq!(stored(first.clone(), second.clone()).await.unwrap(), Some(KeyHomeKind::AttestedBuckets));
+        for drifted in [
+            BucketPosture { versioning_never_enabled: false, ..second.clone() },
+            BucketPosture { replication: true, ..second.clone() },
+            BucketPosture { object_lock: true, ..second.clone() },
+            BucketPosture { region: "north".into(), ..second.clone() },
+            BucketPosture { object_store: Some("another".into()), ..second.clone() },
+            BucketPosture { object_store: None, ..second },
+        ] {
+            assert!(matches!(stored(first.clone(), drifted.clone()).await, Err(Error::Invalid(_))), "{drifted:?}");
         }
     }
 

@@ -198,6 +198,7 @@ impl<'a> ErasureRecords<'a> {
         // erase pending, and the receipt is dated by its latest line, never before one.
         // A lost region stated destroyed is one more line of it, and every other one is outstanding.
         let lost = LostRegions::read(self.store, self.issuer).await?;
+        evidence.key_home = self.store.keys().lineages().home_kind();
         evidence.lost_regions = lost.destroyed;
         let settled = evidence.record_at();
         match (purge_standing(settled.is_some(), !lost.outstanding.is_empty()), settled) {

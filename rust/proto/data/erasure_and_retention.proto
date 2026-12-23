@@ -170,6 +170,20 @@ message SurfacePurge {
   optional sint64 settled_micros = 10;
 }
 
+// Where the keys lay whose punctures a purge receipt rests on. The key home
+// states it of itself as it was opened. It says nothing about a bucket whose
+// settings were changed later.
+enum KeyHomeKind {
+  // Not stated.
+  KEY_HOME_KIND_UNSPECIFIED = 0;
+  // Two object-store buckets in two regions, each read at open: never
+  // versioned, not replicated, not locked.
+  KEY_HOME_KIND_ATTESTED_BUCKETS = 1;
+  // Directories on one disk. Nothing shows that a deleted key left no readable
+  // copy, so such a purge proves nothing.
+  KEY_HOME_KIND_LOCAL_FILES = 2;
+}
+
 // The writer's attestation that an erase left every physical copy it
 // operates, surface by surface. Comparable with the store's manifests; not a
 // cryptographic proof.
@@ -270,7 +284,7 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals, log_holds or
-  // lost_regions list and absent durable_settlement, family_mask_digest, retired or requested_micros contribute no bytes to that content. Empty when the call was not
+  // lost_regions list and absent durable_settlement, family_mask_digest, retired, requested_micros or an unspecified key_home contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
@@ -291,6 +305,9 @@ message PurgeReceipt {
   repeated LostRegion lost_regions = 19;
   // When the erasure was asked for, as the submit said. Absent where it did not.
   optional sint64 requested_micros = 20;
+  // The key home of the store that settled the erase, stored with the receipt.
+  // It does not speak for the key home of a region in lost_regions.
+  KeyHomeKind key_home = 21;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros

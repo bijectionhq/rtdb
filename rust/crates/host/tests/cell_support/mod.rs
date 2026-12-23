@@ -1016,10 +1016,11 @@ impl Cell {
         let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
-        let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
+        let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
             DOMAIN,
             Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
             Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+            &rtdb_keys::keyrings::HomeMedium::LocalFiles,
             keyhome::KeyRuntime::host(),
         ).await.map_err(key_home)?);
         Ok((home, kms))

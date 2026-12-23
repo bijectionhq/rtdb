@@ -1826,6 +1826,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A completed Replica shares the object settlement and puncture count.
 -- Observation cannot precede the erase, and omission of a zero-work line is incomplete evidence.
 -- A hosted purge archive is create-only at the issuer and exact erase cut.
+-- A receipt states where the keys lay whose punctures it rests on: two attested buckets, or files on one disk.
+-- The key home that the settling store opened states it of itself. It states attested buckets only after it read of its own two buckets that they lie in two regions of an object store and are never versioned, replicated or locked, and it does not open where a setting shows otherwise.
+-- The kind is stamped when the erase settles, is stored with the proposal and lies under the seal. No later reading fills it in or changes it.
+-- It holds for the time of the opening, not for a setting that somebody changes later. It does not speak for the key home of a lost region, which the statement of that region covers.
+-- A key home that claims nothing, such as one in memory, states nothing. The verifier takes attested buckets alone unless its caller chooses otherwise.
 -- Admission requires an authenticated family-mask digest, durable issuer settlement and every applicable surface settled.
 -- Reopening preserves the first complete receipt's observation time, evidence and exact member discharges.
 -- Incident paging starts with each distinct stored issuer position above the stable retirement frontier and through the sampled masking mark.

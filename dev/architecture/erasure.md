@@ -179,6 +179,14 @@ An early fire may publish that proposal itself.
 Once the receipt is published, status answers with it, before and after retirement.
 Until then an erase that settled is still pending, so nobody is told that an erase is purged without a stored receipt.
 
+The receipt states where its keys lay (`PurgeReceipt.key_home`): in two attested buckets or in local files.
+A purge over local files proves nothing, because nothing shows that a deleted key left no readable copy on the disk.
+The kind comes from the opened key home (`rtdb_keys::keyrings::PublicationKeyHome::kind`) and not from the deployment's configuration.
+The home reads the settings of its own two buckets before it says attested. The versioning alone does not tell them apart: Logkeeper's file bucket also answers that it was never versioned.
+It says what was found when the store opened, not what somebody changed later, and it does not speak for the key home of a lost region.
+`rtdb_adapter_api::evidence::purge::verify` refuses every other kind and a receipt that states none. `verify_accepting` with `AcceptedKeyHomes::Any` is for development over local files.
+The field is a section of its own in the sealed content, written only where the kind is stated. So an older receipt keeps its digest, and a verifier that does not know the field refuses a receipt that states it.
+
 Beside a pending erase the status names what can hold it (`EraseStatusReply.holds`, `rtdb-database::standing_holds`), so an app whose reaction always fails hears of it at its first question and not from an alert near the deadline.
 It is a bounded look at the head of the issuer: a wake on an erased place, by its enrollment, and a census counter or group that names an erased row or place without a live row.
 **No signature covers it.** The signed pending statement is a message of its own, and a new field in it would break older clients.

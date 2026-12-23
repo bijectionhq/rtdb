@@ -2967,6 +2967,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         retired: None,
         log_holds: Vec::new(),
         lost_regions: Vec::new(),
+        key_home: 0,
     };
     backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();

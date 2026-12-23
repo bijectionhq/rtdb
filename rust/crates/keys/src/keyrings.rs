@@ -31,7 +31,7 @@ mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, RingInventory, Successor};
-pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
+pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
 use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};

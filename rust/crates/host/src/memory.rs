@@ -231,6 +231,7 @@ impl MemoryMedia {
             StorageDomain::new(MEMORY_DOMAIN)?,
             primary.clone(),
             recovery.clone(),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
             &effects,
         );
@@ -309,6 +310,7 @@ impl MemoryMedia {
             StorageDomain::new(MEMORY_DOMAIN)?,
             primary.clone(),
             recovery.clone(),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
             Arc::new(keyhome::MemoryKms::new(
                 keyhome::Key32::new(self.kms_key),
                 effects.entropy().clone(),

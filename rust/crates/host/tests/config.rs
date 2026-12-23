@@ -570,6 +570,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
             rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            rtdb_keys::keyrings::HomeMedium::Unstated,
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([7; 32]), rtdb_effects::system::entropy())),
             &rtdb_effects::system::effects(),
         ).node_home().await.unwrap(),

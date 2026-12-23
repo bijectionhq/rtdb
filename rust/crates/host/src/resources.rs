@@ -130,20 +130,22 @@ pub struct KeyHomeMedia {
     home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
     secondary: Arc<SecondKeyBucket>,
+    medium: rtdb_keys::keyrings::HomeMedium,
     kms: Arc<dyn keyhome::Kms>,
 }
 
 impl KeyHomeMedia {
-    /// The key home of `domain` over its two key buckets and its KMS.
+    /// The key home of `domain` over its two key buckets, what `medium` says of them, and its KMS.
     pub fn new(
         domain: rtdb_keys::StorageDomain,
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
+        medium: rtdb_keys::keyrings::HomeMedium,
         kms: Arc<dyn keyhome::Kms>,
         effects: &rtdb_effects::Effects,
     ) -> Self {
         let secondary = Arc::new(SecondKeyBucket::new(secondary, Arc::clone(effects.monotonic())));
-        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, kms }
+        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, medium, kms }
     }
 
     /// The storage domain this key home keeps the keys of.
@@ -165,7 +167,9 @@ impl KeyHomeMedia {
 
     async fn publication_home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
-            rtdb_keys::keyrings::PublicationKeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), self.runtime.clone())
+            rtdb_keys::keyrings::PublicationKeyHome::open_on(
+                self.domain.as_str(), Arc::clone(&self.primary), self.secondary(), &self.medium, self.runtime.clone(),
+            )
                 .await.map(Arc::new).map_err(key_home_error)
         }).await
     }
