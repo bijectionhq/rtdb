@@ -205,14 +205,24 @@ impl Binding<'_> {
         PortableBinding::new("flight-ticket-run")
     }
 
-    fn partition_binding(&self) -> PortableBinding {
+    fn partition_binding(&self) -> PortableBinding { self.partition_binding_under(&evaluation()) }
+
+    /// The slices of one query make one answer, so only a build that evaluates as the issuer does opens a slice.
+    fn partition_binding_under(&self, evaluation: &str) -> PortableBinding {
         PortableBinding::new("flight-ticket-partition-run")
-            .for_principal(hex_bytes(&self.principal_namespace))
+            .for_principal(format!("{} {evaluation}", hex_bytes(&self.principal_namespace)))
     }
 
     fn empty_binding() -> PortableBinding {
         PortableBinding::new("flight-ticket-empty")
     }
+}
+
+/// The tables that a build brings to the evaluation of SQL: its time zones, and the Unicode version of its standard library,
+/// which decides `UPPER` and `LOWER`. A change of the SQL rules themselves is not in it.
+fn evaluation() -> String {
+    let (major, minor, update) = char::UNICODE_VERSION;
+    format!("tzdb {} unicode {major}.{minor}.{update}", rtdb_value::zone::TZDB.sha256)
 }
 
 fn hex_bytes(bytes: &[u8; 32]) -> String {
@@ -894,6 +904,12 @@ mod tests {
             },
             params: None,
         };
+
+        // A slice that a build with other tables issued is refused.
+        let mut foreign = vec![TAG_PARTITION_RUN];
+        foreign.extend(Ticket::seal_payload(&run, &issuer, &issuer.partition_binding_under("tzdb of another build")).unwrap());
+        let refused = Ticket::decode(&Bytes::from(foreign), &issuer).err().unwrap();
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
 
         // Sealing a partitioned QueryRun under unbound Ticket::Run is refused.
         assert_eq!(Ticket::Run(run.clone()).encode(&issuer, &memory).unwrap_err().code(), tonic::Code::InvalidArgument);

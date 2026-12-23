@@ -650,6 +650,11 @@ Descending requests go on over a drop.
 A follower that crossed a drop under an earlier build still holds the rows of that table: read the table again.
 A feed of a label scope still passes a drop without a word: after a drop, read again in each such client.
 
+=== Slices of one Flight SQL query
+
+A slice of a parallel query is now refused as an invalid ticket by a node whose time zones or Unicode version differ from those of the node that issued it, because the slices together make one answer.
+During a release that changes one of them, describe the query again when this happens.
+
 === Erases during a rolling release
 
 The records of a pass that audited an erase now name the passes that the audit came after (`869f66f709` and `bc4efd266d`).
