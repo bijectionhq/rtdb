@@ -1114,7 +1114,7 @@ A write that puts samples is refused with `LIMIT_KIND_SERIES_BYTES` once the ins
 That is about 100,000 small samples that were each written by a commit of their own.
 The refusal is final for that write and nothing of it is recorded. Rows, removals and erases are still taken, and a database that is above the limit already opens and works.
 *What to do:* keep samples in such numbers in a table with rows.
-An erase of units frees the bytes of their samples at once. A removal frees them only when the history floor passes it, by the history window or by `RaiseFloor`, and in a database that keeps its history for good that never happens.
+An erase of units frees the bytes of their samples at once. A removal does not free them, also not when the history floor passes it. `RaiseFloor` frees only the retained edits.
 
 === A change feed no longer reads the whole history of a row
 

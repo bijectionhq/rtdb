@@ -1763,7 +1763,7 @@ rule RefuseSamplesTheRootCannotHold {
     -- What counts is all that the root will hold and not what the submit adds, so a fork and an import that start above the limit take no sample either. A restore in place brings back no sample, because it only takes away what came after its cut.
     -- A submit that puts no sample is never refused for it: a removal, an erase and every write of rows pass, also above the limit.
     -- The replay of a record folds it whatever the series take.
-    -- An erase of units frees the bytes of its samples at once. A removal frees them when the history floor passes it, so in a database that keeps its history for good only an erase makes room.
+    -- An erase of units frees the bytes of its samples at once. A removal does not, also not when the history floor passes it: a removed sample keeps its place in the root until its unit is erased. Only an erase makes room.
     when: TypedSubmitJudged(submit)
     requires: submit.puts_samples and submit.series_exceed_root
     ensures:

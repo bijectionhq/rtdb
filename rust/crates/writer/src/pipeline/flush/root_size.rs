@@ -63,7 +63,7 @@ fn remedy(section: RootSection) -> &'static str {
     match section {
         RootSection::RowAddresses | RootSection::OwnerCounters => "Raise the history floor (RaiseFloor).",
         RootSection::TextCounts => "Drop the text indexes of the tables whose rows change most. A raise of the history floor does not help.",
-        RootSection::InstantSeries => "Erase units whose samples may go, or remove samples and raise the history floor (RaiseFloor).",
+        RootSection::InstantSeries => "Erase units whose samples may go. Nothing else frees a sample, also not its removal or a raise of the history floor.",
         RootSection::Globals => "Nothing makes it smaller. Set globals less often.",
         RootSection::Erases => "Raise the history floor (RaiseFloor). A part of it stays for good.",
         RootSection::Definitions | RootSection::Tables | RootSection::Statistics => "Drop tables that nobody needs.",
@@ -94,5 +94,12 @@ mod tests {
         let [page, registers] = told.as_slice() else { panic!("{told:?}") };
         assert!(page.contains("row_addresses") && page.contains("RaiseFloor") && !page.contains("text_counts"), "{page}");
         assert!(registers.contains("text_counts") && registers.contains("Drop the text indexes"), "{registers}");
+    }
+
+    #[test]
+    fn a_page_full_of_samples_names_the_erase_alone() {
+        let told = told([(RootSection::InstantSeries, TOLD_FROM + 1)]);
+        let [page] = told.as_slice() else { panic!("{told:?}") };
+        assert!(page.contains("instant_series") && page.contains("Erase units") && !page.contains("RaiseFloor"), "{page}");
     }
 }
