@@ -75,7 +75,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
                 ),
             }))
         }
-        other => Ok(rtdb_plan::CastTarget::fixed(self::data_type(other)?)),
+        other => Ok(rtdb_plan::CastTarget::sql(self::data_type(other)?)),
     }
 }
 

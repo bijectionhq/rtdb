@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 
-use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, value::Value, whole_part::{WholePart, whole_part}};
+use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_part::{WholePart, whole_part}};
 
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
@@ -111,6 +111,19 @@ pub fn float_integer(number: f64) -> Result<i128> {
     Ok(number.trunc() as i128)
 }
 
+/// The integer nearest to a float, a half to the even one: the SQL cast of a REAL or DOUBLE to an integer type.
+pub fn nearest_float_integer(number: f64) -> Result<i128> {
+    let size = number.abs();
+    if !number.is_finite() || size >= i128::MAX as f64 {
+        return Err(overflow());
+    }
+    // A float with a fraction is below 2^53, so the difference is exact.
+    let whole = size.trunc();
+    let rest = (size - whole).partial_cmp(&0.5).ok_or_else(overflow)?;
+    let nearest = whole as i128 + i128::from(takes_next(Order::from(rest), Tie::Even, whole % 2.0 == 1.0));
+    Ok(if number < 0.0 { -nearest } else { nearest })
+}
+
 pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
     use ScalarType as S;
     match target {
@@ -148,7 +161,7 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decimal_integer, real, DecimalValue, Value};
+    use super::{decimal_integer, nearest_float_integer, real, DecimalValue, Value};
 
     fn whole(coefficient: i128, scale: i32) -> Option<i128> {
         decimal_integer(&DecimalValue { unscaled: coefficient.to_be_bytes().into(), precision: 38, scale, bit_width: 128 }).ok()
@@ -167,6 +180,20 @@ mod tests {
         assert_eq!((decimal(7, -3), decimal(0, -3), decimal(1, 60)), (Some(7_000.0), Some(0.0), Some(0.0)));
         assert_eq!((decimal(1, -39), decimal(-1, -39)), (Some(f32::INFINITY), Some(f32::NEG_INFINITY)));
         assert_eq!((real(&Value::F64(0.1)), real(&Value::Null)), (Some(0.1), None));
+    }
+
+    #[test]
+    fn a_float_goes_to_the_nearest_integer_and_a_half_to_the_even_one() {
+        for (number, nearest) in [
+            (2.7, 3), (2.2, 2), (0.5, 0), (1.5, 2), (2.5, 2), (0.0, 0), (0.49999999999999994, 0), (4503599627370497.5, 4503599627370498),
+            (4503599627370496.5, 4503599627370496), (9007199254740993.0, 9007199254740992), (1.0e30, 1.0e30 as i128),
+        ] {
+            assert_eq!(nearest_float_integer(number).unwrap(), nearest, "{number}");
+            assert_eq!(nearest_float_integer(-number).unwrap(), -nearest, "-{number}");
+        }
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2.0f64.powi(127), f64::MAX] {
+            assert!(nearest_float_integer(number).is_err(), "{number}");
+        }
     }
 
     #[test]

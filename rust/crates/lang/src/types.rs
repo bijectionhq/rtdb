@@ -376,6 +376,26 @@ impl DeferredPrecision {
     }
 }
 
+/// A signed integer type as the target of an SQL cast. The nearest integer is taken, where XTQL cuts the fraction off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SqlInteger {
+    I8,
+    I16,
+    I32,
+    I64,
+}
+
+impl SqlInteger {
+    pub fn scalar_type(self) -> ScalarType {
+        match self {
+            Self::I8 => ScalarType::I8,
+            Self::I16 => ScalarType::I16,
+            Self::I32 => ScalarType::I32,
+            Self::I64 => ScalarType::I64,
+        }
+    }
+}
+
 /// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast`, SQL, and XTQL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTarget {
@@ -397,6 +417,7 @@ pub enum CastTarget {
     ExplicitLogical(LogicalType),
     WithTemporalPrecision { target: Box<CastTarget>, precision: DeferredPrecision },
     DeferredInterval(DeferredInterval),
+    SqlInteger(SqlInteger),
 }
 
 impl CastTarget {
@@ -440,6 +461,19 @@ impl CastTarget {
                 element,
             } => Self::List(Box::new(Self::fixed(*element))),
             other => Self::Logical(other),
+        }
+    }
+
+    /// The target of an SQL cast to `data_type`, also where a client declares the type of a parameter.
+    pub fn sql(data_type: LogicalType) -> Self {
+        match data_type {
+            LogicalType::Maybe(inner) => Self::sql(*inner),
+            LogicalType::Scalar(ScalarType::I8) => Self::SqlInteger(SqlInteger::I8),
+            LogicalType::Scalar(ScalarType::I16) => Self::SqlInteger(SqlInteger::I16),
+            LogicalType::Scalar(ScalarType::I32) => Self::SqlInteger(SqlInteger::I32),
+            LogicalType::Scalar(ScalarType::I64) => Self::SqlInteger(SqlInteger::I64),
+            LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::sql(*element))),
+            other => Self::fixed(other),
         }
     }
 
@@ -494,6 +528,7 @@ impl CastTarget {
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::Logical(ty) => ty.clone(),
+            Self::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
             Self::ExplicitLogical(ty) => ty.unencoded(),
             Self::WithTemporalPrecision { target, .. } => target.logical_type(),
             Self::DecimalDefault(_) => default_decimal_type(),

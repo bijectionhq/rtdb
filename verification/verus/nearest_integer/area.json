@@ -1,0 +1,49 @@
+{
+  "summary": "A number that lies between two integers goes to the nearest one: to the integer above its whole part where the rest is more than a half, and at a half where the tie rule or an odd whole part asks for it.",
+  "caller_sources": [
+    "rust/crates/value/src/numeric.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::nearest_integer::takes_next": "rust/crates/value/src/nearest_integer.rs",
+    "proof::laws::chosen": "verification/verus/nearest_integer/laws.rs"
+  },
+  "controls": {
+    "a_half_is_cut_off": {
+      "defect": "A DECIMAL of 2.5 becomes 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/nearest_integer.rs",
+          "find": "            Tie::Away => true,",
+          "replace": "            Tie::Away => odd,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/nearest_integer.rs",
+          "function": "takes_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_goes_to_the_odd_integer": {
+      "defect": "A DOUBLE of 2.5 becomes 3 and 3.5 becomes 3.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/nearest_integer.rs",
+          "find": "            Tie::Even => odd,",
+          "replace": "            Tie::Even => !odd,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/nearest_integer.rs",
+          "function": "takes_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

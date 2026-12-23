@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
 use crate::kernel::Operand;
-use crate::types::{CastTarget, CastTimezone, DecimalRounding};
+use crate::types::{CastTarget, CastTimezone, DecimalRounding, SqlInteger};
 use crate::volatility::Volatility;
 
 /// Planned cast decision produced at bind time and executed at run time.
@@ -113,8 +113,10 @@ impl CastPlan {
         len: usize,
         ctx: &EvalContext<'_>,
     ) -> Result<Option<ChargedColumn>> {
-        let CastTarget::Logical(LogicalType::Scalar(target)) = &self.target else {
-            return Ok(None);
+        let target = match &self.target {
+            CastTarget::Logical(LogicalType::Scalar(target)) => target.clone(),
+            CastTarget::SqlInteger(integer) => integer.scalar_type(),
+            _ => return Ok(None),
         };
         let Operand::Column { field, .. } = operand else {
             return Ok(None);
@@ -123,10 +125,10 @@ impl CastPlan {
             return Ok(None);
         }
         use ScalarType as S;
-        if *target == S::Utf8 {
+        if target == S::Utf8 {
             return numeric_text_column(operand, len, ctx);
         }
-        if *target == S::F64 {
+        if target == S::F64 {
             return NumericInput::new(operand).map(|input| {
                 primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row)))
             }).transpose();
@@ -362,6 +364,7 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             Ok(Value::list(items))
         }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
+        CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
         CastTarget::WithTemporalPrecision { target, precision } => {
             let source = value.logical_type();
             target.validate_source(&source)?;
@@ -510,6 +513,21 @@ fn cast_to_i128(value: &Value) -> Result<i128> {
             .map_err(|_| cast_err(format!("Invalid integer text: {s}"))),
         _ => Err(cast_err("Cannot cast value to integer")),
     }
+}
+
+/// The nearest integer, whose range is judged after the rounding.
+fn cast_to_sql_integer(value: &Value, integer: SqlInteger) -> Result<Value> {
+    let nearest = match value {
+        Value::F32(number) => rtdb_value::numeric::nearest_float_integer(f64::from(*number))?,
+        Value::F64(number) => rtdb_value::numeric::nearest_float_integer(*number)?,
+        _ => cast_to_i128(value)?,
+    };
+    match integer {
+        SqlInteger::I8 => i8::try_from(nearest).map(Value::I8),
+        SqlInteger::I16 => i16::try_from(nearest).map(Value::I16),
+        SqlInteger::I32 => i32::try_from(nearest).map(Value::I32),
+        SqlInteger::I64 => i64::try_from(nearest).map(Value::I64),
+    }.map_err(|_| overflow())
 }
 
 fn cast_to_f64(value: &Value) -> Result<f64> {

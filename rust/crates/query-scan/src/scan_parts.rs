@@ -78,6 +78,8 @@ impl<W: ScanEvaluator> Fragment<W> {
             Err(error) if error.code.name == rtdb_blob::error::ERASED_UNDER_VIEW.name
                 || error.code.name == rtdb_fold_persisted::errors::BASIS_RETIRED.name => Err(error),
             Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(None),
+            // A node of an earlier build cannot read an expression that it does not know.
+            Err(error) if error.code.name == rtdb_format::errors::FRAGMENT_DECODE.name => Ok(None),
             Err(error) => Err(error),
         }
     }

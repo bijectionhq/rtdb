@@ -188,6 +188,72 @@ theorem quotient_between (s n low high : Int) (pos : 0 < n) (below : n * low ≤
   have u := Int.lt_of_mul_lt_mul_left upper (by omega)
   exact ⟨by omega, by omega⟩
 
+/-! ### The integer that a cast takes
+
+An SQL cast to an integer type takes the nearest integer (spec `sql.allium`, Casts and arithmetic). Rust
+`nearest_integer::takes_next` decides it from the size of the number: its whole part, and the order of the rest against a
+half. -/
+
+/-- Which of two equally near integers is taken. Rust `nearest_integer::Tie`. -/
+inductive Tie where
+  | even
+  | away
+
+/-- Whether the integer above the whole part is taken. -/
+def takesNext (rest : Ordering) (tie : Tie) (odd : Bool) : Bool :=
+  match rest, tie with
+  | .lt, _ => false
+  | .eq, .even => odd
+  | .eq, .away => true
+  | .gt, _ => true
+
+/-- `o` is the order of `rest / divisor` against a half. -/
+def AgainstHalf (o : Ordering) (rest divisor : Int) : Prop :=
+  (o = .lt ∧ 2 * rest < divisor) ∨ (o = .eq ∧ 2 * rest = divisor) ∨ (o = .gt ∧ divisor < 2 * rest)
+
+/-- The chosen integer is at most half a unit from the number `whole + rest / divisor`. -/
+theorem the_chosen_integer_is_nearest (whole rest divisor : Int) (o : Ordering) (tie : Tie) (odd : Bool)
+    (low : 0 ≤ rest) (high : rest < divisor) (against : AgainstHalf o rest divisor) :
+    let chosen := whole + (if takesNext o tie odd = true then 1 else 0)
+    -divisor ≤ 2 * (chosen * divisor - (whole * divisor + rest)) ∧
+      2 * (chosen * divisor - (whole * divisor + rest)) ≤ divisor := by
+  intro chosen
+  by_cases up : takesNext o tie odd = true
+  · have value : chosen = whole + 1 := by
+      show whole + _ = whole + 1
+      rw [if_pos up]
+    have enough : divisor ≤ 2 * rest := by
+      rcases against with ⟨rfl, _⟩ | ⟨_, half⟩ | ⟨_, half⟩
+      · simp [takesNext] at up
+      · omega
+      · omega
+    rw [value, Int.add_mul, Int.one_mul]
+    generalize whole * divisor = P
+    omega
+  · have value : chosen = whole := by
+      show whole + _ = whole
+      rw [if_neg up, Int.add_zero]
+    have enough : 2 * rest ≤ divisor := by
+      rcases against with ⟨_, half⟩ | ⟨_, half⟩ | ⟨rfl, _⟩
+      · omega
+      · omega
+      · simp [takesNext] at up
+    rw [value]
+    generalize whole * divisor = P
+    omega
+
+/-- At a half, the even rule takes the even one of the two integers. -/
+theorem a_tie_goes_to_the_even_integer (whole : Int) :
+    (whole + (if takesNext .eq .even (decide (whole % 2 = 1)) = true then 1 else 0)) % 2 = 0 := by
+  by_cases odd : whole % 2 = 1
+  · rw [if_pos (show takesNext .eq .even (decide (whole % 2 = 1)) = true from decide_eq_true odd)]
+    omega
+  · rw [if_neg (show ¬ takesNext .eq .even (decide (whole % 2 = 1)) = true from fun h => odd (of_decide_eq_true h))]
+    omega
+
+#print axioms the_chosen_integer_is_nearest
+#print axioms a_tie_goes_to_the_even_integer
+
 namespace Controls
 
 /-- The floored rule is another rule: it answers `-7 / 2 = -4` and `-7 % 2 = 1`, where SQL answers `-3` and `-1`. -/

@@ -1,0 +1,48 @@
+use std::{collections::BTreeMap, sync::Arc};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::read_value;
+use rtdb_plan::Statement;
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
+use rtdb_sql::PrepareOptions;
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
+use tokio_util::sync::CancellationToken;
+
+async fn answer(expression: &str, arguments: Vec<Value>) -> Result<Value> {
+    let memory = MemoryBudget::new(1 << 24);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let options = PrepareOptions { parameter_types: arguments.iter().map(Value::logical_type).enumerate().collect(), ..PrepareOptions::default() };
+    let statement = rtdb_sql::prepare_in(&format!("SELECT {expression} AS v"), &context.catalog, &options, &memory)?.statement;
+    let Statement::Query(relation) = statement else { panic!("expected query") };
+    let mut cursor = PreparedQuery::new(relation)?.execute(context, arguments).await?;
+    let batch = cursor.next_batch().await?.unwrap();
+    let value = read_value(&batch.as_record_batch().schema().fields()[0], batch.as_record_batch().column(0).as_ref(), 0)?;
+    Ok(value)
+}
+
+#[tokio::test]
+async fn a_float_cast_to_an_integer_takes_the_nearest_and_a_half_goes_to_the_even_one() {
+    for (number, expected) in [("2.7", 3), ("2.2", 2), ("0.5", 0), ("1.5", 2), ("2.5", 2), ("32766.5", 32766)] {
+        for source in ["REAL", "DOUBLE PRECISION"] {
+            for (sign, expected) in [("", expected), ("-", -expected)] {
+                let number = format!("CAST('{sign}{number}' AS {source})");
+                assert_eq!(answer(&format!("CAST({number} AS SMALLINT)"), vec![]).await.unwrap(), Value::I16(expected), "{number}");
+                assert_eq!(answer(&format!("CAST({number} AS INTEGER)"), vec![]).await.unwrap(), Value::I32(i32::from(expected)), "{number}");
+                assert_eq!(answer(&format!("CAST({number} AS BIGINT)"), vec![]).await.unwrap(), Value::I64(i64::from(expected)), "{number}");
+            }
+        }
+    }
+    assert_eq!(answer("CAST(? AS INTEGER)", vec![Value::F64(2.7)]).await.unwrap(), Value::I32(3));
+    assert_eq!(answer("CAST(ARRAY[2.7, -2.7] AS INTEGER[])", vec![]).await.unwrap(), Value::list(vec![Value::I32(3), Value::I32(-3)]));
+}
+
+#[tokio::test]
+async fn the_range_of_an_integer_is_judged_after_the_rounding() {
+    assert_eq!(answer("CAST(32767.4 AS SMALLINT)", vec![]).await.unwrap(), Value::I16(i16::MAX));
+    assert_eq!(answer("CAST(-32768.5 AS SMALLINT)", vec![]).await.unwrap(), Value::I16(i16::MIN));
+    for refused in ["CAST(32767.5 AS SMALLINT)", "CAST(-32768.6 AS SMALLINT)", "CAST(2147483647.5 AS INTEGER)", "CAST(9223372036854775807.0 AS BIGINT)"] {
+        assert_eq!(answer(refused, vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{refused}");
+    }
+}

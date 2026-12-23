@@ -673,7 +673,7 @@ impl PreparedSql {
                 } else {
                     allocation.reserve(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), 0)?)?;
                     let value = rtdb_columnar::read_execution_value_as(source, field, array.as_ref(), 0)?;
-                    let value = rtdb_lang::cast(&value, &target, binding.timezone)?;
+                    let value = rtdb_lang::cast_sql(&value, &target, binding.timezone)?;
                     allocation.reserve(value.retained_bytes()?)?;
                     let logical = value.logical_type();
                     let column = rtdb_columnar::copy_funded_column(&logical, std::slice::from_ref(&value), binding.memory)?;
@@ -752,7 +752,7 @@ impl PreparedSql {
             let target = rtdb_columnar::execution_type(self.binding_parameter_type(declared, argument));
             let value = arguments.get_mut(*index)
                 .ok_or_else(|| parameter_error("Argument count differs from the prepared statement"))?;
-            *value = rtdb_lang::cast(value, &target, binding.timezone)?;
+            *value = rtdb_lang::cast_sql(value, &target, binding.timezone)?;
         }
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = crate::statement_settings::execution_settings(

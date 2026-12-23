@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_half_never_takes_the_next",
+    "file": "rust/crates/value/src/nearest_integer.rs",
+    "find": "    ensures out == (rest is Greater || (rest is Equal && (tie is Away || odd))),",
+    "replace": "    ensures out == (rest is Greater || (rest is Equal && odd)),",
+    "theorem": "link_takes_next"
+  }
+]

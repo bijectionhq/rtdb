@@ -197,6 +197,11 @@ pub fn cast(value: &Value, target: &LogicalType, timezone: &str) -> Result<Value
     cast_target(value, &CastTarget::fixed(inner.clone()), timezone)
 }
 
+/// Casts a single [`Value`] to the type that an SQL client declares for it, by the rules of an SQL cast.
+pub fn cast_sql(value: &Value, target: &LogicalType, timezone: &str) -> Result<Value> {
+    cast_target(value, &CastTarget::sql(target.unencoded()), timezone)
+}
+
 /// Evaluates a [`CastTarget`] against a single [`Value`] in `timezone`.
 pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result<Value> {
     if matches!(value, Value::Null | Value::Undefined) {

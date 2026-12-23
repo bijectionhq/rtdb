@@ -76,6 +76,7 @@ ENUMS = {
         "Anti": (".anti", ()), "Mark": (".mark", ()), "Scalar": (".scalar", ()), "Exists": (".present", ()),
         "Pull": (".pull", ()), "PullMany": (".pullMany", ()), "LeftUnnest": (".leftUnnest", ()),
     }),
+    "Tie": ("RTDB.Query.Arithmetic.Tie", (), {"Even": (".even", ()), "Away": (".away", ())}),
     "Preserved": ("RTDB.Query.OuterJoin.Preserved", (), {
         "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
     }),
