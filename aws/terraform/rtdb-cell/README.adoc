@@ -363,6 +363,14 @@ The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the 
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
 
+=== Updating RTDB
+
+Apply this root before the pool roots.
+It applies the register policies before it replaces Control and the ingress, and a pool root applies the policy of its roles before it replaces its services.
+Do not start a new image under the policies of an earlier release: a write that they refuse is tried again once a minute until they allow it, and a process that may not read its storage domain does not start.
+Within a pool, replace the nodes before the workers.
+The release notes name what a release needs of the policies, and which releases need a reset of the cell.
+
 === Updating Logkeeper
 
 Refresh the keepers of every zone before the first pool process runs the new release.

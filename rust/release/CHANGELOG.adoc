@@ -2,6 +2,35 @@
 
 == Unreleased
 
+=== Order of an upgrade
+
+Apply the register policies of a release before the first process of it starts.
+Apply the cell root first, then each pool root, and in a pool replace the nodes before the workers.
+Each root applies its own policies before it replaces its services.
+A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build first.
+
+This release needs the new policies for these:
+
+* Control writes the own record of a pool member to settle one that is gone, and lists the registers of the pools.
+* Control creates the `domain-media` record of a storage domain, and every process of a pool reads it.
+Without it no process of the pool starts.
+* A worker reads the storage domain that its pool is bound to before it starts.
+* The bucket policy keeps every other role from the registers that Control alone uses, such as `pool-kek-order`.
+
+A due item whose write is refused is tried again after 1, 2, 4 and 8 seconds and then once a minute, for as long as the refusal lasts.
+It holds up no other item, and it deletes nothing that the refused write has to come before.
+After an hour it counts in `rtdb_due_failures_total` with the phase `overdue`, which raises `RtdbDueOverdue`; the timer of an unfinished birth counts once after a day.
+Correct the policy, and the next attempt finishes the item.
+
+A build from before `03a1ee2766` and a later one cannot serve one cell together, because each refuses the other's `route`, `name-binding`, `fork-disposition` and other registers with `rtdb/format-unsupported`.
+Such a step is a reset of the cell and not a rolling release.
+
+The register families `pool-kek-order` and `unborn-birth` are new after that commit.
+An earlier build never reads them and never lists them, so both builds can serve one cell during a rolling release.
+Until the last Control process is replaced, the caller of a birth that ended unborn can still be told that its id is taken, and not that the birth ended.
+A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
+It does not retry either.
+
 === Changed bytes
 
 These changes give a stored, signed or sealed value new bytes.
