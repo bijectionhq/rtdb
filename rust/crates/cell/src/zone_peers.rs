@@ -3,14 +3,14 @@
 //! own cache on.
 //!
 //! The peer cache is a pure hint. A peer answers only from its own caches and every byte it returns is checked against
-//! the object's published digests, so a stale roster, a wrong zone or a forged member record costs a slower read, never a
-//! wrong one.
+//! the object's published digest or opened under its keys, so a stale roster, a wrong zone or a forged member record costs a
+//! slower read, never a wrong one.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use rtdb_read_tiers::peer_cache::ZonePeers;
-use rtdb_store::register::Pool;
+use rtdb_store::register::{Cell, Pool};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::NodeId};
 use uuid::Uuid;
@@ -60,13 +60,24 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_contract::effects::En
 pub struct RosterPeers {
     wall: Arc<dyn logkeeper_contract::effects::WallClock>,
     membership: Arc<Membership>,
+    cell: Cell,
     pool: Pool,
     zone: String,
 }
 
 impl RosterPeers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, zone: String, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Arc<Self> {
-        Arc::new(Self { membership, pool, zone, wall })
+    pub fn new(
+        membership: Arc<Membership>, cell: Cell, pool: Pool, zone: String, wall: Arc<dyn logkeeper_contract::effects::WallClock>,
+    ) -> Arc<Self> {
+        Arc::new(Self { membership, cell, pool, zone, wall })
+    }
+
+    /// Whether the pool's current membership holds `peer` as a live writer or worker. Without a current view it holds nobody,
+    /// so an asker reads the provider.
+    pub fn admits(&self, peer: &rtdb_identity::Certified) -> bool {
+        self.membership.pool(&self.pool).is_some_and(|view| {
+            view.admits_member(&self.cell, &self.pool, peer, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+        })
     }
 
     pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {

@@ -131,6 +131,7 @@ async fn request(
 async fn serve_peer_connection(
     stream: &mut MemberChannel<Cache>,
     cache: &Arc<DiskCache>,
+    peers: &RosterPeers,
 ) -> BlobResult<()> {
     loop {
         let key_length = match stream.read_u32().await {
@@ -150,7 +151,10 @@ async fn serve_peer_connection(
             .and_then(|key| ObjectKey::new(key).ok())
             .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
         stream.check_live().map_err(|error| Error::Task(error.to_string()))?;
-        let cached = if start == 0 && end == WHOLE_OBJECT {
+        // A process that left the pool still has a certificate. It is told nothing, not even that.
+        let cached = if !peers.admits(stream.peer()) {
+            None
+        } else if start == 0 && end == WHOLE_OBJECT {
             cache.cached_object_within(&key, MAX_PEER_RANGE_BYTES as u64).await
         } else if start < end && end - start <= MAX_PEER_RANGE_BYTES as u64 {
             cache.cached(&key, start..end).await
@@ -183,12 +187,13 @@ pub(crate) fn attach_peer_cache(
     Ok(())
 }
 
-/// The zone peer cache's route on the member's peer listener: it answers the zone's ranged reads from `cache`.
-pub(crate) fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>) -> MemberRoute {
+/// The zone peer cache's route on the member's peer listener: it answers the ranged reads of the pool's live writers and
+/// workers from `cache`.
+pub(crate) fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>, peers: Arc<RosterPeers>) -> MemberRoute {
     acceptor.route(move |mut stream| {
-        let cache = cache.clone();
+        let (cache, peers) = (cache.clone(), Arc::clone(&peers));
         async move {
-            if let Err(error) = serve_peer_connection(&mut stream, &cache).await {
+            if let Err(error) = serve_peer_connection(&mut stream, &cache, &peers).await {
                 tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
             }
         }

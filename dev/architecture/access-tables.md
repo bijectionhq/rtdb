@@ -52,8 +52,8 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. It needs a binding to the client's channel |
 | Family member page, descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
 | Gossip (`rtdb-membership/4`) | A summary | It is only a hint, and the roster decides | Sound |
-| Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of a member of the same pool, with no roster read | Small. The writer checks what a worker returns. A former member can still give work until its certificate ends |
-| Cache (`rtdb-cache/1`) | Object | The same | Small, for the same time. Read in outline only |
+| Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of the same pool, and the writer's live entry, read for each job and compared with its key | Closed. The database is the writer's word: a worker builds for every live writer of its pool, and the writer that takes the result checks it |
+| Cache (`rtdb-cache/1`) | Object | Certificate of the same pool, and a live entry in the view that the process holds in memory | Closed, but for the seconds until a withdrawal reaches that view. It serves sealed objects only, which the asker's own role may read from the store too. The asker compares a digest or opens the seal, so a false answer costs a read of the provider and no wrong row |
 
 ### From an ingress
 

@@ -1782,11 +1782,13 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver:
         });
         membership
     };
-    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, Arc::clone(&peer.wall));
+    let peers = zone_peers::RosterPeers::new(
+        membership, rtdb_cell::peer::own_cell(&peer.identity.scope()), pool, peer.zone, Arc::clone(&peer.wall),
+    );
     crate::peer_cache_server::attach_peer_cache(
-        endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, peers, peer.memory,
+        endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, Arc::clone(&peers), peer.memory,
     )?;
-    Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache)))
+    Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache, peers)))
 }
 
 #[cfg(test)]

@@ -353,6 +353,8 @@ A pool envelope requires a fresh, complete publication and reads it from memory.
 Membership supplies job dispatch with live, undrained workers from the pool's current publication.
 After TLS the job sender rechecks the worker's lease and publication and requires the certificate to name the selected cell, pool and node.
 It also checks that the current publication still identifies the same worker and endpoint.
+The worker checks the writer in turn: each job reads the writer's exact advertisement, one register read beside a whole build.
+The zone peer cache answers a range in milliseconds and saves only a provider read, so it judges its asker by the view in memory and reads no register.
 The certificate's member role authenticates the node identity, and the worker role comes from that node's advertisement.
 Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
 The certificate authenticates the Control node.

@@ -249,4 +249,6 @@ pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbi
 
 pub const WORKER_UNREACHABLE: Code =
     Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));
+/// No live entry of the pool's membership admits the process that sends a job, or the entry cannot be read. Nothing was built.
+pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FENCE_ENROLLED_CELL_MOVE: Code = Code::new("rtdb/fence-enrolled-cell-move", Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove));

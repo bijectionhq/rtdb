@@ -670,6 +670,20 @@ impl PoolView {
         (*expires_at > now).then(|| route.clone())
     }
 
+    /// Whether `peer` is a live writer or worker of `pool`, the pool of this view, as the view holds it. It reads no register.
+    pub fn admits_member(&self, cell: &Cell, pool: &Pool, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+        let (certified, asks_in) = (certificate(peer), place(cell, pool, peer));
+        let node = NodeId::new(peer.node.to_string());
+        let held = self.node_positions.get(&node).and_then(|&at| self.nodes.get(at)).map(|writer| &writer.record)
+            .or_else(|| self.workers.iter().find(|worker| worker.node == node));
+        held.is_some_and(|member| {
+            let live = self.is_fresh(now) && member.expires_at_millis > now;
+            [AdmitAs::Writer, AdmitAs::Worker].into_iter().any(|admit| {
+                may_look_up(admit, asks_in, certified) && admits(admit, certified, recorded(member, peer), live)
+            })
+        })
+    }
+
     pub(crate) fn schema_eligible(
         &self,
         node: &NodeId,
@@ -2333,6 +2347,36 @@ mod tests {
 
         let nil = MemberRecord { node: NodeId::new(uuid::Uuid::nil().to_string()), ..worker(false) };
         assert!(view(10, vec![nil]).cache_peers("a", 5).is_empty());
+    }
+
+    #[test]
+    fn a_view_admits_only_its_live_writers_by_their_key_and_its_live_workers() {
+        use rtdb_identity::{Certified, PoolAddress, PoolRole};
+        let id = |n| names::NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
+        let writer = node_record(&id(1).to_string(), 20);
+        let worker = MemberRecord {
+            node: NodeId::new(id(2).to_string()),
+            role: MemberRole::Worker {
+                addr: "[::1]:7000".into(), serves_cache: true, cache: None, schemas: Default::default(), draining: false,
+            },
+            ..writer.clone()
+        };
+        let peer = |n, key| Certified {
+            placement: None, scope: PoolAddress::new("cell", "pool").unwrap(), role: PoolRole::Member, node: id(n), key,
+            not_after: std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(60),
+        };
+        let held = view(30, vec![writer, worker]);
+        let admits = |view: &PoolView, peer: &Certified, now| view.admits_member(&Cell::new("cell"), &Pool::new("pool"), peer, now);
+        assert!(admits(&held, &peer(1, [0xaa; 32]), 5));
+        assert!(admits(&held, &peer(2, [7; 32]), 5));
+        assert!(!admits(&held, &peer(1, [7; 32]), 5), "another key");
+        assert!(!admits(&held, &peer(3, [0xaa; 32]), 5), "a process that the view does not hold");
+        assert!(!admits(&held, &peer(1, [0xaa; 32]), 20), "a lapsed lease");
+        assert!(!admits(&held, &peer(2, [7; 32]), 20), "a lapsed lease");
+        let other = Certified { scope: PoolAddress::new("cell", "other").unwrap(), ..peer(1, [0xaa; 32]) };
+        assert!(!admits(&held, &other, 5), "another pool");
+        let stale = view(5, vec![node_record(&id(1).to_string(), 20)]);
+        assert!(!admits(&stale, &peer(1, [0xaa; 32]), 5), "a view that was not refreshed");
     }
 
     #[test]

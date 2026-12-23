@@ -851,6 +851,13 @@ Control ignores a keeper time that lies more than a minute ahead of its own cloc
 During the start of a Control process, a node can answer `rtdb.multi/control-unseen`. It has done nothing then, and Control asks again.
 A node needs its read right on the roster for this, which the policies of this release and earlier ones already give.
 
+=== Workers and peer caches serve only live members of the pool
+
+A certificate of the pool was enough to give a worker a job or to read from the cache of another process.
+A worker now also reads the writer's membership entry for each job. Without a live one it builds nothing, logs `rtdb.jobs/writer-unseen` and refuses the job as unavailable, and the writer asks the next worker.
+A peer cache answers a process that its pool no longer lists as if it did not hold the object.
+A worker needs its read right on the membership entries of its pool for this, which its policy already gives.
+
 === RetainedFootprint without a database
 
 A `RetainedFootprint` that names no database now asks whether the caller may read footprints at all.
