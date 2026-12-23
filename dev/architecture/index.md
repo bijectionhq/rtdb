@@ -204,7 +204,16 @@ Any other lost row is a defect.
 The cursor carries that fact, and such a page sets `after_approximate`.
 All pages together are exact only when each is `exact` and none sets `after_approximate`.
 The router's bound for a cell is lowered by a slack above the rounding of the projections at 4,096 dimensions (`split_distance`), and SQL lowers it again for the rounding to float32 (`sql_lower_bound`).
-No proof covers either slack.
+Both hold by an argument on paper, which no proof checks:
+
+- The nearest point beyond a split has the similarity `q·e + √((1 − q²)(1 − e²))` for the projections `q` and `e` of the probe and the edge on the unit direction.
+  Rounding moves a projection by less than 1e-12 at 4,096 dimensions, also over a very short direction, because the error of a product sum scales with the length of the direction.
+  `split_distance` adds 1e-8 to each factor under the root and takes 1e-8 from the bound, so the bound stays below the distance of every row beyond the split.
+- The narrowing to float32 turns each of the two vectors by at most 6e-8, so it moves a cosine distance by at most 1.2e-7, and `sql_lower_bound` takes 1e-6.
+- A row without a cosine distance in SQL stands in the exceptions, and one visible exception sends its place to the whole section.
+- A condition, an expiry, a point restriction or a write of the transaction does the same, because a row that they discard would count as a witness.
+
+The spatial defect therefore has no counterpart here, and SQL statements that write or assert keep the vector index.
 
 ## Physical maintenance (`rtdb-fold-persisted::index`)
 
