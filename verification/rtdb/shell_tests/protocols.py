@@ -1517,6 +1517,8 @@ class ProtocolsShellTests(ShellCase):
              "Some((change.clone(), Replaced::NotStated))"),
             ("positioned erased images reuse their receipt after interest and visibility admission",
              "writer_receipt(touch.at, touch.event_key, admission)?", "writer_receipt(touch.at, [0; 32], admission)?"),
+            ("positioned erased images reuse their receipt after interest and visibility admission",
+             ".chain(ordinary).chain(every)", ".chain(ordinary)"),
             ("retained markers use the signed position under their own interest on every page",
              "writer_receipt(at, key, None)?", "writer_receipt(at, [0; 32], None)?"),
             ("retained markers use the signed position under their own interest on every page",

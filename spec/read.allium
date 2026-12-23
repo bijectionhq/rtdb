@@ -1543,6 +1543,7 @@ entity TypedFeedPage {
     -- It reads the whole ranges when an erase, restore, floor raise or inherited fork prefix reaches the window, so an interest receives the same rows from both reads and an erase keeps the same receipt whichever rows are pinned.
     -- A positioned page counts only the requested table's receipts, and only the requested places' receipts when the routes name them.
     -- A hosted range erase of a place or a subrange of it carries the interest's exact half-open storage-key bounds.
+    -- Where a page reads a table whole, the range starts at the least storage key and has no end, and every interest of the table hears of it, one in a single place too.
     -- Its end is absent when the range is unbounded.
     -- It re-sends the surviving puts in the same batch, one for each slice of valid time a key still holds at the erase.
     -- A later delete or a masked version covers only its own slice, so the slices beside it are sent again too.

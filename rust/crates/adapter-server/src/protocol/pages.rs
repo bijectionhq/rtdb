@@ -263,7 +263,11 @@ async fn project_change_window<A>(
                 touch.before.clear();
             }
             let touch = &touch;
-            let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
+            // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
+            let whole_table = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None });
+            let (place, id) = if whole_table { (&[][..], &[][..]) } else {
+                rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
+            };
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
                 rtdb_tx::typed::cells::projected_row(def.ok_or_else(incomplete)?, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
                     .map(Arc::new).map_err(|error| {
@@ -303,9 +307,13 @@ async fn project_change_window<A>(
                 HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
                 _ => None,
             };
-            let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten();
+            let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten()
+                .filter(|_| !whole_table);
+            // The erased row can lie in any place, so an interest in one place hears of it too.
+            let every = (whole_table && keyed.is_none()).then(|| read.interests.following(name, scope)).into_iter().flatten()
+                .filter_map(|id| Some((id, read.interests.get(id)?, scope)));
             let mut shared = None;
-            for (interest, selection, read_as) in selected.into_iter().chain(ordinary) {
+            for (interest, selection, read_as) in selected.into_iter().chain(ordinary).chain(every) {
                 if read_as != scope { continue; }
                 if !owes(touch.at, &touch.event_key, interest) { continue; }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
@@ -1121,6 +1129,26 @@ mod tests {
         assert_eq!(decoded.events[0].change, HostedChange::ErasedRange {
             table, place: place.to_vec(), id: Vec::new(), end,
         });
+    }
+
+    #[tokio::test]
+    async fn an_erase_that_names_no_row_reaches_every_interest_of_a_table_read_whole() {
+        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+            at: 1, event_key: [1; 32], key: Vec::new(), change: AdapterChange::Erase { end: None },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
+        }], Vec::new());
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        interests.register_scoped(2, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("expected a page") };
+        let events = &page.groups[0].events;
+        assert_eq!(events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1, 2]);
+        let every_key = proto::ByteRange { start: rtdb_value::place::row_key(b"", b"").into(), end: None };
+        assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedRange(every_key.clone()))));
+        typed_wire::changes::from_wire(&page, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
     }
 
     /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
