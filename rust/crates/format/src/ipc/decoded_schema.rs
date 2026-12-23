@@ -6,7 +6,7 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_value::error::Result;
 
-use super::invalid;
+use super::{buffer_of, child_of, invalid};
 
 pub(super) const MAX_DEPTH: usize = 128;
 
@@ -22,7 +22,8 @@ fn adapt_schema(schema: &SchemaRef, omit_empty_timezone: bool) -> Result<SchemaR
     for (index, field) in schema.fields().iter().enumerate() {
         let adapted = adapt_field(field, 0, FieldPosition::TopLevel, omit_empty_timezone)?;
         if !Arc::ptr_eq(&adapted, field) {
-            fields.get_or_insert_with(|| schema.fields().to_vec())[index] = adapted;
+            let fields = fields.get_or_insert_with(|| schema.fields().to_vec());
+            if let Some(field) = fields.get_mut(index) { *field = adapted; }
         }
     }
     let Some(fields) = fields else { return Ok(Arc::clone(schema)); };
@@ -64,8 +65,9 @@ pub(super) fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, Rec
     let mut columns = None;
     for (index, column) in batch.columns().iter().enumerate() {
         if needs_stream_rebase(column.data_type(), false, column.is_empty()) {
-            columns.get_or_insert_with(|| batch.columns().to_vec())[index] =
-                make_array(rebase_stream_array(column.to_data())?);
+            let rebased = make_array(rebase_stream_array(column.to_data())?);
+            let columns = columns.get_or_insert_with(|| batch.columns().to_vec());
+            if let Some(column) = columns.get_mut(index) { *column = rebased; }
         }
     }
     let Some(columns) = columns else { return Ok(Cow::Borrowed(batch)); };
@@ -94,26 +96,26 @@ fn rebase_stream_array(data: ArrayData) -> Result<ArrayData> {
         DataType::List(_) | DataType::Map(_, _) => return rebase_list::<i32>(data),
         DataType::LargeList(_) => return rebase_list::<i64>(data),
         DataType::ListView(_) | DataType::LargeListView(_) if data.is_empty() => {
-            let child = rebase_stream_array(data.child_data()[0].slice(0, 0))?;
+            let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
             return data.into_builder().child_data(vec![child]).build().map_err(invalid);
         }
         DataType::FixedSizeList(_, width) => {
             let width = usize::try_from(*width).map_err(invalid)?;
             let start = super::allocation_mul(data.offset(), width)?;
             let length = super::allocation_mul(data.len(), width)?;
-            let child = rebase_stream_array(data.child_data()[0].slice(start, length))?;
+            let child = rebase_stream_array(child_of(&data, 0)?.slice(start, length))?;
             return data.into_builder().offset(0).child_data(vec![child]).build().map_err(invalid);
         }
         DataType::Union(_, mode) => {
             let sparse = *mode == UnionMode::Sparse;
             let offset = data.offset();
             let rows = data.len();
-            let mut buffers = vec![data.buffers()[0].slice_with_length(offset, rows)];
+            let mut buffers = vec![buffer_of(&data, 0)?.slice_with_length(offset, rows)];
             if !sparse {
                 let width = size_of::<i32>();
                 let start = super::allocation_mul(offset, width)?;
                 let length = super::allocation_mul(rows, width)?;
-                buffers.push(data.buffers()[1].slice_with_length(start, length));
+                buffers.push(buffer_of(&data, 1)?.slice_with_length(start, length));
             }
             let children = data.child_data().iter().map(|child| {
                 let child = if sparse { child.slice(offset, rows) } else { child.clone() };
@@ -137,31 +139,32 @@ fn rebase_stream_array(data: ArrayData) -> Result<ArrayData> {
 }
 
 fn rebase_list<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
-    if data.is_empty() && data.buffers()[0].is_empty() {
+    if data.is_empty() && buffer_of(&data, 0)?.is_empty() {
         let offsets = stream_offsets::<T>(1, std::iter::once(0))?;
-        let child = rebase_stream_array(data.child_data()[0].slice(0, 0))?;
+        let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
         return data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid);
     }
     let offset_count = super::allocation_add(data.len(), 1)?;
-    let offsets = &data.buffer::<T>(0)[..offset_count];
-    let (start, end) = if data.is_empty() { (0, 0) } else {
-        (offsets[0].as_usize(), offsets[data.len()].as_usize())
+    let offsets = data.buffer::<T>(0).get(..offset_count).unwrap_or_default();
+    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else {
+        return Err(invalid("Arrow column has fewer offsets than rows"));
     };
-    let child = rebase_stream_array(data.child_data()[0].slice(start, end - start))?;
-    let offsets = if offsets[0].as_usize() == 0 {
+    let base = first.as_usize();
+    let (start, end) = if data.is_empty() { (0, 0) } else { (base, last.as_usize()) };
+    let child = rebase_stream_array(child_of(&data, 0)?.slice(start, end - start))?;
+    let offsets = if base == 0 {
         let start = super::allocation_mul(data.offset(), size_of::<T>())?;
         let length = super::allocation_mul(offset_count, size_of::<T>())?;
-        data.buffers()[0].slice_with_length(start, length)
+        buffer_of(&data, 0)?.slice_with_length(start, length)
     } else {
-        let start = offsets[0].as_usize();
-        stream_offsets::<T>(offset_count, offsets.iter().map(|offset| offset.as_usize() - start))?
+        stream_offsets::<T>(offset_count, offsets.iter().map(|offset| offset.as_usize() - base))?
     };
     data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid)
 }
 
 fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData) -> Result<ArrayData> {
     let [ends, values] = data.child_data() else { return Err(invalid("Arrow run layout lacks its children")); };
-    let run_ends = &ends.buffer::<T>(0)[..ends.len()];
+    let run_ends = ends.buffer::<T>(0).get(..ends.len()).ok_or_else(|| invalid("Arrow run ends do not cover their slice"))?;
     let start = data.offset();
     let end = super::allocation_add(start, data.len())?;
     let (first, count) = if data.is_empty() { (0, 0) } else {

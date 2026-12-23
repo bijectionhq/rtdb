@@ -22,7 +22,7 @@ use rtdb_value::decimal_arrow::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
-use super::invalid;
+use super::{buffer_of, child_of, invalid, zeros};
 use crate::packed_bits::last_byte_mask;
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
@@ -266,7 +266,7 @@ pub(super) fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -
     let (prefix, padding) = MessagePrefix::padded(metadata.len(), continuation, 8)?;
     out.write_all(prefix.bytes())?;
     out.write_all(metadata)?;
-    out.write_all(&[0; 8][..padding])?;
+    out.write_all(zeros(padding))?;
     Ok(prefix.bytes().len() + metadata.len() + padding)
 }
 
@@ -288,7 +288,7 @@ pub(super) fn message(
 }
 
 fn write_masked_tail(out: &mut impl Write, bitmap: &[u8], tail_mask: u8) -> io::Result<()> {
-    let (last_byte, prefix) = bitmap.split_last().expect("bitmap has a tail byte");
+    let Some((last_byte, prefix)) = bitmap.split_last() else { return Ok(()) };
     out.write_all(prefix)?;
     out.write_all(&[last_byte & tail_mask])
 }
@@ -641,13 +641,13 @@ impl Body {
             DataType::Utf8 | DataType::Binary => self.bytes::<i32>(data),
             DataType::LargeUtf8 | DataType::LargeBinary => self.bytes::<i64>(data),
             DataType::Boolean => {
-                self.push(Part::bitmap(data.buffers()[0].bit_slice(data.offset(), rows), rows))
+                self.push(Part::bitmap(buffer_of(data, 0)?.bit_slice(data.offset(), rows), rows))
             }
             DataType::List(_) | DataType::Map(..) => self.list::<i32>(&fields, data),
             DataType::LargeList(_) => self.list::<i64>(&fields, data),
             DataType::FixedSizeList(_, size) => {
                 let size = usize::try_from(*size).map_err(invalid)?;
-                let child = data.child_data()[0].slice(data.offset() * size, rows * size);
+                let child = child_of(data, 0)?.slice(data.offset() * size, rows * size);
                 let field = fields.first().ok_or_else(|| invalid("Arrow list field has no child"))?;
                 self.column(field, &child, child.null_count())
             }
@@ -661,11 +661,11 @@ impl Body {
             }
             DataType::Union(_, mode) => {
                 let offset = data.offset();
-                self.push(Part::Bytes(data.buffers()[0].slice_with_length(offset, rows)))?;
+                self.push(Part::Bytes(buffer_of(data, 0)?.slice_with_length(offset, rows)))?;
                 if *mode == UnionMode::Dense {
                     let width = size_of::<i32>();
                     self.push(Part::Bytes(
-                        data.buffers()[1].slice_with_length(offset * width, rows * width),
+                        buffer_of(data, 1)?.slice_with_length(offset * width, rows * width),
                     ))?;
                 }
                 if fields.len() != data.child_data().len() {
@@ -691,11 +691,11 @@ impl Body {
                 Ok(())
             }
             data_type => {
-                let BufferSpec::FixedWidth { byte_width, .. } = arrow_data::layout(data_type).buffers[0]
+                let Some(BufferSpec::FixedWidth { byte_width, .. }) = arrow_data::layout(data_type).buffers.into_iter().next()
                 else {
                     return Err(invalid(format!("Arrow type {data_type} has no canonical IPC encoding")));
                 };
-                let buffer = &data.buffers()[0];
+                let buffer = buffer_of(data, 0)?;
                 let wanted = rows * byte_width;
                 let values = if data.offset() != 0 || wanted < buffer.len() {
                     let start = data.offset() * byte_width;
@@ -713,20 +713,20 @@ impl Body {
             self.push(Part::ZeroOffset(size_of::<O>()))?;
             return self.push(Part::Empty);
         }
-        let (offsets, start, length) = rebase::<O>(data);
+        let (offsets, start, length) = rebase::<O>(data)?;
         self.push(Part::Bytes(offsets))?;
-        self.push(Part::Bytes(data.buffers()[1].slice_with_length(start, length)))
+        self.push(Part::Bytes(buffer_of(data, 1)?.slice_with_length(start, length)))
     }
 
     fn list<O: OffsetSizeTrait>(&mut self, fields: &[&Field], data: &ArrayData) -> Result<()> {
         let field = fields.first().ok_or_else(|| invalid("Arrow list field has no child"))?;
         let child = if data.is_empty() {
             self.push(Part::ZeroOffset(size_of::<O>()))?;
-            data.child_data()[0].slice(0, 0)
+            child_of(data, 0)?.slice(0, 0)
         } else {
-            let (offsets, start, length) = rebase::<O>(data);
+            let (offsets, start, length) = rebase::<O>(data)?;
             self.push(Part::Bytes(offsets))?;
-            data.child_data()[0].slice(start, length)
+            child_of(data, 0)?.slice(start, length)
         };
         self.column(field, &child, child.null_count())
     }
@@ -753,27 +753,29 @@ impl Body {
             match part {
                 Part::Bytes(bytes) => sink.write_all(bytes)?,
                 Part::Bitmap { bytes, tail_mask } => write_masked_tail(sink, bytes, *tail_mask)?,
-                Part::ZeroOffset(width) => sink.write_all(&[0; 8][..*width])?,
+                Part::ZeroOffset(width) => sink.write_all(zeros(*width))?,
                 Part::Empty => {}
             }
             let written = part.len();
-            sink.write_all(&[0; 8][..written.next_multiple_of(8) - written])?;
+            sink.write_all(zeros(written.next_multiple_of(8) - written))?;
         }
         Ok(())
     }
 }
 
-fn rebase<O: OffsetSizeTrait>(data: &ArrayData) -> (Buffer, usize, usize) {
-    let offsets = &data.buffers()[0];
-    let slice = &offsets.typed_data::<O>()[data.offset()..data.offset() + data.len() + 1];
-    let (first, last) = (slice[0], slice[slice.len() - 1]);
+fn rebase<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(Buffer, usize, usize)> {
+    let offsets = buffer_of(data, 0)?;
+    let slice = offsets.typed_data::<O>().get(data.offset()..data.offset() + data.len() + 1).unwrap_or_default();
+    let (Some(&first), Some(&last)) = (slice.first(), slice.last()) else {
+        return Err(invalid("Arrow column has fewer offsets than rows"));
+    };
     let rebased = if first.as_usize() == 0 {
         let width = size_of::<O>();
         offsets.slice_with_length(data.offset() * width, (data.len() + 1) * width)
     } else {
         slice.iter().map(|offset| *offset - first).collect()
     };
-    (rebased, first.as_usize(), last.as_usize() - first.as_usize())
+    Ok((rebased, first.as_usize(), last.as_usize() - first.as_usize()))
 }
 
 fn unslice_run_end(data: &ArrayData) -> Result<(ArrayData, ArrayData)> {
@@ -826,7 +828,7 @@ where
     let last = R::Native::from_usize(data.len())
         .ok_or_else(|| invalid("Arrow run-end length exceeds index width"))?;
     let mut rebased = Vec::with_capacity(physical);
-    for &value in &all[start..end] {
+    for &value in all.get(start..end).ok_or_else(|| invalid("Arrow run-end slice exceeds its physical runs"))? {
         rebased.push(value.sub_wrapping(logical_offset));
     }
     rebased.push(last);

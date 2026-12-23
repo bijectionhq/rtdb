@@ -11,7 +11,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::read::{block_header, file_block};
+use super::read::file_block;
 use crate::arrow_tail::{TAIL_BYTES, footer_place};
 use crate::file_block::FileBlock;
 
@@ -118,7 +118,7 @@ fn column_spans(
 ) -> Result<Option<Vec<Chunk>>> {
     let (metadata, body) = (block.metadata_length(), block.body_length());
     let bytes = read_at(reader, block.metadata().start, usize::try_from(metadata).map_err(invalid)?)?;
-    let message = arrow_ipc::root_as_message(&bytes[block_header(&bytes)?]).map_err(invalid)?;
+    let message = super::block_root(&bytes)?;
     let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
     let Some(spans) = batch.buffers() else { return Ok(None) };
     let counts: Option<Vec<usize>> = fields.iter().map(|field| buffers(field.data_type())).collect();

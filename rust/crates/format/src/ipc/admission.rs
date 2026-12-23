@@ -16,7 +16,7 @@ use crate::field::{self, Misfit};
 use crate::file_block::FileBlock;
 
 use super::{
-    decoded_schema, invalid, nulls, read_error,
+    decoded_schema, funded::sole_grant, invalid, nulls, read_error, within,
     read::{
         OwnedStream, StreamSource, block_header, decode_schema_message, file_block, read_footer_place, revalidate_normalized_message,
         slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
@@ -70,7 +70,7 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
         reader.seek(SeekFrom::Start(extent.metadata().start)).map_err(read_error)?;
         reader.read_exact(&mut metadata).map_err(read_error)?;
         let header = block_header(&metadata)?;
-        let message = arrow_ipc::root_as_message(&metadata[header.clone()]).map_err(invalid)?;
+        let message = arrow_ipc::root_as_message(within(&metadata, header.clone())?).map_err(invalid)?;
         layout.add_block(reader, extent, header.end, dictionary, &message)?;
     }
     Ok(layout)
@@ -150,7 +150,7 @@ impl<'a> StreamAdmission<'a> {
     }
 
     pub(super) fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
-        let body = &source.bytes()[frame.body.clone()];
+        let body = within(source.bytes(), frame.body.clone())?;
         let message = &frame.message;
         let header_work = allocation_add(8192, allocation_mul(frame.header.len(), 16)?)?;
         let mut storage = 8192;
@@ -211,11 +211,11 @@ impl<'a> StreamAdmission<'a> {
         if !first.frame.body.is_empty() { return Err(invalid("Arrow schema has a body")); }
         let mut schema_charge = memory.reserve(first.storage)?;
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
-        Arc::get_mut(&mut schema_charge).expect("IPC schema owns its grant").shrink_to(retained_stream_schema_bound(&schema)?)?;
+        sole_grant(&mut schema_charge)?.shrink_to(retained_stream_schema_bound(&schema)?)?;
         let body_storage = self.storage - first.storage;
         let bound = allocation_add(allocation_add(body_storage, self.scratch)?, inventory)?;
         let mut charge = memory.reserve(bound)?;
-        let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
+        let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
         let mut dictionaries = StreamDictionaries::new();
         let mut pages = Vec::with_capacity(self.pages);
@@ -234,7 +234,7 @@ impl<'a> StreamAdmission<'a> {
         let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
         let bound = allocation_add(allocation_add(self.storage, self.scratch)?, inventory)?;
         let mut charge = memory.reserve(bound)?;
-        let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
+        let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
         let mut dictionaries = StreamDictionaries::new();
         let mut pages = Vec::with_capacity(self.pages);
@@ -251,7 +251,7 @@ impl<'a> StreamAdmission<'a> {
 fn cache_stream_frame(frames: &mut Vec<AdmittedFrame<'_>>, grant: &mut Arc<MemoryReservation>) -> Result<()> {
     if frames.len() != frames.capacity() { return Ok(()); }
     let capacity = allocation_mul(frames.capacity(), 2)?.max(8);
-    let grant = Arc::get_mut(grant).expect("IPC frame cache owns its grant");
+    let grant = sole_grant(grant)?;
     let bytes = allocation_mul(capacity, std::mem::size_of::<AdmittedFrame<'_>>())?;
     grant.grow_to(allocation_add(grant.bytes(), bytes)?)?;
     frames.try_reserve_exact(capacity - frames.len()).map_err(invalid)?;
@@ -268,7 +268,7 @@ impl AdmittedFrame<'_> {
         mut frame_charge: Arc<MemoryReservation>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<FundedBatch>> {
-        let grant = Arc::get_mut(&mut frame_charge).expect("IPC frame owns its grant");
+        let grant = sole_grant(&mut frame_charge)?;
         let (body, body_owner) = self.source.body(self.frame.body, dense_unions, grant)?;
         drop(frame_charge);
         let normalized;
@@ -524,7 +524,7 @@ pub(super) fn validate_lz4_batch(batch: arrow_ipc::RecordBatch<'_>, body: &[u8])
             let (span, expected, decompresses) = decoded_buffer_span(buffer, body.len(), true, |start| {
                 compressed_buffer_length(body, start)
             })?;
-            if decompresses { validate_lz4_frame(&body[span.start + 8..span.end], expected)?; }
+            if decompresses { validate_lz4_frame(within(body, span.start + 8..span.end)?, expected)?; }
         }
     }
     Ok(())
@@ -570,7 +570,7 @@ fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Result
     let mut bound = 8192;
     visit_stream_frames(bytes, terminated, |frame| {
         if let Some(schema) = frame.message.header_as_schema() { validate_decimal_metadata(schema)?; }
-        let body = &bytes[frame.body];
+        let body = within(bytes, frame.body)?;
         let message = message_bound(&frame.message, frame.header.len(), body.len(), field_bound, |start| compressed_buffer_length(body, start))?;
         bound = allocation_add(bound, message)?;
         Ok(())
@@ -613,14 +613,15 @@ pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Resul
 pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     let place = footer_in(bytes).map_err(invalid)?;
     let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(&bytes[place.clone()]).map_err(invalid)?;
+    let footer = arrow_ipc::root_as_footer(within(bytes, place.clone())?).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut bound = allocation_add(allocation_mul(place.len(), 64)?, 65_536)?;
     for (block, _) in footer_blocks(&footer) {
         let (metadata, body) = data_block(block, footer_start as u64)?.within(footer_start)
             .ok_or_else(|| invalid("Arrow block passes its file"))?;
-        let metadata = &bytes[metadata];
-        bound = allocation_add(bound, framed_message_allocation_bound(&metadata[block_header(metadata)?], &bytes[body], metadata.len())?)?;
+        let metadata = within(bytes, metadata)?;
+        let message = within(metadata, block_header(metadata)?)?;
+        bound = allocation_add(bound, framed_message_allocation_bound(message, within(bytes, body)?, metadata.len())?)?;
     }
     Ok(bound)
 }

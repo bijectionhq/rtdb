@@ -13,7 +13,7 @@ pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memo
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {
     if array.data_type() != field.data_type() { return None; }
     let mut reservation = memory.reserve(field.size().checked_mul(4)?.checked_add(1024)?).ok()?;
-    let work = Arc::get_mut(&mut reservation).expect("The slice owns its reservation");
+    let work = Arc::get_mut(&mut reservation)?;
     let data = slice(&array.to_data(), rows, work, 0)?;
     let body = ipc_body_bytes(&data)?;
     Some((make_array(data), reservation, body))
@@ -32,10 +32,13 @@ fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, dep
     let builder = match data.data_type() {
         DataType::List(_) | DataType::Map(_, _) => {
             let offsets = data.buffer::<i32>(0).get(rows.start..=rows.end)?;
-            if nulls.as_ref().is_some_and(|nulls| nulls.iter().zip(offsets.windows(2)).any(|(valid, pair)| !valid && pair[0] != pair[1])) {
+            if nulls.as_ref().is_some_and(|nulls| {
+                nulls.iter().zip(offsets.iter().zip(offsets.iter().skip(1))).any(|(valid, (start, end))| !valid && start != end)
+            }) {
                 return None;
             }
-            let start = usize::try_from(offsets[0]).ok()?;
+            let base = *offsets.first()?;
+            let start = usize::try_from(base).ok()?;
             let end = usize::try_from(*offsets.last()?).ok()?;
             let child = slice(data.child_data().first()?, start..end, work, child_depth)?;
             if matches!(data.data_type(), DataType::Map(_, _)) {
@@ -45,10 +48,9 @@ fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, dep
                 }
             }
             let offsets = if start == 0 {
-                data.buffers()[0].slice_with_length((data.offset() + rows.start) * size_of::<i32>(), size_of_val(offsets))
+                data.buffers().first()?.slice_with_length((data.offset() + rows.start) * size_of::<i32>(), size_of_val(offsets))
             } else {
                 reserve(work, size_of_val(offsets))?;
-                let base = offsets[0];
                 Buffer::from_vec(offsets.iter().map(|offset| offset - base).collect())
             };
             builder.add_buffer(offsets).add_child_data(child)
@@ -106,25 +108,29 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     for (&tag, &offset) in tags.iter().zip(offsets) {
         let tag = usize::try_from(tag).ok()?;
         let offset = usize::try_from(offset).ok()?;
-        if ends[tag] == 0 {
-            starts[tag] = offset;
-        } else if offset != ends[tag] {
+        let (start, end) = (starts.get_mut(tag)?, ends.get_mut(tag)?);
+        if *end == 0 {
+            *start = offset;
+        } else if offset != *end {
             return None;
         }
-        ends[tag] = offset + 1;
+        *end = offset + 1;
     }
 
     let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
         let tag = usize::try_from(tag).ok()?;
-        slice(child, starts[tag]..ends[tag], work, depth)
+        slice(child, *starts.get(tag)?..*ends.get(tag)?, work, depth)
     }).collect::<Option<Vec<_>>>()?;
     let start = data.offset() + rows.start;
-    let tags_buffer = data.buffers()[0].slice_with_length(start, rows.len());
+    let [tag_values, offset_values, ..] = data.buffers() else { return None };
+    let tags_buffer = tag_values.slice_with_length(start, rows.len());
     let offsets_buffer = if starts.iter().all(|&start| start == 0) {
-        data.buffers()[1].slice_with_length(start * size_of::<i32>(), size_of_val(offsets))
+        offset_values.slice_with_length(start * size_of::<i32>(), size_of_val(offsets))
     } else {
         reserve(work, size_of_val(offsets))?;
-        Buffer::from_vec(tags.iter().zip(offsets).map(|(&tag, &offset)| offset - starts[tag as usize] as i32).collect())
+        // The loop above has found the start of every tag.
+        let start = |tag: i8| starts.get(tag as usize).map_or(0, |start| *start as i32);
+        Buffer::from_vec(tags.iter().zip(offsets).map(|(&tag, &offset)| offset - start(tag)).collect())
     };
     let id_slots = fields.iter().map(|(tag, _)| tag as usize + 1).max().unwrap_or(1);
     reserve(work, id_slots * size_of::<Option<ArrayRef>>())?;
@@ -181,15 +187,15 @@ fn scalar(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation) ->
         DataType::Null => true,
         DataType::Boolean => clean(&|row| {
             let bit = sliced.offset() + row;
-            sliced.buffers()[0][bit / 8] & (1 << (bit % 8)) == 0
+            sliced.buffers().first().and_then(|bits| bits.get(bit / 8)).is_some_and(|byte| byte & (1 << (bit % 8)) == 0)
         }),
         DataType::Utf8 | DataType::Binary => {
             let offsets = sliced.buffer::<i32>(0);
-            clean(&|row| offsets[row] == offsets[row + 1])
+            clean(&|row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
         }
         DataType::LargeUtf8 | DataType::LargeBinary => {
             let offsets = sliced.buffer::<i64>(0);
-            clean(&|row| offsets[row] == offsets[row + 1])
+            clean(&|row| offsets.get(row).zip(offsets.get(row + 1)).is_some_and(|(start, end)| start == end))
         }
         DataType::FixedSizeBinary(width) => clean(&|row| empty_slot(&sliced, row, *width as usize)),
         ty => ty.primitive_width().is_some_and(|width| clean(&|row| empty_slot(&sliced, row, width))),
@@ -200,7 +206,7 @@ fn scalar(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation) ->
         None => None,
     };
     if data.data_type() == &DataType::Boolean
-        && let Some(buffer) = trim_bitmap_padding(&sliced.buffers()[0], sliced.offset(), sliced.len(), work)? {
+        && let Some(buffer) = trim_bitmap_padding(sliced.buffers().first()?, sliced.offset(), sliced.len(), work)? {
         return ArrayDataBuilder::new(DataType::Boolean).len(sliced.len())
             .nulls(cleaned_nulls.or_else(|| sliced.nulls().cloned())).add_buffer(buffer).build().ok();
     }
@@ -212,7 +218,7 @@ fn scalar(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation) ->
 
 fn empty_slot(data: &ArrayData, row: usize, width: usize) -> bool {
     let start = (data.offset() + row) * width;
-    data.buffers()[0][start..start + width].iter().all(|&byte| byte == 0)
+    data.buffers().first().and_then(|bytes| bytes.get(start..start + width)).is_some_and(|slot| slot.iter().all(|&byte| byte == 0))
 }
 
 fn reserve(work: &mut MemoryReservation, bytes: usize) -> Option<()> {
@@ -247,7 +253,7 @@ fn ipc_body_bytes(data: &ArrayData) -> Option<usize> {
     fn variable_bytes<T: ArrowNativeType>(data: &ArrayData) -> Option<usize> {
         if data.is_empty() { return Some(0); }
         let offsets = data.buffer::<T>(0);
-        offsets[data.len()].as_usize().checked_sub(offsets[0].as_usize())
+        offsets.get(data.len())?.as_usize().checked_sub(offsets.first()?.as_usize())
     }
 
     let bitmap = data.len().div_ceil(8);

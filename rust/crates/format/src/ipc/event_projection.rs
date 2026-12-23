@@ -76,8 +76,9 @@ impl EventProjection {
         let (schema, repeated_columns) = match output_columns {
             Some(output_columns) => {
                 let mut positions = vec![None; source.fields().len()];
-                for (position, &index) in indices.iter().enumerate() { positions[index] = Some(position); }
-                let output: Vec<_> = output_columns.iter().filter_map(|&index| positions[index]).collect();
+                for (position, &index) in indices.iter().enumerate() { *positions.get_mut(index)? = Some(position); }
+                let output = output_columns.iter().map(|&index| positions.get(index).copied()).collect::<Option<Vec<_>>>()?;
+                let output: Vec<_> = output.into_iter().flatten().collect();
                 (Arc::new(schema.project(&output).ok()?), Some((schema, output)))
             }
             None => (schema, None),
@@ -90,13 +91,15 @@ impl EventProjection {
         let columns = selected.fields().iter().zip(batch.columns().iter().zip(&self.fields)
             .filter(|(_, selection)| !matches!(selection, ConfiguredField::Skip))).map(|(field, (array, selection))| {
             let ConfiguredField::Children(legs) = selection else { return Ok(Arc::clone(array)); };
-            let source = array.as_any().downcast_ref::<UnionArray>().expect("operation union");
-            let DataType::Union(fields, _) = field.data_type() else { unreachable!("projected operation union") };
+            let (Some(source), DataType::Union(fields, _)) = (array.as_any().downcast_ref::<UnionArray>(), field.data_type()) else {
+                return Err(invalid("Projected event operations are not a union"));
+            };
             let children = fields.iter().zip(legs).map(|((id, field), selection)| {
                 let child = source.child(id);
                 let ConfiguredField::Children(children) = selection else { return Ok(Arc::clone(child)); };
-                let source = child.as_any().downcast_ref::<StructArray>().expect("put struct");
-                let DataType::Struct(fields) = field.data_type() else { unreachable!("projected put struct") };
+                let (Some(source), DataType::Struct(fields)) = (child.as_any().downcast_ref::<StructArray>(), field.data_type()) else {
+                    return Err(invalid("Projected put documents are not structs"));
+                };
                 let arrays = source.columns().iter().zip(children)
                     .filter(|(_, selection)| !matches!(selection, ConfiguredField::Skip))
                     .map(|(array, _)| Arc::clone(array)).collect();
@@ -107,7 +110,8 @@ impl EventProjection {
                 .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
         }).collect::<Result<Vec<_>>>()?;
         let columns = match &self.repeated_columns {
-            Some((_, positions)) => positions.iter().map(|&index| Arc::clone(&columns[index])).collect(),
+            Some((_, positions)) => positions.iter().map(|&index| columns.get(index).cloned()).collect::<Option<Vec<_>>>()
+                .ok_or_else(|| invalid("Projected event page lacks a selected column"))?,
             None => columns,
         };
         let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
@@ -121,7 +125,7 @@ impl EventProjection {
         let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
         let version = message.version();
         let Some(plan) = projection::prepare(body, batch, source, version,
-            |index, _| self.fields[index].selection(), Preparation::ReadPreparedFile, |_| Ok(()))?
+            |index, _| self.fields.get(index).map_or(projection::Selection::Keep, ConfiguredField::selection), Preparation::ReadPreparedFile, |_| Ok(()))?
             .filter(|plan| !plan.declines(native)) else { return Ok(None) };
         let indices = (self.indices.len() != source.fields().len()).then_some(self.indices.as_slice());
         plan.decode(native, source, indices, |_| Ok(Arc::clone(&self.schema)), Some(&self.descriptors)).map(Some)

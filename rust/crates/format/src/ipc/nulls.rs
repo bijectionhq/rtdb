@@ -2,7 +2,7 @@ use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_value::error::Result;
-use super::invalid;
+use super::{invalid, within};
 use crate::field::{self, Misfit};
 use crate::packed_bits::last_byte_mask;
 
@@ -105,27 +105,30 @@ impl NullCounts<'_> {
         let buffer = buffers.get(self.buffer);
         let start = usize::try_from(buffer.offset()).map_err(invalid)?;
         let size = usize::try_from(buffer.length()).map_err(invalid)?;
-        let encoded = &self.body[field::span(start, size, self.body.len()).map_err(|misfit| match misfit {
+        let encoded = within(self.body, field::span(start, size, self.body.len()).map_err(|misfit| match misfit {
             Misfit::Overflow => invalid("Arrow validity buffer offset overflow"),
             Misfit::Outside => invalid("Arrow validity exceeds the message body"),
-        })?];
+        })?)?;
         if encoded.is_empty() { return Ok(0); }
         let bits = if let Some(compression) = self.batch.compression() {
-            let prefix: [u8; 8] = encoded.get(..8).ok_or_else(|| invalid("Compressed Arrow validity has no length"))?.try_into().map_err(invalid)?;
-            let expected = i64::from_le_bytes(prefix);
-            if expected == -1 { Cow::Borrowed(&encoded[8..]) } else if expected == 0 { Cow::Borrowed(&[][..]) } else {
+            let (prefix, packed) = encoded.split_first_chunk::<8>().ok_or_else(|| invalid("Compressed Arrow validity has no length"))?;
+            let expected = i64::from_le_bytes(*prefix);
+            if expected == -1 { Cow::Borrowed(packed) } else if expected == 0 { Cow::Borrowed(&[][..]) } else {
                 let expected = usize::try_from(expected).map_err(invalid)?;
-                let decoded = match compression.codec() {
+                // The file states this length, so a length that no memory can hold must refuse the file.
+                let mut decoded = Vec::new();
+                decoded.try_reserve_exact(expected).map_err(invalid)?;
+                match compression.codec() {
                     CompressionType::LZ4_FRAME => {
                         let limit = u64::try_from(expected).map_err(invalid)?.checked_add(1).ok_or_else(|| invalid("Arrow validity length overflow"))?;
-                        let mut decoder = lz4_flex::frame::FrameDecoder::new(&encoded[8..]).take(limit);
-                        let mut decoded = Vec::with_capacity(expected);
+                        let mut decoder = lz4_flex::frame::FrameDecoder::new(packed).take(limit);
                         decoder.read_to_end(&mut decoded).map_err(invalid)?;
-                        decoded
                     }
-                    CompressionType::ZSTD => zstd::bulk::decompress(&encoded[8..], expected).map_err(invalid)?,
+                    CompressionType::ZSTD => {
+                        zstd::bulk::Decompressor::new().and_then(|mut decoder| decoder.decompress_to_buffer(packed, &mut decoded)).map_err(invalid)?;
+                    }
                     _ => return Err(invalid("Unknown Arrow validity compression codec")),
-                };
+                }
                 if decoded.len() != expected { return Err(invalid("Arrow validity differs from its declared buffer length")); }
                 Cow::Owned(decoded)
             }
@@ -135,8 +138,8 @@ impl NullCounts<'_> {
         let remainder = length % 8;
         let required = whole.checked_add(usize::from(remainder != 0)).ok_or_else(|| invalid("Arrow validity length overflow"))?;
         if bits.len() < required { return Err(invalid("Arrow validity bitmap is shorter than its field")); }
-        let mut valid = bits[..whole].iter().map(|byte| byte.count_ones() as usize).sum::<usize>();
-        if remainder != 0 { valid += (bits[whole] & last_byte_mask(length)).count_ones() as usize; }
+        let mut valid = bits.iter().take(whole).map(|byte| byte.count_ones() as usize).sum::<usize>();
+        if remainder != 0 && let Some(last) = bits.get(whole) { valid += (last & last_byte_mask(length)).count_ones() as usize; }
         Ok(length - valid)
     }
 }

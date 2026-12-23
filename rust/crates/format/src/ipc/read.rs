@@ -21,9 +21,9 @@ use super::{
         arrow_descriptors, framed_message_bound, inspect_file, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
-    decoded_schema, event_projection, invalid, nulls,
+    block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
     projection::{self, ProjectedPage},
-    read_error,
+    read_error, within,
 };
 use crate::arrow_tail::{TAIL_BYTES, TailFault, footer_place};
 use crate::file_block::FileBlock;
@@ -67,8 +67,7 @@ impl Read for SparseFile {
         let Some((start, bytes)) = found else { return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "Read outside the ranges fetched of a sparse file")) };
         let bytes = bytes.as_ref().as_ref();
         let offset = (self.position - start) as usize;
-        let count = buffer.len().min(bytes.len() - offset);
-        buffer[..count].copy_from_slice(&bytes[offset..offset + count]);
+        let count = bytes.get(offset..).unwrap_or_default().read(buffer)?;
         self.position += count as u64;
         Ok(count)
     }
@@ -163,7 +162,7 @@ impl RetainedReader for BufferedReader {
 impl ArrowFile {
     #[allow(unsafe_code)]
     pub fn open(bytes: Arc<[u8]>, projection: Option<Vec<usize>>) -> Result<Self> {
-        let pointer = std::ptr::NonNull::new(bytes.as_ptr().cast_mut()).expect("Arc slice pointer is non-null");
+        let pointer = std::ptr::NonNull::from(&*bytes).cast::<u8>();
         let length = bytes.len();
         // SAFETY: the owner holds the immutable slice at this address until the last Buffer is dropped.
         let buffer = unsafe { Buffer::from_custom_allocation(pointer, length, Arc::new(bytes)) };
@@ -242,7 +241,7 @@ impl ArrowFile {
 
     fn open_pages(mut reader: Box<dyn RetainedReader>, mut pages: PageDecoder, layout: FileLayout) -> Result<Self> {
         for index in 0..pages.dictionary_count() {
-            let block = pages.dictionaries[index];
+            let block = *pages.dictionary(index)?;
             let bytes = read_block(reader.as_mut(), &block, false)?;
             pages.load_dictionary(index, bytes)?;
         }
@@ -458,7 +457,7 @@ impl PageDecoder {
         if metadata.len() != usize::try_from(block.metaDataLength()).map_err(invalid)? {
             return Err(invalid("Arrow block differs from its footer length"));
         }
-        let message = arrow_ipc::root_as_message(&metadata[block_header(metadata)?]).map_err(invalid)?;
+        let message = block_root(metadata)?;
         check_block_message(&message, usize::try_from(block.bodyLength()).map_err(invalid)?, false)?;
         let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
         usize::try_from(batch.length()).map_err(invalid)
@@ -538,7 +537,7 @@ impl PageDecoder {
         if metadata.len() != usize::try_from(header_length).map_err(invalid)? {
             return Err(invalid("Arrow block differs from its footer length"));
         }
-        let message = arrow_ipc::root_as_message(&metadata[block_header(metadata)?]).map_err(invalid)?;
+        let message = block_root(metadata)?;
         check_block_message(&message, usize::try_from(end - body_start).map_err(invalid)?, false)?;
         if message.version() != arrow_ipc::MetadataVersion::V5 || !self.native(message.version()) {
             return Ok(None);
@@ -573,7 +572,10 @@ impl PageDecoder {
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
         let normalized = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
-        let message_bytes = normalized.as_deref().unwrap_or(&bytes[header.clone()]);
+        let message_bytes = match normalized.as_deref() {
+            Some(normalized) => normalized,
+            None => within(&bytes, header.clone())?,
+        };
         let message = arrow_ipc::root_as_message(message_bytes).map_err(invalid)?;
         if (message.version() == self.version || self.version == arrow_ipc::MetadataVersion::V1)
             && let Some(batch) = projection.decode(&self.decoded_schema, message, &bytes.slice(body_start), Arc::ptr_eq(&self.schema, &self.decoded_schema))? {
@@ -646,7 +648,7 @@ impl PageDecoder {
     fn projected_block<'a>(&self, page: usize, bytes: &'a [u8]) -> Result<(arrow_ipc::RecordBatch<'a>, arrow_ipc::MetadataVersion, usize)> {
         let block = self.block(page)?;
         let (header, metadata_end) = block_message(block, bytes)?;
-        let message = arrow_ipc::root_as_message(&bytes[header]).map_err(invalid)?;
+        let message = arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
         check_block_message(&message, bytes.len() - metadata_end, false)?;
         let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
         Ok((batch, message.version(), metadata_end))
@@ -681,9 +683,7 @@ impl PageDecoder {
                     &body, record_batch, Arc::clone(&self.decoded_schema), &Default::default(), projection, &message.version(),
                 ).map_err(invalid);
             }
-            let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
-            owned[header].copy_from_slice(&normalized);
-            return self.decode_prepared(block, Buffer::from(owned));
+            return self.decode_prepared(block, with_header(bytes, header, &normalized)?);
         }
         self.decode_prepared(block, bytes)
     }
@@ -765,7 +765,7 @@ pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(s
     if bytes.len() != allocation_add(metadata_end, body_length)? {
         return Err(invalid("Arrow block differs from its footer length"));
     }
-    Ok((block_header(&bytes[..metadata_end])?, metadata_end))
+    Ok((block_header(within(bytes, 0..metadata_end)?)?, metadata_end))
 }
 
 /// The place of the message in a block's metadata, after its length prefix.
@@ -779,9 +779,9 @@ pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
 
 pub(super) fn block_bound(block: &arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
     let (header, metadata_end) = block_message(block, bytes)?;
-    let message = arrow_ipc::root_as_message(&bytes[header.clone()]).map_err(invalid)?;
+    let message = arrow_ipc::root_as_message(within(bytes, header.clone())?).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
-    framed_message_bound(&bytes[header], &bytes[metadata_end..], metadata_end, arrow_descriptors)
+    framed_message_bound(within(bytes, header)?, within(bytes, metadata_end..bytes.len())?, metadata_end, arrow_descriptors)
 }
 
 fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dictionary: bool) -> Result<()> {
@@ -795,15 +795,15 @@ fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dic
 fn prepare_block_header(
     bytes: &[u8], header: Range<usize>, metadata_end: usize, schema: &Schema, dictionary: bool,
 ) -> Result<Option<Vec<u8>>> {
-    let message = arrow_ipc::root_as_message(&bytes[header.clone()]).map_err(invalid)?;
+    let message = arrow_ipc::root_as_message(within(bytes, header.clone())?).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
-    let body = &bytes[metadata_end..];
+    let body = within(bytes, metadata_end..bytes.len())?;
     validate_lz4_lengths(&message, body)?;
     let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
     let needs_normalization = batch.and_then(|batch| batch.nodes()).is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
     if !needs_normalization { return Ok(None); }
 
-    let mut normalized = bytes[header].to_vec();
+    let mut normalized = within(bytes, header)?.to_vec();
     nulls::normalize(&mut normalized, body, schema)?;
     Ok(Some(normalized))
 }
@@ -813,8 +813,14 @@ fn prepare_block(block: &arrow_ipc::Block, bytes: Buffer, schema: &Schema, dicti
     let Some(normalized) = prepare_block_header(&bytes, header.clone(), metadata_end, schema, dictionary)? else {
         return Ok(bytes);
     };
+    with_header(bytes, header, &normalized)
+}
+
+/// The block with its message header replaced by one of the same length.
+fn with_header(bytes: Buffer, header: Range<usize>, normalized: &[u8]) -> Result<Buffer> {
     let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
-    owned[header].copy_from_slice(&normalized);
+    owned.get_mut(header).filter(|place| place.len() == normalized.len())
+        .ok_or_else(|| invalid("Arrow block header exceeds its metadata"))?.copy_from_slice(normalized);
     Ok(Buffer::from(owned))
 }
 
@@ -1093,18 +1099,17 @@ impl<'a> StreamSource<'a> {
         grant: &mut MemoryReservation,
     ) -> Result<(Buffer, Option<Arc<FundedAllocation>>)> {
         if range.is_empty() { return Ok((Buffer::default(), None)); }
-        let bytes = &self.bytes()[range.clone()];
+        let bytes = within(self.bytes(), range.clone())?;
         if self.needs_copy(bytes, dense_unions) {
             let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
             let body = Buffer::from_slice_ref(bytes);
-            Arc::get_mut(&mut backing).expect("IPC body owns its grant")
-                .shrink_to(body.capacity())?;
+            sole_grant(&mut backing)?.shrink_to(body.capacity())?;
             return Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None));
         }
         let raw = match self {
             Self::Bytes(bytes) => Buffer::from(bytes.slice(range)),
             Self::Buffer(bytes) => bytes.slice_with_length(range.start, range.len()),
-            Self::Borrowed(_) => unreachable!("Borrowed IPC bodies are copied"),
+            Self::Borrowed(_) => return Err(invalid("A borrowed Arrow body was not copied")),
         };
         let zero = grant.budget().reserve(0)?;
         Ok(rtdb_columnar::ipc::fund_ipc_body(&raw, zero, None))
@@ -1122,7 +1127,7 @@ pub(super) fn ipc_body_aligned(body: &[u8]) -> bool {
 
 /// `align_ipc_body` for the body starting `body_start` bytes into a whole IPC block.
 pub(super) fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
-    if ipc_body_aligned(&block[body_start..]) {
+    if block.get(body_start..).is_none_or(ipc_body_aligned) {
         return block;
     }
     let alignment = std::mem::align_of::<i32>();

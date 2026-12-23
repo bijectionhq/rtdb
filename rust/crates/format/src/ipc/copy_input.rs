@@ -10,6 +10,7 @@ use rtdb_value::error::Anomaly;
 
 use super::{
     admission::{BufferLayoutError, FileLayout, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
+    funded::sole_grant,
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
@@ -96,7 +97,7 @@ where
         })?.ok_or(CopyInputError::Framing("Missing Arrow file message"))?;
         bound.add_message(bytes, !dictionary)?;
     }
-    Arc::get_mut(&mut decoder).expect("COPY owns its decoder grant").grow_to(bound.total()?)?;
+    sole_grant(&mut decoder)?.grow_to(bound.total()?)?;
     let layout = layout?;
     let ranges = retained_ranges(&file, &decoder);
     let reader = ArrowFile::from_copy_file(file, footer, start, layout, ranges)?;

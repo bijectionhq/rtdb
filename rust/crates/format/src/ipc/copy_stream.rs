@@ -11,6 +11,7 @@ use arrow_schema::{ArrowError, Schema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::{funded::sole_grant, zeros};
 use super::write::{encode_schema_message, encode_tracked_stream_batch};
 
 const ALIGNMENT: usize = 64;
@@ -39,8 +40,7 @@ impl CopyStreamMessage {
     }
 
     pub fn parts(&self) -> [&[u8]; 4] {
-        const PADDING: [u8; ALIGNMENT] = [0; ALIGNMENT];
-        [self.prefix.bytes(), &self.data.ipc_message, &PADDING[..self.padding], &self.data.arrow_data]
+        [self.prefix.bytes(), &self.data.ipc_message, zeros(self.padding), &self.data.arrow_data]
     }
 }
 
@@ -95,7 +95,7 @@ impl CopyStreamEncoder {
                 .and_then(|bytes| bytes.checked_add(message.data.arrow_data.capacity()))
                 .ok_or_else(self.size_error)
         })?;
-        Arc::get_mut(&mut reservation).expect("COPY page encoding owns its reservation").shrink_to(retained)?;
+        sole_grant(&mut reservation)?.shrink_to(retained)?;
         Ok(CopyStreamPage { messages, _reservation: reservation })
     }
 }

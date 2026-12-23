@@ -11,6 +11,7 @@ use rtdb_value::error::Anomaly;
 
 use super::{
     admission::{BufferLayoutError, Lz4FrameError, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes},
+    funded::sole_grant,
     read::stream_batch_header,
 };
 
@@ -77,10 +78,11 @@ impl FlightDecoder {
         let schema = self.schema.as_ref().map(|schema| schema.schema.as_ref());
         let (bound, codec) = message_bound(&message, header.len(), &body, schema)?;
         let mut charge = self.memory.reserve(bound).map_err(FlightDecodeError::Admission)?;
-        let grant = Arc::get_mut(&mut charge).expect("Flight message owns its grant");
+        let grant = sole_grant(&mut charge).map_err(FlightDecodeError::Admission)?;
         let codec_workspace = codec.map(|codec| {
-            self.memory.reserve(codec_workspace_bytes(codec).expect("compression codec checked before reservation"))
-        }).transpose().map_err(FlightDecodeError::Admission)?;
+            let workspace = codec_workspace_bytes(codec).ok_or_else(|| invalid("Unknown Arrow compression codec"))?;
+            self.memory.reserve(workspace).map_err(FlightDecodeError::Admission)
+        }).transpose()?;
         if codec == Some(arrow_ipc::CompressionType::LZ4_FRAME) {
             validate_lz4_lengths(&message, &body)?;
         }
@@ -216,8 +218,9 @@ fn message_bound(
         if nodes.len() != columns || batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()) {
             return Err(invalid("Arrow flat batch does not match its schema"));
         }
-        let fields = record_fields.into_iter().flat_map(|fields| fields.iter()).map(|field| {
-            (flat_layout(field.data_type()).expect("flat schema checked above"), field.size())
+        let fields = record_fields.into_iter().flat_map(|fields| fields.iter()).filter_map(|field| {
+            // `record_fields` holds the fields of a schema whose every field is flat.
+            flat_layout(field.data_type()).map(|layout| (layout, field.size()))
         }).chain(dictionary_value);
         let mut descriptors = 0;
         for ((layout, field_size), node) in fields.zip(nodes) {
@@ -287,7 +290,8 @@ fn buffer_layout(
     body: &[u8], buffer: &arrow_ipc::Buffer, compressed: bool,
 ) -> Result<(std::ops::Range<usize>, usize, bool), FlightDecodeError> {
     checked_buffer_layout(buffer, body.len(), compressed, |start| {
-        Ok(i64::from_le_bytes(body[start..start + 8].try_into().unwrap()))
+        let prefix = body.get(start..).and_then(|rest| rest.first_chunk());
+        prefix.map(|prefix| i64::from_le_bytes(*prefix)).ok_or_else(|| invalid("Compressed Arrow buffer has no length"))
     }).map_err(|error| match error {
         BufferLayoutError::Integer(error) => arrow(error),
         BufferLayoutError::ExtentOverflow => invalid("Flight allocation size overflow"),
@@ -298,11 +302,12 @@ fn buffer_layout(
 }
 
 fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<(), FlightDecodeError> {
-    let buffers = stream_batch_header(message).and_then(|batch| batch.buffers()).expect("LZ4 buffers checked before reservation");
+    let buffers = stream_batch_header(message).and_then(|batch| batch.buffers()).ok_or_else(|| invalid("Arrow batch has no buffers"))?;
     for buffer in buffers {
         let (span, expected, decompresses) = buffer_layout(body, buffer, true)?;
         if !decompresses { continue; }
-        check_lz4_frame(&body[span.start + 8..span.end], expected).map_err(|error| match error {
+        let frame = body.get(span.start + 8..span.end).ok_or_else(|| invalid("Arrow buffer exceeds message body"))?;
+        check_lz4_frame(frame, expected).map_err(|error| match error {
             Lz4FrameError::Read(error) => arrow(error),
             Lz4FrameError::ExtentOverflow => invalid("Flight allocation size overflow"),
             Lz4FrameError::Oversize | Lz4FrameError::Short => invalid("LZ4 data differs from its declared Arrow buffer length"),

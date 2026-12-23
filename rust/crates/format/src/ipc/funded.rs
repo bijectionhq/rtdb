@@ -11,7 +11,13 @@ use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid};
+use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid, within};
+
+/// The grant of work that has not shared it yet. Bytes that are charged twice, or not at all, would break the budget, so a
+/// shared grant refuses the work.
+pub(crate) fn sole_grant(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
+    Arc::get_mut(grant).ok_or_else(|| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "The grant of unfinished work is shared"))
+}
 
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
@@ -181,7 +187,7 @@ impl Write for DigestOutput<'_> {
 
             self.framing = match self.framing {
                 DigestFraming::Prefix { offset } => {
-                    let prefix = rtdb_columnar::ipc::framing::read_message_prefix(&mut &self.prefix[offset..end])?
+                    let prefix = rtdb_columnar::ipc::framing::read_message_prefix(&mut within(&self.prefix, offset..end).map_err(io::Error::other)?)?
                         .filter(|prefix| prefix.has_continuation() && prefix.metadata_length > 0)
                         .ok_or_else(|| io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")))?;
                     let length = prefix.metadata_length;
@@ -190,7 +196,7 @@ impl Write for DigestOutput<'_> {
                     DigestFraming::Metadata { start: end, end: metadata_end }
                 }
                 DigestFraming::Metadata { start, end } => {
-                    let message = arrow_ipc::root_as_message(&self.prefix[start..end])
+                    let message = arrow_ipc::root_as_message(within(&self.prefix, start..end).map_err(io::Error::other)?)
                         .map_err(|error| io::Error::other(invalid_receipt(error.to_string())))?;
                     let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
                     let next = end.checked_add(body_len).ok_or_else(|| io::Error::other(overflow()))?;
@@ -204,7 +210,7 @@ impl Write for DigestOutput<'_> {
                         DigestFraming::Prefix { offset: next }
                     }
                 }
-                DigestFraming::Body { .. } => unreachable!("the receipt is already hashing body bytes"),
+                body @ DigestFraming::Body { .. } => body,
             };
         }
         Ok(written)
@@ -408,7 +414,8 @@ impl Encoder {
         }
         charge.shrink_to(retained)
             .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC output exceeds its encoding reservation"))?;
-        reservation.set(charge).expect("Arrow IPC output reservation is installed once");
+        reservation.set(charge)
+            .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC output already has a reservation"))?;
         Ok(frames)
     }
 }

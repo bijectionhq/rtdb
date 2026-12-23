@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 
 use rtdb_columnar::ipc::schema_translation_bound;
 
-use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, canonical, invalid};
+use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, funded::sole_grant, invalid, zeros};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
@@ -64,17 +64,17 @@ impl RecordSpans {
             None => Vec::new(),
         });
         let value = match data.data_type() {
-            DataType::Boolean => data.buffers()[0].bit_slice(data.offset(), rows),
+            DataType::Boolean => buffer_of(data, 0)?.bit_slice(data.offset(), rows),
             DataType::Utf8 | DataType::Binary => {
-                let offsets = &data.buffer::<i32>(0)[..=rows];
-                if offsets[0] != 0 {
+                let (_, first, last) = row_offsets::<i32>(data)?;
+                if first != 0 {
                     return self.offset_column::<i32>(std::slice::from_ref(data), rows, false);
                 }
                 let width = size_of::<i32>();
-                self.buffers.push(vec![data.buffers()[0].slice_with_length(
+                self.buffers.push(vec![buffer_of(data, 0)?.slice_with_length(
                     allocation_mul(data.offset(), width)?, allocation_mul(allocation_add(rows, 1)?, width)?,
                 )]);
-                data.buffers()[1].slice_with_length(0, usize::try_from(offsets[rows]).map_err(invalid)?)
+                buffer_of(data, 1)?.slice_with_length(0, last)
             }
             ty => {
                 let width = match ty {
@@ -84,7 +84,7 @@ impl RecordSpans {
                         None => return Ok(false),
                     },
                 };
-                data.buffers()[0].slice_with_length(
+                buffer_of(data, 0)?.slice_with_length(
                     allocation_mul(data.offset(), width)?, allocation_mul(rows, width)?,
                 )
             }
@@ -143,14 +143,14 @@ impl RecordSpans {
     }
 
     fn column(&mut self, sources: &[ArrayData]) -> Result<bool> {
-        let data_type = sources[0].data_type();
+        let data_type = sources.first().ok_or_else(|| invalid("Arrow span planning has no page"))?.data_type();
         let rows = sources.iter().try_fold(0usize, |rows, source| allocation_add(rows, source.len()))?;
         let nulls = if matches!(data_type, DataType::Null) {
             rows
         } else {
             sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?
         };
-        let charge = Arc::get_mut(&mut self.charge).expect("Arrow span planning owns its reservation");
+        let charge = sole_grant(&mut self.charge)?;
         let descriptors = allocation_add(4096, allocation_mul(sources.len(), 512)?)?;
         let scratch = if data_type == &DataType::Boolean { rows.div_ceil(8) } else { 0 };
         let bound = allocation_add(descriptors, allocation_add(scratch, rows.div_ceil(8))?)?;
@@ -178,7 +178,7 @@ impl RecordSpans {
                 let mut bits = BooleanBufferBuilder::new(rows);
                 for source in sources {
                     bits.append_buffer(&BooleanBuffer::new(
-                        source.buffers()[0].clone(), source.offset(), source.len(),
+                        buffer_of(source, 0)?.clone(), source.offset(), source.len(),
                     ));
                 }
                 self.buffers.push(vec![bits.finish().into_inner()]);
@@ -189,24 +189,24 @@ impl RecordSpans {
                 return self.offset_column::<i64>(sources, rows, true),
             DataType::Struct(fields) => {
                 for index in 0..fields.len() {
-                    let children = sources.iter().map(|source| source.child_data()[index].clone()).collect::<Vec<_>>();
+                    let children = sources.iter().map(|source| child_of(source, index).cloned()).collect::<Result<Vec<_>>>()?;
                     if !self.column(&children)? { return Ok(false); }
                 }
             }
             DataType::FixedSizeList(_, width) => {
                 let width = usize::try_from(*width).map_err(invalid)?;
                 let children = sources.iter().map(|source| {
-                    Ok(source.child_data()[0].slice(allocation_mul(source.offset(), width)?, allocation_mul(source.len(), width)?))
+                    Ok(child_of(source, 0)?.slice(allocation_mul(source.offset(), width)?, allocation_mul(source.len(), width)?))
                 }).collect::<Result<Vec<_>>>()?;
                 return self.column(&children);
             }
             _ => {
                 let width = match data_type {
                     DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
-                    _ => data_type.primitive_width().expect("Arrow span planning checked the type"),
+                    _ => data_type.primitive_width().ok_or_else(|| invalid("Arrow span planning has no width for this type"))?,
                 };
                 let values = sources.iter().map(|source| {
-                    Ok(source.buffers()[0].slice_with_length(
+                    Ok(buffer_of(source, 0)?.slice_with_length(
                         allocation_mul(source.offset(), width)?, allocation_mul(source.len(), width)?,
                     ))
                 }).collect::<Result<Vec<_>>>()?;
@@ -220,40 +220,40 @@ impl RecordSpans {
         let count = allocation_add(rows, 1)?;
         let bytes = allocation_mul(count, size_of::<O>())?;
         let shared = match sources {
-            [source] if !source.is_empty() && source.buffer::<O>(0)[0].as_usize() == 0 => Some(
-                source.buffers()[0].slice_with_length(allocation_mul(source.offset(), size_of::<O>())?, bytes),
+            [source] if !source.is_empty() && source.buffer::<O>(0).first().is_some_and(|first| first.as_usize() == 0) => Some(
+                buffer_of(source, 0)?.slice_with_length(allocation_mul(source.offset(), size_of::<O>())?, bytes),
             ),
             _ => None,
         };
         let mut offsets = Vec::<O>::new();
         if shared.is_none() {
             if reserve_offsets {
-                let charge = Arc::get_mut(&mut self.charge).expect("Arrow span planning owns its reservation");
+                let charge = sole_grant(&mut self.charge)?;
                 charge.grow_to(allocation_add(charge.bytes(), bytes)?)?;
             }
             offsets.reserve_exact(count);
             offsets.push(O::usize_as(0));
         }
         let mut length = 0;
-        let has_child = matches!(sources[0].data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _));
+        let has_child = sources.first()
+            .is_some_and(|source| matches!(source.data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)));
         let mut values = Vec::with_capacity(sources.len());
         let mut children = Vec::new();
         for source in sources {
-            let source_offsets = &source.buffer::<O>(0)[..=source.len()];
-            let start = source_offsets[0].as_usize();
+            let (source_offsets, start, end) = row_offsets::<O>(source)?;
             if shared.is_none() {
-                for offset in &source_offsets[1..] {
+                for offset in source_offsets.iter().skip(1) {
                     let rebased = allocation_add(length, offset.as_usize() - start)?;
                     let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
                     offsets.push(rebased);
                 }
             }
-            let size = source_offsets[source.len()].as_usize() - start;
+            let size = end - start;
             length = allocation_add(length, size)?;
             if has_child {
-                children.push(source.child_data()[0].slice(start, size));
+                children.push(child_of(source, 0)?.slice(start, size));
             } else {
-                values.push(source.buffers()[1].slice_with_length(start, size));
+                values.push(buffer_of(source, 1)?.slice_with_length(start, size));
             }
         }
         self.buffers.push(vec![shared.unwrap_or_else(|| Buffer::from_vec(offsets))]);
@@ -311,14 +311,13 @@ impl RecordSpans {
     }
 
     pub fn write_body(&self, output: &mut impl Write) -> std::io::Result<()> {
-        const PADDING: [u8; 64] = [0; 64];
         for spans in &self.buffers {
             let mut len = 0;
             for span in spans {
                 output.write_all(span)?;
                 len += span.len();
             }
-            output.write_all(&PADDING[..len.next_multiple_of(self.alignment) - len])?;
+            output.write_all(zeros(len.next_multiple_of(self.alignment) - len))?;
         }
         Ok(())
     }
@@ -339,6 +338,15 @@ impl RecordSpans {
     }
 }
 
+/// The offsets of a column's rows, with the first and the last of them.
+fn row_offsets<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(&[O], usize, usize)> {
+    let offsets = data.buffer::<O>(0).get(..=data.len()).unwrap_or_default();
+    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else {
+        return Err(invalid("Arrow column has fewer offsets than rows"));
+    };
+    Ok((offsets, first.as_usize(), last.as_usize()))
+}
+
 fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
     if let Some(nulls) = data.nulls().filter(|nulls| nulls.null_count() != 0) {
         let bits = nulls.inner();
@@ -349,13 +357,13 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
     }
     let offset = data.offset() + start;
     match data.data_type() {
-        DataType::Boolean => span_bitmap_matches(&data.buffers()[0], offset, len),
+        DataType::Boolean => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
         DataType::Struct(_) => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
         DataType::List(_) | DataType::Map(_, _) => exact_span_list::<i32>(data, start, len),
         DataType::LargeList(_) => exact_span_list::<i64>(data, start, len),
         DataType::FixedSizeList(_, width) => {
             let width = *width as usize;
-            exact_span_layout(&data.child_data()[0], offset * width, len * width)
+            data.child_data().first().is_some_and(|child| exact_span_layout(child, offset * width, len * width))
         }
         DataType::Null | DataType::FixedSizeBinary(_) | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => true,
         ty => ty.primitive_width().is_some(),
@@ -364,15 +372,16 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
 
 fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usize) -> bool {
     let offsets = data.buffer::<O>(0);
-    let child_start = offsets[start].as_usize();
-    let child_end = offsets[start + len].as_usize();
-    exact_span_layout(&data.child_data()[0], child_start, child_end - child_start)
+    let (Some(child), Some(first), Some(last)) = (data.child_data().first(), offsets.get(start), offsets.get(start + len)) else {
+        return false;
+    };
+    exact_span_layout(child, first.as_usize(), last.as_usize() - first.as_usize())
 }
 
 fn span_bitmap_matches(buffer: &Buffer, offset: usize, len: usize) -> bool {
     // Arrow 58.4.1 preserves the unused bits in a byte-aligned slice of a bitmap.
     let tail = len % 8;
-    tail == 0 || offset % 8 != 0 || buffer[offset / 8 + len / 8] >> tail == 0
+    tail == 0 || offset % 8 != 0 || buffer.get(offset / 8 + len / 8).is_some_and(|last| last >> tail == 0)
 }
 
 fn supported(data_type: &DataType) -> bool {

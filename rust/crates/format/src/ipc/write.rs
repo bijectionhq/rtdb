@@ -22,8 +22,9 @@ use super::{
         allocation_add, allocation_mul, dictionary_count,
         retained_stream_schema_bound,
     },
-    canonical, decoded_schema::normalize_stream_slices, invalid,
+    canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
     read::{ArrowFile, PageProjection, slice_message_prefix},
+    within, zeros,
 };
 
 pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
@@ -136,7 +137,7 @@ pub fn split_event_file(source: Bytes, required_columns: &[&str], memory: &Arc<M
         if scan_body.saturating_add(plan.body_length() as u64) > limit as u64 { return Ok(None); }
         let bound = allocation_mul(allocation_add(buffers.len(), plan.placements().len())?, size_of::<SplitBuffer>() * 4)?;
         let bound = bound.max(retained.bytes());
-        Arc::get_mut(&mut retained).expect("Split owns its buffer inventory").grow_to(bound)?;
+        sole_grant(&mut retained)?.grow_to(bound)?;
         for (range, offset) in plan.placements() {
             if range.start < source_end { return Ok(None); }
             let scan_offset = scan_body + *offset as u64;
@@ -166,10 +167,10 @@ pub fn split_event_file(source: Bytes, required_columns: &[&str], memory: &Arc<M
     let mut end = 0;
     for buffer in &buffers {
         let start = buffer.source_offset as usize;
-        remainder.extend(&source[end..start])?;
+        remainder.extend(within(&source, end..start)?)?;
         end = start + buffer.length as usize;
     }
-    remainder.extend(&source[end..])?;
+    remainder.extend(within(&source, end..source.len())?)?;
     let (remainder, ()) = remainder.finish(Ok(()))?;
     Ok(Some(SplitEventFile { columns, scan, remainder, buffers, _memory: retained }))
 }
@@ -206,7 +207,7 @@ impl ArrowFileBuffer {
         let end = allocation_add(self.bytes.len(), bytes.len())?;
         if end > self.bytes.capacity() {
             let capacity = end.max(self.bytes.capacity().saturating_mul(2)).max(4096);
-            let reservation = Arc::get_mut(&mut self.reservation).expect("IPC sink owns its reservation");
+            let reservation = sole_grant(&mut self.reservation)?;
             reservation.grow_to(capacity)?;
             self.bytes.try_reserve_exact(capacity - self.bytes.len()).map_err(invalid)?;
         }
@@ -279,7 +280,7 @@ impl<W: Write> ArrowFileEncoder<W> {
 
     fn reserve_block(&mut self) -> Result<()> {
         let retained = allocation_add(self.blocks.bytes(), self.per_page)?;
-        Arc::get_mut(&mut self.blocks).expect("Encoder owns its footer blocks").grow_to(retained)
+        sole_grant(&mut self.blocks)?.grow_to(retained)
     }
 
     pub fn finish(self) -> Result<W> {
@@ -330,12 +331,13 @@ impl<W: Write> Write for LimitedFile<W> {
             return Err(std::io::Error::other("Arrow output byte limit exceeded"));
         }
         let count = self.file.write(bytes)?;
+        let written = bytes.get(..count).ok_or_else(|| std::io::Error::other("Arrow output took more bytes than it was given"))?;
         self.position += count as u64;
         if let Some(hash) = &mut self.sha256 {
-            sha2::Digest::update(hash, &bytes[..count]);
+            sha2::Digest::update(hash, written);
         }
         if let Some(hash) = &mut self.page_sha256 {
-            sha2::Digest::update(hash, &bytes[..count]);
+            sha2::Digest::update(hash, written);
         }
         Ok(count)
     }
@@ -436,8 +438,9 @@ impl<W: Write> ArrowFileWriter<W> {
         sink.page_sha256 = Some(sha2::Digest::new());
         let written = self.write(page);
         let sink = self.writer.sink();
-        let hash = sink.page_sha256.take().expect("page hashing is active");
+        let hash = sink.page_sha256.take();
         written?;
+        let hash = hash.ok_or_else(|| invalid("Arrow page hashing has stopped"))?;
         Ok((start..sink.position, sha2::Digest::finalize(hash).into()))
     }
 
@@ -626,7 +629,7 @@ fn append_encapsulated(output: &mut Vec<u8>, metadata: &[u8], body: &[u8]) {
     output.extend_from_slice(&[0xff; 4]);
     output.extend_from_slice(&(padded as i32).to_le_bytes());
     output.extend_from_slice(metadata);
-    output.extend_from_slice(&[0; STREAM_ALIGNMENT][..padded - metadata.len()]);
+    output.extend_from_slice(zeros(padded - metadata.len()));
     output.extend_from_slice(body);
 }
 
@@ -656,7 +659,7 @@ pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], optio
     }
     writer.finish().map_err(invalid)?;
     let mut bytes = writer.into_inner().map_err(invalid)?;
-    patch_schema_frame(&mut bytes[prefix.len()..], &decimal_schema)?;
+    patch_schema_frame(bytes.get_mut(prefix.len()..).unwrap_or_default(), &decimal_schema)?;
     Ok(bytes)
 }
 
@@ -683,7 +686,6 @@ pub fn write_uncompressed_stream_from_buffers(
     mut output: impl Write, schema: &Schema, rows: usize, node_lengths: &[usize], buffers: &mut [UncompressedBuffer<'_, '_>],
 ) -> std::result::Result<(), ArrowError> {
     const ALIGNMENT: usize = 64;
-    const PADDING: [u8; ALIGNMENT] = [0; ALIGNMENT];
     let length_error = || ArrowError::InvalidArgumentError("Arrow IPC length exceeds the format".into());
     let ipc_length = |length: usize| i64::try_from(length).map_err(|_| length_error());
     let options = IpcWriteOptions::try_new(ALIGNMENT, false, arrow_ipc::MetadataVersion::V5)?;
@@ -737,7 +739,7 @@ pub fn write_uncompressed_stream_from_buffers(
                 }
             }
         }
-        output.write_all(&PADDING[..length.next_multiple_of(ALIGNMENT) - length])?;
+        output.write_all(zeros(length.next_multiple_of(ALIGNMENT) - length))?;
     }
     output.write_all(&rtdb_columnar::ipc::framing::END_OF_STREAM)?;
     Ok(())
@@ -815,7 +817,8 @@ impl<W: Write> Write for FirstSchemaWriter<W> {
             if self.complete { self.inner.write_all(bytes)?; break; }
             let target = self.expected.unwrap_or(8);
             let count = (target - self.pending.len()).min(bytes.len());
-            self.pending.extend_from_slice(&bytes[..count]); bytes = &bytes[count..];
+            let (head, rest) = bytes.split_at(count);
+            self.pending.extend_from_slice(head); bytes = rest;
             if self.pending.len() == target {
                 if self.expected.is_none() {
                     let mut position = 0;

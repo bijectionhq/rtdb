@@ -7,7 +7,7 @@ use arrow_schema::{ArrowError, DataType, Field as ArrowField, IntervalUnit, Sche
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use sha2::{Digest, Sha256};
-use crate::ipc::{OwnedStream, RecordSpans};
+use crate::ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
@@ -251,9 +251,9 @@ pub fn canonical_schema_id(schema: &ArrowSchema) -> SchemaId {
     for field in schema.fields() {
         hash_field(&mut hasher, field);
     }
-    let digest = hasher.finalize();
+    // The id is the first half of the digest.
     let mut id = [0u8; 16];
-    id.copy_from_slice(&digest[..16]);
+    for (to, from) in id.iter_mut().zip(hasher.finalize()) { *to = from; }
     SchemaId(id)
 }
 
@@ -428,7 +428,7 @@ impl FragmentBytes {
     fn reserve_append(&mut self, bytes: usize) -> io::Result<()> {
         let required = self.bytes.len().checked_add(bytes).ok_or_else(|| io::Error::other("Fragment byte length overflow"))?;
         if required > self.bytes.capacity() {
-            let lease = Arc::get_mut(&mut self.reservation).expect("The fragment writer owns its reservation");
+            let lease = sole_grant(&mut self.reservation).map_err(io::Error::other)?;
             let capacity = required.max(self.bytes.capacity().saturating_mul(2));
             let admitted = match lease.grow_to(capacity) {
                 Ok(()) => capacity,
@@ -542,18 +542,18 @@ fn encode_batch_with_registered_schema_inner(
 
 /// Returns whether a length-prefixed batch IPC buffer begins with a compact `DEF` frame.
 pub fn is_compact_def_frame(bytes: &[u8]) -> bool {
-    bytes.len() >= 8 + COMPACT_HEADER_LEN
-        && bytes[8..12] == COMPACT_MAGIC
-        && bytes[12] == COMPACT_VERSION
-        && bytes[13] == COMPACT_KIND_DEF
+    starts_compact(bytes, COMPACT_KIND_DEF)
+}
+
+fn starts_compact(bytes: &[u8], kind: u8) -> bool {
+    bytes.get(8..).is_some_and(|frame| {
+        frame.len() >= COMPACT_HEADER_LEN && is_compact_frame(frame) && frame.get(4..6) == Some(&[COMPACT_VERSION, kind][..])
+    })
 }
 
 /// Returns whether a length-prefixed batch IPC buffer begins with a compact `REF` frame.
 pub fn is_compact_ref_frame(bytes: &[u8]) -> bool {
-    bytes.len() >= 8 + COMPACT_HEADER_LEN
-        && bytes[8..12] == COMPACT_MAGIC
-        && bytes[12] == COMPACT_VERSION
-        && bytes[13] == COMPACT_KIND_REF
+    starts_compact(bytes, COMPACT_KIND_REF)
 }
 
 /// Appends self-contained compact Schema-ID framed batches: the first time a `SchemaId` appears in `emitted`,
@@ -730,9 +730,14 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
         write_message(&mut *out, message, &options).map_err(fragment_arrow_error)?;
     }
     out.write_all(&IPC_END).map_err(fragment_io)?;
-    let start = prefix + 8;
-    let bytes = u64::try_from(out.bytes.len() - start).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
-    out.bytes[prefix..start].copy_from_slice(&bytes.to_be_bytes());
+    close_fragment(out, prefix)
+}
+
+/// Writes the length of the fragment that follows the eight bytes left open at `prefix`.
+fn close_fragment(out: &mut FragmentBytes, prefix: usize) -> Result<()> {
+    let open = out.bytes.get_mut(prefix..).and_then(|rest| rest.split_first_chunk_mut::<8>());
+    let (length, fragment) = open.ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "The fragment has no length prefix"))?;
+    *length = u64::try_from(fragment.len()).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
     Ok(())
 }
 
@@ -781,7 +786,7 @@ fn write_compact_header(out: &mut FragmentBytes, id: SchemaId, inline_schema: Op
         out.write_all(schema_bytes)?;
         let pad = schema_bytes.len().next_multiple_of(8) - schema_bytes.len();
         if pad != 0 {
-            out.write_all(&[0u8; 8][..pad])?;
+            out.write_all(zeros(pad))?;
         }
     }
     Ok(())
@@ -842,10 +847,7 @@ fn write_compact_record(
         write_message(&mut *out, message, &options).map_err(fragment_arrow_error)?;
     }
     out.write_all(&IPC_END).map_err(fragment_io)?;
-    let start = prefix + 8;
-    let bytes = u64::try_from(out.bytes.len() - start).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
-    out.bytes[prefix..start].copy_from_slice(&bytes.to_be_bytes());
-    Ok(())
+    close_fragment(out, prefix)
 }
 
 fn try_write_compact_spanned_frame(
@@ -955,7 +957,7 @@ fn decode_fragment_frames(
 }
 
 fn is_compact_frame(frame: &[u8]) -> bool {
-    frame.len() >= COMPACT_MAGIC.len() && frame[..COMPACT_MAGIC.len()] == COMPACT_MAGIC
+    frame.starts_with(&COMPACT_MAGIC)
 }
 
 fn decode_compact_fragment(
@@ -969,17 +971,17 @@ fn decode_compact_fragment(
 ) -> Result<()> {
     let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let bytes = frame.as_slice();
-    if bytes.len() < COMPACT_HEADER_LEN {
+    let Some((&[_, _, _, _, version, kind, first, second, id @ ..], body)) = bytes.split_first_chunk::<COMPACT_HEADER_LEN>() else {
         return Err(malformed("A compact fragment frame header is truncated"));
-    }
-    if bytes[4] != COMPACT_VERSION {
+    };
+    if version != COMPACT_VERSION {
         return Err(malformed("Unsupported compact fragment frame version"));
     }
-    if bytes[6..8] != [0, 0] {
+    if [first, second] != [0, 0] {
         return Err(malformed("Compact fragment frame has nonzero reserved header bytes"));
     }
-    let schema_id = SchemaId(bytes[8..24].try_into().expect("16-byte schema id"));
-    let (registered, body_offset) = match bytes[5] {
+    let schema_id = SchemaId(id);
+    let (registered, body_offset) = match kind {
         COMPACT_KIND_REF => {
             let registered = stream_schemas.get(&schema_id).cloned()
                 .or_else(|| resolver.resolve(schema_id))
@@ -988,11 +990,12 @@ fn decode_compact_fragment(
         }
         COMPACT_KIND_DEF => {
             let def_end = COMPACT_HEADER_LEN + COMPACT_DEF_PREFIX_LEN;
-            if bytes.len() < def_end {
-                return Err(malformed("A compact fragment schema definition is truncated"));
-            }
-            let schema_len = u32::from_be_bytes(bytes[24..28].try_into().expect("4-byte schema length")) as usize;
-            if bytes[28..32] != [0, 0, 0, 0] {
+            let truncated = || malformed("A compact fragment schema definition is truncated");
+            let Some((&[a, b, c, d, reserved @ ..], _)) = body.split_first_chunk::<COMPACT_DEF_PREFIX_LEN>() else {
+                return Err(truncated());
+            };
+            let schema_len = u32::from_be_bytes([a, b, c, d]) as usize;
+            if reserved != [0, 0, 0, 0] {
                 return Err(malformed("Compact fragment schema definition has nonzero reserved bytes"));
             }
             let padded_len = schema_len.checked_next_multiple_of(8)
@@ -1001,17 +1004,16 @@ fn decode_compact_fragment(
                 .ok_or_else(|| malformed("Compact fragment schema length overflow"))?;
             let body_offset = def_end.checked_add(padded_len)
                 .ok_or_else(|| malformed("Compact fragment schema length overflow"))?;
-            if body_offset > bytes.len() {
-                return Err(malformed("A compact fragment schema definition is truncated"));
-            }
-            if bytes[schema_end..body_offset].iter().any(|&b| b != 0) {
+            let padding = bytes.get(schema_end..body_offset).ok_or_else(truncated)?;
+            let schema = bytes.get(def_end..schema_end).ok_or_else(truncated)?;
+            if padding.iter().any(|&b| b != 0) {
                 return Err(malformed("Compact fragment schema padding is nonzero"));
             }
             let scratch_bound = schema_len.checked_mul(16)
                 .and_then(|bytes| bytes.checked_add(8192))
                 .ok_or_else(|| malformed("Compact fragment schema exceeds addressable memory"))?;
             let _schema_scratch = memory.reserve(scratch_bound)?;
-            let registered = Arc::new(RegisteredSchema::from_schema_message(&bytes[def_end..schema_end])?);
+            let registered = Arc::new(RegisteredSchema::from_schema_message(schema)?);
             if registered.id != schema_id {
                 return Err(malformed("Compact fragment schema id disagrees with its schema message"));
             }
@@ -1025,7 +1027,7 @@ fn decode_compact_fragment(
         OwnedStream::read_buffer_with_schema(frame.slice(body_offset), Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     } else {
-        OwnedStream::read_with_schema(&bytes[body_offset..], Arc::clone(&registered.decoded_schema), memory)
+        OwnedStream::read_with_schema(bytes.get(body_offset..).unwrap_or_default(), Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     };
     if stream.pages().is_empty() {
@@ -1086,17 +1088,17 @@ fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Resul
         };
         let mut metadata = field.metadata().clone();
         metadata.remove(COLUMN_KEY);
-        let name = metadata.remove(NAME_KEY).expect("The fragment column has a name");
+        let name = metadata.remove(NAME_KEY).ok_or_else(|| malformed("A fragment column has no name"))?;
         let logical = metadata.remove(LOGICAL_KEY).map(|logical| serde_json::from_str::<LogicalType>(&logical))
             .transpose().map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
         let field = Arc::new(field.as_ref().clone().with_name(name).with_metadata(metadata));
         let backing = if nested { size_of::<Arc<MemoryReservation>>() } else { 0 };
         let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?.checked_add(field.size())
             .and_then(|bytes| bytes.checked_add(512 + backing)).ok_or_else(overflow)?;
-        let lease = Arc::get_mut(&mut owner).expect("A fragment column owns its metadata");
+        let lease = sole_grant(&mut owner)?;
         lease.shrink_to(bytes)?;
         if !nested {
-            Arc::get_mut(&mut reservation).expect("A fragment batch owns its metadata").absorb(lease)?;
+            sole_grant(&mut reservation)?.absorb(lease)?;
         }
         columns.push(fragment_column(Arc::clone(array), field, logical, &owner));
     }

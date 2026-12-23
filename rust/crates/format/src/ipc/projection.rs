@@ -16,7 +16,7 @@ use crate::field::{self, Misfit};
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
     compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, invalid,
-    ipc_body_aligned, nulls, validate_lz4_frame,
+    ipc_body_aligned, nulls, validate_lz4_frame, within,
 };
 use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
@@ -97,7 +97,7 @@ impl<'a> PageProjection<'a> {
                     if !is_put_struct(leg) {
                         return Arc::clone(leg);
                     }
-                    let DataType::Struct(fields) = leg.data_type() else { unreachable!("put struct") };
+                    let DataType::Struct(fields) = leg.data_type() else { return Arc::clone(leg) };
                     if fields.iter().all(|field| names.contains(field.name())) {
                         return Arc::clone(leg);
                     }
@@ -150,7 +150,7 @@ impl ProjectedPage {
             let start = usize::try_from(range.start).map_err(invalid)?;
             let end = usize::try_from(range.end).map_err(invalid)?;
             let bytes = source.get(start..end).ok_or_else(|| invalid("Projected buffer exceeds its source file"))?;
-            self.copy_range(index, bytes, &mut frame[metadata_length..])?;
+            self.copy_range(index, bytes, frame.get_mut(metadata_length..).unwrap_or_default())?;
         }
         Ok(metadata_length)
     }
@@ -184,6 +184,16 @@ impl ProjectedPage {
     }
 }
 
+/// Copies the descriptors of one span. A batch without a vector has none of its descriptors.
+fn append<'a, T: flatbuffers::Follow<'a> + 'a, U>(
+    out: &mut Vec<U>, source: Option<flatbuffers::Vector<'a, T>>, span: Range<usize>, read: impl Fn(T::Inner) -> U,
+) -> Result<()> {
+    if span.is_empty() { return Ok(()); }
+    let source = source.ok_or_else(|| invalid("Arrow batch lacks the descriptors of its layout"))?;
+    out.extend(span.map(|index| read(source.get(index))));
+    Ok(())
+}
+
 pub(super) fn plan_ranges(
     batch: arrow_ipc::RecordBatch<'_>, schema: &SchemaRef, version: MetadataVersion,
     body: Range<u64>, selection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
@@ -214,7 +224,7 @@ pub(super) fn plan_ranges(
     for span in layout.retained.spans.iter() {
         let DescriptorSpan { start, end } = *span;
         selected.nodes.extend((start.node..end.node).map(|index| *nodes.get(index)));
-        selected.counts.extend((start.variadic..end.variadic).map(|index| counts.unwrap().get(index)));
+        append(&mut selected.counts, counts, start.variadic..end.variadic, |count| count)?;
         for index in start.buffer..end.buffer {
             let wire = buffers.get(index);
             let span = wire_span(wire, body_length)?;
@@ -341,8 +351,8 @@ impl<T: Copy + Default, const N: usize> Default for Entries<T, N> {
 
 impl<T, const N: usize> Entries<T, N> {
     fn push(&mut self, value: T, allow_growth: &mut dyn FnMut() -> bool) {
-        if self.len < N {
-            self.inline[self.len] = value;
+        if let Some(slot) = self.inline.get_mut(self.len) {
+            *slot = value;
             self.len += 1;
         } else if allow_growth() {
             self.overflow.push(value);
@@ -350,11 +360,11 @@ impl<T, const N: usize> Entries<T, N> {
     }
 
     fn last_mut(&mut self) -> Option<&mut T> {
-        if self.overflow.is_empty() { self.inline[..self.len].last_mut() } else { self.overflow.last_mut() }
+        if self.overflow.is_empty() { self.inline.get_mut(self.len.checked_sub(1)?) } else { self.overflow.last_mut() }
     }
 
     fn iter(&self) -> impl Iterator<Item = &T> {
-        self.inline[..self.len].iter().chain(&self.overflow)
+        self.inline.iter().take(self.len).chain(&self.overflow)
     }
 }
 
@@ -459,9 +469,9 @@ impl<G> Plan<'_, G> {
         let counts = batch.variadicBufferCounts();
         for span in self.inventory.spans.iter() {
             let DescriptorSpan { start, end } = *span;
-            descriptors.nodes.extend((start.node..end.node).map(|index| *nodes.unwrap().get(index)));
-            descriptors.buffers.extend((start.buffer..end.buffer).map(|index| *buffers.unwrap().get(index)));
-            descriptors.counts.extend((start.variadic..end.variadic).map(|index| counts.unwrap().get(index)));
+            append(&mut descriptors.nodes, nodes, start.node..end.node, |node| *node)?;
+            append(&mut descriptors.buffers, buffers, start.buffer..end.buffer, |buffer| *buffer)?;
+            append(&mut descriptors.counts, counts, start.variadic..end.variadic, |count| count)?;
         }
 
         let mut builder = FlatBufferBuilder::new();
@@ -494,7 +504,7 @@ impl<G> Plan<'_, G> {
             });
             builder.finish(message, None);
             let (metadata, start) = builder.mut_finished_buffer();
-            let metadata = &mut metadata[start..];
+            let metadata = metadata.get_mut(start..).ok_or_else(|| invalid("Projected Arrow message has no record batch"))?;
             nulls::normalize(metadata, body, &schema)?;
             arrow_ipc::root_as_message(metadata).map_err(invalid)?.header_as_record_batch()
                 .ok_or_else(|| invalid("Projected Arrow message has no record batch"))?
@@ -619,7 +629,7 @@ impl<'a, 'b> Layout<'a, 'b> {
                 }
                 if self.lz4 && decompresses {
                     self.retained.frames.push(
-                        Lz4Frame { bytes: &self.body[span.start + 8..span.end], expected: decoded },
+                        Lz4Frame { bytes: within(self.body, span.start + 8..span.end)?, expected: decoded },
                         self.allow_growth,
                     );
                 }

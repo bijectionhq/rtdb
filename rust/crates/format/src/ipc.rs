@@ -1,6 +1,8 @@
 //! Arrow IPC read, write, admission, and projection layouts.
 
-use rtdb_value::error::Anomaly;
+use arrow_buffer::Buffer;
+use arrow_data::ArrayData;
+use rtdb_value::error::{Anomaly, Result};
 
 pub mod admission;
 mod canonical;
@@ -48,6 +50,31 @@ impl std::fmt::Display for TailFault {
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_columnar::errors::INVALID_ARROW, error.to_string())
+}
+
+/// The bytes of a place that a length or an offset in a file named.
+fn within(bytes: &[u8], place: std::ops::Range<usize>) -> Result<&[u8]> {
+    bytes.get(place).ok_or_else(|| invalid("Arrow place passes the end of its bytes"))
+}
+
+/// The message in the metadata of a file block.
+fn block_root(metadata: &[u8]) -> Result<arrow_ipc::Message<'_>> {
+    arrow_ipc::root_as_message(within(metadata, read::block_header(metadata)?)?).map_err(invalid)
+}
+
+/// The zeros of an alignment gap.
+#[allow(clippy::indexing_slicing, reason = "Every caller aligns to 8 or 64 bytes, so a gap is shorter than 64.")]
+pub(crate) fn zeros(gap: usize) -> &'static [u8] {
+    const ZEROS: &[u8; 64] = &[0; 64];
+    &ZEROS[..gap]
+}
+
+fn buffer_of(data: &ArrayData, position: usize) -> Result<&Buffer> {
+    data.buffers().get(position).ok_or_else(|| invalid("Arrow column lacks a buffer of its layout"))
+}
+
+fn child_of(data: &ArrayData, position: usize) -> Result<&ArrayData> {
+    data.child_data().get(position).ok_or_else(|| invalid("Arrow column lacks a child of its layout"))
 }
 
 fn read_error(error: std::io::Error) -> Anomaly {
