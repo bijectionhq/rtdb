@@ -956,6 +956,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
+    if settings.configuration.compactor.threads > 0 { crate::maintenance::warn_of_small_merges(&settings.memory); }
     // Validates the adjusted configuration; the budget itself was sized before the databases were built.
     settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());

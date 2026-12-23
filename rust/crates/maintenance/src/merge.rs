@@ -223,12 +223,25 @@ struct MergePlan {
 const RETAINED_MERGE_BYTES: usize = 2 * 1024 * 1024;
 const RETAINED_MERGE_TASKS: usize = 16;
 
+/// What a merge holds for each byte of its input pages if every row is kept: two for the page as it is read, two for a row beside
+/// its index entries, one for the output page and four for encoding it.
+const MERGE_COPIES: usize = 9;
+
+/// The memory with which a merge of a full level 0 and the current file fits however large the rows are. Each file can have a full
+/// page at one path, and a merge holds the pages of a path together. The rest is for the index entries that it holds.
+pub const FULL_MERGE_BYTES: usize = (rtdb_catalog::LEVEL_ZERO_FILES as usize + 1) * MERGE_COPIES * rtdb_format::page_limit::PAGE_BYTES
+    + crate::key_tables::HELD_SECTION_BYTES as usize;
+
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
 pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
     event.document_bytes()?.checked_add(event.admission_bytes().map_or(0, <[u8]>::len))
         .and_then(|bytes| bytes.checked_add(event.delete_units().map_or(0, <[u8]>::len)))
         .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
+
+/// What a kept row takes beside its page. Its values stay in the buffers of the page, which are charged for as long as a row points
+/// into them.
+pub(crate) const KEPT_ROW_BYTES: usize = 2 * (std::mem::size_of::<PageEvent>() + 128);
 
 /// What writing `events` holds: each row as the output page holds it, and as an event with values of its own.
 fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplier: usize) -> Result<Arc<MemoryReservation>> {
@@ -605,7 +618,7 @@ impl SegmentCompactor {
                         index
                     }
                 } else { 0 };
-                row_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
+                row_charges.push(self.memory.reserve(KEPT_ROW_BYTES)?);
                 let mut event = event.clone();
                 let output = outputs.get_mut(target).ok_or_else(unplaced)?;
                 event.recency = match (output.schema.recency, job.recency_mode) {

@@ -31,6 +31,9 @@ impl WritePressure {
     }
 }
 
+/// The level-0 files of one table at which its writes are refused.
+pub const LEVEL_ZERO_FILES: u32 = 16;
+
 /// Configured bounds on a database's writer memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {

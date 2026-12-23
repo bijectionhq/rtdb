@@ -63,7 +63,7 @@ impl DatabaseSettings {
         Self {
             monotonic,
             wall,
-            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: rtdb_catalog::LEVEL_ZERO_FILES },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             staging_stock_bytes: 64 << 20,

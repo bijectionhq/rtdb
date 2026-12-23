@@ -1741,7 +1741,13 @@ fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
     let events = EventBatch::new(page.as_record_batch().clone()).unwrap().page_events().unwrap();
     drop(page);
     assert!(memory.used_bytes() > 8 << 20, "the page stays charged while one of its events lives");
+    // A merge keeps a clone of a row and charges its descriptor alone.
+    let kept = events[0].clone();
+    let descriptor = memory.reserve(KEPT_ROW_BYTES).unwrap();
     drop((events, charge));
+    assert!(memory.used_bytes() > 8 << 20, "the page stays charged while a kept row points into it");
+    assert!(kept.document_bytes().unwrap() >= 8 << 20);
+    drop((kept, descriptor));
     assert_eq!(memory.used_bytes(), 0);
 }
 

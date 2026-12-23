@@ -341,6 +341,13 @@ What to do: take each named digest that has a purge receipt. If the line says th
 |A maintenance job was refused because the node or worker that built it had not the memory. Counted at each refusal; the jobs of that kind and table then wait a minute.
 The log line names the database and the job. A table whose compactions are refused so gathers level-0 files, and at the node's limit every write to it is refused as a compaction backlog.
 What to do: give the node or worker more memory, or less other work.
+A merge holds one page of each of its files at a time, and about nine bytes for each byte of these pages.
+With 16 level-0 files, the current file and full pages of 4 MiB these are 612 MiB, and the index entries that it holds take up to 64 MiB more.
+So a node that compacts, or a worker, needs 676 MiB of execution memory for one such merge, beside what its reads, writes and other jobs hold.
+The execution memory is the memory limit without the memory cache.
+Pages are this full only where the rows are larger than about 4 KiB on average, because a page also ends at 1,024 rows.
+A process with less still starts and warns: "The execution memory of this process is below what the largest merge may hold", with the missing bytes.
+One row with many large versions can make a page above 4 MiB, and then a merge needs more.
 |`RtdbJobMemory`
 
 |`rtdb_job_late_total`

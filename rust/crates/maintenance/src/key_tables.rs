@@ -235,7 +235,7 @@ fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Resu
 }
 
 /// The most bytes of index sections that one merge or backfill holds before it stores a run of them.
-const HELD_SECTION_BYTES: u64 = 64 << 20;
+pub(crate) const HELD_SECTION_BYTES: u64 = 64 << 20;
 
 /// The sections of one key that are not stored yet, and the charge for what they take in memory.
 struct HeldRun {
