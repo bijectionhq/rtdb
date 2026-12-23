@@ -569,6 +569,36 @@ fn check_changes<'w>(
     Ok(unexplained)
 }
 
+/// Whether `op` changes a row that one of `writes` names, an index of a written table, or the definition of one. The check
+/// asks an operation for each write, so with this an operation asks for each row that the lowering names.
+#[cfg(test)]
+fn lowers_a_write(writes: &[adapter::Write], op: &LoweredOp) -> bool {
+    use adapter::Write::{Define, Delete, Drop, EndExpiries, Erase, FoldExpired, InstantSeries, Put, SetGlobal};
+
+    let definition = |table: &TableRef, id: &EntityId| *table == cells::definitions() && writes.iter().any(|write| match write {
+        Define { def, .. } => *id == entity_id(&cells::definition_id(&def.table)),
+        Drop(table) => *id == entity_id(&cells::definition_id(table)),
+        _ => false,
+    });
+    let index = |table: &TableRef| writes.iter().any(|write| match write {
+        Put { table: of, .. } | Delete { table: of, .. } | Erase { table: of, .. } | EndExpiries { table: of, .. } =>
+            Index::ALL.iter().any(|kind| kind.of(of) == *table),
+        Define { .. } | Drop(_) | FoldExpired { .. } | SetGlobal { .. } | InstantSeries(_) => false,
+    });
+    let row = |table: &TableRef, id: &EntityId| writes.iter().any(|write| match write {
+        Put { table: of, row } => of.table_ref() == *table && entity_id(&row.key()) == *id,
+        Delete { table: of, key, .. } | Erase { table: of, key, .. } => of.table_ref() == *table && entity_id(key) == *id,
+        Define { .. } | Drop(_) | EndExpiries { .. } | FoldExpired { .. } | SetGlobal { .. } | InstantSeries(_) => false,
+    });
+    match op {
+        LoweredOp::Put { table, id, .. } => row(table, id) || index(table) || definition(table, id),
+        LoweredOp::Delete { table, id, .. } | LoweredOp::EraseVersions { table, id, .. } => row(table, id),
+        LoweredOp::Row(RowEffect::Delete { table, ids, .. }) => index(table) || ids.iter().all(|id| definition(table, id)),
+        LoweredOp::Row(effect) => index(effect.table()),
+        LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } | LoweredOp::CloseUnits(_) | LoweredOp::FoldExpired { .. } => true,
+    }
+}
+
 /// The part of the check before an append that reads only `submit` and what the judge decided of it at `time`. A test of the
 /// judge over a predecessor of its own holds no head that a whole record could follow.
 #[cfg(test)]
@@ -579,7 +609,9 @@ pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed::judge
             let (ops, condition) = kept(*branch)?;
             let sole = (submit.guards.is_empty() && submit.alternative.is_none()).then_some(submit);
             if let Some(page) = sole.and_then(adapter::Submit::bound_seed) && !seeds_only(page, writes) { return Err(invalid_record()); }
-            check_changes(sole, ops, condition, condition_adds, writes, batch.time(), Occasion::BeforeAppend).map(drop)
+            check_changes(sole, ops, condition, condition_adds, writes, batch.time(), Occasion::BeforeAppend)?;
+            let lowered = lower(writes, &closed_units(ops), batch.position().0, batch.time(), &|_| false)?;
+            if lowered.iter().all(|op| lowers_a_write(writes, op)) { Ok(()) } else { Err(invalid_record()) }
         }
         BatchOutcome::Refused(cause) => {
             let basis = Basis::new([0; 16], batch.position().0);
