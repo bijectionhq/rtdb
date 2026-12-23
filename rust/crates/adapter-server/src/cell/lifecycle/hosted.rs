@@ -904,13 +904,14 @@ pub(super) fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
     crate::cell::heads::name_gone(rtdb_cell::head_evidence::NameGone::of_end(db, end))
 }
 
-/// Answers for the scope `asked`. A retired epoch is gone, whatever stands now, unless it is the suspended one: a caller that
-/// asks what became of its suspension must not be told that its scope still runs. That refusal carries the scope of the
-/// `current` epoch, so that nobody takes the database for an ended one. A suspension of another epoch is refused with its own
-/// scope.
+/// Answers for the scope `asked`. An epoch that was retired before the suspension that stands is gone: a caller that asks
+/// what became of its suspension must not be told that its scope still runs. That refusal carries the suspended scope, or the
+/// scope of the `current` epoch if nothing is suspended, so that nobody takes the database for an ended one. Whoever asks
+/// again for that scope is told how the database stands ([`scope_answer`]). Every later epoch than the suspended one is
+/// refused with the suspension, also the one that an erase under it wrote with.
 pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<SuspensionRead>> {
-    let service = match standing {
-        Standing::Live { service, .. } => service,
+    let (service, quarantined) = match standing {
+        Standing::Live { service, quarantine, .. } => (service, quarantine.is_some()),
         Standing::Ended(decision) => return Ok(Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None)))),
     };
     let (stands, held) = match service {
@@ -924,10 +925,10 @@ pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Sta
             Some((identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool)),
         ),
     };
-    Ok(match (scope_answer(asked.writer_epoch, service.retired_through(), stands), held) {
-        (ScopeAnswer::Retired, _) => Err(Reason::Gone(proto::refusal::Gone {
+    Ok(match (scope_answer(asked.writer_epoch, current, service.retired_through(), stands), held) {
+        (ScopeAnswer::Retired { in_force }, _) => Err(Reason::Gone(proto::refusal::Gone {
             cause: GoneCause::Unspecified.into(), rescope: None,
-            current_scope: Some(placed_scope(ScopeRef { writer_epoch: current, ..asked }, pool, cell)),
+            current_scope: Some(placed_scope(ScopeRef { writer_epoch: in_force, ..asked }, pool, cell)),
         })),
         (ScopeAnswer::AnotherSuspension, Some((identity, fence, ..))) => Err(refusal(&Anomaly::suspended(
             *identity.database_id.as_bytes(), identity.writer_epoch, Some((fence.head_position, fence.time_micros)),
@@ -936,7 +937,8 @@ pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Sta
             Ok(SuspensionRead::Suspended(render_suspension_receipt(identity, fence, sealed, pool, cell)?))
         }
         (ScopeAnswer::Running, _) => Ok(SuspensionRead::Running(placed_scope(asked, pool, cell))),
-        (ScopeAnswer::NotYet, _) | (ScopeAnswer::AnotherSuspension | ScopeAnswer::Receipt, None) => Err(unavailable()),
+        (ScopeAnswer::NoWriter, _) if quarantined => Err(Reason::WriterQuarantined(Empty {})),
+        (ScopeAnswer::NoWriter | ScopeAnswer::NotYet, _) | (ScopeAnswer::AnotherSuspension | ScopeAnswer::Receipt, None) => Err(unavailable()),
     })
 }
 
@@ -1118,6 +1120,70 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
 mod tests {
     use super::*;
     use rtdb_cell_records::standing::TerminalDecision;
+
+    /// The steps of a caller that asks for `asked` and then for the scope that each refusal names.
+    fn follow(asked: u64, current: u64, standing: &Standing) -> (Vec<u64>, Reply<SuspensionRead>) {
+        let (db, pool, cell) = (Db(uuid::Uuid::from_u128(1)), Pool::new("p"), Cell::new("c"));
+        let mut asked = vec![asked];
+        loop {
+            let scope = ScopeRef { database_id: db, writer_epoch: *asked.last().unwrap() };
+            let answer = render_standing_read(scope, current, standing, &pool, &cell).unwrap();
+            let named = match &answer {
+                Err(Reason::Gone(told)) => told.current_scope.as_ref(),
+                Err(Reason::Suspended(told)) => told.scope.as_ref(),
+                _ => None,
+            };
+            let Some(named) = super::super::placed_ref(named) else { return (asked, answer) };
+            asked.push(named.writer_epoch);
+            assert!(asked.len() < 4, "{asked:?} at {current} leads nowhere");
+        }
+    }
+
+    #[test]
+    fn a_refusal_that_names_a_scope_leads_to_where_the_database_stands() {
+        let serving = |retired_through| Standing::Live {
+            service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None,
+        };
+        // Epoch 4 was suspended and resumed, 8 is suspended now, and two erases wrote as 10 and 12 under that suspension.
+        let suspended = |retired_through| {
+            let cut = SuspensionCut { head_position: 0, head_version: 9, time_micros: None, frame_digest: None };
+            Standing::Live {
+                service: Service::Suspended {
+                    identity: SuspensionId {
+                        database_id: uuid::Uuid::from_u128(1), writer_epoch: 8, retry_key: vec![9; 16],
+                        began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+                    },
+                    fence: cut, cut, verified_through: 0, non_erase_at: None, retired_through, relied_on: false, fence_sealed: None,
+                },
+                quarantine: None, retired_move: None,
+            }
+        };
+        for (current, retired) in [(8, 4), (10, 10), (12, 12)] {
+            let standing = suspended(retired);
+            for asked in 1..=13 {
+                let (steps, answer) = follow(asked, current, &standing);
+                assert!(matches!(answer, Ok(SuspensionRead::Suspended(_))), "{asked} at {current}");
+                assert_eq!(steps, if asked == 8 { vec![8] } else { vec![asked, 8] });
+            }
+        }
+        // The resume retired the epochs of the erases too. The serving scope is named again, not the one that was suspended.
+        for asked in 1..=14 {
+            let (steps, answer) = follow(asked, 14, &serving(12));
+            assert!(matches!(answer, Ok(SuspensionRead::Running(_))), "{asked}");
+            assert_eq!(steps, if asked <= 12 { vec![asked, 14] } else { vec![asked] });
+        }
+        // The writer that a resume seated was quarantined, which retires its own epoch 14.
+        let mut quarantined = serving(14);
+        if let Standing::Live { quarantine, .. } = &mut quarantined {
+            *quarantine = Some(rtdb_cell_records::standing::Quarantine { evidence_digest: [7; 32], verified_through: None });
+        }
+        for asked in [8, 14] {
+            assert_eq!(follow(asked, 14, &quarantined).1, Err(Reason::WriterQuarantined(Empty {})), "{asked}");
+        }
+        assert_eq!(follow(8, 14, &serving(14)).1, Err(unavailable()), "a writer is not seated yet");
+        let (steps, answer) = follow(8, 14, &Standing::Ended(TerminalDecision::Dropped { end_position: 9 }));
+        assert!(steps == [8] && matches!(answer, Err(Reason::Gone(told)) if told.cause == i32::from(GoneCause::Dropped)));
+    }
 
     #[test]
     fn standing_read_maps_suspended_and_serving_cleanly() {

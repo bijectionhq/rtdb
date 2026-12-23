@@ -336,7 +336,8 @@ message Refusal {
   message Gone {
     GoneCause cause = 1;
     Rescope rescope = 2;
-    // The current serving scope when a resume retired the requested epoch.
+    // The current serving scope when a resume retired the requested epoch. ReadSuspension and ListForks name the
+    // suspended scope here while a suspension stands.
     ServingScope current_scope = 3;
   }
   // DEFINITE (NOT_APPLIED): the database left the addressed pool. pool holds

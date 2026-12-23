@@ -699,7 +699,10 @@ message SuspendReply {
 
 // ReadSuspension. Reads the suspension alone, waking nothing: the receipt while a suspension stands, else the scope
 // as asked, which nothing suspends. A scope that a resume or a restore retired is refused Gone, also while a later
-// suspension stands. Another scope than the suspended one is refused Suspended. A restore whose record is committed is finished first, so the answer is never older than it.
+// suspension stands. current_scope then names the suspended scope, or the serving one if nothing is suspended: ask
+// again for that one. Every other scope than the suspended one is refused Suspended, also one under which an erase
+// wrote while the suspension stood. If the writer that a resume seated is quarantined, its own scope is refused
+// WriterQuarantined. A restore whose record is committed is finished first, so the answer is never older than it.
 
 message ReadSuspensionRequest {
   rtdb.data.v1.ScopeRef scope = 1;

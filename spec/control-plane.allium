@@ -1538,8 +1538,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- It tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
--- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives.
+-- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives. If a later suspension stands, the answer names the suspended scope instead.
+-- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
+-- An erase under a suspension writes with an epoch of its own and ends no suspension. That epoch and every other later than the suspended one is refused Suspended with the scope and the fence that stand.
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.

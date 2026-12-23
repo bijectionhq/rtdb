@@ -598,6 +598,15 @@ If the order names the same suspension and the same `expected_head`, its receipt
 Before, it got `rtdb/resuming` while the first order was pending and `NoDecision` afterwards.
 A late order never ends a suspension that was ordered after the Resume.
 
+=== An erase does not hide a suspension
+
+An erase in a suspended database writes with a writer epoch of its own.
+`ReadSuspension` and `ListForks` answered `Gone` for that epoch, as if the suspension had ended, and they sent every caller with an older retired epoch to it.
+Such a caller could not find the suspension that stood.
+The epoch of the erase is refused `Suspended` now, with the suspended epoch and its fence.
+A caller with an older retired epoch still gets `Gone`. While a suspension stands, `current_scope` names the suspended epoch, for which the receipt is answered. After the resume it names the serving epoch again.
+If the writer that a resume seated is quarantined, its own epoch is refused `WriterQuarantined`. Before, it got `Gone` with that same epoch.
+
 === A drain moves the databases that a due item woke
 
 A database that the timer of a row expiry or of a failover woke had a writer that nothing served until a client came.

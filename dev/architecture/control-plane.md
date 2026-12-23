@@ -1067,6 +1067,9 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 | Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
 | Resume of a retired epoch while a later suspension stands | `Gone` |
+| ReadSuspension or ListForks for a retired epoch below the suspended one | `Gone` with the suspended epoch |
+| ReadSuspension or ListForks for any later epoch than the suspended one, also the one of an erase under the suspension | `Suspended` with the epoch and fence that stand |
+| ReadSuspension or ListForks for a retired epoch after the resume or the restore | `Gone` with the serving epoch |
 | Resume while nothing is suspended, or of a quarantined database | `NoDecision`, or `WriterQuarantined` |
 
 `SuspensionId.began_by` keeps the lifecycle principal that began a suspension, because the receipt of the order expires after a day and the suspension does not.
