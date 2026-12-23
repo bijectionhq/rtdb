@@ -210,12 +210,17 @@ impl LifecycleActs {
         self.heads.locate(db).await
     }
 
-    /// The wake, under the turn. How it ends is noted, also when it is refused before it reaches the seal.
+    /// The wake, under the turn. A refusal is noted, also one before the seal. Only a wake that ends with a writer here
+    /// ends a series of refusals: a seated writer can still be released, and a redirect opens nothing.
     pub(super) async fn wake_locked(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
         let woken = self.wake_from_head(db, tenancy, basis, kind, handed).await;
-        self.heads.woken(db, woken.as_ref().err());
+        match &woken {
+            Ok(Outcome::Writing { .. }) => self.heads.woken(db, None),
+            Ok(_) => {}
+            Err(refused) => self.heads.woken(db, Some(refused)),
+        }
         woken
     }
 

@@ -384,7 +384,7 @@ pub trait HeadAuthority: Send + Sync {
     /// [`Self::apply_seal`] for one try of a wake. An authority that looks before it seals keeps the look in `kept` for the
     /// next try.
     async fn apply_seal_again(&self, db: Db, op: SealOp, _kept: &mut KeptLook) -> Result<SealOutcome> { self.apply_seal(db, op).await }
-    /// Notes how a wake of `db` ended: `refused`, or with a writer here or elsewhere.
+    /// Notes that an open of `db` was `refused`, or that this node writes it.
     fn woken(&self, _db: Db, _refused: Option<&Anomaly>) {}
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;
     async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;

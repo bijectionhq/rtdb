@@ -123,8 +123,7 @@ impl HeadAuthority for NodeHeads {
     async fn apply_seal_again(&self, db: Db, op: SealOp, kept: &mut KeptLook) -> Result<SealOutcome> {
         let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else { return self.apply_seal(db, op).await };
         let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing, kept).await;
-        self.woken(db, seated.as_ref().err());
-        seated
+        seated.inspect_err(|refused| self.woken(db, Some(refused)))
     }
 
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {

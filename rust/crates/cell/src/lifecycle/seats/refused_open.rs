@@ -32,6 +32,9 @@ const TOLD_AGAIN_AFTER: Duration = Duration::from_secs(30 * 60);
 /// How long a refusal that passes by itself may go on before it is told. A failover and a move end well within it.
 const PASSES_WITHIN: Duration = Duration::from_secs(5 * 60);
 
+/// Refused tries belong to one trouble unless a writer opens between them or nobody tries for this long.
+const ONE_TROUBLE_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
+
 /// What a refused open says of its database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Says {
@@ -93,7 +96,7 @@ fn advice(refused: &Anomaly) -> &'static str {
 /// The tries at one database that were refused for a reason that passes by itself.
 struct Trying {
     since: Tick,
-    /// Tries that lie further apart are not one trouble.
+    /// When the trouble is over if nobody tries again.
     until: Tick,
 }
 
@@ -119,7 +122,7 @@ impl RefusedOpens {
             Says::Passing => {
                 refusals.trying.retain(|_, trying| trying.until > now);
                 let trying = refusals.trying.entry(db).or_insert(Trying { since: now, until: now });
-                trying.until = now.saturating_add(TOLD_AGAIN_AFTER);
+                trying.until = now.saturating_add(ONE_TROUBLE_WITHIN);
                 let lasted = now.saturating_duration_since(trying.since);
                 if lasted < PASSES_WITHIN { return None; }
                 Some(lasted)
@@ -155,7 +158,7 @@ impl Refusals {
             detail.push_str(&format!("The record at position {at} was refused. "));
         }
         if let Some(lasted) = lasted {
-            detail.push_str(&format!("Every try on this node in the last {} minutes was refused. ", lasted.as_secs() / 60));
+            detail.push_str(&format!("This node has opened no writer of it since the first refusal {} minutes ago. ", lasted.as_secs() / 60));
         }
         detail.push_str("Do not reset or drop the database. ");
         if lasted.is_none() { detail.push_str("Do not declare a loss. "); }
@@ -180,7 +183,7 @@ impl Seats {
         if let Some(incident) = incident { self.databases.opener().incidents().record(incident); }
     }
 
-    /// A writer of `db` opened, here or on another node, so its next refusal is told at once.
+    /// This node writes `db`, so its next refusal begins a new trouble.
     pub(in crate::lifecycle) fn opened(&self, db: Db) { self.refused_opens.opened(db); }
 }
 
@@ -262,11 +265,22 @@ mod tests {
     }
 
     #[test]
+    fn refusals_that_pass_are_one_series_over_every_wake_and_code() {
+        let (opens, now) = start();
+        let (short, moving) = (refused(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED), refused(rtdb_log::errors::MOVING));
+        assert!(opens.opening(DB, &short, now).is_none());
+        assert!(opens.opening(DB, &moving, now.saturating_add(MINUTE * 2)).is_none());
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 6)).is_some(), "a wake does not start the time again");
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 7)).is_none(), "it was just told");
+        assert!(opens.opening(DB, &short, now.saturating_add(MINUTE * 66)).is_some(), "wakes an hour apart are one series");
+    }
+
+    #[test]
     fn tries_that_lie_far_apart_are_no_lasting_refusal() {
         let (opens, now) = start();
         let silent = refused(rtdb_log::errors::LOG_UNAVAILABLE);
         assert!(opens.opening(DB, &silent, now).is_none());
-        assert!(opens.opening(DB, &silent, now.saturating_add(TOLD_AGAIN_AFTER)).is_none());
+        assert!(opens.opening(DB, &silent, now.saturating_add(ONE_TROUBLE_WITHIN)).is_none());
     }
 
     #[test]
