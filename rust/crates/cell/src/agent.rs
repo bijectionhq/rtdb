@@ -23,11 +23,11 @@ use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::watch::Receiver;
+use tokio::{sync::watch::Receiver, time::Interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
-use crate::passes::every;
+use crate::passes::{Due, Job, Ticked, every, run_job, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use rtdb_cell_due::{due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
@@ -254,24 +254,44 @@ impl NodePresence {
 
     async fn run_membership(&self, client: &MembershipClient, cancellation: CancellationToken) {
         let heartbeat = self.heartbeat();
-        let timers = (membership::interval(heartbeat.min(membership::POLL_EVERY)), membership::interval(Duration::from_millis(200)));
-        let due = stream::unfold(timers, |(mut ticks, mut bootstrap)| async move {
-            let needs_summary = self.membership.pool(&self.pool).is_none_or(|view| !view.coverage().is_complete());
-            tokio::select! {
-                biased;
-                _ = ticks.tick() => {}
-                _ = bootstrap.tick(), if needs_summary => {}
-            }
-            Some(((), (ticks, bootstrap)))
-        });
-        // The cancellation drops a refresh where it stands.
-        cancellation.run_until_cancelled(run_passes(due, std::future::pending(), || async move {
-            if let Err(error) = self.membership.refresh_node(
-                self.registers.directory(), client, &self.pool, &self.node, self.wall.as_ref(), heartbeat, self.is_draining(),
-            ).await {
-                tracing::warn!(code = %error.code, pool = %self.pool, "Could not refresh pool membership");
-            }
-        })).await;
+        let refresh = MembershipRefresh {
+            presence: self, client, heartbeat,
+            ticks: membership::interval(heartbeat.min(membership::POLL_EVERY)),
+            bootstrap: membership::interval(Duration::from_millis(200)),
+        };
+        run_job(refresh, cancellation.cancelled()).await;
+    }
+}
+
+/// Keeps the node's view of its pool current. It looks more often until the summary of the pool is complete.
+struct MembershipRefresh<'a> {
+    presence: &'a NodePresence,
+    client: &'a MembershipClient,
+    heartbeat: Duration,
+    ticks: Interval,
+    bootstrap: Interval,
+}
+
+impl Job for MembershipRefresh<'_> {
+    async fn due(&mut self) -> Due {
+        let presence = self.presence;
+        let needs_summary = presence.membership.pool(&presence.pool).is_none_or(|view| !view.coverage().is_complete());
+        tokio::select! {
+            biased;
+            _ = self.ticks.tick() => {}
+            _ = self.bootstrap.tick(), if needs_summary => {}
+        }
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let presence = self.presence;
+        if let Err(error) = presence.membership.refresh_node(
+            presence.registers.directory(), self.client, &presence.pool, &presence.node, presence.wall.as_ref(), self.heartbeat,
+            presence.is_draining(),
+        ).await {
+            tracing::warn!(code = %error.code, pool = %presence.pool, "Could not refresh pool membership");
+        }
     }
 }
 
@@ -533,22 +553,13 @@ impl Agent {
         );
     }
 
-    /// Ends once the node stops or gives up.
-    async fn stopped(&self, cancellation: &CancellationToken) {
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => {}
-            _ = self.exit.cancelled() => {}
-        }
-    }
-
     /// Revisit durable segment demand even with no resident writers or
     /// queue shards. Keeper time and timer repair must progress independently.
     async fn restore_collections(&self, cancellation: CancellationToken) {
         use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
         let seats = self.seats();
         let records = &rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
-        let passes = run_passes(every(BUCKET_REVIEW_EVERY), std::future::pending(), || async move {
+        let restore = Ticked::new(BUCKET_REVIEW_EVERY, || async move {
             if self.presence.is_draining() { return; }
             let pass = crate::node_dues::restore_segment_collections(
                 records, seats.registers(), seats.cell(), seats.pool(),
@@ -559,18 +570,13 @@ impl Agent {
                 Err(_) => tracing::warn!("Segment demand pass timed out"),
             }
         });
-        // The stop drops a pass where it stands.
-        tokio::select! {
-            biased;
-            () = self.stopped(&cancellation) => {}
-            () = passes => {}
-        }
+        run_job(restore, stopped_by(&cancellation, &self.exit)).await;
     }
 
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
-        run_passes(every(IDLE_RECLAMATION_INTERVAL), self.stopped(&cancellation), || async move {
+        run_passes(every(IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
             if self.presence.is_draining() { return; }
             if let Err(error) = self.report_keeper_floor().await {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
@@ -597,7 +603,7 @@ impl Agent {
             tokio::time::sleep(residency::UNREAD_SEATS_EVERY).await;
             Some(((), ()))
         });
-        run_passes(due, self.stopped(&cancellation), || async move { self.residency.release_unread() }).await;
+        run_passes(due, stopped_by(&cancellation, &self.exit), || async move { self.residency.release_unread() }).await;
     }
 
     async fn run_writer_tick(&self, cancellation: CancellationToken) {
@@ -618,7 +624,7 @@ impl Agent {
                 }
             }
         });
-        run_passes(due, self.stopped(cancellation), || async move {
+        run_passes(due, stopped_by(cancellation, &self.exit), || async move {
             for db_id in self.residency.take_due() {
                 if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
                 self.residency.visit(db_id).await;

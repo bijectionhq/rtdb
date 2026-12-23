@@ -4024,6 +4024,13 @@ verification/verus/read_ahead/laws.rs	-	verus	keep	r-w2-fold	What a scan reads a
 verification/verus/read_ahead/laws.rs	read_ahead	verus	keep	r-w2-fold	What a scan reads ahead: starts, total, holds (window, configured bytes and memory left, one page always)	design	active
 verification/verus/read_ahead/proof.rs	-	verus	keep	r-w2-fold	What a scan reads ahead: starts, total, holds (window, configured bytes and memory left, one page always)	design	active
 verification/verus/read_ahead/proof.rs	read_ahead	verus	keep	r-w2-fold	What a scan reads ahead: starts, total, holds (window, configured bytes and memory left, one page always)	design	active
+rust/crates/cell/src/passes/cadence.rs	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/area.json	-	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/area.json	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/laws.rs	-	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/laws.rs	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/proof.rs	-	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+verification/verus/cadence/proof.rs	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs	undone_versions	verus	keep	r-w2-fold	The versions that nested and inherited restores undid: reached, climbing, raised_reaches (checkpoint admission of instant series)	design	active
 verification/verus/undone_versions/area.json	-	verus	keep	r-w2-fold	The versions that nested and inherited restores undid: reached, climbing, raised_reaches (checkpoint admission of instant series)	design	active
 verification/verus/undone_versions/area.json	undone_versions	verus	keep	r-w2-fold	The versions that nested and inherited restores undid: reached, climbing, raised_reaches (checkpoint admission of instant series)	design	active

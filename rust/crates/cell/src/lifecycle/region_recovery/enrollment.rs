@@ -19,6 +19,8 @@ use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, reg
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
+use crate::passes::{Spaced, run_job};
+
 /// How often a node observes the generation.
 const OBSERVE_EVERY: Duration = Duration::from_secs(1);
 const OBSERVE_WITHIN: Duration = Duration::from_secs(5);
@@ -51,32 +53,30 @@ impl CellWriterEnrollment {
 
     /// Active Object: keeps the observations current until cancelled.
     pub async fn run(&self, cancellation: CancellationToken) {
-        cancellation.run_until_cancelled(async {
-            tokio::join!(self.observe_generation(), self.observe_coverage());
-        }).await;
+        tokio::join!(self.observe_generation(&cancellation), self.observe_coverage(&cancellation));
     }
 
-    async fn observe_generation(&self) {
-        loop {
+    async fn observe_generation(&self, cancellation: &CancellationToken) {
+        let clock = self.generation.monotonic.as_ref();
+        run_job(Spaced::from_now(clock, OBSERVE_EVERY, || async move {
             if let Err(error) = self.generation.observe().await {
                 tracing::warn!(code = %error.code.name, "The recovery witness could not be read; writes stop now, and reads stop when the last observation ends");
             }
-            self.generation.monotonic.sleep(OBSERVE_EVERY).await;
-        }
+        }), cancellation.cancelled()).await;
     }
 
-    async fn observe_coverage(&self) {
+    async fn observe_coverage(&self, cancellation: &CancellationToken) {
         let Some(coverage) = &self.coverage else { return };
-        loop {
-            self.generation.monotonic.sleep(OBSERVE_COVERAGE_EVERY).await;
+        let clock = self.generation.monotonic.as_ref();
+        run_job(Spaced::after_a_rest(clock, OBSERVE_COVERAGE_EVERY, || async move {
             let observed = tokio::select! {
                 observed = coverage.observe() => observed,
-                () = self.generation.monotonic.sleep(OBSERVE_WITHIN) => Err(unanswered()),
+                () = clock.sleep(OBSERVE_WITHIN) => Err(unanswered()),
             };
             if let Err(error) = observed {
                 tracing::warn!(code = %error.code.name, "The newest certified cut could not be read; the last one stands, which overstates what a region loss costs");
             }
-        }
+        }), cancellation.cancelled()).await;
     }
 }
 

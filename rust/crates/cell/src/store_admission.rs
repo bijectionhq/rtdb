@@ -19,6 +19,8 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use crate::passes::{Spaced, run_job};
+
 /// How often a node observes the record.
 const OBSERVE_EVERY: Duration = Duration::from_secs(1);
 const OBSERVE_WITHIN: Duration = Duration::from_secs(5);
@@ -87,14 +89,12 @@ impl StoreAdmission {
 
     /// Active Object: keeps the observation current until cancelled.
     pub async fn run(&self, time: KeeperTime, cancellation: CancellationToken) {
-        cancellation.run_until_cancelled(async {
-            loop {
-                if let Err(error) = self.observe(&time).await {
-                    tracing::warn!(code = %error.code.name, "The store admission could not be observed; writes stop when the last observation ends");
-                }
-                self.monotonic.sleep(OBSERVE_EVERY).await;
+        let time = &time;
+        run_job(Spaced::from_now(self.monotonic.as_ref(), OBSERVE_EVERY, || async move {
+            if let Err(error) = self.observe(time).await {
+                tracing::warn!(code = %error.code.name, "The store admission could not be observed; writes stop when the last observation ends");
             }
-        }).await;
+        }), cancellation.cancelled()).await;
     }
 
     fn judge(&self) -> ReadResult<()> {
