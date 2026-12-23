@@ -1373,8 +1373,8 @@ impl RoutedPages {
             let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
             if !self.pages.contains_key(data_page_index) { continue; }
             let stats = columns.statistics()?;
-            let possible = stats.root_column("_id").and_then(|column| column.byte_sums())
-                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_sums_meet(bounds, lo, hi)));
+            let possible = stats.root_column("_id").and_then(|column| column.byte_bounds())
+                .is_none_or(|bounds| keys.iter().any(|&(lo, hi)| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi)));
             *admitted.entry(*data_page_index).or_insert(false) |= possible;
         }
         self.pages.retain(|page, _| admitted.get(page).copied().unwrap_or(true));
@@ -1976,9 +1976,9 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
     for node in metadata.nodes() {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let statistics = columns.statistics()?;
-        let keys = statistics.root_column("_id").and_then(|column| column.byte_sums())
+        let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
-        let iids = statistics.root_column("_iid").and_then(|column| column.byte_sums())
+        let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
             .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
         let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
         let valid = statistics.root_column("_valid_from").and_then(|column| column.min_timestamp())
