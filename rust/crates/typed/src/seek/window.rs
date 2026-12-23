@@ -5,6 +5,9 @@
 //! comparison (Lean `RTDB.Query.IndexBounds.window_exact` with `Exact.both`). `<>` cuts nothing and stays a residual. An
 //! absent value satisfies no comparison, so a window with a cut holds none.
 //!
+//! Lean `RTDB.Read.OrderedPostings.a_seek_loses_no_row` joins this with what the writes post: a served seek finds each
+//! visible row that the filter selects (link area `ordered_postings`).
+//!
 //! [`under`] places the window behind the values that an equality prefix fixes, and never reaches past them.
 
 #![allow(unexpected_cfgs)]
@@ -36,9 +39,19 @@ pub open spec fn compared(held: Key, value: Key) -> Order {
     if key_before(held, value) { Order::Less } else if held == value { Order::Equal } else { Order::Greater }
 }
 
-/// The comparison leaves the stored value in the window: it holds, or it is `<>`, which cuts nothing.
+/// What a comparison leaves of a column, from the order of the stored value to its bound: the values it holds for, and
+/// every value where it is `<>`, which cuts nothing.
+// lean-link: ordered_postings = RTDB.Read.OrderedPostings.leaves
+pub open spec fn leaves(relation: Relation, order: Order) -> bool {
+    match relation {
+        Relation::NotEq => true,
+        _ => holds(relation, order),
+    }
+}
+
+/// The comparison leaves the stored value in the window.
 pub open spec fn admitted(term: (Relation, Scalar<'_>), held: Key) -> bool {
-    term.0 is NotEq || holds(term.0, compared(held, key(term.1)))
+    leaves(term.0, compared(held, key(term.1)))
 }
 
 /// Each of the first `n` comparisons leaves the stored value in the window.

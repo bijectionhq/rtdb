@@ -138,6 +138,33 @@ The embedded memory backend supplies its own key and uses the same authenticated
 Derived entries are never logged.
 The writer derives them at apply from the row it writes and the before-image it already holds; followers, recovery and shard moves re-derive the head section from the log tail, so they stay a pure function of logged state.
 
+## What says that a row is found
+
+An index that lacks a row's entry hides the row from an answer without an error.
+Every kind needs the same four facts: the write posts the entry, each run carries its section or the read refuses, the entry's key and the seek's key come from one function, and the seek reads every key that the filter can select.
+The first two are common to all kinds.
+`typed/derive.rs` and `index_derive.rs` `derive_write` derive a write's entries, and `SectionDerivation::derive` a backfill's and a repair's; both use `Projection::derive`.
+`RTDB.Read.PairedEntries.every_write_keeps_the_pair` says that each version is asserted once and retracted where it ends, and `RTDB.Read.SectionStatus` that a run without the section refuses unless it predates the table.
+
+| Kind | Posts | Seeks | Both must agree on | Law that exists |
+| --- | --- | --- | --- | --- |
+| Ordered, typed | `Projection::derive` | `typed/src/seek.rs` `read_seeks`, `ordered_page`, `aggregate_index` | The order of the key tags and of `Value`, one float order, null as its own key | `RTDB.Read.OrderedPostings.a_seek_loses_no_row` (link `ordered_postings`), `RTDB.Query.IndexBounds.window_exact`, `RTDB.Recovery.OrderedIndex.serve_exact`, Verus `seek_window` |
+| Ordered, SQL | `SqlImage::append_ordered_field` | `sql-indexes/src/ordered.rs` `section_range` | The family of the column and of the bound; a bound of another family, a zero and a NaN bound no range | `RTDB.Query.IndexBounds.range_exact`, Verus and link `ordered_selection` |
+| Unique | The entries of the ordered index | `CountRange::OrderedPrefix` in `judge.rs` | The whole tuple, with a null compared as a value | The ordered posting laws, `RTDB.Read.SignedCount`, and Verus `adapter_submit_judge` for the rule of the count |
+| Counts | The signs of any section, and the family keys of a total | `IndexRead::count`, `total_group_range` | One position for each sign, `retained_field` for the key of a group | `RTDB.Read.SignedCount.a_count_is_the_number_of_standing_versions`, link `section_blocks`; none for the key of a total's group |
+| Covering | `Projection::filter_payload` | `CoveredFilter`, `ordered_value` | The names and backfills in the projection's identity | None; a test on the payload equals the test on the row by reading |
+| Text | `analyze_document` over the declared columns | `TextRead`, by `TEXT_DOCUMENT` and `TEXT_TERM` | One analyzer and stop-word policy, and one split of long tokens | None for the seek |
+| Vector, flat | One entry for each vector that has a cosine distance | `vector_flat_range`, the whole place | A zero or non-finite vector has no distance on either side | None for the seek |
+| Vector, learned | The cell path of the committed model | The cells that the ranker opens | One model version for both; an answer that cannot be certified refuses | None for the seek |
+| Spatial, points | The leaf cell of the point | The leaf ranges of the area's cover | Every point of the area lies in a sought leaf | Verus `spatial_key`: a common leaf is sought. That the cover has the leaf is not proved |
+| Spatial, areas | The cover of the stored shape | The same, and the cells above each leaf | Both covers hold every leaf that the shapes meet | **Known to be false** until cell recipe v3 |
+| `_units`, `expires`, places | `seek/row_postings.rs` | `seek/reach.rs` | The digest or the instant, then the row's storage key | `RTDB.Read.IndexPostings.selected_version_is_found`, Verus `change_reach` |
+
+Spatial areas are broken in rare cells: a stored area can lack a cell that it meets, so a read by region can miss it ([proposal](spatial-recipe-proposal.md)).
+No law is stated for them, because it would be false of the shipped recipe.
+
+The ordered law is the pattern for the other kinds: keep its facts about writes and runs, and replace `window` by the keys that the kind seeks.
+
 ## Physical maintenance (`rtdb-fold-persisted::index`)
 
 For a history-preserving merge, `SegmentCompactor::write_indexed_pages` derives maintained projections from the output page events.

@@ -2386,6 +2386,7 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `section_blocks` `what_stands_adds_up` | The kept sum over the entries that stand at the cut is the total of the block there. | `CutSummary` |
 | `Read.PairedEntries.every_write_keeps_the_pair` | A version's put and the later edits of its row write one assertion, and one retraction where it ended. | `derive_event` |
 | `Read.PairedEntries.a_merge_keeps_every_count` | A merge may drop only versions of which it owns both entries. | `keep_rows_held_outside`, `write_indexed_pages` |
+| `Read.OrderedPostings.a_seek_loses_no_row` | A served seek of an ordered index finds each standing row that the filter selects, and `a_seek_finds_no_ended_row` no other. | `derive_event`, `section_status`, `seek/window.rs` `of` |
 
 These facts are read and not proved:
 

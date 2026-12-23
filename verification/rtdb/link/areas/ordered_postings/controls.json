@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_unequal_bound_cuts",
+    "file": "rust/crates/typed/src/seek/window.rs",
+    "find": "        Relation::NotEq => true,",
+    "replace": "        Relation::NotEq => false,",
+    "theorem": "link_leaves"
+  }
+]

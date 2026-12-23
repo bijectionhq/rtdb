@@ -99,6 +99,7 @@ pub open spec fn absent_rule(nulls: NullEquality, left_absent: bool, right_absen
 
 /// Whether an order between the operands satisfies the comparison.
 // lean-link: three_valued
+// lean-link: ordered_postings
 pub open spec fn holds(relation: Relation, order: Order) -> bool {
     match order {
         Order::Less => match relation {
