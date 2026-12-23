@@ -33,10 +33,8 @@ use sha2::{Digest, Sha256};
 pub use crate::packed_bits::PackedBits;
 use crate::{field, packed_cells::{Cuts, PackedCells}, time_rows::rows_within};
 
-use crate::zone_map::{
-    FLAG_ALL_ROWS_UNIT_BOUND, FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_SINGLE_UNIT_TAG, PageZoneMap,
-    label_mask, salted_unit_tag, unit_mask,
-};
+use crate::page_facts::{facts_of_known, flags_of};
+use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 
 mod decode_charge;
 mod header_rule;
@@ -1195,7 +1193,8 @@ impl TimeSeriesBlock {
         bm
     }
 
-    /// Builds a salted [`PageZoneMap`] summarizing this `valid: "instant"` block.
+    /// Builds a salted [`PageZoneMap`] summarizing this `valid: "instant"` block. Each row has one of `labels` and one of
+    /// `units`, where there are any.
     pub fn to_zone_map(
         &self,
         zone_map_salt: &[u8; 32],
@@ -1205,31 +1204,15 @@ impl TimeSeriesBlock {
         let Some((&first, &last)) = self.timestamps.first().zip(self.timestamps.last()) else {
             return PageZoneMap::empty();
         };
-        let mut flags = 0u8;
-        let label_bits = if labels.is_empty() {
-            flags |= FLAG_HAS_UNLABELED_OR_CONTROL;
-            0
-        } else {
-            label_mask(zone_map_salt, labels.iter().copied())
-        };
-        let unit_bits = unit_mask(zone_map_salt, units.iter());
-        let single_unit_salted_tag = if let [unit] = units {
-            flags |= FLAG_ALL_ROWS_UNIT_BOUND | FLAG_SINGLE_UNIT_TAG;
-            Some(salted_unit_tag(zone_map_salt, unit))
-        } else {
-            if !units.is_empty() {
-                flags |= FLAG_ALL_ROWS_UNIT_BOUND;
-            }
-            None
-        };
+        let page = facts_of_known(first, last.saturating_add(1), !labels.is_empty(), units, |unit| salted_unit_tag(zone_map_salt, unit));
         PageZoneMap {
-            label_bloom_or_bitset: label_bits,
-            erasure_unit_bloom: unit_bits,
-            all_erased_before_epoch: None,
-            min_valid_from: first,
-            max_valid_to: last.saturating_add(1),
-            flags,
-            single_unit_salted_tag,
+            label_bloom_or_bitset: label_mask(zone_map_salt, labels.iter().copied()),
+            erasure_unit_bloom: unit_mask(zone_map_salt, units.iter()),
+            all_erased_before_epoch: page.erased_before,
+            min_valid_from: page.first,
+            max_valid_to: page.last,
+            flags: flags_of(&page, false),
+            single_unit_salted_tag: page.common,
         }
     }
 

@@ -7,8 +7,11 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use rtdb_value::algebra::join::join;
+use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -57,6 +60,8 @@ pub struct PageFold {
     last: i64,
     labelled: bool,
     marks: u64,
+    /// The label of each row, once for rows of one label that follow each other.
+    labels: Vec<Tag>,
     bound: bool,
     /// The units that every row has.
     common: Stems,
@@ -86,6 +91,32 @@ pub open spec fn marked(marks: u64, label: Seq<u8>) -> bool { marks & mark(label
 /// The label of each row has its mark.
 pub open spec fn labels_marked(marks: u64, rows: Seq<TaggedRow>) -> bool {
     forall|i: int| 0 <= i < rows.len() ==> ((#[trigger] rows[i]).label matches Some(label) ==> marked(marks, label))
+}
+
+/// `held` has the label of each row.
+pub open spec fn labels_held(held: Seq<Tag>, rows: Seq<TaggedRow>) -> bool {
+    forall|i: int| 0 <= i < rows.len() ==> ((#[trigger] rows[i]).label matches Some(label) ==> holds(held, label))
+}
+
+/// The times of the row lie from `first` to before `last`, it has a label if all are `labelled`, and it has one of
+/// `units` where there are any.
+pub open spec fn known_of(row: TaggedRow, first: i64, last: i64, labelled: bool, units: Seq<Tag>) -> bool {
+    &&& first <= row.from && row.to <= last
+    &&& labelled ==> row.label is Some
+    &&& units.len() > 0 ==> exists|k: int| 0 <= k < units.len() && row.units.contains((#[trigger] units[k])@)
+}
+
+proof fn a_pushed_label_joins_the_rest(tags: Seq<Tag>, tag: Tag)
+    ensures
+        holds(tags.push(tag), tag@),
+        forall|other: Seq<u8>| #[trigger] holds(tags, other) ==> holds(tags.push(tag), other),
+{
+    let all = tags.push(tag);
+    assert(all[tags.len() as int]@ == tag@);
+    assert forall|other: Seq<u8>| #[trigger] holds(tags, other) implies holds(all, other) by {
+        let i = choose|i: int| 0 <= i < tags.len() && (#[trigger] tags[i])@ == other;
+        assert(all[i]@ == other);
+    }
 }
 
 proof fn a_held_tag_is_named(tags: Seq<Tag>, tag: Seq<u8>)
@@ -130,7 +161,7 @@ impl PageFold {
     pub closed spec fn covers_one(self, row: TaggedRow) -> bool {
         &&& self.first <= row.from && row.to <= self.last
         &&& self.labelled ==> row.label is Some
-        &&& row.label matches Some(label) ==> marked(self.marks, label)
+        &&& row.label matches Some(label) ==> marked(self.marks, label) && holds(self.labels@, label)
         &&& self.bound ==> exists|unit: Seq<u8>| #[trigger] row.units.contains(unit)
         &&& forall|k: int| 0 <= k < self.common.list().len() ==> row.units.contains((#[trigger] self.common.list()[k])@)
     }
@@ -147,11 +178,13 @@ impl PageFold {
             self.covers_one(row), next.first <= self.first, self.last <= next.last,
             next.labelled ==> self.labelled, next.bound ==> self.bound,
             forall|low: u64| #[trigger] (self.marks & low) == low ==> next.marks & low == low,
+            forall|label: Seq<u8>| #[trigger] holds(self.labels@, label) ==> holds(next.labels@, label),
             forall|unit: Seq<u8>| #[trigger] holds(next.common.list(), unit) ==> holds(self.common.list(), unit),
         ensures next.covers_one(row),
     {
         if let Some(label) = row.label {
             assert(self.marks & mark(label[0]) == mark(label[0]));
+            assert(holds(self.labels@, label));
         }
         assert forall|k: int| 0 <= k < next.common.list().len() implies
             row.units.contains((#[trigger] next.common.list()[k])@) by {
@@ -180,7 +213,8 @@ impl PageFold {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.covers(Seq::<TaggedRow>::empty())))]
     pub fn new() -> PageFold {
         PageFold {
-            empty: true, first: i64::MAX, last: i64::MIN, labelled: true, marks: 0, bound: true, common: Stems::new(),
+            empty: true, first: i64::MAX, last: i64::MIN, labelled: true, marks: 0, labels: Vec::new(), bound: true,
+            common: Stems::new(),
         }
     }
 
@@ -215,6 +249,15 @@ impl PageFold {
                 #[cfg(verus_keep_ghost)]
                 proof! { marks_only_grow(self.marks, more); }
                 self.marks = joined(self.marks, more);
+                let count = self.labels.len();
+                let repeated = count > 0
+                    && matches!(compare(self.labels[count - 1].as_slice(), tag.as_slice()), Ordering::Equal);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    a_pushed_label_joins_the_rest(self.labels@, *tag);
+                    if repeated { assert(self.labels@[count - 1]@ == tag@); }
+                }
+                if !repeated { self.labels.push(*tag); }
             }
             None => { self.labelled = false; }
         }
@@ -275,6 +318,25 @@ impl PageFold {
         self.marks
     }
 
+    /// The rows' labels.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.well(),
+        forall|rows: Seq<TaggedRow>| #[trigger] self.covers(rows) ==> labels_held(out.list(), rows),
+    ))]
+    pub fn labels(&self) -> Stems {
+        let labels = Stems::of(self.labels.as_slice());
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rows: Seq<TaggedRow>| #[trigger] self.covers(rows) implies labels_held(labels.list(), rows) by {
+                assert forall|i: int| 0 <= i < rows.len() implies
+                    ((#[trigger] rows[i]).label matches Some(label) ==> holds(labels.list(), label)) by {
+                    assert(self.covers_one(rows[i]));
+                }
+            }
+        }
+        labels
+    }
+
     /// What the page's summary says of the rows. `tag` names a unit in the summary.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires forall|unit: &Tag| #[trigger] call_requires(tag, (unit,)),
@@ -307,6 +369,40 @@ impl PageFold {
         }
         page
     }
+}
+
+/// The summary of some rows that were not seen one by one (`known_of` says what is known of them). They have a unit in
+/// common only where there is just one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|unit: &Tag| #[trigger] call_requires(tag, (unit,)),
+    ensures
+        out.slots is None, out.erased_before is None, !out.empty,
+        forall|names: Names<Seq<u8>>, rows: Seq<TaggedRow>|
+            (forall|i: int| 0 <= i < rows.len() ==> known_of(#[trigger] rows[i], first, last, labelled, units@))
+            && (forall|unit: &Tag, name: UnitTag| #[trigger] call_ensures(tag, (unit,), name) ==> (names.tag)(unit@) == name)
+            ==> #[trigger] describes(out, names, rows),
+))]
+pub fn facts_of_known<T: Fn(&Tag) -> UnitTag>(first: i64, last: i64, labelled: bool, units: &[Tag], tag: T) -> PageFacts {
+    let common = if units.len() == 1 { Some(tag(&units[0])) } else { None };
+    let page = PageFacts {
+        empty: false, first, last, erased_before: None, bound: units.len() > 0, slots: None, common, labelled,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|names: Names<Seq<u8>>, rows: Seq<TaggedRow>|
+            (forall|i: int| 0 <= i < rows.len() ==> known_of(#[trigger] rows[i], first, last, labelled, units@))
+            && (forall|unit: &Tag, name: UnitTag| #[trigger] call_ensures(tag, (unit,), name) ==> (names.tag)(unit@) == name)
+            implies #[trigger] describes(page, names, rows) by {
+            assert forall|i: int| 0 <= i < rows.len() implies covers_row(page, names, #[trigger] rows[i]) by {
+                assert(known_of(rows[i], first, last, labelled, units@));
+                if units@.len() > 0 {
+                    let k = choose|k: int| 0 <= k < units@.len() && rows[i].units.contains((#[trigger] units@[k])@);
+                    assert(rows[i].units.contains(units@[k]@));
+                }
+            }
+        }
+    }
+    page
 }
 
 /// The flags of a page's summary. `places` tells that its labels are the rows' places.
@@ -358,6 +454,9 @@ mod tests {
         let page = fold.finish(name);
         assert_eq!((page.empty, page.first, page.last, page.bound, page.labelled), (false, 5, 20, true, true));
         assert_eq!((page.common, fold.marks()), (Some([2; 16]), 0b110));
+        fold.observe(5, 8, Seen::Put { label: Some(&b), units: &[c, b] });
+        fold.observe(5, 8, Seen::Put { label: Some(&a), units: &[c, b] });
+        assert_eq!(fold.labels().as_slice(), [a, b]);
 
         fold.observe(6, 7, Seen::Put { label: None, units: &[a] });
         let page = fold.finish(name);
@@ -368,6 +467,20 @@ mod tests {
         fold.observe(6, 7, Seen::Erase);
         let page = fold.finish(name);
         assert_eq!((page.first, page.last), (i64::MIN, i64::MAX));
+    }
+
+    #[test]
+    fn rows_that_were_not_seen_share_a_unit_only_where_there_is_one() {
+        let (a, b) = ([1; 32], [2; 32]);
+        let known = |labelled, units: &[Tag]| {
+            let page = facts_of_known(3, 9, labelled, units, |unit| [unit[0]; 16]);
+            assert_eq!((page.empty, page.first, page.last), (false, 3, 9));
+            (flags_of(&page, false), page.common)
+        };
+        assert_eq!(known(false, &[]), (FLAG_HAS_UNLABELED_OR_CONTROL, None));
+        assert_eq!(known(true, &[a]), (FLAG_ALL_ROWS_UNIT_BOUND | FLAG_SINGLE_UNIT_TAG, Some([1; 16])));
+        assert_eq!(known(true, &[a, b]), (FLAG_ALL_ROWS_UNIT_BOUND, None));
+        assert_eq!(known(true, &[a, a]), (FLAG_ALL_ROWS_UNIT_BOUND, None));
     }
 
     #[test]

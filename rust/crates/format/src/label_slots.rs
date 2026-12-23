@@ -24,6 +24,9 @@ use crate::tag_marks::{mark, unions};
 /// The most tags that a slot can name.
 pub const WIDTH: usize = 128;
 
+/// Up to this many tags are put in one at a time. More are halved and merged.
+const FEW: usize = 16;
+
 /// Distinct tags in byte order.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub struct Stems { held: Vec<Tag> }
@@ -80,6 +83,56 @@ proof fn one_more_tag(tags: Seq<Tag>, at: int, other: Seq<u8>)
         if i < at { assert(seen[i]@ == other); }
     }
     if other == tags[at]@ { assert(now[at]@ == other); }
+}
+
+proof fn in_either_half(tags: Seq<Tag>, half: int, other: Seq<u8>)
+    requires 0 <= half <= tags.len(),
+    ensures holds(tags, other) == (holds(tags.take(half), other) || holds(tags.skip(half), other)),
+{
+    let (low, high) = (tags.take(half), tags.skip(half));
+    if holds(tags, other) {
+        let i = choose|i: int| 0 <= i < tags.len() && (#[trigger] tags[i])@ == other;
+        if i < half { assert(low[i]@ == other); } else { assert(high[i - half]@ == other); }
+    }
+    if holds(low, other) {
+        let i = choose|i: int| 0 <= i < low.len() && (#[trigger] low[i])@ == other;
+        assert(tags[i]@ == other);
+    }
+    if holds(high, other) {
+        let i = choose|i: int| 0 <= i < high.len() && (#[trigger] high[i])@ == other;
+        assert(tags[i + half]@ == other);
+    }
+}
+
+proof fn pushed(tags: Seq<Tag>, tag: Tag)
+    ensures forall|other: Seq<u8>| #[trigger] holds(tags.push(tag), other) == (holds(tags, other) || other == tag@),
+{
+    let all = tags.push(tag);
+    assert forall|other: Seq<u8>| #[trigger] holds(all, other) == (holds(tags, other) || other == tag@) by {
+        one_more_tag(all, tags.len() as int, other);
+        assert(all.take(tags.len() as int) =~= tags);
+        assert(all.take(tags.len() + 1) =~= all);
+    }
+}
+
+/// `tag` comes before each of `rest` from `from` on.
+spec fn leads(tag: Tag, rest: Seq<Tag>, from: int) -> bool {
+    forall|k: int| from <= k < rest.len() ==> before(tag@, #[trigger] rest[k]@)
+}
+
+/// Each of `merged` comes before what is left of `rest`.
+spec fn all_lead(merged: Seq<Tag>, rest: Seq<Tag>, from: int) -> bool {
+    forall|m: int, k: int| 0 <= m < merged.len() && from <= k < rest.len() ==> before(#[trigger] merged[m]@, #[trigger] rest[k]@)
+}
+
+/// A tag that comes before one of an ascending list comes before those after it.
+proof fn leads_the_rest(tag: Tag, rest: Seq<Tag>, from: int)
+    requires ascends(rest), 0 <= from, from < rest.len() ==> before(tag@, rest[from]@),
+    ensures leads(tag, rest, from),
+{
+    assert forall|k: int| from <= k < rest.len() implies before(tag@, #[trigger] rest[k]@) by {
+        if k > from { transitive(tag@, rest[from]@, rest[k]@); }
+    }
 }
 
 /// A tag stands at one place only.
@@ -302,12 +355,84 @@ impl Stems {
         }
     }
 
+    /// The tags of both sides.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(), other.well(),
+        ensures
+            out.well(),
+            forall|tag: Seq<u8>| #[trigger] holds(out.list(), tag) == (holds(self.list(), tag) || holds(other.list(), tag)),
+    ))]
+    fn merged(&self, other: &Stems) -> Self {
+        let (left, right) = (self.held.as_slice(), other.held.as_slice());
+        let mut held: Vec<Tag> = Vec::new();
+        let mut l = 0;
+        let mut r = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                l <= left@.len(), r <= right@.len(), ascends(left@), ascends(right@), ascends(held@),
+                all_lead(held@, left@, l as int), all_lead(held@, right@, r as int),
+                forall|tag: Seq<u8>| #[trigger] holds(held@, tag)
+                    == (holds(left@.take(l as int), tag) || holds(right@.take(r as int), tag)),
+            decreases left@.len() - l + right@.len() - r,
+        ))]
+        while l < left.len() || r < right.len() {
+            let side = if r == right.len() {
+                Ordering::Less
+            } else if l == left.len() {
+                Ordering::Greater
+            } else {
+                compare(left[l].as_slice(), right[r].as_slice())
+            };
+            let (from_left, from_right) = (!matches!(side, Ordering::Greater), !matches!(side, Ordering::Less));
+            let next = if from_left { left[l] } else { right[r] };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let (l_next, r_next) = (l + if from_left { 1int } else { 0 }, r + if from_right { 1int } else { 0 });
+                if from_left { assert(next@ == left@[l as int]@); }
+                if from_right { assert(next@ == right@[r as int]@); }
+                leads_the_rest(next, left@, l_next);
+                leads_the_rest(next, right@, r_next);
+                pushed(held@, next);
+                assert forall|tag: Seq<u8>| #[trigger] holds(held@.push(next), tag)
+                    == (holds(left@.take(l_next), tag) || holds(right@.take(r_next), tag)) by {
+                    assert(holds(held@, tag) == (holds(left@.take(l as int), tag) || holds(right@.take(r as int), tag)));
+                    if from_left { one_more_tag(left@, l as int, tag); }
+                    if from_right { one_more_tag(right@, r as int, tag); }
+                }
+            }
+            held.push(next);
+            if from_left { l += 1; }
+            if from_right { r += 1; }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(left@.take(l as int) =~= left@);
+            assert(right@.take(r as int) =~= right@);
+        }
+        Self { held }
+    }
+
     /// The distinct ones of `tags`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.well(),
-        forall|other: Seq<u8>| #[trigger] holds(out.list(), other) == holds(tags@, other),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.well(),
+            forall|other: Seq<u8>| #[trigger] holds(out.list(), other) == holds(tags@, other),
+        decreases tags@.len(),
     ))]
     pub fn of(tags: &[Tag]) -> Self {
+        if tags.len() > FEW {
+            let half = tags.len() / 2;
+            let (low, high) = tags.split_at(half);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(low@ =~= tags@.take(half as int));
+                assert(high@ =~= tags@.skip(half as int));
+                assert forall|other: Seq<u8>| #[trigger] holds(tags@, other) == (holds(low@, other) || holds(high@, other)) by {
+                    in_either_half(tags@, half as int, other);
+                }
+            }
+            return Self::of(low).merged(&Self::of(high));
+        }
         let mut stems = Self::new();
         let mut at = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -541,6 +666,9 @@ mod tests {
         assert!(Stems::admit(vec![ordered[1], ordered[0]]).is_none());
         assert!(Stems::admit(Vec::new()).is_some());
         assert_eq!(Stems::of(&[ordered[2], ordered[0], ordered[2]]).as_slice(), [ordered[0], ordered[2]]);
+        let many: Vec<_> = (0..200u8).rev().map(|at| tag(at % 100, 0)).collect();
+        assert_eq!(Stems::of(&many), stems(&many));
+        assert_eq!(Stems::of(&many).len(), 100);
         assert_eq!(Stems::of(&ordered).shared(&[ordered[3], tag(9, 9), ordered[1], ordered[3]]).as_slice(), [ordered[1], ordered[3]]);
     }
 

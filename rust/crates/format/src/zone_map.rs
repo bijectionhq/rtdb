@@ -746,9 +746,6 @@ enum LabelClauseMask {
     Overflow(Stems),
 }
 
-/// Tags in byte order are each put at the end.
-fn ordered(tags: BTreeSet<Stem>) -> Stems { Stems::of(&tags.into_iter().collect::<Vec<_>>()) }
-
 impl CompiledLabelLattice {
     fn new(pages: Vec<Stems>) -> Self {
         let mut stems = Stems::new();
@@ -766,7 +763,7 @@ impl CompiledLabelLattice {
     }
 
     fn compile(&self, labels: impl IntoIterator<Item = Stem>) -> LabelClauseMask {
-        let labels = ordered(labels.into_iter().collect::<BTreeSet<_>>());
+        let labels = Stems::of(&labels.into_iter().collect::<Vec<_>>());
         match self {
             Self::Compact { stems, .. } => {
                 LabelClauseMask::Compact { stems: Arc::clone(stems), slots: stems.slots(labels.as_slice()) }
@@ -897,7 +894,6 @@ impl IndexedZoneMaps {
 pub struct PageZoneMapBuilder {
     zone_map_salt: [u8; 32],
     fold: PageFold,
-    labels: BTreeSet<Stem>,
     erasure_unit_bloom: u64,
     /// The column that the first row's label was read from.
     label_column: Option<String>,
@@ -906,8 +902,7 @@ pub struct PageZoneMapBuilder {
 impl PageZoneMapBuilder {
     pub fn new(zone_map_salt: &[u8; 32]) -> Self {
         Self {
-            zone_map_salt: *zone_map_salt, fold: PageFold::new(), labels: BTreeSet::new(), erasure_unit_bloom: 0,
-            label_column: None,
+            zone_map_salt: *zone_map_salt, fold: PageFold::new(), erasure_unit_bloom: 0, label_column: None,
         }
     }
 
@@ -1003,12 +998,11 @@ impl PageZoneMapBuilder {
             EventOp::Erase => Seen::Erase,
         };
         self.fold.observe(header.valid_time.lower().0, header.valid_time.upper().0, seen);
-        self.labels.extend(label);
     }
 
-    pub fn finish_indexed(mut self) -> IndexedPage {
-        let labels = std::mem::take(&mut self.labels);
-        IndexedPage { salt: self.zone_map_salt, page: self.finish(), tags: ordered(labels) }
+    pub fn finish_indexed(self) -> IndexedPage {
+        let tags = self.fold.labels();
+        IndexedPage { salt: self.zone_map_salt, page: self.finish(), tags }
     }
 
     pub fn finish(self) -> PageZoneMap {

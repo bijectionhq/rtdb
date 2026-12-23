@@ -32,7 +32,11 @@
     "proof::laws::stored_slots_name_stored_labels": "verification/verus/label_slots/laws.rs",
     "proof::label_slots::Stems::of": "rust/crates/format/src/label_slots.rs",
     "proof::label_slots::Stems::shared": "rust/crates/format/src/label_slots.rs",
-    "proof::label_slots::one_more_tag": "rust/crates/format/src/label_slots.rs"
+    "proof::label_slots::one_more_tag": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::Stems::merged": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::in_either_half": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::pushed": "rust/crates/format/src/label_slots.rs",
+    "proof::label_slots::leads_the_rest": "rust/crates/format/src/label_slots.rs"
   },
   "controls": {
     "a_slot_without_a_label": {
@@ -100,6 +104,23 @@
           "file": "rust/crates/format/src/label_slots.rs",
           "function": "find",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_label_comes_twice": {
+      "defect": "A label of both halves is listed twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "if from_right { r += 1; }",
+          "replace": "if !from_left { r += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "merged",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

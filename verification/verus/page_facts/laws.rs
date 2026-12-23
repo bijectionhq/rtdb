@@ -138,6 +138,26 @@ fn a_page_skipped_by_its_stems_has_no_answer<C: Fn(&UnitTag) -> bool>(
     a_skipped_page_has_no_answer(page, asked, closes, misses, names, rows, question)
 }
 
+/// The labels that the fold itself lists are enough for that.
+fn a_folded_page_skipped_by_its_stems_has_no_answer<T: Fn(&Tag) -> UnitTag, C: Fn(&UnitTag) -> bool>(
+    fold: &PageFold, query: &[Tag], asked: &Asked, tag: T, closes: C,
+    names: Ghost<Names<Seq<u8>>>, rows: Ghost<Seq<TaggedRow>>, question: Ghost<TaggedQuestion>,
+) -> (out: ZoneMapDecision)
+    requires
+        fold.covers(rows@), asks_for(question@, query@), knows_its_closed_units(*asked, closes, names@, question@),
+        forall|unit: &Tag| #[trigger] call_requires(tag, (unit,)),
+        forall|unit: &Tag, name: UnitTag| #[trigger] call_ensures(tag, (unit,), name) ==> (names@.tag)(unit@) == name,
+    ensures !(out is MayMatch) ==> forall|i: int| 0 <= i < rows@.len() ==> !answers(#[trigger] rows@[i], question@),
+{
+    let page = fold.finish(tag);
+    let held = fold.labels();
+    proof {
+        assert(describes(page, names@, rows@));
+        assert(labels_held(held.list(), rows@));
+    }
+    a_page_skipped_by_its_stems_has_no_answer(&page, &held, query, asked, closes, names, rows, question)
+}
+
 /// The flags and the columns of a stored summary give back what the writer said of the page.
 fn a_summary_reads_back(page: &PageFacts, places: bool, units: u64)
     requires page.slots is None,

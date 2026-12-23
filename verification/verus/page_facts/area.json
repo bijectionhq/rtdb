@@ -1,5 +1,5 @@
 {
-  "summary": "The summary of a page describes every row that its writer saw, whichever way the rows were read (PageFold), and its flags read back as they were written (flags_of, facts_of). So a page that is passed over has no row that answers the read, with the label test discharged from the marks, the slots or the stems of its labels.",
+  "summary": "The summary of a page describes every row that its writer saw, whichever way the rows were read (PageFold), and lists the label of each. The summary of a time series block holds of any rows that fit what its writer knows of them (facts_of_known). The flags read back as they were written (flags_of, facts_of). So a page that is passed over has no row that answers the read, with the label test discharged from the marks, the slots or the stems of its labels.",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/zone_map.rs"
@@ -23,7 +23,11 @@
     "proof::laws::a_page_skipped_by_its_marks_has_no_answer": "verification/verus/page_facts/laws.rs",
     "proof::laws::a_page_skipped_by_its_slots_has_no_answer": "verification/verus/page_facts/laws.rs",
     "proof::laws::a_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs",
-    "proof::laws::a_summary_reads_back": "verification/verus/page_facts/laws.rs"
+    "proof::laws::a_summary_reads_back": "verification/verus/page_facts/laws.rs",
+    "proof::page_facts::PageFold::labels": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::facts_of_known": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::a_pushed_label_joins_the_rest": "rust/crates/format/src/page_facts.rs",
+    "proof::laws::a_folded_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs"
   },
   "controls": {
     "a_page_ends_with_its_last_row": {
@@ -91,6 +95,40 @@
           "file": "rust/crates/format/src/page_facts.rs",
           "function": "facts_of",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_label_is_not_listed": {
+      "defect": "A label that follows another one is left out of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "if !repeated { self.labels.push(*tag); }",
+          "replace": "if count == 0 { self.labels.push(*tag); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "observe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_of_two_units_is_common": {
+      "defect": "The first of two units is taken for one that each row has.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "if units.len() == 1 { Some(tag(&units[0])) }",
+          "replace": "if units.len() <= 2 && units.len() > 0 { Some(tag(&units[0])) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "facts_of_known",
+          "category": "assertion failed"
         }
       ]
     }
