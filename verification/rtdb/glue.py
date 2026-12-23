@@ -3,8 +3,9 @@
 `certify` takes the census rows and marks an open function `glue` when
 
   1. its body parses in the mechanical grammar of `rust_ast.BodyReader` (projection,
-     construction, assignment, calls, `?`, `.await`, listed macros; every branch, loop,
-     closure, operator, cast, index and range is outside that grammar),
+     construction, assignment, calls, `?`, `.await`, listed macros, and a closure where
+     `Judge` says that it may stand; every branch, loop, operator, cast, index and range is
+     outside that grammar),
   2. it answers with something it was given or called for, not a constant, and does not
      discard a `Result`, and
   3. every function it calls, found through modules, imports and types, is verified,
