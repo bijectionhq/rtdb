@@ -131,12 +131,10 @@ struct State {
     queued: usize,
     geneses: Bucket,
     prefixes: HashMap<u8, Bucket>,
-    /// Per-database FIFO queues of waiting activations, drained in Deficit Round-Robin order.
+    /// Per-database FIFO queues of waiting activations, drained one database after another.
     waiters: BTreeMap<Uuid, VecDeque<Waiter>>,
-    /// Active databases with queued waiters in Deficit Round-Robin rotation order.
+    /// Active databases with queued waiters in round-robin order.
     rr_order: VecDeque<Uuid>,
-    /// Deficit credits per waiting database.
-    deficits: HashMap<Uuid, u64>,
     next_waiter_id: u64,
     /// Targeted waiter chosen by [`State::wake_next_fair`] for the next freed activation slot.
     granted_waiter: Option<u64>,
@@ -154,7 +152,6 @@ impl State {
         queue.push_back(Waiter { id, notify: Arc::clone(&notify) });
         if first_for_db {
             self.rr_order.push_back(database);
-            self.deficits.entry(database).or_insert(0);
         }
         self.queued += 1;
         (id, notify)
@@ -172,7 +169,6 @@ impl State {
         if queue.is_empty() {
             self.waiters.remove(&database);
             self.rr_order.retain(|db| *db != database);
-            self.deficits.remove(&database);
         }
         true
     }
@@ -185,29 +181,18 @@ impl State {
         }
     }
 
-    /// Wakes exactly one waiter from the next database in Deficit Round-Robin order,
+    /// Wakes exactly one waiter from the next database in round-robin order,
     /// avoiding thundering-herd wakeups and preventing one DB's burst from starving siblings.
     fn wake_next_fair(&mut self) {
         while let Some(db) = self.rr_order.pop_front() {
-            let Some(queue) = self.waiters.get(&db) else {
-                self.deficits.remove(&db);
-                continue;
-            };
-            let Some(front) = queue.front() else {
+            let Some(front) = self.waiters.get(&db).and_then(VecDeque::front) else {
                 self.waiters.remove(&db);
-                self.deficits.remove(&db);
                 continue;
             };
-            let deficit = self.deficits.entry(db).or_insert(0);
-            *deficit = deficit.saturating_add(1);
-            if *deficit >= 1 {
-                *deficit -= 1;
-                self.granted_waiter = Some(front.id);
-                front.notify.notify_one();
-                self.rr_order.push_back(db);
-                return;
-            }
+            self.granted_waiter = Some(front.id);
+            front.notify.notify_one();
             self.rr_order.push_back(db);
+            return;
         }
         self.granted_waiter = None;
     }
@@ -225,7 +210,7 @@ pub struct Observed {
 const MAX_OBSERVED: usize = 256;
 
 /// Monitor Object: the node's admission state, which queued requests wait on via a fair per-DB
-/// Deficit Round-Robin wake queue. Every release wakes only the next fair database's front waiter.
+/// round-robin wake queue. Every release wakes only the next fair database's front waiter.
 pub struct Admission {
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     options: AdmissionOptions,
@@ -270,7 +255,6 @@ impl Admission {
                 prefixes: HashMap::new(),
                 waiters: BTreeMap::new(),
                 rr_order: VecDeque::new(),
-                deficits: HashMap::new(),
                 next_waiter_id: 1,
                 granted_waiter: None,
                 observed: BoundedVec::new(),
@@ -280,7 +264,7 @@ impl Admission {
     }
 
     /// Admits an activation under a storage prefix, reevaluating `load` until admitted, refused or the wait expires.
-    /// Queued waiters are woken in fair per-database Deficit Round-Robin order with targeted single-waiter wakeups.
+    /// Queued waiters are woken in fair per-database round-robin order with targeted single-waiter wakeups.
     pub async fn admit(&self, activation: Activation, database: Uuid, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, ResidencyOverload>
     {
@@ -586,7 +570,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deficit_round_robin_wake_queue_prevents_noisy_db_from_starving_sibling() {
+    async fn round_robin_wake_queue_prevents_noisy_db_from_starving_sibling() {
         let admission = Arc::new(Admission::new(AdmissionOptions {
             max_activations: 1,
             failover_share: 0.0,
@@ -631,13 +615,13 @@ mod tests {
         while admission.state.lock().queued < 9 {
             tokio::task::yield_now().await;
         }
-        // Release the initial slot and let DRR drain all 9 queued activations.
+        // Release the initial slot and let the queue drain all 9 queued activations.
         drop(initial);
         for task in tasks { task.await.unwrap(); }
 
         let served = order.lock().clone();
         assert_eq!(served.len(), 9);
-        // Under DRR, sibling_db receives all 3 of its turns within the first 6 activations (alternating A, B, A, B, A, B),
+        // In round-robin order, sibling_db receives all 3 of its turns within the first 6 activations (alternating A, B, A, B, A, B),
         // rather than starving behind all 6 of noisy_db's burst requests!
         let sibling_in_first_six = served[..6].iter().filter(|&&id| id == sibling_db).count();
         assert_eq!(sibling_in_first_six, 3, "sibling DB must not be starved by noisy DB burst: {served:?}");

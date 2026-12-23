@@ -1400,7 +1400,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- When open seats reach capacity or available memory drops below the per-open threshold, residency evicts idle serving seats in oldest-idle LRU order before refusing an incoming wake with AwakeState overload.
 -- As open-seat utilization rises above 75%, effective idle-park deadlines tighten adaptively toward the minimum tick interval.
 -- A clean cold wake reuses the verified sealed head and runs independent read-only opening steps concurrently without redundant head observations or archive prefix scans.
--- Multi-tenant wake admission orders waiting databases through a per-database deficit round-robin queue rather than unranked broadcast wakeups.
+-- Multi-tenant wake admission orders waiting databases through a per-database round-robin queue rather than unranked broadcast wakeups.
 -- Each opened database receives a per-database fair-share memory handle backed by the node's memory pool, guaranteeing each active tenant its weighted floor while permitting elastic bursting into idle headroom and refusing over-share tenants before starving under-share siblings.
 -- An over-share reservation cannot exceed the remaining bytes after protecting sibling floors, even at the maximum pool limit.
 -- A deterministic multi-resource DRF/deficit round-robin QoS governor bounds per-database memory, compute, log-append, and active-request contention on the node process.
