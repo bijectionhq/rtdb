@@ -59,26 +59,10 @@ impl Sources {
         Ok(observed)
     }
 
-    pub(super) fn reconcile(&self, due: &BTreeSet<TextLabel>, changes: &mut SourceDeltas, observed: SourceDeltas) -> Result<()> {
-        changes.retain(|_, (label, _)| !due.contains(label));
-        for (&version, source) in &self.0 {
-            if due.contains(&source.label)
-                && let Some(previous) = source.current().filter(|image| **image != PartitionDelta::default())
-            {
-                let mut delta = PartitionDelta::default();
-                delta.subtract(previous.edits());
-                delta.remove_zeros();
-                changes.insert(version, (source.label, delta));
-            }
-        }
-        for (version, (label, image)) in observed {
-            if due.contains(&label) {
-                let (previous_label, delta) = changes.entry(version).or_insert_with(|| (label, PartitionDelta::default()));
-                if *previous_label != label { return Err(invalid()); }
-                delta.accumulate(image);
-            }
-        }
-        Ok(())
+    pub(super) fn due_rows(&self, time: i64) -> BTreeSet<[u8; 16]> {
+        self.0.iter().filter(|(_, source)| source.current()
+            .and_then(|image| image.expiries.first_key_value()).is_some_and(|(&boundary, _)| boundary <= time))
+            .map(|(version, _)| version.iid).collect()
     }
 
     pub(super) fn erase(

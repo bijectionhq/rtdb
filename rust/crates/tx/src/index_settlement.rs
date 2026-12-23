@@ -28,8 +28,7 @@ use crate::{
     },
 };
 
-/// Whether an SQL text index on `table` at `place` requires full-table rows to seed or reconcile
-/// due text-statistics epoch partitions at `time`.
+/// The stored rows from which the SQL text indexes of `table` count `place` at `time`.
 pub(crate) fn needs_epoch_rows(
     meta: &DbHead,
     definition: &BranchTable,
@@ -38,7 +37,7 @@ pub(crate) fn needs_epoch_rows(
     time: i64,
     text_erase: Option<&TextEraseCorrections>,
     text_writes: Option<&TextWriteUpdates>,
-) -> Result<bool> {
+) -> Result<index_derive::EpochRows> {
     index_derive::needs_epoch_rows(meta, definition, table, place, time, text_erase, text_writes)
 }
 

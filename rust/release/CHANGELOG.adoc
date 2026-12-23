@@ -596,6 +596,12 @@ A suspension that stands for longer than the history window is counted by `rtdb_
 A database whose log misses a segment refuses every request with `rtdb/genesis-missing`, and only its clients saw that.
 `rtdb_open_refused_total` counts it now, and the new alert `RtdbOpenRefused` tells an operator. Do not declare a loss and do not drop the database because of it.
 
+=== A row that ends by valid time no longer reads its whole table
+
+A write to a table with a SQL text index read every row of the table whenever some row had begun or ended by valid time since the last write.
+Above 64 MiB of rows such a write was refused.
+It reads only the rows that began or ended now.
+
 === A node no longer takes a database that it cannot open
 
 A node took over a database first and read its records afterwards.

@@ -1,6 +1,6 @@
 # Proposal: maintenance counts the rows of a new text index
 
-**This is a proposal. Nothing in it is built except the refusal of step 0.** It was written on 2026-12-23 from the source.
+**This is a proposal. Only the refusal of step 0 and step 3 are built.** It was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is an estimate.
 
 ## The larger limit: the head holds the counts of every row
@@ -26,8 +26,7 @@ A row with 100 different terms needs about 4 KiB of counts, and most of that is 
 About 1,000 such rows reach the first limit.
 An index that gets another name, because its analyzer changed, meets the same limits.
 
-**One more finding from the same code:** SQL rows that end by valid time read the whole table again each time one of them falls due (`needs_epoch_rows`).
-A table that grows past 64 MiB after its index was built therefore fails later. Step 3 repairs it.
+A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: the writer reads only the rows that are due (`EpochRows::Due`).
 
 ### Why the writer cannot simply record no counts
 
@@ -123,7 +122,7 @@ Beyond it the counts of single rows have to leave the head, as [the first sectio
 | 0 | the refusal names the table, the index and the limit, and says to drop the index | none | small |
 | 1 | the state **building**: the first write to a full table no longer reads or records its rows | the state | medium |
 | 2 | the job, the batch and its checks, and what the operator sees | the family above | large |
-| 3 | a due SQL row is found by the deadlines in the counts, not by reading the table | none | medium |
+| 3 | a due SQL row is found by the deadlines in the counts, not by reading the table. **Built** | none | medium |
 
 Step 1 alone ends the failed writes. An index on a full table then has exact ranks until step 2 fills it.
 Steps 1 and 2 touch `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, `rtdb-maintenance` and the writer's publication path.

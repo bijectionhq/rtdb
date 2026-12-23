@@ -13,6 +13,7 @@ use super::checked::{Appendable, Checked, unrecordable};
 use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
+use crate::index_derive::EpochRows;
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, whole_table,
@@ -1667,39 +1668,38 @@ impl TransactState {
 
         let snapshot = self.head.snapshot();
         let time = tx.receipt.system_time.0;
-        let needs = |table: &TableRef, definition: &BranchTable, place: &[u8]| {
-            crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())
+        let mut bootstrap = BTreeSet::new();
+        let mut asked = BTreeSet::new();
+        let mut counts = |table: &TableRef, definition: &BranchTable, place: &[u8]| -> Result<()> {
+            if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
+            match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
+                EpochRows::Table => { bootstrap.insert(whole_table(table)); }
+                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid })
+                    .filter(|key| !keys.contains(key))),
+            }
+            Ok(())
         };
         let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
             snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)
         });
-        let mut bootstrap = BTreeSet::new();
         for key in keys {
             let ReadKey::Point { table, iid } = key else { continue; };
             let Some(definition) = text(table) else { continue; };
             let class = snapshot.placement(table);
             if class.is_home() {
-                if needs(table, definition, b"")? { bootstrap.insert(whole_table(table)); }
+                counts(table, definition, b"")?;
                 continue;
             }
             for event in reads.point(table, *iid)? {
                 let StoredOperation::Put(cells) = &event.operation else { continue; };
-                let place = put_place(table, class, cells)?;
-                if needs(table, definition, &place)? {
-                    bootstrap.insert(whole_table(table));
-                    break;
-                }
+                counts(table, definition, &put_place(table, class, cells)?)?;
             }
         }
         for effect in &tx.effects {
             let Effect::Put { table, cells, .. } = effect else { continue; };
             let Some(definition) = text(table) else { continue; };
             let class = snapshot.placement(table);
-            if !class.is_home() && !bootstrap.contains(&whole_table(table))
-                && needs(table, definition, &put_place(table, class, cells)?)?
-            {
-                bootstrap.insert(whole_table(table));
-            }
+            if !class.is_home() { counts(table, definition, &put_place(table, class, cells)?)?; }
         }
         Ok(bootstrap)
     }

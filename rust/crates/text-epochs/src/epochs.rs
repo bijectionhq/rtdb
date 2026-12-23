@@ -426,13 +426,9 @@ impl PlaceEpochs {
         self.sources.as_ref().ok_or_else(invalid)?.replace_rows(rows, observed)
     }
 
-    /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
-    pub fn reconcile_sources(
-        &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,
-    ) -> Result<SourceDeltas> {
-        if due.is_empty() { return Ok(changes); }
-        self.sources.as_ref().ok_or_else(invalid)?.reconcile(due, &mut changes, observed)?;
-        Ok(changes)
+    /// The rows whose held counts passed a valid-time boundary by `time`. Time changes the counts of no other row.
+    pub fn due_rows(&self, time: i64) -> BTreeSet<[u8; 16]> {
+        self.sources.as_ref().map_or_else(BTreeSet::new, |sources| sources.due_rows(time))
     }
 
     /// Resolves the erased source versions to numeric changes in the original sample intervals.
@@ -1170,11 +1166,14 @@ mod tests {
         let stable = delta(CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() });
         let before = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([
             (old, (None, PartitionDelta { expiries: BTreeMap::from([(200, 1)]), ..stable.clone() })),
-            (kept, (None, stable.clone())),
+            (kept, (None, stable)),
         ]))?;
         let due = before.due_partitions(200);
         assert_eq!(due, BTreeSet::from([None]));
-        let changes = before.reconcile_sources(&due, SourceDeltas::new(), BTreeMap::from([(kept, (None, stable))]))?;
+        assert!(before.due_rows(199).is_empty());
+        assert_eq!(before.due_rows(200), BTreeSet::from([old.iid]), "the row without a boundary is not read again");
+        let changes = before.replace_written_sources(&before.due_rows(200).into_iter().map(rtdb_value::id::Iid).collect(), SourceDeltas::new())?;
+        assert_eq!(changes.keys().collect::<Vec<_>>(), [&old]);
         let after = before.apply_sources(cut(20, 200), changes, Version(0))?;
         assert!(after.due_partitions(200).is_empty());
         assert_eq!(after.statistics(Version(20), &[]).unwrap().0, Version(10));
