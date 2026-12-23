@@ -39,6 +39,7 @@ RUNNERS = {
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
     "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
     "verification/scaffold_link.py": "verification/scaffold_selftest.py",
+    "verification/vacuity_audit.py": "verification/vacuity_audit_selftest.py",
 }
 
 

@@ -3282,11 +3282,27 @@ What closes the most: Q1 and Q2 carry nearly every other row. After them come th
 
 ### Verus trust sites
 
-No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_specification` occurs in
-`rust/crates/{writer,log,fold-persisted,tx,reclaim-ledger,cell,typed,value}` or in the flagship areas
-(`retained_watch_ack`, `reclaim_kernel`, `segment_boundary`, `fold`, `quarantine_bound`,
-`dependencies/segment_collection`) (source scan, 22 Dec). `rust/crates/value/src/lex_native.rs` holds no `external_body`. It adds one `assume_specification`, that the library compares slices item by item, mounted by `change_reach`, `cow_range`, `key_span`, `label_slots`, `ordered_selection`, `page_facts`, `primary_walk`, `seek_window` and `unit_set` and off this path (23 Dec). `rust/crates/format/src/iid_native.rs` holds no `external_body`. It adds one `assume_specification`, the value of `u128::from_be_bytes`, mounted by `iid_block` and `iid_bounds` and off this path (23 Dec). The only site under `verification/` is
-`verification/verus/trie_leaf_merge/laws.rs:9` (`Ord::cmp` on arrays), off the flagship path. The floor is zero.
+`python3 -B verification/vacuity_audit.py --json --hazard trust` lists every `assume`, `admit`, `axiom fn`, `external_body`, `assume_specification` and external specification.
+`verification/vacuity_audit.tsv` has a row for each, and the row names a line of this section.
+None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kernel`, `segment_boundary`, `fold`, `quarantine_bound`, `dependencies/segment_collection`) (by reading, 23 Dec).
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| The library compares slices item by item, and a proper prefix is less | `rust/crates/value/src/lex_native.rs`, mounted by the areas that walk keys | Accepted: documented by the standard library. That this is the byte order of `lex` is proved. |
+| The library compares arrays item by item | `verification/verus/trie_leaf_merge/laws.rs` | Accepted: documented by the standard library. |
+| `u128::from_be_bytes` gives the number that the bytes spell, the first highest | `rust/crates/format/src/iid_native.rs`, mounted by `iid_block` and `iid_bounds` | Accepted: documented by the standard library. That the numbers order as the bytes do is proved. |
+| `review` returns, and it changes nothing but the pending shards and the hints | `rust/crates/cell-due/src/due_runner/director.rs`, area `due_director` | Accepted: it has no contract, so the proof takes nothing from its result, and its signature lends the held shards for reading alone. That it lists the right shards is not proved. `verification/tla/Director` and the unit tests run it. |
+| A whole number of `num_bigint` is a number, and its bit length, shift, comparison and conversion from `u128` are exact | `verification/verus/exact_sum/wide.rs` for `rust/crates/value/src/exact_sum/wide.rs` | Accepted: the library's arithmetic. Each function is one call. |
+| `divided` gives the quotient and how the rest compares with half of the divisor, and `of_limbs` reads the limbs from the lowest | the same two files | Owed: both have a body of ours. State `num_bigint`'s division, doubling and little-endian reading, and prove the two over them. |
+| Arrow's bit masks combine, negate, fill and count as sequences of truth values | `verification/verus/filter_meaning/kernels.rs` for `rust/crates/typed/src/filter/kernels.rs` | Accepted: `BooleanBuffer` of the library. `unsupported` only makes a refusal. |
+| `present`, `compare`, `starts_with` and `contains` answer for each row what its columns say, in the canonical order, or refuse | the same two files | Owed: they choose the array type and the Arrow kernel in our code. A test compares both evaluators row by row. |
+| `compare` and `starts_with` of two values are functions of the two values | `verification/verus/filter_meaning/leaf.rs` for `rust/crates/typed/src/filter/leaf.rs` | Accepted: the proof gives the results a name and knows nothing else of them. |
+| A tie is mutual, a null ties with a null alone, and two ids tie only where their bytes are the same | the axiom `ties` of the same specification | Owed: follows from the canonical order of values, `compare_values`. Prove it there. |
+| `contains` of a list is membership by a tie | the same two files | Owed: a loop over `compare`, provable from `ties`. |
+| A reader shows one value for a column however often it is asked, and a keyset position is a function of what it shows | `read` and `position` of the same two files | Owed: each caller passes a closure of ours. Ask the closure for that contract at each call. |
+| A map of the library inserts, removes and finds as an ordered map | `verification/verus/ranked_window/window_maps.rs` for `rust/crates/typed/src/maintained/window_maps.rs` | Accepted: `BTreeMap` of the library, on keys with a strict total order. |
+| Ranks have a strict total order | the axiom `ordered` of the same specification | Owed: `Ord` of `RankedKey` and of each score and key type is our code. |
+| The place of a key gives back the rank that was noted for it | `note` and `recall` of the same two files | Owed: a clone equals its original, and the entries of one window rank in one direction. |
 
 ### Models stated twice
 
