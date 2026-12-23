@@ -1,0 +1,70 @@
+{
+  "summary": "What the first expiry of a selection says of the stored rows. The read searches each place below the first expiry already found and asks settle and tell. The answer names an instant only where a row expires at it and none earlier, says that none expires only where none does, and otherwise names an instant that no expiry precedes.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/first_expiry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::proved::earlier": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::proved::settle": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::proved::tell": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::laws::no_place_proves_nothing": "verification/verus/first_expiry/laws.rs",
+    "proof::laws::one_more_place_keeps_the_proof": "verification/verus/first_expiry/laws.rs",
+    "proof::laws::the_answer_is_the_first_expiry": "verification/verus/first_expiry/laws.rs"
+  },
+  "controls": {
+    "an_unread_place_is_passed_over": {
+      "defect": "The answer names an instant although a place was not read before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if open < first { Told::Unknown(open) }",
+          "replace": "if false { Told::Unknown(open) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_place_counts_as_empty": {
+      "defect": "The answer says that no row expires although a place was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "(None, Some(open)) => Told::Unknown(open)",
+          "replace": "(None, Some(_)) => Told::Absent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "tell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_expiry_replaces_an_earlier_one": {
+      "defect": "A place with a later first expiry replaces the one already found.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if held <= at { held }",
+          "replace": "if held >= at { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -22,6 +22,10 @@ use crate::{
 
 use super::{Admission, KeyIndex, QueryWork, SectionSource};
 
+mod proved;
+
+use proved::{Place, Proved, Told, settle, tell};
+
 /// The most places one read seeks.
 const MAX_PLACES: usize = 256;
 /// The index entries one seek resolves.
@@ -52,40 +56,36 @@ pub(super) async fn answer<S: SectionSource>(
         return Ok(FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None });
     };
     let end = through.and_then(|through| through.checked_add(1));
-    let mut first: Option<i64> = None;
-    // The earliest instant from which some place still holds unresolved entries.
-    let mut open: Option<i64> = None;
+    let mut proved = Proved { first: None, open: None };
     let mut remaining = MAX_ENTRIES;
     for place in &places {
         // Only an earlier expiry than the one already found can change the answer.
-        let (mut lower, upper) = index::expiring_at(place, Some(from), first.or(end));
+        let (mut lower, upper) = index::expiring_at(place, Some(from), proved.first.or(end));
         let mut reached = from;
-        let resolved = loop {
-            if !upper.is_empty() && lower >= upper { break true; }
-            let Some(wanted) = NonZeroUsize::new(remaining.min(PAGE_ENTRIES)) else { break false; };
+        let searched = loop {
+            if !upper.is_empty() && lower >= upper { break Place::Nothing; }
+            let Some(wanted) = NonZeroUsize::new(remaining.min(PAGE_ENTRIES)) else { break Place::Open(reached); };
             let window = match source.expiries(&predicate.table, &(lower.clone(), upper.clone()), wanted, budget).await {
                 Ok(window) => window,
-                Err(error) if unbounded(&error) => break false,
+                Err(error) if unbounded(&error) => break Place::Open(reached),
                 Err(error) => return Err(error),
             };
             remaining = remaining.saturating_sub(window.examined);
             if let Some(at) = earliest(source, defined, predicate, &window.entries, after, budget, work.as_deref_mut()).await? {
-                first = Some(at);
-                break true;
+                break Place::First(at);
             }
-            if window.exhausted { break true; }
-            let Some(last) = window.last else { break false; };
+            if window.exhausted { break Place::Nothing; }
+            let Some(last) = window.last else { break Place::Open(reached); };
             reached = index::split_expires_key(&last).ok_or_else(corrupt)?.1;
             lower = last;
             lower.push(0);
         };
-        if !resolved { open = Some(open.map_or(reached, |open| open.min(reached))); }
+        proved = settle(proved, searched);
     }
-    Ok(match (first, open) {
-        (first, Some(open)) if first.is_none_or(|first| open < first) =>
-            FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(open) },
-        (Some(at), _) => FirstExpiry::At(at),
-        (None, _) => FirstExpiry::Absent,
+    Ok(match tell(proved) {
+        Told::At(at) => FirstExpiry::At(at),
+        Told::Absent => FirstExpiry::Absent,
+        Told::Unknown(from) => FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(from) },
     })
 }
 

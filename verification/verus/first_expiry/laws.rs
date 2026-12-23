@@ -1,0 +1,57 @@
+// What a first expiry says of the expiries that the selected places store.
+
+use crate::proved::{settled, told, Place, Proved, Told};
+use vstd::prelude::*;
+
+verus! {
+
+/// `proved` holds of the expiries `stored` in the asked interval by the places searched so far.
+pub open spec fn holds(proved: Proved, stored: Set<i64>) -> bool {
+    &&& proved.first matches Some(first) ==> stored.contains(first)
+    &&& forall|at: i64| #[trigger] stored.contains(at) ==> {
+        ||| proved.first matches Some(first) && first <= at
+        ||| proved.open matches Some(open) && open <= at
+    }
+}
+
+/// What the search of one place says of the expiries `stored` that it holds in the interval. The search ended at the first
+/// expiry already found, where there was one.
+pub open spec fn searched(place: Place, until: Option<i64>, stored: Set<i64>) -> bool {
+    match place {
+        Place::First(first) => stored.contains(first) && forall|at: i64| #[trigger] stored.contains(at) ==> first <= at,
+        Place::Nothing => forall|at: i64| #[trigger] stored.contains(at) ==> (until matches Some(until) && until <= at),
+        Place::Open(from) => forall|at: i64| #[trigger] stored.contains(at) ==> from <= at,
+    }
+}
+
+pub proof fn no_place_proves_nothing()
+    ensures holds(Proved { first: None, open: None }, Set::<i64>::empty()),
+{
+}
+
+/// One more place keeps the proof, although it was searched only below the first expiry already found.
+pub proof fn one_more_place_keeps_the_proof(proved: Proved, stored: Set<i64>, place: Place, more: Set<i64>, out: Proved)
+    requires holds(proved, stored), searched(place, proved.first, more), settled(proved, place, out),
+    ensures holds(out, stored.union(more)),
+{
+    assert forall|at: i64| #[trigger] stored.union(more).contains(at) implies {
+        ||| out.first matches Some(first) && first <= at
+        ||| out.open matches Some(open) && open <= at
+    } by {
+        assert(stored.contains(at) || more.contains(at));
+    }
+}
+
+/// The answer names an instant only where a stored row expires at it and none expires earlier. It says that none expires only
+/// where none does, and otherwise it names an instant that no expiry precedes.
+pub proof fn the_answer_is_the_first_expiry(proved: Proved, stored: Set<i64>, out: Told)
+    requires holds(proved, stored), told(proved, out),
+    ensures match out {
+        Told::At(first) => stored.contains(first) && forall|at: i64| #[trigger] stored.contains(at) ==> first <= at,
+        Told::Absent => forall|at: i64| !#[trigger] stored.contains(at),
+        Told::Unknown(from) => forall|at: i64| #[trigger] stored.contains(at) ==> from <= at,
+    },
+{
+}
+
+}
