@@ -262,6 +262,17 @@ The sweep now also takes an `AccountedHistory`: packs hold every record from the
 
 One thing is still read from the source and not proved: the pack at a position comes from the segment that was installed there.
 
+### A delete marker of a row stays
+
+A deleted row leaves its newest version, which says that the row is gone. No merge drops it, so each deleted key costs one marker until the key is written again.
+A marker may go only if all three hold:
+
+1. Its system time lies before every cut that can still be read and before every version that a restore can reach.
+2. The rewrite reads every file that can hold an older version of the row: the lower levels, aged runs, cold archives, and the files that a fork reads under its cap.
+3. The older versions go in the same rewrite.
+
+If the second fails, an older version stands up again as current. With a history window of 100 years the first is not met in practice.
+
 ### Every place that deletes
 
 The shell `deletion-sites` holds this list as text. A module outside it that deletes an object, a key, a record or a log segment, or trims the deadline index, fails the gate. Whoever adds a place adds it here with what keeps the thing for its readers.

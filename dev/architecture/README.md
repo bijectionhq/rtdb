@@ -83,6 +83,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [A text index that keeps no counts in the head](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
 [A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.
 [Old row addresses leave the head](row-address-pages-proposal.md) is a proposal, and nothing in it is built. It lists every section of the head and what trims it.
+[Instant series leave the head](series-form-proposal.md) is a proposal, and nothing in it is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 [One moment at which old databases stop opening](format-break-plan.md) is the plan for that proposal, and nothing in it is built.
 

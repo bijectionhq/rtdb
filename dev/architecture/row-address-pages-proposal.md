@@ -42,21 +42,34 @@ An earlier form had a record of its own before the root. It is worse, because be
 | List | Key | Value |
 |---|---|---|
 | commits | version | the bytes of the signed section, unchanged |
-| postings | table, selector, place, hash, version, receipt | nothing |
-| erases | table, place, version, receipt | nothing |
+| postings | number of the table and its key, place, hash, version, place of the row in its commit | nothing |
+| erases | number of the table, place, version, place of the row in its commit | nothing |
 
-One index page names the pages with their first keys. A question about one lane opens the index page and one page of postings, and then the page of the commits that it found.
+One index page names the pages with their first keys. It also holds the dictionary of the run, which lists each table with each key once.
+So a posting takes 36 bytes whatever the names are, and a receipt stands only in the signed section. The bytes of that section stay as they are, and with them the table name in each address.
+The receipt decides only inside the first and the last commit of a question, and those two commits are read for it. A question about one lane opens the index page and one page of postings, and then the page of the commits that it found.
 
 **Sizes at one commit of one row each second** (from the types, not measured):
 
 | | Bytes |
 |---|---|
 | Signed section of one commit | about 155 |
-| Postings for the id and one column | about 120 |
-| One run of 16,384 commits | about 4.5 MB |
+| Postings for the id and one column | 72 |
+| One run of 16,384 commits | about 4 MB |
 | Runs | about 5 a day, 1,900 a year |
 | Entry of a run in the head | about 100, so about 190 KB after a year and 2 MB after ten |
 | Memory of the addresses in the head | at most about 65 MB, at 2 KB for each commit |
+
+**What stays in the head after a move** is the newer half of the limit that was reached: at most 16,384 commits and at most 4 MiB of signed sections.
+It grows from there to 32,768 commits or 8 MiB, and further until the next root is published.
+
+| Signed bytes of a commit | The limit that ends first | After a move | Before the next move |
+|---|---|---|---|
+| 155 | commits | 16,384 commits, 2.5 MB | 32,768 commits, 5 MB |
+| 390 | bytes | about 10,750 commits, 4.2 MB | about 21,500 commits, 8.4 MB |
+| 730 | bytes | about 5,750 commits, 4.2 MB | about 11,500 commits, 8.4 MB |
+
+The two larger sizes follow from an application's own estimate: 480 MiB after 15 or after 8 days at one commit each second.
 
 Runs are not merged. If the list ever matters, two neighbouring runs can become one under the same rule.
 
@@ -85,7 +98,7 @@ The walk, the difference, the image and the section land in one commit, so no bu
 **A rolling upgrade.** The section is a new schema family that is admitted at its first use (`SchemaInventory::add_lazy`).
 
 - A node of an older build that opens the database after that answers `behind-schema`, and a newer node serves it. Nothing is written.
-- Such a node could also collect. Collection reads the top page of each root before the admitted families, and an unknown field there would be skipped, so the older collector would take the runs for garbage.
+- Such a node could also collect. The walk of a root compares its admitted families before it follows a page (`PageStore::checked_top`). But the first root with a run is built before the record that admits the family, so the comparison finds nothing there, and the older collector would take the runs for garbage.
   So a top page that names a run has a new format number. An older build refuses that page, and a collection that cannot read a live root deletes nothing.
   One walk differs: a gap in the catalog that a fork was born from is no fault (`birth_names`). It passes over a page that is missing or lost its key, and nothing else (`birth_page_went`), so a refused page number stops it like any other walk.
 - While older nodes still run in a cell, a database that moves its addresses can only be served by the newer ones. The first move comes hours or days after the upgrade of its writer, but nothing makes it wait for the last old node.

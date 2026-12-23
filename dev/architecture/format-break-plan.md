@@ -74,8 +74,26 @@ The branch is rebased on `main` each day and never deployed.
 That log line says that a node of the build which wrote the database opens it, and that nobody should drop it.
 This is right for a rolling upgrade and wrong on the day of the reset, so the release note has to say it.
 
+## The paths that read without a writer
+
+**The claim holds for every path that opens a root**, by reading. They all go through one function, `PageStore::checked_top` (`fold-persisted/src/catalog/pages/root.rs`): the opening of a published root, of the birth of a fork and of an imported birth, each walk of collection and export, and the reads of erasure and maintenance.
+It compares the admitted ids before it reads the statistics, the census, a table or a file. `IndexHead::restore_snapshots` compares them again before it decodes another register.
+A record of the log carries the id of each section, so a follower and the suffix of a certified image get `behind-schema` from the section itself.
+
+Admission by name changes only the table that the ids come from, and none of these paths computes an id. So it closes no database there either.
+
+Three things are read **before** the ids, and their form must not change without an answer of its own:
+
+| Read first | An unknown form answers today | What to do |
+|---|---|---|
+| the top page | the format is unsupported | already in the table above |
+| **the schema page** of the catalog | it counts as a corrupt page, since it has no number of its own | a change of its form raises the number of the top page |
+| the `RootPublish` in a certified image (`import_image`) | "The image base names no catalog publication" | a form that RTDB once wrote answers `behind-schema` |
+
+So an image that was exported before the break is refused after it, and that message says nothing about a build. The release note has to say that such images end with the break.
+
 ## Not checked
 
-- Whether each path that reads a database without a writer (followers, region recovery, an attach from another cell, certified images) also stops at the ids before it uses anything else.
+
 - Which record of an old cell a new Control process meets first. If the registers are emptied as step 4 says, it meets none.
 - The lanes named here follow from the crates that they own. The typed lane has agreed to rows 1 and 5 and to the one push. The others have not been asked.
