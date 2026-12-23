@@ -146,6 +146,10 @@ The first two are common to all kinds.
 `typed/derive.rs` and `index_derive.rs` `derive_write` derive a write's entries, and `SectionDerivation::derive` a backfill's and a repair's; both use `Projection::derive`.
 `RTDB.Read.PairedEntries.every_write_keeps_the_pair` says that each version is asserted once and retracted where it ends, and `RTDB.Read.SectionStatus` that a run without the section refuses unless it predates the table.
 `RTDB.Read.RunDerivation.a_table_of_replayed_runs` says that a write and a replay of the retained history give a run the same entries.
+`RTDB.Read.SectionHistory.a_served_section_holds_each_row_of_its_cut` joins them over the life of an index: whatever flushes, backfills, retirements and merges made the runs, a run that says that it has the section has every entry of its events.
+So an index can be built, dropped and defined again while the table is written.
+A read may use an index from the commit that puts it in the definition, and never uses a stage.
+The activation needs every section at its basis, and each read tests every run again, so a wrong coverage costs a repair and never a row.
 The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex_order`).
 
 | Kind | Posts | Seeks | Both must agree on | Law that exists |
@@ -340,6 +344,8 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   An original assertion follows its version.
   A retraction or an assertion of a surviving slice in a later commit follows its row's first event at that commit's system time.
   An entry whose writing event the merge dropped (a version an erase in its row hid, which every read masks) goes with its row's newest kept event, or with the current output where the merge kept none of the row.
+  A section of a projection that nobody maintains is carried without the entries of the versions that the merge's mask erases.
+  Under a mask that closes a unit only the occupancy section is carried, without that unit's postings, because no other entry names the units of its row.
   For a maintained projection whose input section is missing or damaged, a retaining merge derives that input's contributions from retained history and assigns them to its outputs.
   Maintenance plans missing sections from the root published after compaction.
 - A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.

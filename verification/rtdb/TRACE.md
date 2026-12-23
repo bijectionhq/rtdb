@@ -2390,6 +2390,7 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `Read.OrderedPostings.a_seek_loses_no_row` | A served seek of an ordered index finds each standing row that the filter selects, and `a_seek_finds_no_ended_row` no other. | `derive_event`, `section_status`, `seek/window.rs` `of` |
 | `Read.OrderedPostings.a_seek_by_keys_loses_no_row` | The same where the row test and the window are each only the byte order of the keys, which Verus READ-KEY-7 says of `compare_scalars`. | `compare_values`, `append_scalar` |
 | `Read.RunDerivation.a_table_of_replayed_runs` | Runs whose sections a write derived, or a replay of the retained history, together hold every entry of the rows once. | `derive_write`, `derive_file` |
+| `Read.SectionHistory.a_served_section_holds_each_row_of_its_cut` | Whatever flushes, backfills, retirements and merges made the runs, a read that no missing section refuses posts each standing row once. A segment with a gap never has the section. | `LiveIndex::apply`, `apply_group`, `LiveSegment::merged`, `freeze`, `section_outcome`, `carry_sections` |
 
 These facts are read and not proved:
 

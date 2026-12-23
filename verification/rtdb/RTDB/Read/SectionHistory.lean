@@ -1,0 +1,242 @@
+import RTDB.Read.RunDerivation
+
+set_option autoImplicit false
+
+/-!
+# A section served as complete holds each row of its cut
+
+An index is built while the table is written. A read may use it from the commit that activates it, and a table that is
+dropped and defined again, or an index whose name is defined again, starts from runs that other definitions left. What
+keeps a row from being lost is one fact of each run (`OrderedPostings.Run.Kept`): a run that says that it has the section
+has the entry of each event that it owns. This file shows that each step that makes a run keeps that fact.
+
+* A live segment holds the section only while each write of its table since the generation has derived it. A write that
+  did not leaves a gap, and the segment then stays without the section (`a_write_keeps_the_segment`,
+  `a_join_keeps_the_segment`).
+* A flush publishes the section of a complete segment, a backfill derives the section of a whole run in one record, and a
+  merge gives its output the section only where no input lacks it (`Made`). A build that stops leaves no section, so it
+  may go on in another process.
+* So each run is kept, whatever the order of these steps (`a_made_run_is_kept`), and a read that no missing section
+  refuses posts each standing row once (`a_served_section_holds_each_row_of_its_cut`).
+* Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
+  activation asks for this, but a wrong answer to it costs a repair and never a row.
+
+A table that is defined again has a new generation, so the rows of the older one derive no entry, which is the premise
+`earlier`. An index that is defined again with the same projection has the same key, and its older sections still hold
+what the events of their runs derive.
+
+Read and not proved here: a projection's identity covers each column, value and rule that an entry depends on, so one key
+has one derivation. The writer refuses a backfill whose run is no longer live, whose key is no longer maintained or which
+was planned before the last erase. An erase masks both entries of a version in each read, so it changes no count of a
+version that stands.
+-/
+
+namespace RTDB.Read.SectionHistory
+
+open RTDB.Read.SignedCount
+open RTDB.Read.PairedEntries
+open RTDB.Read.OrderedPostings
+
+variable {Version : Type}
+
+/-! ## The live segment -/
+
+/-- One write of rows of the table: its position, whether it derived the projection, and what its events derive. -/
+structure Wrote (Version : Type) where
+  position : Nat
+  indexed : Bool
+  derives : List (Entry Version)
+
+/-- `LiveSegment` for one key: the last write of the table, and the section with its mark. -/
+structure Segment (Version : Type) where
+  last : Option Nat
+  entries : List (Entry Version)
+  complete : Bool
+
+def Segment.start : Segment Version := ⟨none, [], false⟩
+
+/-- The segment has no row of the generation. -/
+def Segment.below (generation : Nat) (segment : Segment Version) : Bool :=
+  match segment.last with
+  | none => true
+  | some last => decide (last < generation)
+
+/-- `LiveSegment::covers`. -/
+def Segment.covers (generation : Nat) (segment : Segment Version) : Bool :=
+  segment.below generation || segment.complete
+
+/-- `LiveIndex::apply`. -/
+def Segment.step (generation : Nat) (segment : Segment Version) (wrote : Wrote Version) : Segment Version :=
+  if wrote.indexed then ⟨some wrote.position, segment.entries ++ wrote.derives, segment.covers generation⟩
+  else ⟨some wrote.position, segment.entries, segment.complete && decide (wrote.position < generation)⟩
+
+/-- `LiveSegment::merged`. -/
+def Segment.merged (generation : Nat) (older newer : Segment Version) : Segment Version :=
+  ⟨match newer.last with
+    | some last => some last
+    | none => older.last,
+   older.entries ++ newer.entries, older.covers generation && newer.covers generation⟩
+
+/-- The segment has every entry of `all` where it is complete, and nothing to have where it lies below the generation. -/
+structure Holds (generation : Nat) (segment : Segment Version) (all : List (Entry Version)) : Prop where
+  below : segment.below generation = true → segment.entries = [] ∧ all = []
+  complete : segment.complete = true → segment.entries = all
+
+theorem a_segment_that_covers_holds_all {generation : Nat} {segment : Segment Version} {all : List (Entry Version)}
+    (holds : Holds generation segment all) (covers : segment.covers generation = true) : segment.entries = all := by
+  simp only [Segment.covers, Bool.or_eq_true] at covers
+  cases covers with
+  | inl low =>
+    have both := holds.below low
+    exact both.1.trans both.2.symm
+  | inr whole => exact holds.complete whole
+
+theorem a_new_segment_holds_nothing (generation : Nat) : Holds generation (Segment.start : Segment Version) [] where
+  below := fun _ => ⟨rfl, rfl⟩
+  complete := fun _ => rfl
+
+theorem a_write_keeps_the_segment {generation : Nat} {segment : Segment Version} {all : List (Entry Version)}
+    (holds : Holds generation segment all) (wrote : Wrote Version)
+    (ascending : ∀ last, segment.last = some last → last ≤ wrote.position)
+    (earlier : wrote.position < generation → wrote.derives = []) :
+    Holds generation (segment.step generation wrote) (all ++ wrote.derives) := by
+  have low : wrote.position < generation → segment.entries = [] ∧ all = [] := by
+    intro under
+    apply holds.below
+    cases is : segment.last with
+    | none => simp [Segment.below, is]
+    | some last =>
+      have before := ascending last is
+      have beneath : last < generation := by omega
+      simp [Segment.below, is, beneath]
+  constructor
+  · intro under
+    have beneath : wrote.position < generation := by
+      cases marked : wrote.indexed <;> simpa [Segment.step, Segment.below, marked] using under
+    have both := low beneath
+    have nothing := earlier beneath
+    cases marked : wrote.indexed <;> simp [Segment.step, marked, both.1, both.2, nothing]
+  · intro whole
+    cases marked : wrote.indexed with
+    | true =>
+      have covers : segment.covers generation = true := by simpa [Segment.step, marked] using whole
+      simp [Segment.step, marked, a_segment_that_covers_holds_all holds covers]
+    | false =>
+      have kept : segment.complete = true ∧ wrote.position < generation := by
+        simpa [Segment.step, marked] using whole
+      simp [Segment.step, marked, holds.complete kept.1, earlier kept.2]
+
+theorem a_join_keeps_the_segment {generation : Nat} {older newer : Segment Version} {first second : List (Entry Version)}
+    (old : Holds generation older first) (new : Holds generation newer second)
+    (ascending : ∀ before last, older.last = some before → newer.last = some last → before ≤ last) :
+    Holds generation (older.merged generation newer) (first ++ second) := by
+  constructor
+  · intro under
+    have newLow : newer.below generation = true := by
+      cases is : newer.last with
+      | none => simp [Segment.below, is]
+      | some last => simpa [Segment.below, Segment.merged, is] using under
+    have oldLow : older.below generation = true := by
+      cases is : older.last with
+      | none => simp [Segment.below, is]
+      | some before =>
+        cases next : newer.last with
+        | none => simpa [Segment.below, Segment.merged, is, next] using under
+        | some last =>
+          have order := ascending before last is next
+          have beneath : last < generation := by simpa [Segment.below, Segment.merged, next] using under
+          have under : before < generation := by omega
+          simp [Segment.below, is, under]
+    have one := old.below oldLow
+    have two := new.below newLow
+    simp [Segment.merged, one.1, one.2, two.1, two.2]
+  · intro whole
+    have both : older.covers generation = true ∧ newer.covers generation = true := by
+      simpa [Segment.merged] using whole
+    simp [Segment.merged, a_segment_that_covers_holds_all old both.1, a_segment_that_covers_holds_all new both.2]
+
+/-! ## The steps that make a run -/
+
+/-- How the catalog comes to a run. `bound` is the last position that the descriptor names, if it names one. -/
+inductive Made (generation : Nat) : Run Version → Prop where
+  /-- A flush of a live segment, which publishes the section where the segment is complete. -/
+  | flushed (segment : Segment Version) (derives : List (Entry Version)) (bound : Option Nat)
+      (holds : Holds generation segment derives) (since : ∀ entry ∈ derives, generation ≤ entry.written)
+      (bounded : ∀ last, bound = some last → ∀ entry ∈ derives, entry.written ≤ last) :
+      Made generation ⟨segment.complete, bound, derives, segment.entries⟩
+  /-- A backfill of the whole run, by a replay of the retained history (`RunDerivation`). -/
+  | backfilled (run : Run Version) (made : Made generation run) :
+      Made generation { run with advertised := true, carries := run.derives }
+  /-- The retirement of the section of a stage that nobody maintains. -/
+  | retired (run : Run Version) (made : Made generation run) :
+      Made generation { run with advertised := false, carries := [] }
+  /-- A merge that carries the sections of its inputs, none of which lacks its own. -/
+  | carried (runs : List (Run Version)) (bound : Option Nat) (sections : List (Entry Version))
+      (made : ∀ run ∈ runs, Made generation run) (read : OrderedPostings.read generation runs = some sections)
+      (bounded : ∀ last, bound = some last → ∀ entry ∈ runs.flatMap Run.derives, entry.written ≤ last) :
+      Made generation ⟨true, bound, runs.flatMap Run.derives, sections⟩
+  /-- A merge that leaves its output without the section. -/
+  | dropped (runs : List (Run Version)) (bound : Option Nat) (made : ∀ run ∈ runs, Made generation run)
+      (bounded : ∀ last, bound = some last → ∀ entry ∈ runs.flatMap Run.derives, entry.written ≤ last) :
+      Made generation ⟨false, bound, runs.flatMap Run.derives, []⟩
+
+theorem the_runs_derive_since {generation : Nat} {runs : List (Run Version)} (kept : ∀ run ∈ runs, run.Kept generation) :
+    ∀ entry ∈ runs.flatMap Run.derives, generation ≤ entry.written := by
+  intro entry held
+  obtain ⟨run, among, inside⟩ := List.mem_flatMap.mp held
+  exact (kept run among).since entry inside
+
+/-- Whatever the order of the steps, a run that has the section has the entry of each event that it owns. -/
+theorem a_made_run_is_kept {generation : Nat} {run : Run Version} (made : Made generation run) : run.Kept generation := by
+  induction made with
+  | flushed segment derives bound holds since bounded =>
+    refine ⟨?_, since, bounded⟩
+    intro whole
+    have same : segment.entries = derives := holds.complete whole
+    exact Eq.subst (motive := fun entries => List.Perm entries derives) same.symm (List.Perm.refl derives)
+  | backfilled run _ kept => exact ⟨fun _ => List.Perm.refl _, kept.since, kept.bounded⟩
+  | retired run _ kept => exact ⟨by simp, kept.since, kept.bounded⟩
+  | carried runs bound sections _ read bounded kept =>
+    exact ⟨fun _ => a_served_read_holds_every_entry runs kept sections read, the_runs_derive_since kept, bounded⟩
+  | dropped runs bound _ bounded kept => exact ⟨by simp, the_runs_derive_since kept, bounded⟩
+
+/-! ## What a read gets -/
+
+/-- In a read that no missing section refuses, the entries of a version add one while it stands at the cut, and nothing
+otherwise. -/
+theorem a_served_section_holds_each_row_of_its_cut [DecidableEq Version] {generation : Nat}
+    {rows : List (History Version)} {runs : List (Run Version)} (made : ∀ run ∈ runs, Made generation run)
+    (once : (rows.map History.version).Nodup) (later : ∀ row ∈ rows, ∀ edit ∈ row.edits, row.born < edit.written)
+    (whole : (runs.flatMap Run.derives).Perm (rows.flatMap History.entries)) {served : List (Entry Version)}
+    (answer : OrderedPostings.read generation runs = some served) (cut : Nat) (row : History Version) (held : row ∈ rows) :
+    net cut row.version served = if row.life.stands cut then 1 else 0 :=
+  a_standing_row_is_posted_once ⟨once, later, fun run among => a_made_run_is_kept (made run among), whole⟩ answer cut row held
+
+/-- What an activation asks for: where no run lacks the section, no read is refused. -/
+theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Version),
+    (∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing) →
+      ∃ served, OrderedPostings.read generation runs = some served
+  | [], _ => ⟨[], rfl⟩
+  | run :: rest, covered => by
+    obtain ⟨later, found⟩ := a_covered_index_is_served rest fun other held => covered other (List.mem_cons_of_mem run held)
+    cases is : SectionStatus.status run.advertised run.lastWritten generation with
+    | missing => exact absurd is (covered run (List.mem_cons_self ..))
+    | predates => exact ⟨later, by simp [OrderedPostings.read, is, found]⟩
+    | advertised => exact ⟨run.carries ++ later, by simp [OrderedPostings.read, is, found]⟩
+
+/-! ## Controls -/
+
+/-- An index is dropped and defined again with one write between. The segment stays incomplete for its life. If the last
+write alone set the mark, a read would count two of three rows. -/
+theorem a_segment_that_forgets_a_gap_loses_a_row :
+    ((((Segment.start : Segment Nat).step 0 ⟨1, true, [⟨1, 1, true⟩]⟩).step 0 ⟨2, false, [⟨2, 2, true⟩]⟩).step 0
+        ⟨3, true, [⟨3, 3, true⟩]⟩).complete = false ∧
+      total 3 [(⟨1, 1, true⟩ : Entry Nat), ⟨3, 3, true⟩] = 2 ∧
+      total 3 [(⟨1, 1, true⟩ : Entry Nat), ⟨2, 2, true⟩, ⟨3, 3, true⟩] = 3 := by
+  refine ⟨?_, ?_, ?_⟩ <;> rfl
+
+#print axioms a_made_run_is_kept
+#print axioms a_served_section_holds_each_row_of_its_cut
+#print axioms a_covered_index_is_served
+
+end RTDB.Read.SectionHistory

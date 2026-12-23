@@ -579,6 +579,10 @@ rule CarrySectionsThroughFlushAndMerge {
     -- Only the nonempty left and right edges of that run survive, under the same version and expiry.
     -- Hiding the replacement never removes those retractions from a reader admitted to the original version.
     -- The head sections and the live files' sections together hold every entry.
+    -- A segment that took a write of its table without deriving the projection has no section of it from then on.
+    -- A merge carries the section of an unmaintained projection without the entries and retractions of an erased version.
+    -- Under a mask that closes a unit it carries no unmaintained section except occupancy, whose postings name their units.
+    -- The output then lacks that section, and a backfill or a read's repair derives it again.
     when: SectionsPublished(state, carried)
 
     ensures:

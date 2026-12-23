@@ -16,7 +16,8 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
 use rtdb_index::section::IndexDelta;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
-use rtdb_value::id::{Iid, StatsSeed};
+use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_value::{id::{Iid, StatsSeed}, timestamp::Timestamp};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
@@ -161,11 +162,14 @@ impl SegmentCompactor {
 
     /// Only historical keys outside the maintained projection set lack a current derivation.
     /// Carry those only when every contributing input supplies all its runs.
+    /// The key of an entry is content of its row, and only an occupancy posting names the units of its row.
+    /// So a merge under a mask that closes a unit carries no other key, and a later backfill or repair derives it again.
     async fn carry_sections(
         &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &ObjectAllocator,
         cancellation: &CancellationToken,
     ) -> Result<()> {
         let (written, fallback) = routing;
+        let closes = job.mask.as_deref().is_some_and(|mask| mask.closed_units().next().is_some());
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
         let maintained: BTreeSet<_> = self.projections.iter().flat_map(|(projections, _)| projections.keys.iter())
             .filter(|key| key.table == job.table).cloned().collect();
@@ -174,6 +178,7 @@ impl SegmentCompactor {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
             .filter(|key| !maintained.contains(key) && !routers.contains(&key.identity))
+            .filter(|key| !closes || rtdb_index::occupancy::is_occupancy(key))
             // Every entry of a generation that a drop ended is of a row that this merge leaves out.
             .filter(|key| rtdb_index::occupancy::is_occupancy(key) || job.dropped_below.is_none_or(|below| key.generation >= below.0))
             .collect();
@@ -192,6 +197,10 @@ impl SegmentCompactor {
                 }
             }
             let merged = Section::merge(sections, i64::MIN)?;
+            let merged = match job.mask.as_deref() {
+                Some(mask) => unerased(&merged, &key, mask)?,
+                None => merged,
+            };
             let mut parts = vec![Vec::new(); files.len()];
             for entry in merged.entries() {
                 parts.get_mut(carrier(entry, written, fallback))
@@ -203,6 +212,23 @@ impl SegmentCompactor {
         }
         Ok(())
     }
+}
+
+/// `section` without the entries and retractions that name a version which `mask` erases, as an erase rewrites it, and
+/// without the occupancy postings of a unit that it closes.
+fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Result<Section> {
+    let occupancy = rtdb_index::occupancy::is_occupancy(key);
+    let mut kept = Vec::new();
+    for entry in section.entries() {
+        let version = &entry.version;
+        if mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
+            || (occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes(unit))?)
+        {
+            continue;
+        }
+        kept.push(entry.clone());
+    }
+    Ok(Section::new(kept))
 }
 
 /// One merge output's canonical entries from the disjoint retained IID tasks.
@@ -331,6 +357,21 @@ mod tests {
             key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[test]
+    fn a_carried_section_names_no_erased_version() {
+        use rtdb_fold_core::erasure::EraseMark;
+
+        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
+        let mut mask = LineageErasures::default();
+        mask.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 10, ordinal: u64::MAX });
+        let section = Section::new(vec![
+            entry(1, 10, 10, Sign::Plus), entry(1, 10, 20, Sign::Minus), entry(1, 20, 20, Sign::Plus), entry(2, 5, 5, Sign::Plus),
+        ]);
+        assert_eq!(unerased(&section, &key, &mask).unwrap().entries(), &[entry(1, 20, 20, Sign::Plus), entry(2, 5, 5, Sign::Plus)],
+            "the retraction has the key of the erased row, so it goes with the assertion");
     }
 
     #[test]
