@@ -14,8 +14,8 @@ use rtdb_value::{
 };
 
 use super::{
-    fence_floors::{fixed, issuer_of, issuer_to_wire, stamp_of},
-    snapshots::{invalid, malformed},
+    fence_floors::{issuer_of, issuer_to_wire, stamp_of},
+    snapshots::{invalid, malformed, SNAPSHOT},
 };
 use crate::{
     proto::{self, fence_edits as wire, fence_floors},
@@ -127,8 +127,8 @@ impl Schema for FenceEdits {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let message = proto::FenceEdits::decode(bytes).map_err(malformed)?;
-        let namespace = FenceNamespace(fixed(message.namespace.as_deref())?);
-        let incarnation = FenceIncarnation::from_bytes(fixed(message.incarnation.as_deref())?);
+        let namespace = FenceNamespace(SNAPSHOT.fixed(message.namespace.as_deref(), "the fence edits' namespace")?);
+        let incarnation = FenceIncarnation::from_bytes(SNAPSHOT.fixed(message.incarnation.as_deref(), "the fence edits' incarnation")?);
         let operations = message
             .operations
             .into_iter()
@@ -194,7 +194,7 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
             .ok_or_else(|| invalid("A fence operation must name its kind"))?
         {
             Kind::Raise(raise) => {
-                let key = FenceKey::from_bytes(fixed(raise.key.as_deref())?);
+                let key = FenceKey::from_bytes(SNAPSHOT.fixed(raise.key.as_deref(), "a fence raise's key")?);
                 let issued_under = raise
                     .issued_under
                     .as_ref()
@@ -213,10 +213,10 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
                 }
             }
             Kind::Seal(seal) => {
-                let from = FenceLineage::from_bytes(fixed(seal.from.as_deref())?);
+                let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
                 let upper = match &seal.upper {
                     Some(wire::seal::Upper::To(to)) => {
-                        FenceUpper::To(FenceLineage::from_bytes(fixed(Some(to))?))
+                        FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
                     }
                     Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
                     None => return Err(invalid("A fence seal must name its upper bound")),
@@ -230,7 +230,7 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
                 }
             }
             Kind::Confirm(confirm) => FenceWrite::Confirm {
-                lineage: FenceLineage::from_bytes(fixed(confirm.lineage.as_deref())?),
+                lineage: FenceLineage::from_bytes(SNAPSHOT.fixed(confirm.lineage.as_deref(), "a fence confirmation's lineage")?),
                 issued_under: issuer_of(confirm.issued_under.as_ref())?,
             },
             Kind::Stamp(stamp) => FenceWrite::Stamp {

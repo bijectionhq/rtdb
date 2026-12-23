@@ -19,7 +19,7 @@ use crate::{
 
 use super::{
     Addresses,
-    snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table, id16, id32, invalid, malformed, required},
+    snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table, invalid, malformed, SNAPSHOT},
 };
 
 /// The definitions one transaction sets, in its order, each folded at the entry's cut.
@@ -48,14 +48,14 @@ impl Schema for TableDefinitions {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let section = proto::TableDefinitions::decode(bytes).map_err(malformed)?;
         let defines = section.defines.into_iter().map(|define| {
-            let table = TableRef::new(required(define.table_schema, "a defined table's schema")?, required(define.table_name, "a defined table's name")?);
-            let definition = decode_branch_table(&table, required(define.definition, "a table definition")?)?;
+            let table = TableRef::new(SNAPSHOT.required(define.table_schema, "a defined table's schema")?, SNAPSHOT.required(define.table_name, "a defined table's name")?);
+            let definition = decode_branch_table(&table, SNAPSHOT.required(define.definition, "a table definition")?)?;
             Ok((table, definition))
         }).collect::<Result<Vec<_>>>()?;
         if defines.is_empty() {
             return Err(invalid("A definitions section sets no definition"));
         }
-        Ok(Self { floor: Timestamp(required(section.floor, "the definitions' history floor")?), defines })
+        Ok(Self { floor: Timestamp(SNAPSHOT.required(section.floor, "the definitions' history floor")?), defines })
     }
 }
 
@@ -143,40 +143,40 @@ impl Schema for ScopedHoldEdit {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let section = proto::ScopedHoldEdit::decode(bytes).map_err(malformed)?;
-        let change = match required(section.command, "a scoped hold's command")? {
+        let change = match SNAPSHOT.required(section.command, "a scoped hold's command")? {
             proto::scoped_hold_edit::Command::Retain(retain) => {
-                let row = required(retain.row, "a scoped hold's publication row")?;
-                let address = required(retain.address, "a scoped hold's publication address")?;
+                let row = SNAPSHOT.required(retain.row, "a scoped hold's publication row")?;
+                let address = SNAPSHOT.required(retain.address, "a scoped hold's publication address")?;
                 HoldChange::Retain {
                     request: HoldRequest {
-                        id: id16(retain.id, "a scoped hold")?,
-                        owner: id32(retain.owner, "a scoped hold's owner")?,
+                        id: SNAPSHOT.fixed::<16>(retain.id, "a scoped hold")?,
+                        owner: SNAPSHOT.fixed::<32>(retain.owner, "a scoped hold's owner")?,
                         basis: basis(retain.basis)?,
-                        valid_at: Timestamp(required(retain.valid_at, "a scoped hold's valid time")?),
-                        expires_at: Timestamp(required(retain.expires_at, "a scoped hold's expiry")?),
+                        valid_at: Timestamp(SNAPSHOT.required(retain.valid_at, "a scoped hold's valid time")?),
+                        expires_at: Timestamp(SNAPSHOT.required(retain.expires_at, "a scoped hold's expiry")?),
                         publication: PublicationRow {
                             table: TableRef::new(
-                                required(row.table_schema, "a publication row's table schema")?,
-                                required(row.table_name, "a publication row's table name")?,
+                                SNAPSHOT.required(row.table_schema, "a publication row's table schema")?,
+                                SNAPSHOT.required(row.table_name, "a publication row's table name")?,
                             ),
-                            id: EntityId::from_handle_bytes(&required(row.id, "a publication row's id")?)?,
+                            id: EntityId::from_handle_bytes(&SNAPSHOT.required(row.id, "a publication row's id")?)?,
                         },
                         publication_written: basis(retain.publication_written)?,
                     },
                     address: PublicationAddress {
-                        table: required(address.table, "a scoped hold's publication table")?,
-                        iid: Iid(id16(address.iid, "a scoped hold's publication row")?),
+                        table: SNAPSHOT.required(address.table, "a scoped hold's publication table")?,
+                        iid: Iid(SNAPSHOT.fixed::<16>(address.iid, "a scoped hold's publication row")?),
                     },
                 }
             }
             proto::scoped_hold_edit::Command::Release(release) => HoldChange::Release {
-                id: id16(release.id, "a released scoped hold")?,
-                owner: id32(release.owner, "a released scoped hold's owner")?,
+                id: SNAPSHOT.fixed::<16>(release.id, "a released scoped hold")?,
+                owner: SNAPSHOT.fixed::<32>(release.owner, "a released scoped hold's owner")?,
             },
         };
         Ok(Self {
-            observed_at: Timestamp(required(section.observed_at, "a scoped hold's observation time")?),
-            floor: Timestamp(required(section.floor, "a scoped hold's history floor")?),
+            observed_at: Timestamp(SNAPSHOT.required(section.observed_at, "a scoped hold's observation time")?),
+            floor: Timestamp(SNAPSHOT.required(section.floor, "a scoped hold's history floor")?),
             change,
         })
     }

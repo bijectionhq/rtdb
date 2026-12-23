@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_typed::generation_floor::{GenerationFloor, GenerationFloors};
 use rtdb_value::{error::Result, schema::{Schema, SchemaId}};
 
-use super::snapshots::{id32, invalid, malformed};
+use super::snapshots::{invalid, malformed, SNAPSHOT};
 use crate::{proto, schemas::{GENERATION_FLOORS_ID, GENERATION_FLOORS_NAME}};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -30,14 +30,12 @@ impl Schema for GenerationFloorSection {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::GenerationFloors::decode(bytes).map_err(malformed)?;
         let mut floors = GenerationFloors::default();
-        let mut previous = None;
-        for entry in wire.floors {
-            let protection = id32(entry.protection, "a generation floor's protection")?;
-            if previous.is_some_and(|last| last >= protection) || entry.minimum == Some(0) {
-                return Err(invalid("Generation floors must be non-initial and sorted by distinct protection"));
-            }
-            previous = Some(protection);
-            floors.raise(protection, entry.minimum.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast));
+        let entries = wire.floors.into_iter()
+            .map(|entry| Ok((SNAPSHOT.fixed::<32>(entry.protection, "a generation floor's protection")?, entry.minimum))).collect::<Result<Vec<_>>>()?;
+        SNAPSHOT.ascending(&entries, |(left, _), (right, _)| left < right, "the generation floors")?;
+        for (protection, minimum) in entries {
+            if minimum == Some(0) { return Err(invalid("A generation floor must be non-initial")); }
+            floors.raise(protection, minimum.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast));
         }
         if floors.is_empty() { return Err(invalid("A generation floor section names no protection")); }
         Ok(Self(floors))

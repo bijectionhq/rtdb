@@ -2,6 +2,7 @@ use prost::Message;
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Result},
+    record_reader::RecordReader,
     schema::{Schema, SchemaId},
 };
 
@@ -12,6 +13,8 @@ use crate::{
 };
 
 use super::{InheritedEraseMarks, MaskedGroup, MaskedRow, MaskedTextSubjects};
+
+const MASK: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SECTION, "A lineage mask");
 
 /// Inherited ancestor erasures applied to this database's fold. Masking.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,9 +84,7 @@ impl TryFrom<proto::LineageMask> for LineageMask {
             if !marks.within_prefix(through.0) {
                 return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
             }
-            if subjects.insert(address, marks).is_some() {
-                return Err(invalid("A lineage mask names a row's erase marks twice for one issuer"));
-            }
+            MASK.once(subjects.insert(address, marks).is_none(), "a row's erase marks for one issuer")?;
         }
         Ok(Self { erases, rows, subjects })
     }
@@ -125,10 +126,10 @@ fn masked_subject_of_proto(
         (None, None, None) => None,
         _ => return Err(missing()),
     };
-    let exact = subject.exact.into_iter().map(|mark| match (mark.time, mark.version, mark.ordinal) {
+    let exact = MASK.set(subject.exact.into_iter().map(|mark| match (mark.time, mark.version, mark.ordinal) {
         (Some(time), Some(version), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
         _ => Err(missing()),
-    }).collect::<Result<std::collections::BTreeSet<_>>>()?;
+    }), "an exact erase mark of a row")?;
     if through.is_none() && exact.is_empty() { return Err(missing()); }
     let table = rtdb_value::id::TableRef::new(subject.schema.ok_or_else(missing)?, subject.table.ok_or_else(missing)?);
     let row: [u8; 16] = subject.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
@@ -207,6 +208,10 @@ mod tests {
         let mut twice = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         twice.subjects.push(twice.subjects[0].clone());
         assert!(LineageMask::try_decode(&twice.encode_to_vec()).is_err());
+        let mut marked = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        let mark = marked.subjects[0].exact[0].clone();
+        marked.subjects[0].exact.push(mark);
+        assert!(LineageMask::try_decode(&marked.encode_to_vec()).is_err(), "one exact mark named twice");
         let mut issuer = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         issuer.subjects[0].issuer_slot = None;
         assert!(LineageMask::try_decode(&issuer.encode_to_vec()).is_err());

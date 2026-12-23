@@ -6,7 +6,7 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, step}, snapshots::{id32, invalid}};
+use super::{DbHead, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, step}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl HeldCopiesRegister {
                 return Err(malformed());
             }
             through = entry.ended;
-            let unit = id32(Some(entry.unit), "the unit of held copies")?;
+            let unit = SNAPSHOT.fixed::<32>(Some(entry.unit), "the unit of held copies")?;
             register.insert(entry.first, HeldPreparation { unit, first: entry.first, state, ended: entry.ended });
         }
         Ok(Self(register))

@@ -14,7 +14,7 @@ use rtdb_value::{
     schema::{Schema, SchemaId},
 };
 
-use super::snapshots::{invalid, malformed};
+use super::snapshots::{invalid, malformed, SNAPSHOT};
 use crate::{
     proto::{self, fence_floors as wire},
     schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
@@ -124,8 +124,8 @@ impl Schema for FenceFloors {
         let message = proto::FenceFloors::decode(bytes).map_err(malformed)?;
         let mut image = FenceRegister::default();
         for ledger in &message.ledgers {
-            let namespace = FenceNamespace(fixed(ledger.namespace.as_deref())?);
-            let id = DatabaseId(fixed(ledger.ledger_id.as_deref())?);
+            let namespace = FenceNamespace(SNAPSHOT.fixed(ledger.namespace.as_deref(), "a fence ledger's namespace")?);
+            let id = DatabaseId(SNAPSHOT.fixed(ledger.ledger_id.as_deref(), "a fence ledger's id")?);
             image.remember_ledger(namespace, id);
             if let Some(enrollment) = ledger.enrollment.as_ref() {
                 let issuer = issuer_of(Some(enrollment))?;
@@ -133,10 +133,10 @@ impl Schema for FenceFloors {
                     .map_err(|_| invalid("Conflicting enrollment stamps"))?;
             }
             for seal in &ledger.seals {
-                let from = FenceLineage::from_bytes(fixed(seal.from.as_deref())?);
+                let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
                 let upper = match &seal.upper {
                     Some(wire::seal::Upper::To(to)) => {
-                        FenceUpper::To(FenceLineage::from_bytes(fixed(Some(to))?))
+                        FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
                     }
                     Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
                     None => return Err(invalid("A fence seal is missing its upper bound")),
@@ -146,7 +146,7 @@ impl Schema for FenceFloors {
                 image.seal(namespace, span, raised_at(seal.raised_at)?);
             }
             for entry in &ledger.entries {
-                let key = FenceKey::from_bytes(fixed(entry.key.as_deref())?);
+                let key = FenceKey::from_bytes(SNAPSHOT.fixed(entry.key.as_deref(), "a fence's key")?);
                 let value = match &entry.value {
                     Some(wire::entry::Value::At(at)) => FenceValue::at(*at)
                         .ok_or_else(|| invalid("A fence value must be positive"))?,
@@ -160,9 +160,9 @@ impl Schema for FenceFloors {
                 );
             }
             for confirmation in &ledger.confirmations {
-                let lineage = FenceLineage::from_bytes(fixed(confirmation.lineage.as_deref())?);
+                let lineage = FenceLineage::from_bytes(SNAPSHOT.fixed(confirmation.lineage.as_deref(), "a fence confirmation's lineage")?);
                 let incarnation =
-                    FenceIncarnation::from_bytes(fixed(confirmation.incarnation.as_deref())?);
+                    FenceIncarnation::from_bytes(SNAPSHOT.fixed(confirmation.incarnation.as_deref(), "a fence confirmation's incarnation")?);
                 image.confirm(
                     namespace,
                     lineage,
@@ -172,7 +172,7 @@ impl Schema for FenceFloors {
             }
         }
         for authority in &message.authorities {
-            let namespace = FenceNamespace(fixed(authority.namespace.as_deref())?);
+            let namespace = FenceNamespace(SNAPSHOT.fixed(authority.namespace.as_deref(), "a fence authority's namespace")?);
             let floor = issuer_of(authority.floor.as_ref())?;
             let highest_stamp = authority.highest_stamp.as_ref().map(stamp_of).transpose()?;
             let authority = FenceAuthority::new(floor, highest_stamp).map_err(|_| {
@@ -204,7 +204,7 @@ pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
     let issuer = issuer.ok_or_else(|| invalid("Fence authority must name an issuer"))?;
     let generation = NonZeroU64::new(issuer.generation)
         .ok_or_else(|| invalid("A fence issuer must name a positive generation"))?;
-    let lineage = FenceLineage::from_bytes(fixed(issuer.lineage.as_deref())?);
+    let lineage = FenceLineage::from_bytes(SNAPSHOT.fixed(issuer.lineage.as_deref(), "a fence issuer's lineage")?);
     Ok(FenceIssuer {
         store_epoch: issuer.store_epoch,
         generation,
@@ -214,20 +214,13 @@ pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
 
 pub(super) fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
     let issuer = issuer_of(stamp.issuer.as_ref())?;
-    let sealed_ids = stamp
-        .sealed_ids
-        .iter()
-        .map(|id| fixed(Some(id)).map(DatabaseId))
-        .collect::<Result<_>>()?;
-    let sealed_below = FenceLineage::from_bytes(fixed(stamp.sealed_below.as_deref())?);
+    let sealed_ids = SNAPSHOT.set(
+        stamp.sealed_ids.iter().map(|id| SNAPSHOT.fixed(Some(id), "a sealed ledger's id").map(DatabaseId)),
+        "a sealed ledger",
+    )?;
+    let sealed_below = FenceLineage::from_bytes(SNAPSHOT.fixed(stamp.sealed_below.as_deref(), "a fence stamp's seal")?);
     LineageStamp::new(issuer, sealed_ids, sealed_below)
         .ok_or_else(|| invalid("A fence stamp seals its current lineage"))
-}
-
-pub(super) fn fixed<const N: usize>(bytes: Option<&[u8]>) -> Result<[u8; N]> {
-    bytes
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(|| invalid("A fence floor field has the wrong width"))
 }
 
 fn raised_at(at: Option<u64>) -> Result<Version> {

@@ -87,6 +87,9 @@ mod scratch;
 pub mod position;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod proto_field;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod record_field;
+pub mod record_reader;
 pub mod retry_identity;
 pub mod scalar_order;
 #[cfg(feature = "arrow")]

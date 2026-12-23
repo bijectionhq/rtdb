@@ -15,6 +15,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::{OrderedSet, StructFields},
+    record_reader::RecordReader,
     timestamp::Timestamp,
 };
 
@@ -73,8 +74,8 @@ impl Schema for HeadCut {
         let snapshot = proto::HeadCutSnapshot::decode(bytes).map_err(malformed)?;
         Ok(Self(TimedCut {
             basis: basis(snapshot.basis)?,
-            system_time: Timestamp(required(snapshot.system_time, "the head's system time")?),
-        }, id32(snapshot.history_digest, "the head history digest")?))
+            system_time: Timestamp(SNAPSHOT.required(snapshot.system_time, "the head's system time")?),
+        }, SNAPSHOT.fixed::<32>(snapshot.history_digest, "the head history digest")?))
     }
 }
 
@@ -217,39 +218,39 @@ impl Schema for Lineage {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
         let mut caps = snapshot.caps.into_iter().map(|cap| Ok(ForkCap {
-            at: required(cap.at, "a fork cap's position")?,
-            position: required(cap.position, "a fork cap's cut")?,
-            system_time: Timestamp(required(cap.system_time, "a fork cap's time")?),
+            at: SNAPSHOT.required(cap.at, "a fork cap's position")?,
+            position: SNAPSHOT.required(cap.position, "a fork cap's cut")?,
+            system_time: Timestamp(SNAPSHOT.required(cap.system_time, "a fork cap's time")?),
             valid_time: None,
         })).collect::<Result<Vec<_>>>()?;
         for entry in ext.cap_valid_times {
-            let index = required(entry.cap_index, "a valid-time entry's fork cap index")?;
-            let time = Timestamp(required(entry.valid_time, "a fork cap's valid time")?);
+            let index = SNAPSHOT.required(entry.cap_index, "a valid-time entry's fork cap index")?;
+            let time = Timestamp(SNAPSHOT.required(entry.valid_time, "a fork cap's valid time")?);
             let cap = caps.get_mut(index as usize).ok_or_else(|| invalid("A valid-time entry names an absent fork cap"))?;
             if cap.valid_time.replace(time).is_some() {
                 return Err(invalid("A lineage snapshot sets a fork cap's valid time twice"));
             }
         }
-        let restore_cap_count = usize::try_from(required(snapshot.restore_cap_count, "the restore cap count")?)
+        let restore_cap_count = usize::try_from(SNAPSHOT.required(snapshot.restore_cap_count, "the restore cap count")?)
             .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
         if restore_cap_count > caps.len() || caps.iter().take(restore_cap_count).any(|cap| cap.valid_time.is_some()) {
             return Err(invalid("The restore cap partition is invalid"));
         }
         let mut fork_pins = ForkPins::default();
         for pin in snapshot.fork_pins {
-            let child = id16(pin.child, "a pinned fork's child")?;
-            fork_pins.pin_fork(child, PinnedRoot { at: Lsn(required(pin.at, "a pinned fork's position")?), root: id32(pin.root, "a pinned fork's root")? })?;
+            let child = SNAPSHOT.fixed::<16>(pin.child, "a pinned fork's child")?;
+            SNAPSHOT.once(fork_pins.fork_pin(&child).is_none(), "a pinned fork")?;
+            fork_pins.pin_fork(child, PinnedRoot { at: Lsn(SNAPSHOT.required(pin.at, "a pinned fork's position")?), root: SNAPSHOT.fixed::<32>(pin.root, "a pinned fork's root")? })?;
         }
         let mut kept_names = Map::new();
         for kept in snapshot.kept_names {
-            if kept_names.insert(id16(kept.child, "a kept fork")?, required(kept.name, "a kept fork's name")?).is_some() {
-                return Err(invalid("A lineage snapshot names a kept fork twice"));
-            }
+            let child = SNAPSHOT.fixed::<16>(kept.child, "a kept fork")?;
+            SNAPSHOT.once(kept_names.insert(child, SNAPSHOT.required(kept.name, "a kept fork's name")?).is_none(), "a kept fork")?;
         }
         let undone_span = |span: proto::UndoneSpanEntry| {
             let span = rtdb_history::basis::UndoneSpan {
-                cap: required(span.cap, "an inherited restore's cap")?,
-                marker: required(span.marker, "an inherited restore's marker")?,
+                cap: SNAPSHOT.required(span.cap, "an inherited restore's cap")?,
+                marker: SNAPSHOT.required(span.marker, "an inherited restore's marker")?,
             };
             if !span.valid() {
                 return Err(invalid("An inherited restore's cap must precede its marker"));
@@ -259,18 +260,18 @@ impl Schema for Lineage {
         let inherited_undone = snapshot.inherited_undone.into_iter().map(undone_span).collect::<Result<Vec<_>>>()?;
         let inherited_restore = snapshot.inherited_restore.map(undone_span).transpose()?;
         let lineage = Self {
-            id: LineageId(id16(snapshot.id, "the lineage id")?),
+            id: LineageId(SNAPSHOT.fixed::<16>(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
-                predecessor: SpaceId(id32(edge.predecessor, "a fork edge's predecessor")?),
-                through: Lsn(required(edge.through, "a fork edge's position")?),
-                frontier: Version(required(edge.frontier, "a fork edge's version")?),
-                evidence: id32(edge.evidence, "a fork edge's evidence")?,
+                predecessor: SpaceId(SNAPSHOT.fixed::<32>(edge.predecessor, "a fork edge's predecessor")?),
+                through: Lsn(SNAPSHOT.required(edge.through, "a fork edge's position")?),
+                frontier: Version(SNAPSHOT.required(edge.frontier, "a fork edge's version")?),
+                evidence: SNAPSHOT.fixed::<32>(edge.evidence, "a fork edge's evidence")?,
             })).transpose()?,
-            depth: required(snapshot.depth, "the fork depth")?,
-            succeeds_loss: snapshot.succeeds_loss.map(|lost| id16(Some(lost), "the lost predecessor")).transpose()?,
+            depth: SNAPSHOT.required(snapshot.depth, "the fork depth")?,
+            succeeds_loss: snapshot.succeeds_loss.map(|lost| SNAPSHOT.fixed::<16>(Some(lost), "the lost predecessor")).transpose()?,
             ancestors: snapshot.ancestors.into_iter().map(|ancestor| Ok(Ancestor {
-                database_id: id16(ancestor.database_id, "an ancestor")?,
-                forked_at: required(ancestor.forked_at, "an ancestor's fork position")?,
+                database_id: SNAPSHOT.fixed::<16>(ancestor.database_id, "an ancestor")?,
+                forked_at: SNAPSHOT.required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
             caps,
             restore_cap_count,
@@ -279,9 +280,9 @@ impl Schema for Lineage {
             evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(EvictedRestore {
                 previous_marker: mark.previous_marker,
                 link: rtdb_history::basis::RestoreLink {
-                    cap: Version(required(mark.position, "an evicted restore's position")?),
+                    cap: Version(SNAPSHOT.required(mark.position, "an evicted restore's position")?),
                     cap_time: mark.cap.map(Timestamp),
-                    marker: Version(required(mark.at, "an evicted restore's marker")?),
+                    marker: Version(SNAPSHOT.required(mark.at, "an evicted restore's marker")?),
                     marker_commit: mark.marker_commit_micros.map(Timestamp),
                 },
             })).collect::<Result<_>>()?,
@@ -310,13 +311,13 @@ fn encode_restore(restore: &Restore) -> Result<proto::RestoreEntry> {
 
 fn decode_restore(restore: proto::RestoreEntry) -> Result<Restore> {
     Ok(Restore {
-        position: required(restore.position, "a restore's position")?,
-        cap: Timestamp(required(restore.cap, "a restore's cap")?),
+        position: SNAPSHOT.required(restore.position, "a restore's position")?,
+        cap: Timestamp(SNAPSHOT.required(restore.cap, "a restore's cap")?),
         marker_commit: restore.marker_commit_micros.map(Timestamp),
-        at: required(restore.at, "a restore's marker")?,
-        through: required(restore.through, "a restore's root coverage")?,
-        root: id32(restore.root, "a restore's root")?,
-        kept: restore.kept.map(|child| id16(Some(child), "a restore's kept fork")).transpose()?,
+        at: SNAPSHOT.required(restore.at, "a restore's marker")?,
+        through: SNAPSHOT.required(restore.through, "a restore's root coverage")?,
+        root: SNAPSHOT.fixed::<32>(restore.root, "a restore's root")?,
+        kept: restore.kept.map(|child| SNAPSHOT.fixed::<16>(Some(child), "a restore's kept fork")).transpose()?,
         scope_change: restore.scope_change.map(|scope| RestoreScopeChange::decode_message(&scope)).transpose()?,
         previous_marker: restore.previous_marker,
     })
@@ -371,30 +372,28 @@ impl Schema for Retention {
         let snapshot = proto::RetentionSnapshot::decode(bytes).map_err(malformed)?;
         let mut scoped = Map::new();
         for entry in snapshot.scoped {
-            let publication = required(entry.publication, "a scoped hold's publication")?;
+            let publication = SNAPSHOT.required(entry.publication, "a scoped hold's publication")?;
             let hold = ScopedHold {
-                id: id16(entry.id, "a scoped hold")?,
-                owner: id32(entry.owner, "a scoped hold's owner")?,
+                id: SNAPSHOT.fixed::<16>(entry.id, "a scoped hold")?,
+                owner: SNAPSHOT.fixed::<32>(entry.owner, "a scoped hold's owner")?,
                 basis: basis(entry.basis)?,
-                valid_at: Timestamp(required(entry.valid_at, "a scoped hold's valid time")?),
-                expires_at: Timestamp(required(entry.expires_at, "a scoped hold's expiry")?),
+                valid_at: Timestamp(SNAPSHOT.required(entry.valid_at, "a scoped hold's valid time")?),
+                expires_at: Timestamp(SNAPSHOT.required(entry.expires_at, "a scoped hold's expiry")?),
                 publication: PublicationAddress {
-                    table: required(publication.table, "a scoped hold's publication table")?,
-                    iid: Iid(id16(publication.iid, "a scoped hold's publication row")?),
+                    table: SNAPSHOT.required(publication.table, "a scoped hold's publication table")?,
+                    iid: Iid(SNAPSHOT.fixed::<16>(publication.iid, "a scoped hold's publication row")?),
                 },
                 publication_written: basis(entry.publication_written)?,
             };
-            let floor = Timestamp(required(entry.floor, "a scoped hold's floor")?);
-            if scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_some() {
-                return Err(invalid("A retention snapshot names a scoped hold twice"));
-            }
+            let floor = Timestamp(SNAPSHOT.required(entry.floor, "a scoped hold's floor")?);
+            SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
         }
         let mut pins = Map::new();
         for pin in snapshot.pins {
-            let name = required(pin.name, "a pin's name")?;
+            let name = SNAPSHOT.required(pin.name, "a pin's name")?;
             let held = HistoryPinState {
-                time: Timestamp(required(pin.time, "a pin's time")?),
-                expires: Timestamp(required(pin.expires, "a pin's expiry")?),
+                time: Timestamp(SNAPSHOT.required(pin.time, "a pin's time")?),
+                expires: Timestamp(SNAPSHOT.required(pin.expires, "a pin's expiry")?),
                 at: pin.original_at,
                 after: pin.after,
                 cursor_started: pin.cursor_started_at_micros.map(Timestamp),
@@ -402,9 +401,7 @@ impl Schema for Retention {
                 settling: crate::sections::settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?,
                 account: crate::sections::account_of(pin.account, pin.account_quota)?,
             };
-            if pins.insert(name, held).is_some() {
-                return Err(invalid("A retention snapshot names a pin twice"));
-            }
+            SNAPSHOT.once(pins.insert(name, held).is_none(), "a pin")?;
         }
         let raised = match (snapshot.raised_position, snapshot.raised_time) {
             (None, None) => None,
@@ -413,21 +410,18 @@ impl Schema for Retention {
         };
         let mut refused = Map::new();
         for fence in snapshot.refused_pin_requests {
-            let request = id32(fence.request, "a refused pin request")?;
-            if refused.insert(request, Timestamp(required(fence.until, "a refused pin request's fence")?)).is_some() {
-                return Err(invalid("A retention snapshot names a refused pin request twice"));
-            }
+            let request = SNAPSHOT.fixed::<32>(fence.request, "a refused pin request")?;
+            let until = Timestamp(SNAPSHOT.required(fence.until, "a refused pin request's fence")?);
+            SNAPSHOT.once(refused.insert(request, until).is_none(), "a refused pin request")?;
         }
         let mut closed = Map::new();
         for entry in snapshot.closed_pins {
-            let name = required(entry.name, "a closed pin's name")?;
-            if closed.insert(name, entry.until.map(Timestamp)).is_some() {
-                return Err(invalid("A retention snapshot names a closed pin twice"));
-            }
+            let name = SNAPSHOT.required(entry.name, "a closed pin's name")?;
+            SNAPSHOT.once(closed.insert(name, entry.until.map(Timestamp)).is_none(), "a closed pin")?;
         }
         let closed = rtdb_history::history_pin::ClosedPins::restore(closed)
             .ok_or_else(|| invalid("A retention snapshot exceeds the closed pin budget"))?;
-        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised, refused, closed })
+        Ok(Self { scoped, pins, window_micros: SNAPSHOT.required(snapshot.window_micros, "the history window")?, raised, refused, closed })
     }
 }
 
@@ -471,41 +465,37 @@ impl Schema for Erasure {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ErasureSnapshot::decode(bytes).map_err(malformed)?;
         let entries = snapshot.deadlines.into_iter().map(|entry| Ok(OpenEntry {
-            start: required(entry.at, "an erase's position")?,
-            deadline: required(entry.deadline, "an erase's deadline")?,
-            observation: match required(entry.observation, "an erase's observation")? {
+            start: SNAPSHOT.required(entry.at, "an erase's position")?,
+            deadline: SNAPSHOT.required(entry.deadline, "an erase's deadline")?,
+            observation: match SNAPSHOT.required(entry.observation, "an erase's observation")? {
                 proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(time),
                 proto::erase_deadline_entry::Observation::CompactedThrough(end) => Observation::CompactedThrough(end),
             },
         })).collect::<Result<Vec<_>>>()?;
         let open = OpenErases::restored(snapshot.closed_through, entries)
             .ok_or_else(|| invalid("The open erases must advance without overlap, above the closed ones and within their cap"))?;
-        let mut applied_lineage_erases = Map::new();
-        let mut previous: Option<(([u8; 16], u64), Version)> = None;
-        for entry in snapshot.applied_lineage_erases {
-            let issuer = id16(entry.database_id, "an applied ancestor erase's database")?;
-            let through = required(entry.position, "an applied ancestor erase's position")?;
-            let reflected = Version(required(entry.reflected_at, "the receiving version of an ancestor erase")?);
-            let key = (issuer, through);
-            if reflected.0 == 0 || previous.is_some_and(|(earlier, at)| {
-                earlier >= key || (earlier.0 == issuer && at > reflected)
-            }) {
-                return Err(invalid("The reflected erase prefixes of an erasure snapshot must advance in order"));
-            }
-            applied_lineage_erases.insert(key, reflected);
-            previous = Some((key, reflected));
-        }
+        let applied = snapshot.applied_lineage_erases.into_iter().map(|entry| {
+            let issuer = SNAPSHOT.fixed::<16>(entry.database_id, "an applied ancestor erase's database")?;
+            let through = SNAPSHOT.required(entry.position, "an applied ancestor erase's position")?;
+            let reflected = Version(SNAPSHOT.required(entry.reflected_at, "the receiving version of an ancestor erase")?);
+            if reflected.0 == 0 { return Err(invalid("An ancestor erase is reflected at a version of its receiver")); }
+            Ok(((issuer, through), reflected))
+        }).collect::<Result<Vec<_>>>()?;
+        SNAPSHOT.ascending(&applied, |(earlier, at), (key, reflected)| {
+            earlier < key && (earlier.0 != key.0 || at <= reflected)
+        }, "the reflected erase prefixes")?;
+        let applied_lineage_erases = applied.into_iter().collect();
         let mut kept_counts = Map::new();
         for count in snapshot.kept_counts {
             let key = rtdb_index::section::SectionKey {
-                table: TableRef::new(&required(count.schema, "a kept count's schema")?, &required(count.table, "a kept count's table")?),
-                generation: required(count.generation, "a kept count's generation")?,
-                identity: id32(count.projection, "a kept count's projection")?,
+                table: TableRef::new(&SNAPSHOT.required(count.schema, "a kept count's schema")?, &SNAPSHOT.required(count.table, "a kept count's table")?),
+                generation: SNAPSHOT.required(count.generation, "a kept count's generation")?,
+                identity: SNAPSHOT.fixed::<32>(count.projection, "a kept count's projection")?,
             };
-            let place = required(count.place, "a kept count's place")?;
-            let at = (Timestamp(required(count.time, "a kept count's time")?),
-                required(count.admitted_version, "a kept count's admission version")?);
-            let rows = required(count.rows, "a kept count's rows")?;
+            let place = SNAPSHOT.required(count.place, "a kept count's place")?;
+            let at = (Timestamp(SNAPSHOT.required(count.time, "a kept count's time")?),
+                SNAPSHOT.required(count.admitted_version, "a kept count's admission version")?);
+            let rows = SNAPSHOT.required(count.rows, "a kept count's rows")?;
             if count.origin_shard.is_some() || count.origin_version.is_some() {
                 return Err(rtdb_history::frame_header::extension_unsupported());
             }
@@ -518,10 +508,10 @@ impl Schema for Erasure {
             let key = rtdb_index::section::SectionKey {
                 table: TableRef::new(&settled.schema, &settled.table),
                 generation: settled.generation,
-                identity: id32(Some(settled.projection), "a settled event's projection")?,
+                identity: SNAPSHOT.fixed::<32>(Some(settled.projection), "a settled event's projection")?,
             };
-            let event = id32(Some(settled.event), "a settled event's identity")?;
-            if settled_events.insert((key, settled.place, event), (Timestamp(settled.time), required(settled.admitted_version, "a settlement version")?)).is_some() {
+            let event = SNAPSHOT.fixed::<32>(Some(settled.event), "a settled event's identity")?;
+            if settled_events.insert((key, settled.place, event), (Timestamp(settled.time), SNAPSHOT.required(settled.admitted_version, "a settlement version")?)).is_some() {
                 return Err(invalid("An erasure snapshot settles an event twice at one place"));
             }
         }
@@ -557,14 +547,12 @@ impl Schema for Definitions {
         let snapshot = proto::DefinitionsSnapshot::decode(bytes).map_err(malformed)?;
         let mut tables = Map::new();
         for entry in snapshot.tables {
-            let table = TableRef::new(required(entry.table_schema, "a table's schema")?, required(entry.table_name, "a table's name")?);
+            let table = TableRef::new(SNAPSHOT.required(entry.table_schema, "a table's schema")?, SNAPSHOT.required(entry.table_name, "a table's name")?);
             let history = entry.history.into_iter().map(|defined| decode_defined(&table, defined)).collect::<Result<Vec<_>>>()?;
             if history.is_empty() || !history.is_sorted_by(|left, right| left.basis.order(right.basis).is_some_and(|order| order.is_le())) {
                 return Err(invalid("A table's definitions must be nonempty and ordered by basis"));
             }
-            if tables.insert(table, Arc::new(history)).is_some() {
-                return Err(invalid("A definitions snapshot names a table twice"));
-            }
+            SNAPSHOT.once(tables.insert(table, Arc::new(history)).is_none(), "a table")?;
         }
         Ok(Self { tables, changed: snapshot.changed.map(|changed| basis(Some(changed))).transpose()? })
     }
@@ -589,21 +577,18 @@ fn encode_defined(defined: &Defined) -> proto::DefinedEntry {
 fn decode_defined(table: &TableRef, defined: proto::DefinedEntry) -> Result<Defined> {
     let mut carried = Carried::default();
     for entry in defined.index_since {
-        let index = required(entry.index, "a carried index's name")?;
-        if carried.index_since.insert(index, basis(entry.since)?).is_some() {
-            return Err(invalid("A definition carries an index twice"));
-        }
+        let index = SNAPSHOT.required(entry.index, "a carried index's name")?;
+        SNAPSHOT.once(carried.index_since.insert(index, basis(entry.since)?).is_none(), "a carried index")?;
     }
     for entry in defined.count_epochs {
-        let constraint = required(entry.constraint, "a carried constraint's name")?;
-        if carried.count_epochs.insert(constraint, required(entry.position, "a carried counting epoch")?).is_some() {
-            return Err(invalid("A definition carries a counting epoch twice"));
-        }
+        let constraint = SNAPSHOT.required(entry.constraint, "a carried constraint's name")?;
+        let position = SNAPSHOT.required(entry.position, "a carried counting epoch")?;
+        SNAPSHOT.once(carried.count_epochs.insert(constraint, position).is_none(), "a carried counting epoch")?;
     }
     Ok(Defined {
         basis: basis(defined.basis)?,
         system_time: defined.system_time.map(Timestamp),
-        definition: decode_branch_table(table, required(defined.definition, "a table definition")?)?,
+        definition: decode_branch_table(table, SNAPSHOT.required(defined.definition, "a table definition")?)?,
         carried,
     })
 }
@@ -671,12 +656,12 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
 }
 
 fn decode_domain(domain: proto::DomainDeclEntry) -> Result<rtdb_value::domain::DomainDecl> {
-    let partitioned = required(domain.partitioned, "a domain's partitioning")?;
+    let partitioned = SNAPSHOT.required(domain.partitioned, "a domain's partitioning")?;
     if !partitioned && !domain.partition_columns.is_empty() {
         return Err(invalid("A whole domain names no partition column"));
     }
     let decl = rtdb_value::domain::DomainDecl {
-        name: rtdb_value::domain::DomainName::new(required(domain.name, "a domain's name")?)?,
+        name: rtdb_value::domain::DomainName::new(SNAPSHOT.required(domain.name, "a domain's name")?)?,
         partition: partitioned.then_some(domain.partition_columns),
     };
     decl.validate()?;
@@ -687,17 +672,17 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
     let mut indexes = BTreeMap::new();
     for entry in table.indexes {
         let index = IndexDefinition {
-            name: required(entry.name, "an index's name")?,
-            column: required(entry.column, "an index's column")?,
+            name: SNAPSHOT.required(entry.name, "an index's name")?,
+            column: SNAPSHOT.required(entry.column, "an index's column")?,
             additional_columns: entry.additional_columns,
         };
-        unique(&mut indexes, required(entry.key, "an index's key")?, index, "index")?;
+        SNAPSHOT.once(indexes.insert(SNAPSHOT.required(entry.key, "an index's key")?, index).is_none(), "an index")?;
     }
     let decode_indexes = |entries: Vec<proto::SideIndexEntry>| {
         let mut indexes = BTreeMap::new();
         for entry in entries {
-            let key = required(entry.key, "a side index's key")?;
-            let kind = required(entry.kind, "a side index's kind")?
+            let key = SNAPSHOT.required(entry.key, "a side index's key")?;
+            let kind = SNAPSHOT.required(entry.kind, "a side index's kind")?
                 .parse::<rtdb_format::derived::KindId>()
                 .map_err(|_| invalid("A side index's kind is invalid"))?;
             let declaration = rtdb_format::derived::IndexDeclaration {
@@ -706,26 +691,26 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
                 kind,
                 columns: entry.columns,
                 partition_columns: entry.partition_columns,
-                generation: required(entry.generation, "a side index's generation")?,
+                generation: SNAPSHOT.required(entry.generation, "a side index's generation")?,
                 spec: entry.spec.unwrap_or_default(),
             };
-            unique(&mut indexes, key, declaration, "side index")?;
+            SNAPSHOT.once(indexes.insert(key, declaration).is_none(), "a side index")?;
         }
         Ok::<_, rtdb_value::error::Anomaly>(indexes)
     };
     let side_indexes = decode_indexes(table.side_indexes)?;
     let mut staged_side_indexes = BTreeMap::new();
     for stage in table.side_index_stages {
-        let owner = required(stage.owner, "a side index stage's owner")?;
+        let owner = SNAPSHOT.required(stage.owner, "a side index stage's owner")?;
         if owner.len() > rtdb_index::lifecycle::StageLease::MAX_OWNER_BYTES {
             return Err(invalid("A side index stage's owner is too long"));
         }
         let lease = rtdb_index::lifecycle::StageLease {
-            owner, expires_at_micros: required(stage.expires_at_micros, "a side index stage's expiry")?,
+            owner, expires_at_micros: SNAPSHOT.required(stage.expires_at_micros, "a side index stage's expiry")?,
         };
-        let entries = decode_indexes(vec![required(stage.declaration, "a side index stage's declaration")?])?;
+        let entries = decode_indexes(vec![SNAPSHOT.required(stage.declaration, "a side index stage's declaration")?])?;
         for (key, declaration) in entries {
-            unique(&mut staged_side_indexes, key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }, "side index stage")?;
+            SNAPSHOT.once(staged_side_indexes.insert(key, crate::side_index_stage::SideIndexStage { declaration, lease: lease.clone() }).is_none(), "a side index stage")?;
         }
     }
     if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
@@ -734,48 +719,48 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
     let mut constraints = BTreeMap::new();
     for entry in table.constraints {
         let range = CountRange {
-            table: TableRef::new(required(entry.table_schema, "a count range's schema")?, required(entry.table_name, "a count range's table")?),
-            index: required(entry.index, "a count range's index")?,
+            table: TableRef::new(SNAPSHOT.required(entry.table_schema, "a count range's schema")?, SNAPSHOT.required(entry.table_name, "a count range's table")?),
+            index: SNAPSHOT.required(entry.index, "a count range's index")?,
             lower: entry.lower,
             upper: entry.upper,
             valid_at: entry.valid_at.map(Timestamp),
-            n: required(entry.n, "a count range's bound")?,
+            n: SNAPSHOT.required(entry.n, "a count range's bound")?,
         };
-        unique(&mut constraints, required(entry.key, "a count range's key")?, range, "count range")?;
+        SNAPSHOT.once(constraints.insert(SNAPSHOT.required(entry.key, "a count range's key")?, range).is_none(), "a count range")?;
     }
     let mut grouped_constraints = BTreeMap::new();
     for entry in table.grouped_constraints {
         let mut equals = BTreeMap::new();
         for equal in entry.equals {
-            unique(&mut equals, required(equal.column, "a group filter's column")?, required(equal.value, "a group filter's value")?, "group filter")?;
+            SNAPSHOT.once(equals.insert(SNAPSHOT.required(equal.column, "a group filter's column")?, SNAPSHOT.required(equal.value, "a group filter's value")?).is_none(), "a group filter")?;
         }
         let count = GroupedCount {
-            column: required(entry.column, "a grouped count's column")?,
+            column: SNAPSHOT.required(entry.column, "a grouped count's column")?,
             prefix_bytes: entry.prefix_bytes,
             equals,
             valid_at: entry.valid_at.map(Timestamp),
-            n: required(entry.n, "a grouped count's bound")?,
+            n: SNAPSHOT.required(entry.n, "a grouped count's bound")?,
         };
-        unique(&mut grouped_constraints, required(entry.key, "a grouped count's key")?, count, "grouped count")?;
+        SNAPSHOT.once(grouped_constraints.insert(SNAPSHOT.required(entry.key, "a grouped count's key")?, count).is_none(), "a grouped count")?;
     }
-    let history = match proto::HistoryAccessKind::try_from(required(table.history, "a table's history access")?) {
+    let history = match proto::HistoryAccessKind::try_from(SNAPSHOT.required(table.history, "a table's history access")?) {
         Ok(proto::HistoryAccessKind::HistoryAccessCurrent) => HistoryAccess::Current,
         Ok(proto::HistoryAccessKind::HistoryAccessArchive) => HistoryAccess::Archive,
         _ => return Err(invalid("A table's history access is unknown")),
     };
     Ok(BranchTable {
-        schema: decode_table_schema(required(table.schema, "a table's schema")?)?,
+        schema: decode_table_schema(SNAPSHOT.required(table.schema, "a table's schema")?)?,
         indexes,
         side_indexes,
         staged_side_indexes,
         ttl_micros: table.ttl_micros,
         constraints,
         grouped_constraints,
-        generation: required(table.generation, "a table's generation")?,
-        dropped: required(table.dropped, "a table's dropped flag")?,
+        generation: SNAPSHOT.required(table.generation, "a table's generation")?,
+        dropped: SNAPSHOT.required(table.dropped, "a table's dropped flag")?,
         visibility: table.visibility_column.map(|column| Visibility { column }),
-        single_label_per_tx: required(table.single_label_per_tx, "a table's label rule")?,
-        erasable: required(table.erasable, "a table's erasable flag")?,
+        single_label_per_tx: SNAPSHOT.required(table.single_label_per_tx, "a table's label rule")?,
+        erasable: SNAPSHOT.required(table.erasable, "a table's erasable flag")?,
         history,
         domain: table.domain.map(decode_domain).transpose()?,
     })
@@ -797,11 +782,11 @@ fn encode_table_schema(schema: &TableSchema) -> proto::TableSchemaEntry {
 }
 
 fn decode_table_schema(schema: proto::TableSchemaEntry) -> Result<TableSchema> {
-    Ok(match required(schema.kind, "a table schema's kind")? {
+    Ok(match SNAPSHOT.required(schema.kind, "a table schema's kind")? {
         proto::table_schema_entry::Kind::Open(columns) => TableSchema::Open(decode_fields(columns)?),
         proto::table_schema_entry::Kind::Declared(declared) => TableSchema::Declared(DeclaredSchema::from_parts(
-            decode_scalar(required(declared.key, "a declared schema's key")?)?,
-            decode_fields(required(declared.columns, "a declared schema's columns")?)?,
+            decode_scalar(SNAPSHOT.required(declared.key, "a declared schema's key")?)?,
+            decode_fields(SNAPSHOT.required(declared.columns, "a declared schema's columns")?)?,
         )),
     })
 }
@@ -824,8 +809,8 @@ fn encode_fields(fields: &StructFields<LogicalType>) -> proto::LogicalFields {
 fn decode_fields(fields: proto::LogicalFields) -> Result<StructFields<LogicalType>> {
     let mut decoded = StructFields::new();
     for field in fields.fields {
-        let name = required(field.name, "a field's name")?;
-        let ty = decode_logical(unboxed::<proto::LogicalTypeEntry>(required(field.r#type, "a field's type")?))?;
+        let name = SNAPSHOT.required(field.name, "a field's name")?;
+        let ty = decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(field.r#type, "a field's type")?))?;
         if decoded.insert(name, ty).is_some() {
             return Err(invalid("A struct names a field twice"));
         }
@@ -860,31 +845,35 @@ fn encode_logical(ty: &LogicalType) -> proto::LogicalTypeEntry {
 
 fn decode_logical(ty: proto::LogicalTypeEntry) -> Result<LogicalType> {
     use proto::logical_type_entry::Kind;
-    Ok(match required(ty.kind, "a logical type's kind")? {
+    Ok(match SNAPSHOT.required(ty.kind, "a logical type's kind")? {
         Kind::Nothing(_) => LogicalType::Nothing,
         Kind::Null(_) => LogicalType::Null,
         Kind::Scalar(scalar) => LogicalType::Scalar(decode_scalar(scalar)?),
         Kind::List(list) => {
             let list = unboxed::<proto::ListType>(list);
             LogicalType::List {
-                kind: decode_list_kind(required(list.kind, "a list's kind")?)?,
-                element: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(required(list.element, "a list's element")?))?),
+                kind: decode_list_kind(SNAPSHOT.required(list.kind, "a list's kind")?)?,
+                element: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(list.element, "a list's element")?))?),
             }
         }
         Kind::Struct(fields) => LogicalType::Struct(decode_fields(unboxed::<proto::LogicalFields>(fields))?),
         Kind::Maybe(inner) => LogicalType::Maybe(Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(inner))?)),
-        Kind::Union(union) => LogicalType::Union(
-            unboxed::<proto::UnionType>(union).legs.into_iter().map(decode_logical).collect::<Result<OrderedSet<_>>>()?,
-        ),
+        Kind::Union(union) => {
+            let mut legs = OrderedSet::new();
+            for leg in unboxed::<proto::UnionType>(union).legs {
+                SNAPSHOT.once(legs.insert(decode_logical(leg)?), "a leg of a union")?;
+            }
+            LogicalType::Union(legs)
+        }
         Kind::RunEndEncoded(run) => {
             let run = unboxed::<proto::RunEndEncodedType>(run);
-            let width = match proto::RunEndWidthKind::try_from(required(run.width, "a run-end width")?) {
+            let width = match proto::RunEndWidthKind::try_from(SNAPSHOT.required(run.width, "a run-end width")?) {
                 Ok(proto::RunEndWidthKind::RunEndWidthI16) => RunEndWidth::I16,
                 Ok(proto::RunEndWidthKind::RunEndWidthI32) => RunEndWidth::I32,
                 Ok(proto::RunEndWidthKind::RunEndWidthI64) => RunEndWidth::I64,
                 _ => return Err(invalid("A run-end width is unknown")),
             };
-            LogicalType::RunEndEncoded { width, value: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(required(run.value, "a run-end value")?))?) }
+            LogicalType::RunEndEncoded { width, value: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(run.value, "a run-end value")?))?) }
         }
     })
 }
@@ -904,7 +893,7 @@ fn encode_list_kind(kind: &ListKind) -> proto::ListKindEntry {
 
 fn decode_list_kind(kind: proto::ListKindEntry) -> Result<ListKind> {
     use proto::list_kind_entry::Kind;
-    Ok(match required(kind.kind, "a list kind")? {
+    Ok(match SNAPSHOT.required(kind.kind, "a list kind")? {
         Kind::List(_) => ListKind::List,
         Kind::Set(_) => ListKind::Set,
         Kind::MapSorted(sorted) => ListKind::Map { sorted },
@@ -966,8 +955,8 @@ fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
 
 fn decode_scalar(scalar: proto::ScalarTypeEntry) -> Result<ScalarType> {
     use proto::scalar_type_entry::Kind;
-    let width = |bits: Option<u32>, what: &str| -> Result<u32> { required(bits, what) };
-    Ok(match required(scalar.kind, "a scalar type's kind")? {
+    let width = |bits: Option<u32>, what: &str| -> Result<u32> { SNAPSHOT.required(bits, what) };
+    Ok(match SNAPSHOT.required(scalar.kind, "a scalar type's kind")? {
         Kind::Bool(_) => ScalarType::Bool,
         Kind::I8(_) => ScalarType::I8,
         Kind::I16(_) => ScalarType::I16,
@@ -984,20 +973,20 @@ fn decode_scalar(scalar: proto::ScalarTypeEntry) -> Result<ScalarType> {
         Kind::Binary(_) => ScalarType::Binary,
         Kind::FixedSizeBinary(size) => ScalarType::FixedSizeBinary(size),
         Kind::Decimal(decimal) => ScalarType::Decimal {
-            precision: required(decimal.precision, "a decimal's precision")?,
-            scale: required(decimal.scale, "a decimal's scale")?,
+            precision: SNAPSHOT.required(decimal.precision, "a decimal's precision")?,
+            scale: SNAPSHOT.required(decimal.scale, "a decimal's scale")?,
             bit_width: u16::try_from(width(decimal.bit_width, "a decimal's width")?)
                 .map_err(|_| invalid("A decimal's width is out of range"))?,
         },
         Kind::DateDay(_) => ScalarType::DateDay,
         Kind::DateMilli(_) => ScalarType::DateMilli,
         Kind::Time(time) => ScalarType::Time {
-            unit: decode_time_unit(required(time.unit, "a time's unit")?)?,
+            unit: decode_time_unit(SNAPSHOT.required(time.unit, "a time's unit")?)?,
             bit_width: u8::try_from(width(time.bit_width, "a time's width")?)
                 .map_err(|_| invalid("A time's width is out of range"))?,
         },
         Kind::Timestamp(timestamp) => ScalarType::Timestamp {
-            unit: decode_time_unit(required(timestamp.unit, "a timestamp's unit")?)?,
+            unit: decode_time_unit(SNAPSHOT.required(timestamp.unit, "a timestamp's unit")?)?,
             timezone: timestamp.timezone,
         },
         Kind::Duration(unit) => ScalarType::Duration(decode_time_unit(unit)?),
@@ -1039,33 +1028,16 @@ fn decode_time_unit(unit: i32) -> Result<TimeUnit> {
 /// A recursive protobuf field as its value, whether the generated code boxes it or not.
 fn unboxed<T>(value: impl Into<Box<T>>) -> T { *value.into() }
 
-fn unique<V>(map: &mut BTreeMap<String, V>, key: String, value: V, what: &str) -> Result<()> {
-    match map.insert(key, value) {
-        None => Ok(()),
-        Some(_) => Err(invalid(format!("A table definition names a {what} twice"))),
-    }
-}
-
 pub(super) fn basis_entry(basis: Basis) -> proto::BasisEntry {
     proto::BasisEntry { database_id: Some(basis.database_id().to_vec()), version: Some(basis.position()) }
 }
 
 pub(super) fn basis(entry: Option<proto::BasisEntry>) -> Result<Basis> {
-    let entry = required(entry, "a basis")?;
-    Ok(Basis::new(id16(entry.database_id, "a basis")?, required(entry.version, "a basis version")?))
+    let entry = SNAPSHOT.required(entry, "a basis")?;
+    Ok(Basis::new(SNAPSHOT.fixed::<16>(entry.database_id, "a basis")?, SNAPSHOT.required(entry.version, "a basis version")?))
 }
 
-pub(super) fn id16(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 16]> {
-    bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid(format!("A register snapshot requires a 16-byte id for {what}")))
-}
-
-pub(super) fn id32(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
-    bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid(format!("A register snapshot requires 32 bytes for {what}")))
-}
-
-pub(super) fn required<T>(value: Option<T>, what: &str) -> Result<T> {
-    value.ok_or_else(|| invalid(format!("A register snapshot requires {what}")))
-}
+pub(super) const SNAPSHOT: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SNAPSHOT, "A register snapshot");
 
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
@@ -1322,6 +1294,23 @@ mod tests {
             assert_eq!(held, Version(cap));
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_fork_pin_and_a_leg_of_a_union_are_named_once() {
+        let mut lineage = Lineage::genesis([1; 16]);
+        lineage.fork_pins.pin_fork([9; 16], PinnedRoot { at: Lsn(4), root: [8; 32] }).unwrap();
+        let mut stored = proto::LineageSnapshot::decode(lineage.encode().unwrap().as_slice()).unwrap();
+        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_ok());
+        stored.fork_pins.push(stored.fork_pins[0].clone());
+        assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
+
+        let leg = encode_logical(&LogicalType::Null);
+        let union = |legs| proto::LogicalTypeEntry {
+            kind: Some(proto::logical_type_entry::Kind::Union(proto::UnionType { legs }.into())),
+        };
+        assert!(decode_logical(union(vec![leg.clone()])).is_ok());
+        assert!(decode_logical(union(vec![leg.clone(), leg])).is_err());
     }
 
     #[test]

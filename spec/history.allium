@@ -1534,6 +1534,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A root image records the head as one protobuf snapshot section per register of the index head and of the host registers (Pass B §3.4), with the head's cut as a snapshot section of its own, so the head restored from an image stands at the cut of the head that wrote it.
     -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept whole on the image's schema page and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
     -- Each valid-time entry in a lineage snapshot supplies both a fork cap index and its inclusive valid-time limit.
+    -- A stored register names each fork pin, each sealed ledger of a fence stamp, each exact erase mark of a row and each leg of a union once, and a reader refuses a second one.
     -- Recovery refuses an incomplete entry, an index outside the stored caps or multiple entries for one cap.
     -- A cap without an entry has no valid-time limit.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.

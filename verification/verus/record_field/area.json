@@ -1,0 +1,50 @@
+{
+  "summary": "A value of a decoded record is taken at exactly its width, with its bytes unchanged. Entries are accepted exactly when each may stand after the one before it, and in a strict order no entry then stands there twice.",
+  "caller_sources": [
+    "rust/crates/value/src/record_reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::record_field::a_chain_repeats_nothing": "rust/crates/value/src/record_field.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
+    "proof::record_field::ascends": "rust/crates/value/src/record_field.rs"
+  },
+  "controls": {
+    "a_longer_value_is_cut": {
+      "defect": "Take the first bytes of a longer value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "    if bytes.len() != N {\n",
+          "replace": "    if bytes.len() < N {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "function": "fixed",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_last_entry_is_not_compared": {
+      "defect": "Leave the last entry out of the comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "    while at < items.len() {\n",
+          "replace": "    while at + 1 < items.len() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/record_field.rs",
+          "function": "ascends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

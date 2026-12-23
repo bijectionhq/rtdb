@@ -7,8 +7,8 @@ use rtdb_typed::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegi
 use rtdb_value::{coord::DatabaseId, error::Result, schema::{Schema, SchemaId}};
 
 use super::{
-    fence_floors::{fixed, issuer_of, issuer_to_wire},
-    snapshots::{invalid, malformed},
+    fence_floors::{issuer_of, issuer_to_wire},
+    snapshots::{invalid, malformed, SNAPSHOT},
 };
 use crate::{proto, schemas::{FENCES_ENROLLED_ID, FENCES_ENROLLED_NAME}};
 
@@ -55,17 +55,14 @@ impl Schema for FencesEnrolled {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::FencesEnrolled::decode(bytes).map_err(malformed)?;
-        let incarnation = FenceIncarnation::from_bytes(fixed(wire.incarnation.as_deref())?);
+        let incarnation = FenceIncarnation::from_bytes(SNAPSHOT.fixed(wire.incarnation.as_deref(), "the enrollment's incarnation")?);
         let open = NonZeroU64::new(wire.open).ok_or_else(|| invalid("Fence enrollment requires a writer open"))?;
-        let mut tags = BTreeMap::new();
-        for tag in wire.tags {
-            let key = (FenceNamespace(fixed(tag.namespace.as_deref())?), DatabaseId(fixed(tag.ledger_id.as_deref())?));
-            if tags.last_key_value().is_some_and(|(previous, _)| *previous >= key) {
-                return Err(invalid("Fence enrollment tags must be strictly ordered"));
-            }
-            tags.insert(key, issuer_of(tag.issuer.as_ref())?);
-        }
-        Ok(Self { incarnation, open, tags })
+        let tags = wire.tags.into_iter().map(|tag| {
+            let key = (FenceNamespace(SNAPSHOT.fixed(tag.namespace.as_deref(), "an enrollment tag's namespace")?), DatabaseId(SNAPSHOT.fixed(tag.ledger_id.as_deref(), "an enrollment tag's ledger")?));
+            Ok((key, issuer_of(tag.issuer.as_ref())?))
+        }).collect::<Result<Vec<_>>>()?;
+        SNAPSHOT.ascending(&tags, |(left, _), (right, _)| left < right, "the enrollment tags")?;
+        Ok(Self { incarnation, open, tags: tags.into_iter().collect() })
     }
 }
 
