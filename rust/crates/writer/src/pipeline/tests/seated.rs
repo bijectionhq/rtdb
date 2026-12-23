@@ -294,7 +294,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
         sections: rtdb_history::Entry::new(vec![section]).unwrap(),
         coordinates: Default::default(),
     };
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record);
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record.into_record());
 }
 
 #[tokio::test]
@@ -860,7 +860,7 @@ async fn cold_woken_empty_segment_publishes_current_root_via_beacon() {
     let base = woken.db_log.seat().unwrap().segment().genesis.base;
     assert!(woken.state().head < base, "woken segment must be empty before publish_current_root");
 
-    let (checkpoint, _) = woken.flush_writer().prepare_cut(epoch, &flush::RootCut::Head).await.unwrap();
+    let checkpoint = woken.flush_writer().prepare_cut(epoch, &flush::RootCut::Head).await.unwrap();
     assert_eq!(woken.state().head, base);
     checkpoint.prepare().await.unwrap();
     let published = woken.flush_writer().publish_current_root(epoch).await.unwrap();
@@ -2497,7 +2497,7 @@ async fn a_park_admitted_for_another_writer_is_refused_before_its_seal() {
     writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
     let next = AppendAuthority::fixture(writer.authority().unwrap().epoch.0 + 1);
     let mut parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    parked.admission = CollectionRecords::new(cell.store.as_ref())
+    parked.admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
         .admit_park(DATABASE, next, parked.root.through.0).await.unwrap();
     assert!(writer.seat_lifecycle().seal_parked(parked).await.is_err());
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "the refusal precedes the seal");
@@ -4592,7 +4592,7 @@ async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
     let upload = first.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let abandoned = upload.upload().await.unwrap();
     let files = abandoned.publications.iter()
-        .map(|record| flush::published_keys(record).unwrap())
+        .map(|(record, _)| flush::published_keys(record).unwrap())
         .collect::<Vec<_>>().concat();
     assert!(!files.is_empty());
     drop(first);
@@ -5591,7 +5591,7 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     let files = next.upload().await.unwrap();
     assert_eq!(files.frontier, third.state().stream.version(end).unwrap().0);
     assert_eq!(files.publications.len(), 2);
-    for file in &files.publications {
+    for (file, _) in &files.publications {
         assert_eq!(file.publication().tail, Some((receipt.basis.version(), fallback.basis.version())));
     }
     let at = third.flush_writer().finish_cut(epoch, files).await.unwrap().unwrap();
@@ -8284,7 +8284,7 @@ async fn the_archive_keeps_the_pack_of_an_undropped_segment_and_reports_it() {
         let epoch = woken.authority().unwrap();
         woken.flush_writer().drop_covered_segments(epoch).await.unwrap();
         let parked = woken.seat_lifecycle().park_cold().await.unwrap();
-        let floor = RestorableFloor { position: parked.root.through.0, time_micros: None };
+        let floor = rtdb_log::restorable_floor::RestorableFloor { position: parked.root.through.0, time_micros: None };
         woken.seat_lifecycle().seal_parked(parked).await.unwrap();
         drop(woken);
         base = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, Lsn(floor.position)).await.unwrap();

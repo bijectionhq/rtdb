@@ -691,7 +691,7 @@ async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts
 /// The archive would keep the version that the raise retired, so the writer refuses the offload and keeps its hot runs.
 #[tokio::test]
 async fn an_offload_that_a_raise_of_the_floor_overtook_is_refused() {
-    use rtdb_maintenance::jobs::JobKind;
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
 
     const DAY: i64 = 86_400_000_000;
     let cell = Cell::new();

@@ -283,7 +283,7 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
     use crate::cut_evidence::CutOpening;
 
     let (source_cell, image, _) = source().await;
-    let born = source_cell.reader(DATABASE).await.head().cut().position();
+    let born = source_cell.reader(DATABASE).await.head().cut().basis.position();
     let cell = partner().await;
     let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -298,7 +298,7 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
 
     let Some(CutOpening::Inherited { through, .. }) = replacement.write_view().read_cut_opening(born - 1).await.unwrap() else { panic!("inherited") };
     assert_eq!(through.0, born);
-    let later = replacement.write_view().read_cut_opening(replacement.head().cut().position()).await.unwrap();
+    let later = replacement.write_view().read_cut_opening(replacement.head().cut().basis.position()).await.unwrap();
     assert!(matches!(later, Some(CutOpening::Frame(_))), "its own commits have frames of their own");
 }
 
@@ -1122,7 +1122,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 /// hold both.
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
-    use rtdb_format::event::EventOp;
+    use rtdb_value::time::EventOp;
 
     use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit}};
     use rtdb_value::coord::{DatabaseId, LogId};

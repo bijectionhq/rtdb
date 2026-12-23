@@ -344,7 +344,7 @@ mod attempt {
             let mut attempt = RestoreAttempt::new(&private, Some(&claim), working);
             attempt.reserve(at).await.unwrap();
             let Stage::Reserved { writer, .. } = &attempt.stage else { panic!("the segment is reserved") };
-            let records = vec![KeeperRecord::plain(b"restore".to_vec().into(), [0; 32])];
+            let records = vec![KeeperRecord::plain(bytes::Bytes::from_static(b"restore"), [0; 32])];
             let expected = AppendExpectation::for_records(writer.segment().id, at, &records, None).unwrap();
             if stored { writer.append_with_ceiling(at, records, None, LeaseStart::none()).unwrap().await.unwrap(); }
             let pending = Pending::new(expected, LeaseStart::none(), Box::pin(async move { Err(error) }));

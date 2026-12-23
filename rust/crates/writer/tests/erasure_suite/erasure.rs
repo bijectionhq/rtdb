@@ -1522,7 +1522,8 @@ async fn fork_in_the_middle_of_a_pass(
 async fn a_fork_born_during_a_pass_on_a_root_from_before_the_erase_leaves_it_to_the_next_pass() {
     let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(true, &[]).await;
     assert_eq!(outcomes.unwrap_err().code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED);
-    let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test");
+    let units = cell.units();
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(units.as_ref(), "test");
     let evidence = progress.evidence(DATABASE, position).await.unwrap();
     assert!(evidence.audits.passed_at().is_none() && evidence.covered.is_empty(), "no settlement while a member was never walked");
     assert!(evidence.walks.contains_key(&DATABASE) && !evidence.walks.contains_key(&CHILD));
@@ -5294,7 +5295,8 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
 
     // Once decided, collecting the lost database retires its unheld hot-epoch staged payload while CHILD stays live.
     let end = logkeeper_contract::Head::End {
-        end: Lsn(at), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty, last_masking: Lsn(0),
+        end: logkeeper_contract::Lsn(at), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+        last_masking: logkeeper_contract::Lsn(0),
         cause: logkeeper_contract::EndCause::Lost {
             successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), CHILD)),
         },

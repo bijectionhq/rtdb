@@ -3693,7 +3693,7 @@ fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
 /// records the lapse.
 #[tokio::test]
 async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its_resume() {
-    use rtdb_format::log_record::{ContinuingRecord, ReservationEvent, ReservationRecord};
+    use rtdb_format::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3738,7 +3738,8 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = long_turns();
-    submit(&mut writer, epoch, submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)])).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, first).await;
     let conflict = conflict_over(&writer, b"other");
     let deadline = Timestamp(writer.head().cut().system_time.0 + 60_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
@@ -7852,7 +7853,10 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
         fork.options.database, fork.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) = fork.writes()
-        .decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
+        .decide_one(
+            &rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, request), TransactionOrder::Local, &claims, None,
+            rtdb_tx::adapter::FreshPremises::NONE,
+        ).await.unwrap()
         else { panic!("expected append plan") };
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
@@ -8238,7 +8242,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let writer = child.authority().unwrap();
-    let outcome = child.writes().commit_group(writer, vec![write]).await;
+    let outcome = child.writes().commit_group(writer, vec![write]).await.map(|published| published.receipts());
     if outcome.is_ok() {
         assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"late"));
     }
@@ -9289,7 +9293,14 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
         let mut copies = Vec::new();
         for copy in 0..2u8 {
             let id = [b"copied-".to_vec(), vec![part as u8, copy]].concat();
-            let adapter::Mutation::Put { table, row } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
+            let adapter::Mutation::Put { table, row: put } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
+            let row = rtdb_typed::model::Row {
+                id: put.id, place: put.place, units: put.units, valid: rtdb_typed::model::ValidTime::ALWAYS, expires: None,
+                columns: put.columns.into_iter().map(|(name, term)| match term {
+                    adapter::Term::Value(value) => (name, value),
+                    other => unreachable!("a constant, not {other:?}"),
+                }).collect(),
+            };
             let source = adapter::UnitVersion {
                 table, key: row.key(), version: adapter::VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
                 units: row.units.clone(), row: None, origin: 1,
@@ -9320,7 +9331,7 @@ async fn copy_positions(writer: &WriterCore) -> Vec<u64> {
     let read = read_with_limit(head, &writer.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
     read.range(&table, &[], &[]).unwrap().iter()
         .filter_map(|(_, events)| events.iter().find(|event| matches!(event.operation, StoredOperation::Put(_))))
-        .map(|event| event.position.expect("a stored copy has its position").transaction.0).collect()
+        .map(|event| u64::try_from(event.position.expect("a stored copy has its position").transaction.0).unwrap()).collect()
 }
 
 /// Unrun. The copies go in records of their own. The record that closes the unit is one decision and says how many stand.

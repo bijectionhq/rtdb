@@ -5754,7 +5754,7 @@ async fn a_released_root_holds_only_the_files_it_names() {
     // The writer gave the root up. The upload of its object is still under a live claim, and both files are retired.
     records.write_root_register(DATABASE, epoch, [], None).await.unwrap();
     for claims in records.claims(DATABASE).await.unwrap().into_values() {
-        for claim in claims { records.release_claim_key(claim.claim_key()).await.unwrap(); }
+        for claim in claims { records.release_claim_key(claim.key()).await.unwrap(); }
     }
     records.claim(DATABASE, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires: u64::MAX >> 1 }, None, object.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(publish.through.0 + 1, [9; 32], [top.clone(), unrelated.clone()], []).unwrap();

@@ -587,12 +587,12 @@ mod tests {
         let owed = lost(4, LossReason::Unsigned);
         for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited)] {
             let refused = judged(1, stated).unwrap_err();
-            assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
+            assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
         }
         assert_eq!(judged(1, owed).unwrap(), at(4), "a change after the loss is judged");
         assert_eq!(judged(4, None).unwrap(), at(4));
         let refused = judged(4, owed).unwrap_err();
-        assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
+        assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
             "history that can be judged is never given up");
     }
 
