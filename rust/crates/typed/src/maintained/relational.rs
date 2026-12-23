@@ -41,7 +41,7 @@ use crate::{
     workspace::fields_bytes,
 };
 
-use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, Side, checked_add_u64, consolidate_entry};
+use super::{Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
 
 static NULL: Value = Value::Null;
 
@@ -372,16 +372,16 @@ fn changed_join_bytes(
     touched: &[BTreeSet<Option<JoinKey>>; 2],
 ) -> Result<u64, Refusal> {
     let mut bytes = 0;
-    for (side, keys) in touched.iter().enumerate() {
+    let sides = join.unkeyed().into_iter().zip(join.indexes()).zip([Some(&join.left_matched), None]);
+    for (keys, ((unkeyed, rows), matches)) in touched.iter().zip(sides) {
         for key in keys {
             let Some(key) = key else {
-                for row in join.unkeyed()[side].keys() {
+                for row in unkeyed.keys() {
                     bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
                 }
                 continue;
             };
-            let matches = (side == Side::Left.index()).then_some(&join.left_matched);
-            for index in std::iter::once(join.indexes()[side]).chain(matches) {
+            for index in std::iter::once(rows).chain(matches) {
                 if let Some((stored, rows)) = index.get_key_value(key) {
                     bytes = checked_add_u64(bytes, checked_add_u64(64, checked_join_key_bytes(stored)?)?)?;
                     for row in rows.keys() {
@@ -604,7 +604,7 @@ impl MaintainedRelation {
         match self.measure_retained_bytes() {
             Ok(bytes) => self.retained = bytes,
             Err(error) => {
-                self.partner_scopes[step] = previous;
+                *self.partner_scopes.get_mut(step).ok_or(Refusal::InvalidPlan)? = previous;
                 return Err(error);
             }
         }
@@ -775,7 +775,7 @@ impl MaintainedRelation {
         // is the final stage), consolidate base rows first so cancelling +1/-1 entries in
         // one commit never raise a spurious scalar error before net-zero elimination.
         let mut current_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-        let stage0 = &self.stages[0];
+        let stage0 = self.stages.first().ok_or(Refusal::InvalidPlan)?;
         let defer_stage0 = !stage0.is_trivial() && stage0.is_fallible();
         if let Some(base_rows) = batch.relations.remove(&0) {
             for (row, weight) in base_rows {
@@ -819,8 +819,8 @@ impl MaintainedRelation {
             }
             let retained = self.checked_retained_bytes()?;
             let mut fanout_remaining = self.spec.max_bytes.checked_sub(retained).ok_or(Refusal::MemoryBound)?;
-            let step = &self.spec.steps[s];
-            let post_filter = &self.stages[s + 1];
+            let step = self.spec.steps.get(s).ok_or(Refusal::InvalidPlan)?;
+            let post_filter = self.stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
             let defer_post_filter = !post_filter.is_trivial() && post_filter.is_fallible();
             let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
 
@@ -833,7 +833,7 @@ impl MaintainedRelation {
             // Under Tier-2 partial right indexing (`PartnerScope::ProbedKeys`), reject any
             // incoming left key outside the tracked set BEFORE mutating join or group state
             // so a partial right index can never emit a false unmatched/missing-match delta.
-            if let PartnerScope::ProbedKeys(known) = &self.partner_scopes[s] {
+            if let PartnerScope::ProbedKeys(known) = self.partner_scopes.get(s).ok_or(Refusal::InvalidPlan)? {
                 for (key, _, weight) in &left_items {
                     if *weight != 0 && let Some(key) = key && !known.contains(key) {
                         return Err(Refusal::KeyOutOfScope);
@@ -853,6 +853,7 @@ impl MaintainedRelation {
                 right_items.push((key, ComposedTuple::base(row), weight));
             }
 
+            let join = self.joins.get_mut(s).ok_or(Refusal::InvalidPlan)?;
             let mut touched = [BTreeSet::new(), BTreeSet::new()];
             for (keys, items) in touched.iter_mut().zip([&left_items, &right_items]) {
                 for (key, _, _) in items {
@@ -864,11 +865,11 @@ impl MaintainedRelation {
                     }
                 }
             }
-            let unchanged = retained.checked_sub(changed_join_bytes(&self.joins[s], &touched)?)
+            let unchanged = retained.checked_sub(changed_join_bytes(join, &touched)?)
                 .ok_or(Refusal::MemoryBound)?;
             let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
             let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
-                let left_tuple = left.expect("Every emitted join tuple has a left prefix");
+                let left_tuple = left.ok_or(Refusal::InvalidPlan)?;
                 let right_row = right.and_then(|wrapped| wrapped.relations.first().and_then(Option::as_ref));
                 let next_tuple = left_tuple.extend(right_row, emits_right);
                 if !defer_post_filter
@@ -888,7 +889,7 @@ impl MaintainedRelation {
             };
 
             if let Some(on_pred) = step.on_predicate.as_ref().filter(|pred| !pred.is_trivial()) {
-                self.joins[s].apply_batch_where(
+                join.apply_batch_where(
                     left_items,
                     right_items,
                     |left_tuple, right_wrapped| {
@@ -905,9 +906,9 @@ impl MaintainedRelation {
                     &mut emit_joined,
                 )?;
             } else {
-                self.joins[s].apply_batch(left_items, right_items, &mut emit_joined)?;
+                join.apply_batch(left_items, right_items, &mut emit_joined)?;
             }
-            self.retained = checked_add_u64(unchanged, changed_join_bytes(&self.joins[s], &touched)?)?;
+            self.retained = checked_add_u64(unchanged, changed_join_bytes(join, &touched)?)?;
             if defer_post_filter {
                 let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
                 for (tuple, weight) in next_delta {

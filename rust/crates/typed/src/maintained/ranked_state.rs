@@ -1127,6 +1127,7 @@ impl SeedLegState {
                     section_after: None,
                 },
             ),
+            #[allow(clippy::expect_used, reason = "This leg is not done only while it holds the keys whose predicate `ingest_describe_inner` built and checked.")]
             Self::PartnerRows { partner, fetch_projection, after, cached_keys, by_row, .. } => {
                 let predicate = build_partner_seed_predicate(partner, cached_keys)
                     .expect("PartnerRows cached keys validated during describe");
@@ -2122,25 +2123,25 @@ impl RankedInner {
                 if operator.is_poisoned() {
                     return Err(RefillReason::Poisoned);
                 }
-                if versions.len() != 1 || versions[0] != *index_version {
+                if !matches!(versions, [version] if *version == *index_version) {
                     operator.invalidate_with(RefillReason::IndexVersionChanged);
                     return Err(RefillReason::IndexVersionChanged);
                 }
                 Ok(())
             }
             Self::Vector { operator, .. } => {
-                if versions.len() != 1 {
+                let [version] = versions else {
                     operator.invalidate_with(RefillReason::IndexVersionChanged);
                     return Err(RefillReason::IndexVersionChanged);
-                }
-                operator.check_index_version(&versions[0])
+                };
+                operator.check_index_version(version)
             }
             Self::Text { operator, .. } => {
-                if versions.len() != 1 {
+                let [version] = versions else {
                     operator.invalidate_with(RefillReason::IndexVersionChanged);
                     return Err(RefillReason::IndexVersionChanged);
-                }
-                operator.check_index_version(&versions[0])
+                };
+                operator.check_index_version(version)
             }
             Self::Fused { operator, .. } => operator.check_leg_versions(versions),
             Self::Joined { left, join_state, .. } => {
@@ -2829,7 +2830,7 @@ fn ingest_describe_inner(
     leg_index: usize,
     described: &Described,
 ) -> Result<(), RefillReason> {
-    if leg_index >= legs.len() || legs[..leg_index].iter().any(|l| !l.is_done()) {
+    if leg_index >= legs.len() || legs.iter().take(leg_index).any(|l| !l.is_done()) {
         return Err(RefillReason::InvalidSeed);
     }
     let (preceding, tail) = legs.split_at_mut(leg_index);
@@ -3348,7 +3349,7 @@ fn ingest_ranked_page_inner(
                     *statistics = Some(text_served.statistics.clone());
                 }
             }
-            let stats_ref = statistics.as_ref().expect("bound text statistics");
+            let stats_ref = statistics.as_ref().ok_or(RefillReason::InvalidSeed)?;
             let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
             let mut prev_rk = items.last().map(|(k, cand, _)| {
                 let s = score_text_candidate(stats_ref, terms, cand);
@@ -3710,7 +3711,7 @@ fn seed_left_join_eligibility(
                                 .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
                                 .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
                             if positive_weight {
-                                slot.1[leg_idx] = true;
+                                *slot.1.get_mut(leg_idx).ok_or(RefillReason::InvalidSeed)? = true;
                             }
                         }
                     }
@@ -3723,7 +3724,7 @@ fn seed_left_join_eligibility(
                                 .entry((leg.predicate.table.clone(), place.clone(), id.clone()))
                                 .or_insert_with(|| (&entry.row, vec![false; leg_specs.len()]));
                             if positive_weight {
-                                slot.1[leg_idx] = true;
+                                *slot.1.get_mut(leg_idx).ok_or(RefillReason::InvalidSeed)? = true;
                             }
                         }
                     }
@@ -4968,6 +4969,7 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &Rank
                             }
                         }
                     }
+                    #[allow(clippy::unreachable, reason = "`collect_resident_join_keys` and `left_visible_join_keys` refuse a joined left side, so no joined state is built on one.")]
                     RankedInner::Joined { .. } => unreachable!("nested Joined is rejected"),
                 }
             } else {

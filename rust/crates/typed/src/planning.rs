@@ -384,7 +384,7 @@ impl PlanReceipt {
             {
                 return false;
             }
-            if self.rejected[..index].contains(candidate) {
+            if self.rejected.iter().take(index).any(|earlier| earlier == candidate) {
                 return false;
             }
         }
@@ -1258,8 +1258,8 @@ pub fn plan_join_strategy(
         }
     }
 
-    let mut best = legal[0];
-    for &(strategy, cost) in &legal[1..] {
+    let mut best = (JoinStrategy::Nested, direct_cost);
+    for &(strategy, cost) in &legal {
         if cost < best.1 {
             best = (strategy, cost);
         }
@@ -1632,17 +1632,17 @@ fn validate_join_order_skeleton(request: &JoinOrderPlanRequest) -> Result<Valida
 
     let mut parent_only_mask = [0u8; MAX_RELATIONSHIPS];
     let mut prereq_mask = [0u8; MAX_RELATIONSHIPS];
-    for (at, step) in request.steps.iter().enumerate() {
+    for ((step, parent_only), prereq) in request.steps.iter().zip(&mut parent_only_mask).zip(&mut prereq_mask) {
         for &from in &step.parents {
             if let Some(parent) = from.checked_sub(1) {
-                parent_only_mask[at] |= 1u8 << parent;
-                prereq_mask[at] |= 1u8 << parent;
+                *parent_only |= 1u8 << parent;
+                *prereq |= 1u8 << parent;
             }
         }
     }
-    for (at, reqs) in barriers.iter().enumerate() {
+    for (reqs, prereq) in barriers.iter().zip(&mut prereq_mask) {
         for &earlier in reqs {
-            prereq_mask[at] |= 1u8 << earlier;
+            *prereq |= 1u8 << earlier;
         }
     }
 
@@ -1772,7 +1772,9 @@ pub fn validate_join_order_choice(
         if (seen_mask & bit) != 0 {
             return Err(invalid("Join order plan repeats a relationship"));
         }
-        let prereq = valid.prereq_mask[step];
+        let Some(&prereq) = valid.prereq_mask.get(step) else {
+            return Err(invalid("Join order plan references an out-of-range relationship"));
+        };
         if (seen_mask & prereq) != prereq {
             return Err(invalid("Join order plan violates parent or barrier precedence"));
         }
@@ -1887,18 +1889,17 @@ fn collect_join_barriers<'a>(
     let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     let mut barriers = vec![Vec::new(); n];
     for (at, must_precede_by, commutes) in must_precede_and_commutes {
+        let own = barriers.get_mut(at).ok_or_else(|| invalid("A join barrier must name an earlier relationship"))?;
         for &earlier in must_precede_by {
             if earlier >= at {
                 return Err(invalid("A join barrier must name an earlier relationship"));
             }
-            barriers[at].push(earlier);
+            own.push(earlier);
         }
         if !commutes {
-            for earlier in 0..at {
-                barriers[at].push(earlier);
-            }
-            for later in (at + 1)..n {
-                barriers[later].push(at);
+            own.extend(0..at);
+            for later in barriers.iter_mut().skip(at + 1) {
+                later.push(at);
             }
         }
     }
@@ -1909,6 +1910,7 @@ fn collect_join_barriers<'a>(
     Ok(barriers)
 }
 
+#[allow(clippy::indexing_slicing, reason = "`n` is at most `MAX_RELATIONSHIPS`, so every step and every subset of the steps has an entry.")]
 fn has_multiple_topological_orders(prereq_mask: &[u8; MAX_RELATIONSHIPS], n: usize) -> bool {
     let states = 1usize << n;
     let mut ways = [0u8; 1 << MAX_RELATIONSHIPS];
@@ -1969,17 +1971,17 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
 
     let mut parent_only_mask = [0u8; MAX_RELATIONSHIPS];
     let mut prereq_mask = [0u8; MAX_RELATIONSHIPS];
-    for (at, candidate) in inputs.candidates.iter().enumerate() {
+    for ((candidate, parent_only), prereq) in inputs.candidates.iter().zip(&mut parent_only_mask).zip(&mut prereq_mask) {
         for &from in &candidate.parents {
             if let Some(parent) = from.checked_sub(1) {
-                parent_only_mask[at] |= 1u8 << parent;
-                prereq_mask[at] |= 1u8 << parent;
+                *parent_only |= 1u8 << parent;
+                *prereq |= 1u8 << parent;
             }
         }
     }
-    for (at, reqs) in barriers.iter().enumerate() {
+    for (reqs, prereq) in barriers.iter().zip(&mut prereq_mask) {
         for &earlier in reqs {
-            prereq_mask[at] |= 1u8 << earlier;
+            *prereq |= 1u8 << earlier;
         }
     }
 
@@ -2002,6 +2004,7 @@ pub fn plan_join_order(inputs: JoinOrderInputs<'_>) -> Result<PlanChoice<Vec<usi
     plan_validated_order(valid, inputs, false)
 }
 
+#[allow(clippy::indexing_slicing, reason = "A validated order has one candidate for each of its `n` steps, at most `MAX_RELATIONSHIPS`, so every step and every subset of the steps has an entry.")]
 fn plan_validated_order(
     mut valid: ValidatedJoinOrder,
     inputs: JoinOrderInputs<'_>,
@@ -2217,7 +2220,7 @@ fn plan_with_evidence(
     }
     if !matches!(access, RowAccess::All) {
         let JoinOrderDecision::Static(choice) = valid.determine(false, false) else {
-            unreachable!("restricted readers cannot cost alternatives");
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Restricted readers cannot cost join orders"));
         };
         return Ok(choice);
     }
@@ -2960,6 +2963,7 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
         Self::new_with_disclosure(left, right, scratch_bytes, &Disclosure::PUBLIC, true)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Every slot comes from the range of `right`.")]
     pub fn new_with_disclosure(
         left: &'a [Option<K>],
         right: &'a [Option<K>],
@@ -2997,6 +3001,7 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 
     /// Matches of one left slot. `Merge` expects ascending left ordinals
     /// across calls and stays correct, only slower, when they restart.
+    #[allow(clippy::indexing_slicing, reason = "Every slot, partition point and cursor is at most the length of the slice it came from, which never changes.")]
     pub fn run(&self, left_ordinal: usize) -> Run<'_> {
         let Some(key) = self.left.get(left_ordinal).and_then(Option::as_ref) else {
             return Run::Slots(0..0);

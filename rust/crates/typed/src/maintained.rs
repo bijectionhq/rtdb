@@ -135,15 +135,6 @@ pub enum Side {
     Right,
 }
 
-impl Side {
-    fn index(self) -> usize {
-        match self {
-            Self::Left => 0,
-            Self::Right => 1,
-        }
-    }
-}
-
 impl Join {
     fn single(self, side: Side, matched: bool) -> bool {
         match self {
@@ -187,6 +178,14 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
     /// validation and retained-byte accounting.
     pub fn unkeyed(&self) -> [&BTreeMap<R, i64>; 2] {
         [&self.unkeyed[0], &self.unkeyed[1]]
+    }
+
+    fn unkeyed_mut(&mut self, side: Side) -> &mut BTreeMap<R, i64> {
+        let [left, right] = &mut self.unkeyed;
+        match side {
+            Side::Left => left,
+            Side::Right => right,
+        }
     }
 
     /// Reverse-lookup rows indexed on `side` under `key`.
@@ -266,11 +265,16 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 net.insert(identity, count);
             }
         }
+        let [left, right] = self.unkeyed();
+        let unkeyed = match side {
+            Side::Left => left,
+            Side::Right => right,
+        };
         let mut admitted = Vec::with_capacity(net.len());
         for ((key, row), delta) in net {
             let prior = match &key {
                 Some(key) => self.matches(side, key).and_then(|rows| rows.get(&row)),
-                None => self.unkeyed[side.index()].get(&row),
+                None => unkeyed.get(&row),
             };
             coverage::next_count(prior.copied().unwrap_or_default(), delta)?;
             admitted.push((key, row, i64::try_from(delta).map_err(|_| Refusal::Overflow)?));
@@ -335,7 +339,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         }
         let kind = self.kind;
         let Some(key) = key else {
-            adjust(&mut self.unkeyed[side.index()], row.clone(), delta)?;
+            adjust(self.unkeyed_mut(side), row.clone(), delta)?;
             if kind.single(side, false) {
                 match side {
                     Side::Left => emit(Some(row), None, delta)?,
@@ -485,7 +489,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         }
         let kind = self.kind;
         let Some(key) = key else {
-            adjust(&mut self.unkeyed[side.index()], row.clone(), delta)?;
+            adjust(self.unkeyed_mut(side), row.clone(), delta)?;
             if kind.single(side, false) {
                 match side {
                     Side::Left => emit(Some(row), None, delta)?,
@@ -611,7 +615,7 @@ impl DecimalAccumulator {
             self.total = next_total;
             return Ok(());
         }
-        if self.scale_counts.is_none() {
+        let Some(counts) = self.scale_counts.as_ref() else {
             if delta < 0 {
                 return Err(Refusal::InvalidMultiplicity);
             }
@@ -635,9 +639,8 @@ impl DecimalAccumulator {
             self.total = next_total;
             self.scale_counts = Some(counts);
             return Ok(());
-        }
+        };
 
-        let counts = self.scale_counts.as_ref().expect("checked is_some above");
         let cur_for_scale = counts.get(&scale).copied().unwrap_or(0);
         let next_for_scale = counted(cur_for_scale, delta)?;
         let work_scale = self.scale.max(scale);
@@ -664,7 +667,7 @@ impl DecimalAccumulator {
                 .over_ten_to(work_scale - final_scale)
                 .ok_or(Refusal::Overflow)?;
         }
-        let counts_mut = self.scale_counts.as_mut().expect("checked is_some above");
+        let counts_mut = self.scale_counts.as_mut().ok_or(Refusal::InvalidMeasure)?;
         if next_for_scale == 0 {
             counts_mut.remove(&scale);
         } else {
@@ -760,15 +763,10 @@ impl<V: Ord + Clone> Accumulator<V> {
             },
             // Signed intermediate sums stay exact; only a negative multiplicity refuses.
             (Self::Numeric(sum), Cell::Integer(n)) => {
-                let linear = match sum {
-                    NumericSum::Empty => {
-                        *sum = NumericSum::Linear(LinearSum::default());
-                        let NumericSum::Linear(linear) = sum else { unreachable!() };
-                        linear
-                    },
-                    NumericSum::Linear(linear) => linear,
-                    NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(sum, NumericSum::Empty) {
+                    *sum = NumericSum::Linear(LinearSum::default());
+                }
+                let NumericSum::Linear(linear) = sum else { return Err(Refusal::InvalidMeasure) };
                 linear.add_integer(n, delta);
                 if !linear.is_multiset() {
                     return Err(Refusal::InvalidMultiplicity);
@@ -779,15 +777,10 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Numeric(sum), Cell::Float(n)) => {
-                let linear = match sum {
-                    NumericSum::Empty => {
-                        *sum = NumericSum::Linear(LinearSum::default());
-                        let NumericSum::Linear(linear) = sum else { unreachable!() };
-                        linear
-                    },
-                    NumericSum::Linear(linear) => linear,
-                    NumericSum::Decimal(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(sum, NumericSum::Empty) {
+                    *sum = NumericSum::Linear(LinearSum::default());
+                }
+                let NumericSum::Linear(linear) = sum else { return Err(Refusal::InvalidMeasure) };
                 linear.add_float(n.0, delta);
                 if !linear.is_multiset() {
                     return Err(Refusal::InvalidMultiplicity);
@@ -798,18 +791,13 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Numeric(sum), Cell::Decimal { scale, unscaled }) => {
-                let dec = match sum {
-                    NumericSum::Empty => {
-                        if scale > MAX_DECIMAL_PRECISION {
-                            return Err(Refusal::InvalidMeasure);
-                        }
-                        *sum = NumericSum::Decimal(DecimalAccumulator::new(scale));
-                        let NumericSum::Decimal(dec) = sum else { unreachable!() };
-                        dec
-                    },
-                    NumericSum::Decimal(dec) => dec,
-                    NumericSum::Linear(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(sum, NumericSum::Empty) {
+                    if scale > MAX_DECIMAL_PRECISION {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                    *sum = NumericSum::Decimal(DecimalAccumulator::new(scale));
+                }
+                let NumericSum::Decimal(dec) = sum else { return Err(Refusal::InvalidMeasure) };
                 dec.change_widening(scale, unscaled, delta)?;
                 if dec.contributors() == 0 {
                     *sum = NumericSum::Empty;
@@ -821,15 +809,10 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Average(avg), Cell::Integer(n)) => {
-                let linear = match avg {
-                    AverageAccumulator::Empty => {
-                        *avg = AverageAccumulator::Linear(LinearSum::default());
-                        let AverageAccumulator::Linear(linear) = avg else { unreachable!() };
-                        linear
-                    },
-                    AverageAccumulator::Linear(linear) => linear,
-                    AverageAccumulator::Decimal(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(avg, AverageAccumulator::Empty) {
+                    *avg = AverageAccumulator::Linear(LinearSum::default());
+                }
+                let AverageAccumulator::Linear(linear) = avg else { return Err(Refusal::InvalidMeasure) };
                 linear.add_integer(n, delta);
                 if !linear.is_multiset() {
                     return Err(Refusal::InvalidMultiplicity);
@@ -840,15 +823,10 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Average(avg), Cell::Float(n)) => {
-                let linear = match avg {
-                    AverageAccumulator::Empty => {
-                        *avg = AverageAccumulator::Linear(LinearSum::default());
-                        let AverageAccumulator::Linear(linear) = avg else { unreachable!() };
-                        linear
-                    },
-                    AverageAccumulator::Linear(linear) => linear,
-                    AverageAccumulator::Decimal(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(avg, AverageAccumulator::Empty) {
+                    *avg = AverageAccumulator::Linear(LinearSum::default());
+                }
+                let AverageAccumulator::Linear(linear) = avg else { return Err(Refusal::InvalidMeasure) };
                 linear.add_float(n.0, delta);
                 if !linear.is_multiset() {
                     return Err(Refusal::InvalidMultiplicity);
@@ -859,18 +837,13 @@ impl<V: Ord + Clone> Accumulator<V> {
                 Ok(None)
             },
             (Self::Average(avg), Cell::Decimal { scale, unscaled }) => {
-                let dec = match avg {
-                    AverageAccumulator::Empty => {
-                        if scale > MAX_DECIMAL_PRECISION {
-                            return Err(Refusal::InvalidMeasure);
-                        }
-                        *avg = AverageAccumulator::Decimal(DecimalAccumulator::new(scale));
-                        let AverageAccumulator::Decimal(dec) = avg else { unreachable!() };
-                        dec
-                    },
-                    AverageAccumulator::Decimal(dec) => dec,
-                    AverageAccumulator::Linear(_) => return Err(Refusal::InvalidMeasure),
-                };
+                if matches!(avg, AverageAccumulator::Empty) {
+                    if scale > MAX_DECIMAL_PRECISION {
+                        return Err(Refusal::InvalidMeasure);
+                    }
+                    *avg = AverageAccumulator::Decimal(DecimalAccumulator::new(scale));
+                }
+                let AverageAccumulator::Decimal(dec) = avg else { return Err(Refusal::InvalidMeasure) };
                 dec.change_widening(scale, unscaled, delta)?;
                 if dec.contributors() == 0 {
                     *avg = AverageAccumulator::Empty;
@@ -1164,7 +1137,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             if matches!(value, Cell::Null) {
                 continue;
             }
-            let acc = existing.map(|g| &g.measures[idx]);
+            let acc = existing.map(|g| g.measures.get(idx).ok_or(Refusal::InvalidMeasure)).transpose()?;
             match (reduction, value) {
                 (Reduction::Count, _) => {
                     let cur = match acc {
@@ -1377,7 +1350,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
         if let Some((used, _, ref kb, ref vb)) = budget {
             let mut after_measure_bytes = 0u64;
-            let group = self.groups.get(&key).expect("Touched group exists");
+            let group = self.groups.get(&key).ok_or(Refusal::InvalidPlan)?;
             for (m, cell) in group.measures.iter().zip(values) {
                 after_measure_bytes = checked_add_u64(after_measure_bytes, m.changed_heap_bytes(cell, vb)?)?;
             }
@@ -1465,7 +1438,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         // or clearing `self.touched` (`F12-10`, `CH-10`).
         let mut removals = 0usize;
         for key in &self.touched {
-            let group = self.groups.get(key).expect("Touched group exists");
+            let group = self.groups.get(key).ok_or(Refusal::InvalidPlan)?;
             if group.rows == 0 && global.as_ref() != Some(key) {
                 removals += 1;
             }
@@ -1490,7 +1463,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
         let mut updates: Vec<(K, Option<Vec<Cell<V>>>, bool)> = Vec::with_capacity(self.touched.len());
         for key in &self.touched {
-            let group = self.groups.get(key).expect("Touched group exists");
+            let group = self.groups.get(key).ok_or(Refusal::InvalidPlan)?;
             let remove = group.rows == 0 && global.as_ref() != Some(key);
             let next = if remove {
                 None
@@ -1518,7 +1491,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             let mut freed = 0u64;
             let mut added = 0u64;
             for (key, next, remove) in &updates {
-                let group = self.groups.get(key).expect("Touched group exists");
+                let group = self.groups.get(key).ok_or(Refusal::InvalidPlan)?;
                 if group.published != *next {
                     if let Some(old) = &group.published {
                         freed = checked_add_u64(freed, checked_published_bytes(old, vb)?)?;
@@ -1548,7 +1521,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
         self.overflow_pending = false;
         self.touched.clear();
         for (key, next, remove) in updates {
-            let group = self.groups.get_mut(&key).expect("Touched group exists");
+            let group = self.groups.get_mut(&key).ok_or(Refusal::InvalidPlan)?;
             if group.published != next {
                 if let Some(old) = &group.published {
                     emit(&key, old, -1);
