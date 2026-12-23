@@ -40,6 +40,7 @@ use super::{
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
         PartnerRepairStep, PartnerStored, keyset_held_bytes,
     },
+    prior::{Prior, Seen, Told, told},
     ranked_answer::digest,
     ranked_plan::check_window,
     text_top_k::{
@@ -2166,101 +2167,43 @@ impl RankedInner {
             Self::Spatial { leg, scorer, retained_projection, operator, .. } => {
                 let mut changes = Vec::new();
                 for event in events {
-                    match event {
-                        RankedChangeEvent::Touched { table, place }
-                            if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-                        {
+                    let Some((seen, images)) = seen(&leg.predicate, event)? else { continue };
+                    let leaves = |prior: &Row| TopKChange::Delete { key: (prior.id.clone(), prior.place.clone()) };
+                    match told(seen) {
+                        Told::Nothing => {}
+                        Told::Left => changes.extend(images.into_iter().map(leaves)),
+                        Told::Refill | Told::Put(_, Prior::Unknown) | Told::Deleted { known: false, .. } => {
                             operator.invalidate_with(RefillReason::MissingPriorImage);
                             return Err(RefillReason::MissingPriorImage);
                         }
-                        RankedChangeEvent::Put { table, after, before }
-                            if *table == leg.predicate.table =>
-                        {
-                            let after_in_places = leg.predicate.admits_place(&after.row.place);
-                            let before_in_places: Vec<&Row> = before
-                                .iter()
-                                .filter(|prior| leg.predicate.admits_place(&prior.place))
-                                .collect();
-                            if !after_in_places && before_in_places.is_empty() {
+                        Told::Deleted { at: RankedRowAt { id, place }, known: true } => {
+                            changes.push(TopKChange::Delete { key: (id.clone(), place.clone()) });
+                        }
+                        Told::Put(after, prior) => {
+                            let key = (after.row.id.clone(), after.row.place.clone());
+                            // A held row contradicts the event that says no row was there.
+                            if prior == Prior::Absent && operator.contains_key(&key) {
+                                operator.invalidate_with(RefillReason::MissingPriorImage);
+                                return Err(RefillReason::MissingPriorImage);
+                            }
+                            if prior == Prior::Moved {
+                                changes.extend(images.into_iter().map(leaves));
+                            }
+                            if !leg.predicate.matches(&after.row) {
+                                changes.push(TopKChange::Delete { key });
                                 continue;
                             }
-                            if after_in_places {
-                                check_clear_row(&after.row)?;
-                            }
-                            for prior in &before_in_places {
-                                check_clear_row(prior)?;
-                            }
-                            if after_in_places {
-                                let key = (after.row.id.clone(), after.row.place.clone());
-                                match before_in_places.as_slice() {
-                                    [] => {
-                                        if operator.contains_key(&key) {
-                                            operator.invalidate_with(RefillReason::MissingPriorImage);
-                                            return Err(RefillReason::MissingPriorImage);
-                                        }
-                                    }
-                                    [prior]
-                                        if prior.place == after.row.place
-                                            && prior.id == after.row.id => {}
-                                    [prior] => {
-                                        changes.push(TopKChange::Delete {
-                                            key: (prior.id.clone(), prior.place.clone()),
-                                        });
-                                    }
-                                    _ => {
-                                        operator.invalidate_with(RefillReason::MissingPriorImage);
-                                        return Err(RefillReason::MissingPriorImage);
-                                    }
+                            match scorer.score_row(&after.row) {
+                                Ok(Some(rank)) => {
+                                    changes.push(TopKChange::Upsert { key, score: rank, row: projected(retained_projection, after) });
                                 }
-                                if leg.predicate.matches(&after.row) {
-                                    match scorer.score_row(&after.row) {
-                                        Ok(Some(rank)) => {
-                                            let projected = RankedEntry {
-                                                row: retained_projection.copy(&after.row),
-                                                origin: after.origin,
-                                            };
-                                            changes.push(TopKChange::Upsert {
-                                                key,
-                                                score: rank,
-                                                row: projected,
-                                            });
-                                        }
-                                        Ok(None) => changes.push(TopKChange::Delete { key }),
-                                        Err(_) => {
-                                            operator.invalidate_with(RefillReason::InvalidSeed);
-                                            return Err(RefillReason::InvalidSeed);
-                                        }
-                                    }
-                                } else {
-                                    changes.push(TopKChange::Delete { key });
-                                }
-                            } else {
-                                for prior in before_in_places {
-                                    changes.push(TopKChange::Delete {
-                                        key: (prior.id.clone(), prior.place.clone()),
-                                    });
+                                Ok(None) => changes.push(TopKChange::Delete { key }),
+                                Err(_) => {
+                                    operator.invalidate_with(RefillReason::InvalidSeed);
+                                    return Err(RefillReason::InvalidSeed);
                                 }
                             }
                         }
-                        RankedChangeEvent::Delete { table, place, id, before }
-                            if *table == leg.predicate.table && leg.predicate.admits_place(place) =>
-                        {
-                            for prior in before {
-                                check_clear_row(prior)?;
-                            }
-                            match before.as_slice() {
-                                [prior] if &prior.place == place && &prior.id == id => {
-                                    changes.push(TopKChange::Delete {
-                                        key: (id.clone(), place.clone()),
-                                    });
-                                }
-                                _ => {
-                                    operator.invalidate_with(RefillReason::MissingPriorImage);
-                                    return Err(RefillReason::MissingPriorImage);
-                                }
-                            }
-                        }
-                        _ => {}
                     }
                 }
                 if changes.is_empty() {
@@ -4163,67 +4106,90 @@ fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<Val
     partner.right_key(row)
 }
 
-/// What `events` do to the rows that `predicate` covers, in order. `state` is what a watch keeps of a row version, and `kept` is
-/// what it stores of the row that the event at an ordinal leaves. A prior row is known only from its own image: a put over
-/// another address deletes that one, and several priors or none that fits leave the state unknown.
+/// What `event` says of the rows that `predicate` covers, with the covered prior images that it carries. None where it is about
+/// no row.
+#[allow(clippy::type_complexity)]
+fn seen<'e>(
+    predicate: &Predicate, event: &'e RankedChangeEvent,
+) -> Result<Option<(Seen<&'e RankedEntry<Row>, RankedRowAt<'e>>, Vec<&'e Row>)>, RefillReason> {
+    let covers = |table: &TableName, place: &[u8]| *table == predicate.table && predicate.admits_place(place);
+    let (seen, images) = match event {
+        RankedChangeEvent::Touched { table, place } => (Seen::Touched { covered: covers(table, place) }, Vec::new()),
+        RankedChangeEvent::Put { table, after, before } => {
+            let covered = covers(table, &after.row.place);
+            if covered {
+                check_clear_row(&after.row)?;
+            }
+            let images: Vec<&Row> = before.iter().filter(|prior| covers(table, &prior.place)).collect();
+            let same = images.first().is_some_and(|prior| prior.place == after.row.place && prior.id == after.row.id);
+            (Seen::Put { after, covered, images: images.len(), same }, images)
+        }
+        RankedChangeEvent::Delete { table, place, id, before } => {
+            let covered = covers(table, place);
+            let images: Vec<&Row> = if covered { before.iter().collect() } else { Vec::new() };
+            let same = images.first().is_some_and(|prior| prior.place == *place && prior.id == *id);
+            (Seen::Delete { at: RankedRowAt { id, place }, covered, images: images.len(), same }, images)
+        }
+        RankedChangeEvent::Schema { .. } | RankedChangeEvent::Erased { .. } => return Ok(None),
+    };
+    images.iter().try_for_each(|prior| check_clear_row(prior))?;
+    Ok(Some((seen, images)))
+}
+
+/// The address that a delete names.
+struct RankedRowAt<'e> {
+    id: &'e Vec<u8>,
+    place: &'e Vec<u8>,
+}
+
+/// What `events` do to the rows that `predicate` covers, in order, as [`told`] rules. `state` is what a watch keeps of a row
+/// version, and `kept` is what it stores of the row that the event at an ordinal leaves. The prior state is absent, or that of the
+/// row's own image, or unknown. A covered touch refuses the whole batch, so its caller has to fill the watch again.
 fn row_changes<S, R>(
     predicate: &Predicate,
     events: &[RankedChangeEvent],
     state: impl Fn(&Row) -> Result<S, RefillReason>,
     mut kept: impl FnMut(usize, &RankedEntry<Row>, &S) -> R,
 ) -> Result<Vec<RankedRowChange<S, R>>, RefillReason> {
-    let known = |prior: &Row| -> Result<_, RefillReason> { Ok(PriorRowState::Known(state(prior)?)) };
+    let known = |images: &[&Row]| -> Result<_, RefillReason> {
+        Ok(PriorRowState::Known(state(images.first().copied().ok_or(RefillReason::MissingPriorImage)?)?))
+    };
     let mut changes = Vec::new();
     for (ordinal, event) in events.iter().enumerate() {
-        match event {
-            RankedChangeEvent::Touched { table, place } if *table == predicate.table && predicate.admits_place(place) => {
-                return Err(RefillReason::MissingPriorImage);
+        let Some((seen, images)) = seen(predicate, event)? else { continue };
+        let leaves = |prior: &Row| -> Result<_, RefillReason> {
+            Ok(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before: PriorRowState::Known(state(prior)?) })
+        };
+        match told(seen) {
+            Told::Nothing => {}
+            Told::Refill => return Err(RefillReason::MissingPriorImage),
+            Told::Left => {
+                for prior in images {
+                    changes.push(leaves(prior)?);
+                }
             }
-            RankedChangeEvent::Put { table, after, before } if *table == predicate.table => {
-                let priors: Vec<&Row> = before.iter().filter(|prior| predicate.admits_place(&prior.place)).collect();
-                let covered = predicate.admits_place(&after.row.place);
-                if covered {
-                    check_clear_row(&after.row)?;
-                }
-                for prior in &priors {
-                    check_clear_row(prior)?;
-                }
-                if !covered {
-                    for prior in priors {
-                        let before = known(prior)?;
-                        changes.push(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before });
-                    }
-                    continue;
-                }
+            Told::Put(after, prior) => {
                 let next = state(&after.row)?;
-                let before = match priors.as_slice() {
-                    [] => PriorRowState::Absent,
-                    [prior] if prior.place == after.row.place && prior.id == after.row.id => known(prior)?,
-                    [prior] => {
-                        let before = known(prior)?;
-                        changes.push(RankedRowChange::Delete { id: prior.id.clone(), place: prior.place.clone(), before });
+                let before = match prior {
+                    Prior::Absent => PriorRowState::Absent,
+                    Prior::Known => known(&images)?,
+                    Prior::Moved => {
+                        for prior in images {
+                            changes.push(leaves(prior)?);
+                        }
                         PriorRowState::Absent
                     }
-                    _ => PriorRowState::Unknown,
+                    Prior::Unknown => PriorRowState::Unknown,
                 };
                 let row = kept(ordinal, after, &next);
                 changes.push(RankedRowChange::Upsert {
                     id: after.row.id.clone(), place: after.row.place.clone(), before, after: next, row,
                 });
             }
-            RankedChangeEvent::Delete { table, place, id, before }
-                if *table == predicate.table && predicate.admits_place(place) =>
-            {
-                for prior in before {
-                    check_clear_row(prior)?;
-                }
-                let before = match before.as_slice() {
-                    [prior] if &prior.place == place && &prior.id == id => known(prior)?,
-                    _ => PriorRowState::Unknown,
-                };
+            Told::Deleted { at: RankedRowAt { id, place }, known: own } => {
+                let before = if own { known(&images)? } else { PriorRowState::Unknown };
                 changes.push(RankedRowChange::Delete { id: id.clone(), place: place.clone(), before });
             }
-            _ => {}
         }
     }
     Ok(changes)

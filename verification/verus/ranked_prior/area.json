@@ -1,0 +1,83 @@
+{
+  "summary": "What an event proves of the row that a ranked watch held before. A touch at a covered place always asks for a refill. A prior row is known only from the one image of its own address.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/typed/src/maintained.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::prior::told": "rust/crates/typed/src/maintained/prior.rs"
+  },
+  "controls": {
+    "covered_touch_is_ignored": {
+      "defect": "Ignore a touch at a covered place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "if covered { Told::Refill } else { Told::Nothing }",
+          "replace": "Told::Nothing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "several_images_name_the_prior_row": {
+      "defect": "Take the first of several images as the prior row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "                1 => if same",
+          "replace": "                1.. => if same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moved_row_is_the_prior_row": {
+      "defect": "Take the image of another address as the prior row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "if same { Prior::Known } else { Prior::Moved }",
+          "replace": "Prior::Known"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_trusts_another_image": {
+      "defect": "Take the image of another address as the deleted row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "known: images == 1 && same",
+          "replace": "known: images == 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
