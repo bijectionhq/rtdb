@@ -4,7 +4,7 @@
 //! and `CURRENT_TIMEZONE` are `Volatility::Stable`, reading `ctx.statement_instant` and `ctx.timezone`.
 
 use rtdb_value::{
-    calendar::{CivilDate, CivilDateTime, DateUnit},
+    calendar::{CivilDate, CivilDateTime, DateUnit, age::{Age, Apart, age}},
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
@@ -472,25 +472,16 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let start = local(start)?;
     let (ey, em, ed) = end.date().ymd();
     let (sy, sm, sd) = start.date().ymd();
-    let mut months = (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm);
-    let mut days = i64::from(ed) - i64::from(sd);
-    // A whole month counts once its day and its clock are reached.
-    if months > 0 && (days < 0 || days == 0 && start.nano_of_day() > end.nano_of_day()) {
-        months -= 1;
-        days = end.date().epoch_day() - start.date().plus_months(months)?.epoch_day();
-    } else if months < 0 && days > 0 {
-        months += 1;
-        days -= i64::from(CivilDate::month_length(ey, em));
-    }
-    let negative = months < 0 || days < 0;
-    if negative && start.nano_of_day() < end.nano_of_day() {
-        days += 1;
-    } else if !negative && days != 0 && start.nano_of_day() > end.nano_of_day() {
-        days -= 1;
-    }
-    let total_nanos = end.epoch_nanos() - start.epoch_nanos();
-    let duration_days = total_nanos.div_euclid(1_000_000_000) / 86_400;
-    let clock = i64::try_from(total_nanos - duration_days * 86_400_000_000_000).map_err(|_| overflow())?;
+    let (before_year, before_month) = if em == 1 { (ey - 1, 12) } else { (ey, em - 1) };
+    let Age { months, days, nanos: clock } = age(Apart {
+        months: (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm),
+        start_day: i64::from(sd),
+        end_day: i64::from(ed),
+        // Both clocks are less than a day.
+        clock: end.nano_of_day() as i64 - start.nano_of_day() as i64,
+        month_before: i64::from(CivilDate::month_length(before_year, before_month)),
+        end_month: i64::from(CivilDate::month_length(ey, em)),
+    });
     let months = i32::try_from(months).map_err(|_| overflow())?;
     let days = i32::try_from(days).map_err(|_| overflow())?;
     Ok(if nanos {

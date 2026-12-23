@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 
-use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, value::Value};
+use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, value::Value, whole_part::{WholePart, whole_part}};
 
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
@@ -83,13 +83,11 @@ pub fn parse_float(text: &str, target: &ScalarType) -> Result<NumericCell> {
 pub fn decimal_integer(value: &DecimalValue) -> Result<i128> {
     let coefficient = BigInt::from_signed_bytes_be(&value.unscaled);
     if coefficient.is_zero() { return Ok(0); }
-    let whole = match u32::try_from(value.scale) {
-        // A coefficient of at most 256 bits has at most 77 digits, so a larger scale leaves a fraction alone.
-        Ok(scale) if scale > 77 => return Ok(0),
-        Ok(scale) => coefficient / BigInt::from(10u8).pow(scale),
-        // Thirty-nine zeros after a digit are past the 128-bit integers.
-        Err(_) if value.scale < -38 => return Err(overflow()),
-        Err(_) => coefficient * BigInt::from(10u8).pow(value.scale.unsigned_abs()),
+    let whole = match whole_part(value.scale) {
+        WholePart::Zero => return Ok(0),
+        WholePart::Over(power) => coefficient / BigInt::from(10u8).pow(power),
+        WholePart::Times(power) => coefficient * BigInt::from(10u8).pow(power),
+        WholePart::Outside => return Err(overflow()),
     };
     whole.to_i128().ok_or_else(overflow)
 }
@@ -147,7 +145,9 @@ mod tests {
         assert_eq!(whole(99_999_999_999_999_999, 17), Some(0));
         assert_eq!(whole(-19_999_999_999_999_999_999, 19), Some(-1));
         assert_eq!(whole(7, -3), Some(7_000));
+        assert_eq!(whole(i128::MAX, 78), Some(0));
         assert_eq!(whole(7, i32::MAX), Some(0));
+        assert_eq!(whole(7, -39), None);
         assert_eq!(whole(7, i32::MIN), None);
         assert_eq!(whole(0, i32::MIN), Some(0));
         assert_eq!(whole(2, -38), None);

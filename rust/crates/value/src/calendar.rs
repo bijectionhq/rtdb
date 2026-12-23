@@ -1,6 +1,7 @@
 use std::fmt;
 use crate::error::{Anomaly, Result};
 
+pub mod age;
 mod civil_date;
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 

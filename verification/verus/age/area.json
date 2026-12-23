@@ -1,0 +1,65 @@
+{
+  "summary": "AGE of rtdb_lang: a month counts once its day and its clock are reached (whole_months), the start moved by the months lands on a day of the end's month or before it (landing), and from there the days and the nanoseconds make the end exactly (reaches). An age that does not run backwards has no negative field, and the nanoseconds are less than a day in the direction of the age.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/temporal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::age::age": "rust/crates/value/src/calendar/age.rs"
+  },
+  "controls": {
+    "a_month_counts_on_its_day_alone": {
+      "defect": "The month counts on its day before its clock is reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "find": "if months > 0 && (end_day < start_day || end_day == start_day && clock < 0) {",
+          "replace": "if months > 0 && end_day < start_day {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "function": "age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_start_past_a_short_month_is_not_clamped": {
+      "defect": "A start on the 31st is moved to a day that a shorter month does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "find": "let landing = if start_day <= month_before { start_day } else { month_before };",
+          "replace": "let landing = start_day;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "function": "age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_age_keeps_a_positive_clock": {
+      "defect": "The nanoseconds of an age that runs backwards lead forwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "find": "} else if !forward && clock > 0 {",
+          "replace": "} else if !forward && clock > 1_000_000_000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/age.rs",
+          "function": "age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

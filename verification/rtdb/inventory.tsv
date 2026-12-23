@@ -4034,6 +4034,16 @@ verification/verus/retracted_rows/laws.rs	-	verus	keep	r-w1-core	Retracted rows 
 verification/verus/retracted_rows/laws.rs	retracted_rows	verus	keep	r-w1-core	Retracted rows of a series block (no Lean rule): a retraction by timestamp takes every row at a named timestamp and no other, and a read passes over the retracted rows only (retracted_rows)	design	active
 verification/verus/retracted_rows/proof.rs	-	verus	keep	r-w1-core	Retracted rows of a series block (no Lean rule): a retraction by timestamp takes every row at a named timestamp and no other, and a read passes over the retracted rows only (retracted_rows)	design	active
 verification/verus/retracted_rows/proof.rs	retracted_rows	verus	keep	r-w1-core	Retracted rows of a series block (no Lean rule): a retraction by timestamp takes every row at a named timestamp and no other, and a read passes over the retracted rows only (retracted_rows)	design	active
+rust/crates/value/src/whole_part.rs	whole_part	verus	keep	r-w1-core	The whole part of a decimal: the power of ten for each scale, zero, or outside 128 bits.	design	active
+verification/verus/whole_part/area.json	-	verus	keep	r-w1-core	The whole part of a decimal: the power of ten for each scale, zero, or outside 128 bits.	design	active
+verification/verus/whole_part/area.json	whole_part	verus	keep	r-w1-core	The whole part of a decimal: the power of ten for each scale, zero, or outside 128 bits.	design	active
+verification/verus/whole_part/proof.rs	-	verus	keep	r-w1-core	The whole part of a decimal: the power of ten for each scale, zero, or outside 128 bits.	design	active
+verification/verus/whole_part/proof.rs	whole_part	verus	keep	r-w1-core	The whole part of a decimal: the power of ten for each scale, zero, or outside 128 bits.	design	active
+rust/crates/value/src/calendar/age.rs	age	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
+verification/verus/age/area.json	-	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
+verification/verus/age/area.json	age	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
+verification/verus/age/proof.rs	-	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
+verification/verus/age/proof.rs	age	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
 rust/crates/format/src/cow_page/page_range.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
 rust/crates/value/src/lex.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active
 rust/crates/value/src/lex_native.rs	cow_range	verus	keep	r-w1-core	RTDB.Read.FileReach for the page tree: a range read of a page leaves out no row of a leaf and no child that can hold a key of the range	design	active

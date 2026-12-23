@@ -1,0 +1,51 @@
+{
+  "summary": "The whole part of a decimal of at most 256 bits: whole_part says for each scale by which power of ten the coefficient is divided or multiplied, that a scale past 77 leaves a fraction alone, and that a scale under -38 lies outside the signed 128-bit integers. The arithmetic on big integers in decimal_integer is read, not proved.",
+  "caller_sources": [
+    "rust/crates/value/src/numeric.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
+    "proof::whole_part::tens_rise": "rust/crates/value/src/whole_part.rs",
+    "proof::whole_part::a_fraction_alone": "rust/crates/value/src/whole_part.rs",
+    "proof::whole_part::past_the_integers": "rust/crates/value/src/whole_part.rs"
+  },
+  "controls": {
+    "a_scale_of_77_leaves_a_fraction": {
+      "defect": "A decimal of scale 77 is taken for a fraction, though a coefficient of 256 bits reaches 5.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "find": "    if scale > 77 {\n        WholePart::Zero",
+          "replace": "    if scale > 76 {\n        WholePart::Zero"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "function": "whole_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_scale_divides": {
+      "defect": "A decimal of a negative scale is divided by its power of ten.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "find": "WholePart::Times((-scale) as u32)",
+          "replace": "WholePart::Over((-scale) as u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/whole_part.rs",
+          "function": "whole_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

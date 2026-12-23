@@ -111,6 +111,7 @@ pub mod uri;
 pub mod utf8;
 #[cfg(feature = "arrow")]
 pub mod value;
+pub mod whole_part;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod varint;
 pub mod zone;

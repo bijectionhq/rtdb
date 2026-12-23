@@ -40,6 +40,13 @@ async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
         let sql = format!("SELECT AGE(TIMESTAMP '{end}',TIMESTAMP '{start}')");
         assert_eq!(query(&sql,"UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months,days,nanoseconds: hours * 3_600_000_000_000 }]],"{sql}");
     }
+    for (end, start, days, nanoseconds) in [
+        ("2020-01-01 00:00:00", "2020-01-01 23:59:59.5", 0, -86_399_500_000_000),
+        ("2020-01-05 00:00:00.5", "2020-01-08 00:00:00", -2, -86_399_500_000_000),
+    ] {
+        let sql = format!("SELECT AGE(TIMESTAMP '{end}',TIMESTAMP '{start}')");
+        assert_eq!(query(&sql,"UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months: 0,days,nanoseconds }]],"{sql}");
+    }
     assert_eq!(query("SELECT DATE_BIN(INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z')","UTC").await.unwrap(),[vec![V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("UTC".into()) }]]);
 }
 
