@@ -578,3 +578,25 @@ async fn azure_complete_invalid_block_list_settles_by_operation_and_content() {
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
+
+/// The connection ends after a part of the object, and no header says that more was to come.
+#[tokio::test]
+async fn azure_refuses_a_whole_object_whose_response_names_no_end() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "x-ms-has-immutability-policy: true\r\n", "").await;
+        for _ in 0..2 {
+            let mut request = fixture_request(&listener).await;
+            request.reader.get_mut().write_all(b"HTTP/1.1 200 OK\r\netag: \"e1\"\r\nConnection: close\r\n\r\nhello").await.unwrap();
+        }
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("contract/alpha").unwrap();
+        let ctx = ReadContext::foreground();
+        assert!(matches!(store.read(&key, None, &ctx).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.get_tagged(&key, &ctx).await, Err(Error::Remote { .. })));
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
