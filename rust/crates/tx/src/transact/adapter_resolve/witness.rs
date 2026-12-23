@@ -182,9 +182,12 @@ fn indexed_guard_basis(
     }).collect();
     let histories = all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
-        let (lo, hi) = index::place_rows(place);
-        let rows = if cut == view.cut { view.reads.seek(&table, &lo, &hi)? }
-            else { view.reads.range(&table, &lo, &hi)? };
+        let range = index::place_rows(place);
+        let rows = if cut == view.cut {
+            view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.clone(), events.as_slice())).collect()
+        } else {
+            rows_since(view, &table, &range, cut.basis.version())?
+        };
         Ok(((name.clone(), place.clone()), rows))
     }))?.into_iter().collect::<BTreeMap<_, _>>();
     let mut registry_rows = BTreeMap::new();
@@ -204,7 +207,7 @@ fn indexed_guard_basis(
             std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             std::collections::btree_map::Entry::Vacant(slot) => {
                 let mut visible = Vec::new();
-                for (id, events) in histories.get(&key).copied().ok_or_else(invalid_record)? {
+                for (id, events) in histories.get(&key).ok_or_else(invalid_record)? {
                     // A registry row on a cell another owner holds is that owner's to replay: never dropped, never counted twice.
                     if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }
                     let history = unmasked_generation(view, &table, generation, events);

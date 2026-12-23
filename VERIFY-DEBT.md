@@ -7722,3 +7722,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   build, `cargo test --locked -p rtdb-fold-persisted --lib read_set`, `-p rtdb-tx --lib adapter_resolve`, `-p rtdb-writer --lib a_seek_at_the_head`, `-p rtdb-writer --lib speculation`, the shell checks of `answer-guard.json` and `group-commit.json`.
 - fix(tx), 2026-12-23: an absence guard by unit or by expiry, and one after a staged prefix, read of each row that the index names the versions that stand (`visible_points`). Not run:
   build, `cargo test --locked -p rtdb-tx --lib basis_reads`, `-p rtdb-tx --lib adapter_resolve`, the shell checks of `answer-guard.json` and `staged-publication.json`.
+- fix(tx), 2026-12-23: an indexed place set against an older cut reads its registry rows since that cut (`rows_since` in `indexed_guard_basis`). Not run:
+  build, `cargo test --locked -p rtdb-tx --lib adapter_resolve`, `-p rtdb-typed membership`, `-p rtdb-host --test session_serving`, the shell checks of `adapter-judge-step.json`.
+  Not measured: `ReadKey::Keys` is always read again when a read set is brought forward, so a guard on an indexed place set at an older cut, and a total whose window moves, seek the keys of their places once more for each staged predecessor that touches the table.
+  Under load, `Keys` could be brought forward from the puts among the written events.

@@ -4577,7 +4577,7 @@ class TransactionShellTests(ShellCase):
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
              "registry: registry_changed.map(|at| at.0),", "registry: None,"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
-             "else { view.reads.range(&table, &lo, &hi)? };", "else { view.reads.seek(&table, &lo, &hi)? };"),
+             "rows_since(view, &table, &range, cut.basis.version())?", "rows_since(view, &table, &range, view.cut.basis.version())?"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
              "        return Ok(Err(History(ChangeError::Unavailable)));\n    }",
              "        return Ok(Ok(IndexedGuardSelection { data: None, registry_changed: None }));\n    }"),
