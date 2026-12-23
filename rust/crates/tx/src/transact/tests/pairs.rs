@@ -219,10 +219,16 @@ impl Pairs {
     /// Hides what `record` erased from the next decision and the next replay of every state.
     fn mask(&mut self, record: &ResolvedTransact) {
         let closed = crate::record_effect::closed_by(record.effects());
+        self.masks.close_units(closed.into_iter().map(|unit| unit.0), record.receipt.system_time);
+        self.mask_versions(record);
+    }
+
+    /// Gives each state the masks of the versions that `record` names, and leaves the units of an inherited erase open. The
+    /// writer reads its next part so ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]).
+    fn mask_versions(&mut self, record: &ResolvedTransact) {
         let erased = record.effects().iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
-        if closed.is_empty() && !erased { return; }
+        if !erased && crate::record_effect::closed_by(record.effects()).is_empty() { return; }
         let time = record.receipt.system_time;
-        self.masks.close_units(closed.into_iter().map(|unit| unit.0), time);
         for effect in record.effects() {
             let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
             for version in versions { self.masks.erase_version(table, *iid, *version, (time, record.receipt.basis.position())); }
@@ -455,7 +461,9 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
                 Effect::FoldExpired { events, .. } => Some(events.iter().map(|event| event.key.clone()).collect::<Vec<_>>()),
                 _ => None,
             }));
+            let record = tx.clone();
             pairs.seats.adopt_and_replay_prepared(append, first + part).await?;
+            pairs.mask_versions(&record);
         }
         let expected: Vec<Vec<_>> = expected.iter().map(|ids| ids.iter().map(|id| row_key(PLACE, &[*id])).collect()).collect();
         assert_eq!(folded, expected, "a budget of {budget}");
@@ -562,10 +570,12 @@ async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_b
 #[tokio::test]
 async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result<()> {
     let mut pairs = Pairs::opened("many bindings".into(), BTreeSet::new()).await?;
-    // The 6,400 bindings need more than the pairs have. A state whose memory grew with their square would fill this too.
+    // A binding stages about five events: its row, the two index entries of a put, a posting of its unit and one of its carrier's.
+    // Each takes 4 KiB and its own bytes from the budget, so the 6,400 need some 200 MiB. One event for each pair of them would
+    // ask for 160 GiB.
     let Pairs { seats: BoundedSeats { author, follower, .. }, other, .. } = &mut pairs;
     for state in [author, follower, other] {
-        *state = TransactState::new(state.head().clone(), rtdb_budget::memory::MemoryBudget::new(32 << 20));
+        *state = TransactState::new(state.head().clone(), rtdb_budget::memory::MemoryBudget::new(512 << 20));
     }
     let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
     let mut ops = Vec::new();

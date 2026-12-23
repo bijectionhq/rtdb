@@ -2829,7 +2829,18 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
         assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
 
         let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
-        seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
+        let erased = prepare_typed(&seats.author, &seats.buffers,
+            &BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3, None).await?;
+        // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        let TransactionRecord::Tx(tx) = erased.record();
+        masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
+        assert!(masks.closes(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+        seats.adopt_and_replay_prepared(erased, 3).await?;
+        let masks = Arc::new(masks);
+        for owner in [&mut seats.author, &mut seats.follower] {
+            *owner = TransactState::new(owner.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(owner.memory()));
+        }
         for owner in [&seats.author, &seats.follower] {
             assert!(matches!(retry(&seats, owner, 4).await?.adapter,
                 Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(2) }))));
@@ -3221,15 +3232,13 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     let rows = put_tx.effects.iter().filter(|effect| effect.written_table().is_some()).cloned();
     let put_then_dropped = recorded(drop_tx, &both, rows.chain(drop_tx.effects.iter().cloned()).collect());
 
-    let mut other = writes(put_tx);
-    let [Write::Put { row, .. }] = other.as_mut_slice() else { panic!("one put") };
-    row.id = vec![9];
-    let key = row.key();
-    let mut unnamed = put_tx.effects.iter().find(|effect| matches!(effect, Effect::Put { table: target, .. } if *target == table.table_ref()))
-        .cloned().expect("the put of the row");
-    let Effect::Put { cells, .. } = &mut unnamed else { unreachable!() };
-    cells.insert("_id".into(), Value::Binary(key));
-    let unnamed = recorded(put_tx, &[writes(put_tx), other].concat(), put_tx.effects.iter().cloned().chain([unnamed]).collect());
+    // The rows and index entries of two puts, under a request that names the first alone.
+    let Mutation::Put { row: mut other, .. } = put(b"team") else { unreachable!("a put") };
+    other.id = vec![9];
+    let two_puts = typed(3, vec![put(b"team"), Mutation::Put { table: table.clone(), row: other }]);
+    let two_record = prepare_typed(&seats.author, &seats.buffers, &two_puts, 3, None).await?;
+    let TransactionRecord::Tx(two_tx) = two_record.record();
+    let unnamed = recorded(put_tx, &writes(two_tx), two_tx.effects.clone());
 
     for tx in [put_tx, drop_tx, &unlabelled, &put_then_dropped, &unnamed] {
         super::checked::Checked::after(seats.follower.head(), 3, tx)?;
@@ -3818,6 +3827,9 @@ async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()>
     let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
     let TransactionRecord::Tx(applied) = append.record();
     let mut refused = applied.clone();
+    // The record of a refusal keeps no arm of its request, and it has no owner section of the rows it did not write.
+    refused.request = Some(RecordedRequest::refused(&request)?);
+    (refused.opened, refused.appended, refused.receipt_units) = (Default::default(), None, Default::default());
     refused.adapter_frame = None;
     refused.metadata = Metadata::default();
     refused.effects.clear();

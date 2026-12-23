@@ -419,6 +419,7 @@ rule ReadTotal {
 -- No build gives a kept or expiry-folded total another identity: its counts of rows that are gone are held under it, and nothing can count those rows again.
 -- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
+-- No ordered column, group, filter or partition field of an index is a decimal (ColumnType::ordered), because the stored field of a decimal is only its coefficient; whoever admits one must put the scale into the key.
 -- The place and the group of a total that keeps erased or expired rows outlive the erase of these rows by design, in clear and without a deadline. So neither may name a person: the application that declares such a total answers for that, and admission cannot see it.
 -- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
 -- Define can name the existing application fields that lie outside unit coverage for grouped carries.

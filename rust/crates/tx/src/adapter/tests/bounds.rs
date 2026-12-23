@@ -1434,8 +1434,9 @@ fn ledger_cells_never_saturate_and_signed_minimum_can_be_reversed() {
     assert_eq!(parent.exposure(0), Some(i128::from(i64::MIN)));
     let mut held = view(0, "amount", &[seat(b"min", i64::MIN)]);
     with_parent(&mut held, &group, &parent);
-    let (cleared, _) = moved(&writes(&held, vec![delete_seat(b"min")]));
-    assert!(cleared.unwrap().credits.is_empty());
+    let cleared = writes(&held, vec![delete_seat(b"min")]);
+    assert_eq!(moved(&cleared), (None, BTreeMap::new()));
+    assert!(deleted(&cleared).contains(&(bound::bounds_table().table, group.parent_key())), "the account holds nothing");
 }
 
 /// `seats` with valid time and the sum of `amount` bounded at `max`, holding nothing.

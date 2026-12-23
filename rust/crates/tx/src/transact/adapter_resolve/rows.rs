@@ -433,7 +433,8 @@ fn place_changes_after(
             };
             let Some(masks) = masks else { return Ok(Err(untold)); };
             if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
-            // A read gives an erased version as its redaction, so `changed_slices` no longer sees that it was a put.
+            // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
+            // no longer sees that it was a put.
             if matches!(event.operation, StoredOperation::Redacted)
                 && !told(masks.basis, masks.later.map_or(Left::Whole, |hidden| hidden.left), masks.now)
             {
