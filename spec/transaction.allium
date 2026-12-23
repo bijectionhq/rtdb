@@ -273,6 +273,7 @@
 -- A DoPut or a DoAction that a stopping service interrupts answers the typed CANCELLED with MAY_HAVE_APPLIED, and an answer that is already known is sent instead of a cancellation.
 -- A Flight bulk load outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and answers MAY_HAVE_APPLIED.
 -- The cell ingress answers DEADLINE_EXCEEDED with the effect of the call when the deadline passes before its pool answers, and never tells it as a lost connection.
+-- That holds for the open of a change feed too, whose effect is that of the cursor pin it asked for.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
 -- A Cell, installation or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.

@@ -27,7 +27,7 @@ use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transpo
 use tower::ServiceExt;
 
 use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
-    RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
+    FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
@@ -185,7 +185,7 @@ impl RoutedIngress {
     async fn forward_changes(
         &self, request: http::Request<Body>, upstream: PoolChannel, report_deadline: bool,
     ) -> http::Response<Body> {
-        use crate::protocol::{change_feed::pin_asked, decode::data::CheckedRequestCodec, proto, status::{FeedPin, feed_open_status, feed_status}};
+        use crate::protocol::{change_feed::pin_asked, decode::data::CheckedRequestCodec, proto};
         use futures::StreamExt as _;
         let monotonic = Arc::clone(self.effects.monotonic());
         let wall = Arc::clone(self.effects.wall());
@@ -204,7 +204,7 @@ impl RoutedIngress {
                 .max_decoding_message_size(MAX_MESSAGE_BYTES).max_encoding_message_size(MAX_MESSAGE_BYTES);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
             let anchor = RelayAnchor::sample(&monotonic);
-            let response = client.changes(request).await.map_err(|error| feed_open_status(pin(), error))?;
+            let response = client.changes(request).await.map_err(|error| lost_open(pin(), error))?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
             metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);
             let stream = async_stream::try_stream! {
@@ -307,11 +307,24 @@ fn forwarded_effect(path: &str) -> RefusalEffect {
     told_of(write_of(path))
 }
 
-/// The answer to a call that the pool did not answer. The backend channel ends its wait at the forwarded `grpc-timeout`,
-/// often before the pool's own answer to that deadline arrives.
+/// Whether the backend channel ended its wait at the forwarded `grpc-timeout`. That is often before the pool's own answer
+/// to the same deadline arrives.
+fn passed_deadline(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<tonic::TimeoutExpired>())
+}
+
+/// The answer to an open of a change feed that the pool refused or did not answer.
+fn lost_open(pin: FeedPin, error: Status) -> Status {
+    if passed_deadline(&error) {
+        feed_status(pin, deadline_exceeded_status(RefusalEffect::NotApplied))
+    } else {
+        feed_open_status(pin, error)
+    }
+}
+
+/// The answer to a call that the pool did not answer.
 fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -> Status {
-    let timed_out = std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<tonic::TimeoutExpired>());
-    if timed_out {
+    if passed_deadline(error) {
         deadline_exceeded_status(effect)
     } else {
         unknown_transport_status("The routed RPC lost its pool connection", effect)
@@ -396,6 +409,14 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{path}");
             assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{path}");
             assert_eq!(lost_call(&std::io::Error::other("reset"), forwarded_effect(path)).code(), tonic::Code::Unknown);
+        }
+        for (pin, effect) in [(FeedPin::Unasked, Effect::NotApplied), (FeedPin::Asked, Effect::MayHaveApplied)] {
+            let ended = Status::from_error(Box::new(Wrapped(tonic::TimeoutExpired(()))));
+            assert_eq!(ended.code(), tonic::Code::Cancelled, "the transport's own word for it");
+            let status = lost_open(pin, ended);
+            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{pin:?}");
+            assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{pin:?}");
+            assert_eq!(lost_open(pin, Status::cancelled("the pool")).code(), tonic::Code::Cancelled, "{pin:?}");
         }
     }
 
