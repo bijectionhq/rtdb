@@ -1,0 +1,52 @@
+{
+  "summary": "A hosted caller orders something of a database only in its audience and under a grant over it, takes it as a source only in its audience, and hears of a fork only in its audience or before the fork was given to anybody.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/lifecycle/reads.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reach_step::reaches": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+    "proof::laws::coverage_is_no_audience": "verification/verus/hosted_reach/laws.rs",
+    "proof::laws::an_unknown_database_is_answered_as_one_of_another_tenant": "verification/verus/hosted_reach/laws.rs",
+    "proof::laws::an_order_needs_both": "verification/verus/hosted_reach/laws.rs"
+  },
+  "controls": {
+    "a_wide_grant_reaches_every_database": {
+      "defect": "A grant over the cell orders in the database of another tenant.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "find": "Wants::Order => born.admits && born.covers,\n            Wants::Source => born.admits,\n            Wants::ForkName => born.admits || !born.attached,\n        },\n    }\n}",
+          "replace": "Wants::Order => born.covers,\n            Wants::Source => born.admits,\n            Wants::ForkName => born.admits || !born.attached,\n        },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_database_is_told": {
+      "defect": "A caller learns that no database has an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

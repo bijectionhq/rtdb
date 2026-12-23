@@ -9,13 +9,14 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
+use rtdb_cell_records::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::hosted::{render_fork, render_growth, render_standing_read, told_end, wire};
+use super::reach_step::{Born, Wants, reaches};
 use super::{Verb, admit};
 use crate::protocol::decode::cell::{DecodedListForks, DecodedReadSuspension};
 use crate::protocol::proto::refusal::{GoneCause, Reason};
@@ -41,6 +42,24 @@ impl BoundLifecycleReads {
         admit(Verb::ListForks, self.capability.as_ref(), self.wall.as_ref())?;
         self.reads.list_forks(&self.caller, self.capability.as_ref(), Some(&self.creator), request.scope, request.after).await
     }
+}
+
+/// Whether the fork was given to somebody: only Attach records an audience for it.
+fn attached(binding: &DatabaseBinding) -> bool { !matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed) }
+
+/// Whether the caller reaches `database` for what it `wants`, by the `binding` of its birth. Its `actor` is compared with the
+/// audience, and its grant with the id and the birth key, never with a name.
+pub(super) fn reaches_born(
+    capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+    binding: Option<&DatabaseBinding>, wants: Wants,
+) -> bool {
+    let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
+    let born = binding.map(|binding| Born {
+        admits: member.is_some_and(|member| binding.access.admits(Some(member))),
+        covers: capability.is_some_and(|capability| capability.covers_database(database.0.into_bytes(), &binding.birth.feed_key)),
+        attached: attached(binding),
+    });
+    reaches(capability.is_some(), born, wants)
 }
 
 /// What the lifecycle calls learn of a database of this pool before they answer or order anything.
@@ -75,29 +94,16 @@ impl LifecycleReads {
         }
     }
 
-    /// Whether a hosted caller may order something of `database`: its `actor` is in the audience that the birth recorded, and
-    /// its grant covers that birth, compared by id and birth key and never by name. A database that this cell does not know
-    /// has no audience, so a caller cannot tell it from another tenant's. Coverage of the whole cell says nothing about whose
-    /// a database is.
-    async fn reaches(
-        &self, capability: &AdmittedCapability, actor: Option<&TenantSelector>, database: Db,
-    ) -> Reply<bool> {
-        let Some(member) = actor.and_then(|actor| actor.member_in(capability.cell())) else { return Ok(false) };
-        let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
-        Ok(binding.is_some_and(|binding| binding.access.admits(Some(member))
-            && capability.covers_database(database.0.into_bytes(), &binding.birth.feed_key)))
-    }
-
     /// Refuses a hosted caller that does not reach `database`, before anything of the database is read or changed. The
     /// refusal is the same for another tenant's database, one outside the grant, an unattached one, an unknown one and one
     /// whose disposal deleted its birth record. The configured operator presents no capability and belongs to no audience.
     pub(super) async fn require_reach(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
     ) -> Reply<()> {
-        match capability {
-            Some(capability) if !self.reaches(capability, actor, database).await? => Err(Reason::Forbidden(Empty {})),
-            _ => Ok(()),
-        }
+        if capability.is_none() { return Ok(()); }
+        let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
+        if !reaches_born(capability, actor, database, binding.as_ref(), Wants::Order) { return Err(Reason::Forbidden(Empty {})); }
+        Ok(())
     }
 
     /// What a reader of `db` is told of the `decision` that ended it. A lost database lives on in its successor, so it is
@@ -120,12 +126,10 @@ impl LifecycleReads {
         scope: ScopeRef, mut after: Option<Db>,
     ) -> Reply<proto::ForksPage> {
         use proto::forks_page::More;
-        use rtdb_database::serving::AttachmentAccess;
 
         self.require_reach(capability, actor, scope.database_id).await?;
         let fault = |error: Anomaly| refusal(&error);
         let name = self.resolve_name_for_db(scope.database_id).await.map_err(fault)?;
-        let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
         let mut page = proto::ForksPage::default();
         // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
         let mut trailing = 0;
@@ -139,15 +143,13 @@ impl LifecycleReads {
                 page.successor = wire(Db(*successor));
             }
             for fork in &view.forks {
-                let access = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(fault)?.map(|binding| binding.access);
-                let attached = !matches!(&access, None | Some(AttachmentAccess::Closed));
-                let named = capability.is_none() || access.is_some_and(|access| !attached || access.admits(member));
-                if !named {
+                let binding = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(fault)?;
+                if !reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName) {
                     trailing += 1;
                     continue;
                 }
                 page.withheld += std::mem::take(&mut trailing);
-                page.forks.push(render_fork(fork, attached));
+                page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
             }
             let Some(next) = view.next else {
                 page.withheld += trailing;

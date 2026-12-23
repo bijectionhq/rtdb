@@ -30,7 +30,8 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
-use super::{Done, ForkedChild, Request, custody_seal, reads::LifecycleReads};
+use super::{Done, ForkedChild, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
+use super::reach_step::Wants;
 use super::suspension_step::{MoreForks, ScopeAnswer, Stands, more_forks, scope_answer};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
@@ -188,9 +189,8 @@ impl LifecycleApi {
         let denied = || Reason::Forbidden(Empty {});
         let cell = self.desk.cell();
         let records = self.desk.records();
-        let member = actor.member_in(capability.cell()).ok_or_else(denied)?;
         let binding = records.binding(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
-        if !binding.access.admits(Some(member)) { return Err(denied()); }
+        if !reaches_born(Some(capability), Some(actor), parent, Some(&binding), Wants::Source) { return Err(denied()); }
         let route = records.read_route(cell, parent).await.map_err(|_| denied())?.ok_or_else(denied)?;
         if route.value.pool != self.pool { return Err(denied()); }
         capability.authorize_copy_export(self.pool.as_str(), parent.0.into_bytes(), &binding.birth.feed_key,
@@ -256,11 +256,10 @@ impl LifecycleApi {
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, split: Db,
         source: Option<TerminalSource>, key: &ReceiptKey, order: OwnOrder<'_>,
     ) -> Reply<()> {
-        let Some(capability) = capability else { return Ok(()) };
+        if capability.is_none() { return Ok(()); }
         let Some(source) = source.map(|source| source.database).filter(|source| *source != split) else { return Ok(()) };
-        let member = actor.and_then(|actor| actor.member_in(capability.cell())).ok_or_else(|| Reason::Forbidden(Empty {}))?;
         let binding = self.desk.records().binding(self.desk.cell(), source).await.map_err(|error| refusal(&error))?;
-        if binding.is_some_and(|binding| binding.access.admits(Some(member))) { return Ok(()); }
+        if reaches_born(capability, actor, source, binding.as_ref(), Wants::Source) { return Ok(()); }
         self.require_own_order(key, order).await
     }
 
