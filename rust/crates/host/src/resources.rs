@@ -95,8 +95,9 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
 
     fn roll_step(&self, now_ms: i64, closing: bool) {
         let totals = self.cache.upgrade().map(|cache| disk_cache_traffic_totals(cache.traffic()));
-        for (index, counter) in self.traffic.lock().iter_mut().enumerate() {
-            if let Some(totals) = totals { counter.observe(totals[index]); }
+        let totals = totals.map_or([None; 4], |totals| totals.map(Some));
+        for (counter, total) in self.traffic.lock().iter_mut().zip(totals) {
+            if let Some(total) = total { counter.observe(total); }
             counter.poll(now_ms, closing);
         }
     }

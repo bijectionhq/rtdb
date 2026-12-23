@@ -428,8 +428,8 @@ class LogShellTests(ShellCase):
         law = ("no path sets the cell's quota or a database's U in place, or names a setter for either: both are node configuration, constructed once and "
                "backstopped at the node's start and at every open, so a path that lowers the quota or raises U has no place to skip the check (SHARD-v2 R59)")
         for original, mutants in (
-            ("    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",
-             ("    limits.quota_bytes = 1;\n    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",)),
+            ("    let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);",
+             ("    limits.quota_bytes = 1;\n    let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);",)),
             ("impl DatabaseSettings {\n",
              ("impl DatabaseSettings {\n    pub fn with_unpublished_bytes(mut self, bytes: u64) -> Self { self.limits.unpublished_bytes = bytes; self }\n",
               "impl DatabaseSettings {\n    pub fn set_quota(&mut self, quota: u64) {}\n")),

@@ -142,8 +142,7 @@ where
         }
         .boxed()
         .shared();
-        let weak = shared.downgrade().expect("a read nobody has polled is still pending");
-        open.flights.insert(key, Flight { id, read: weak });
+        if let Some(read) = shared.downgrade() { open.flights.insert(key, Flight { id, read }); }
         shared
     }
 

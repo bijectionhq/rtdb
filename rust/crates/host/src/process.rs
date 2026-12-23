@@ -760,7 +760,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         quota_bytes: limits.quota_bytes,
         max_record_bytes: limits.max_record_bytes as u64,
     };
-    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
+    let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
         effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, access, own_log, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
@@ -1644,6 +1644,9 @@ async fn stateless_analytical_node(
     let handle = HostHandle::new_stateless_analytical(commands, host_lifecycle, server, pool);
     Ok((handle, driver))
 }
+
+#[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero does not build.")]
+const DEFAULT_FOLLOWER_READ_TARGET: std::num::NonZeroU32 = std::num::NonZeroU32::new(200).unwrap();
 
 /// How often a starting node reads its member record until it names the node's peer address.
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);

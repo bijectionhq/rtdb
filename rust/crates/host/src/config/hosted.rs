@@ -9,6 +9,7 @@ use rtdb_value::error::Result;
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
 
 pub(super) fn check(document: &Yaml) -> Result<()> {
+    #[allow(clippy::expect_used, reason = "The text is a constant of this program.")]
     let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON");
     check_value(document, &fields)
@@ -34,8 +35,9 @@ fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
             }
             Ok(())
         }
-        (Yaml::Sequence(values), Value::Array(item)) if item.len() == 1 => {
-            values.iter().try_for_each(|value| check_value(value, &item[0]))
+        (Yaml::Sequence(values), Value::Array(items)) => {
+            let [item] = items.as_slice() else { return Err(rejected()); };
+            values.iter().try_for_each(|value| check_value(value, item))
         }
         _ => Err(rejected()),
     }

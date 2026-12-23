@@ -73,12 +73,7 @@ impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
                 uris.push(uri.clone());
             }
         }
-        if uris.is_empty() {
-            return Vec::new();
-        }
-        (0..slice_count as usize)
-            .map(|idx| uris[idx % uris.len()].clone())
-            .collect()
+        uris.iter().cycle().take(slice_count as usize).cloned().collect()
     }
 
     fn eligible_count(&self) -> usize {

@@ -229,12 +229,14 @@ impl HostDriver {
             let stopped = drive_exclusive(Supervising::Starting, &mut desk, &mut ()).await;
             let HostDesk { mut host, failure, .. } = desk;
             // A failure while the components stop makes any other exit a failed one.
-            let exit = match (failure, stopped.cause().expect("the process has stopped")) {
+            let exit = match (failure, stopped.cause()) {
                 (Some(error), _) => HostExit::Failed(error),
-                (None, Cause::Drained) => HostExit::Drained,
-                (None, Cause::Killed) => HostExit::Killed,
-                (None, Cause::Requested) => HostExit::Requested,
-                (None, Cause::Failed) => unreachable!("a failure keeps its error"),
+                (None, Some(Cause::Drained)) => HostExit::Drained,
+                (None, Some(Cause::Killed)) => HostExit::Killed,
+                (None, Some(Cause::Requested)) => HostExit::Requested,
+                (None, Some(Cause::Failed) | None) => HostExit::Failed(Anomaly::from_code(
+                    crate::errors::COMPONENT, "The process stopped and did not record why",
+                )),
             };
             host.held.clear();
             host.status.send_replace(HostStatus::Stopped(exit.clone()));

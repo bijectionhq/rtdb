@@ -56,6 +56,7 @@ fn shard_index() -> usize {
 struct State { timers: Vec<histogram::Timer>, counters: Counters, pending: Vec<Sample> }
 impl State {
     /// Applies every shard's samples in the order of their clock readings, as a lock taken per sample would have.
+    #[allow(clippy::indexing_slicing, reason = "There is a timer for every `ExecutionTimer`, and a sample holds the index of one.")]
     fn absorb(&mut self, shards: &[Shard]) {
         for shard in shards { self.pending.extend(shard.0.lock().drain(..)); }
         self.pending.sort_unstable_by_key(|sample| sample.now_ms);
@@ -142,6 +143,7 @@ impl ExecutionObserver for Registry {
 
     fn record_duration(&self, timer: ExecutionTimer, elapsed: Duration) {
         let sample = Sample { timer: timer.index(), elapsed, now_ms: self.now_ms() };
+        #[allow(clippy::indexing_slicing, reason = "There are `SAMPLE_SHARDS` shards, and the index stays below that.")]
         let shard = &self.shards[shard_index()];
         loop {
             let mut pending = shard.0.lock();
@@ -157,8 +159,10 @@ impl ExecutionObserver for Registry {
     }
     fn record_query_warning(&self) { self.state.lock().counters.query_warnings.add(1); }
     fn connection_event(&self, event: ConnectionEvent) {
-        let index = match event { ConnectionEvent::Opened => 0, ConnectionEvent::Cancelled => 1, ConnectionEvent::Refused => 2 };
-        let mut state = self.state.lock(); state.counters.connections[index].add(1);
+        let mut state = self.state.lock();
+        let [opened, cancelled, refused] = &mut state.counters.connections;
+        let counter = match event { ConnectionEvent::Opened => opened, ConnectionEvent::Cancelled => cancelled, ConnectionEvent::Refused => refused };
+        counter.add(1);
     }
     fn record_durable_commit_lag(&self, lag: Option<Duration>) {
         match lag {

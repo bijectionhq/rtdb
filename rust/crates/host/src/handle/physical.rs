@@ -66,7 +66,10 @@ impl HostHandle {
         let log = seats.pool_log().database(scope.r#ref.database_id.0);
         let version = log.head().await.map_err(rtdb_log::log_error)?.version;
         let ids = media.create_orphans(active.db(), version).await?;
-        let reader = media.lease_orphan(active.db(), ids[0]).await?;
+        let Some(&first) = ids.first() else {
+            return Err(Anomaly::from_code(crate::errors::KEY_HOME, "The media made no orphan key"));
+        };
+        let reader = media.lease_orphan(active.db(), first).await?;
         for &id in &ids {
             media.block_secondary(active.db().db, id);
             seats.simulated_interrupt_registration(scope, id).await?;

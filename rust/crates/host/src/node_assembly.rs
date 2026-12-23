@@ -48,6 +48,7 @@ pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKin
 }
 
 /// The node services of one process, reading time, CPU and entropy through the process's injected `effects`.
+#[allow(clippy::expect_used, reason = "The built-in plug-ins are constants of this program.")]
 pub fn local_services(effects: &rtdb_effects::Effects, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
     NodeServices {
         clock: Arc::clone(effects.wall()),

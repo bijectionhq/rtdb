@@ -134,6 +134,7 @@ impl HostHandle {
     }
 
     #[cfg(any(test, feature = "test-support"))]
+    #[allow(clippy::panic, reason = "Only simulations and tests link it.")]
     pub(crate) fn node_agent(&self) -> &Arc<Agent> {
         match &self.node {
             Some(HostNodeParts::ReadWrite(parts)) => &parts.agent,

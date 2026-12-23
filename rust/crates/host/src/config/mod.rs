@@ -399,7 +399,10 @@ fn query_spill_limit(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<
 }
 
 fn join_threshold(value: &str) -> Option<i64> {
-    let (negative, digits) = match value.as_bytes().first() { Some(b'-') => (true, &value[1..]), Some(b'+') => (false, &value[1..]), _ => (false, value) };
+    let (negative, digits) = match value.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, value.strip_prefix('+').unwrap_or(value)),
+    };
     if digits.is_empty() { return None; }
     let magnitude = digits.chars().try_fold(0i64, |value, digit| value.checked_mul(10)?.checked_sub(i64::from(rtdb_value::decimal_text::decimal_digit(digit)?)))?;
     if negative { Some(magnitude) } else { magnitude.checked_neg() }

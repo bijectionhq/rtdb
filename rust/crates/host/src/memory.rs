@@ -267,6 +267,7 @@ impl MemoryMedia {
         use futures::FutureExt as _;
         use logkeeper_proto::{Bucket as _, Condition, Objects as _};
 
+        #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
         fn clone_key_bucket(src: &keyhome::MemoryKeyBucket) -> keyhome::MemoryKeyBucket {
             let versioning = src
                 .versioning()
@@ -596,6 +597,7 @@ impl MemoryMedia {
 }
 
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, reason = "Only simulations and tests link it.")]
 pub mod family_ingress;
 
 #[cfg(test)]
@@ -646,6 +648,7 @@ impl MemoryMedia {
 
     /// Keep a consecutive run across raw listing pages. Only newly
     /// created keys enter the fixture, never an installed extent.
+    #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
     pub(crate) async fn create_orphans(
         &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
     ) -> Result<Vec<logkeeper_contract::SegmentId>> {

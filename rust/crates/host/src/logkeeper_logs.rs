@@ -483,7 +483,8 @@ impl LogkeeperLogs {
         });
         let parent_roots = Arc::new(ParentRoots::reading(logs, Arc::clone(&verifier)));
         let config = scale.log_config(LogConfig::new(limits.quiet()));
-        let pipeline_depth = config.pipeline_depth;
+        let pipeline_depth = NonZeroUsize::new(config.pipeline_depth)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, "The pipeline depth is zero"))?;
         let tier = LogTier::new(
             keepers,
             heads.clone(),
@@ -531,7 +532,7 @@ impl LogkeeperLogs {
             own,
             records: feed_keys,
             append_capacity: Arc::new(AppendCapacity::new(
-                NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),
+                pipeline_depth,
                 Arc::clone(effects.monotonic()),
             ).with_burst_capacity(scale.burst_capacity)),
             recovery,
@@ -642,6 +643,7 @@ fn encode_keeper_cursor(
             .collect(),
         replay,
     };
+    #[allow(clippy::expect_used, reason = "The token holds numbers and lists, which JSON always takes.")]
     serde_json::to_vec(&token).expect("KeeperCursorToken serializes")
 }
 
@@ -713,11 +715,11 @@ fn checked_replay_bounds(
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
     async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
-        let Some(first) = selection.first() else {
+        let Some((first, rest)) = selection.split_first() else {
             return Ok(Vec::new());
         };
         let mut bounds = first.clone();
-        for interval in &selection[1..] {
+        for interval in rest {
             bounds.start = bounds.start.min(interval.start.clone());
             bounds.end = match (bounds.end, &interval.end) {
                 (Some(left), Some(right)) => Some(left.max(right.clone())),

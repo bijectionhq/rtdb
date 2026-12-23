@@ -9,6 +9,7 @@ const QUANTILES: [f64; 6] = [75.0, 85.0, 95.0, 98.0, 99.0, 99.9];
 struct DoubleHistogram<const BINS: usize, const MIN: i32> { bins: Box<[i64; BINS]>, count: i64, low_exponent: i32, range_exponent: i32, minimum: Option<usize>, maximum: usize }
 impl<const BINS: usize, const MIN: i32> DoubleHistogram<BINS, MIN> {
     fn new() -> Self {
+        #[allow(clippy::expect_used, reason = "The vector has exactly `BINS` counters.")]
         let bins = vec![0; BINS].into_boxed_slice().try_into().expect("the allocation has exactly BINS counters");
         Self { bins, count: 0, low_exponent: 800, range_exponent: 3, minimum: None, maximum: 0 }
     }
@@ -46,7 +47,8 @@ impl<const BINS: usize, const MIN: i32> DoubleHistogram<BINS, MIN> {
             if exponent < MIN || exponent >= MIN + ((BINS - 1) / 16) as i32 || !self.cover(exponent) { return false; }
             1 + (exponent - MIN) as usize * 16 + ((bits >> 48) & 15) as usize
         };
-        self.bins[index] = self.bins[index].wrapping_add(count);
+        let Some(bin) = self.bins.get_mut(index) else { return false; };
+        *bin = bin.wrapping_add(count);
         self.count = self.count.wrapping_add(count);
         if index != 0 { self.minimum = Some(self.minimum.map_or(index, |minimum| minimum.min(index))); self.maximum = self.maximum.max(index); }
         true
@@ -92,6 +94,7 @@ struct Percentiles<const BINS: usize, const MIN: i32> {
     recorders: [Recorder<BINS, MIN>; WINDOWS], current: usize, last_rotation: i64,
     interval: DoubleHistogram<BINS, MIN>, accumulated: DoubleHistogram<BINS, MIN>, stale: bool,
 }
+#[allow(clippy::indexing_slicing, reason = "`current` stays below `WINDOWS`.")]
 impl<const BINS: usize, const MIN: i32> Percentiles<BINS, MIN> {
     const BIN_BYTES: usize = (2 * WINDOWS + 2) * std::mem::size_of::<[i64; BINS]>();
 
@@ -125,6 +128,7 @@ impl<const BINS: usize, const MIN: i32> Percentiles<BINS, MIN> {
 }
 
 struct Maximum { values: [i64; WINDOWS], current: usize, last_rotation: i64 }
+#[allow(clippy::indexing_slicing, reason = "`current` stays below `WINDOWS`.")]
 impl Maximum {
     fn new(now_ms: i64) -> Self { Self { values: [0; WINDOWS], current: 0, last_rotation: now_ms } }
     fn rotate(&mut self, now_ms: i64) {
@@ -153,6 +157,7 @@ impl Timer {
     pub(crate) const RETAINED_BYTES: usize = std::mem::size_of::<Self>() + Percentiles::<1025, 0>::BIN_BYTES;
 
     pub(crate) fn new(now_ms: i64) -> Self { Self { buckets: [0; BUCKETS], count: 0, total: 0, percentiles: Percentiles::new(now_ms), maximum: Maximum::new(now_ms), step: crate::metrics::step::Pair::new(now_ms) } }
+    #[allow(clippy::indexing_slicing, reason = "There is one bucket more than there are bounds.")]
     pub(crate) fn record(&mut self, elapsed: Duration, now_ms: i64) {
         let nanos = elapsed.as_nanos().min(i64::MAX as u128) as i64;
         let bucket = rtdb_observe::CatalogMetric::TIMER_BOUNDS_NS.partition_point(|bound| *bound < nanos as u64);

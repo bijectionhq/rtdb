@@ -146,7 +146,8 @@ fn configured_roles(fields: &mut YamlFields, users: &BTreeMap<String, LocalAccou
     }
     for (user, role) in members {
         let policy = grants.entry(user).or_default();
-        for (database, grant) in &roles[&role] {
+        let Some(role) = roles.get(&role) else { return Err(invalid("Unknown configured role")); };
+        for (database, grant) in role {
             if policy.contains_key(database) || policy.contains_key("*") || database == "*" {
                 return Err(invalid("Role grants require disjoint, explicit databases without wildcard grants"));
             }

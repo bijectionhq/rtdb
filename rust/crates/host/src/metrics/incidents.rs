@@ -26,6 +26,7 @@ struct RegisteredIncidents {
 }
 
 impl RegisteredIncidents {
+    #[allow(clippy::indexing_slicing, reason = "The registration puts the fallback last, so the list is never empty.")]
     fn counted(&self, incident: &Incident) -> &Series {
         let (registered, fallback) = self.series.split_at(self.series.len() - 1);
         registered.iter()

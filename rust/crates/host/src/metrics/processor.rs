@@ -67,9 +67,8 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
     let mut fields = line.split_ascii_whitespace();
     if fields.next()? != "cpu" { return None; }
     let ticks = fields.take(8).map(|field| field.parse::<u64>().ok()).collect::<Option<Vec<_>>>()?;
-    if ticks.len() < 4 { return None; }
     let total = ticks.iter().try_fold(0u64, |total, tick| total.checked_add(*tick))?;
-    let idle = ticks[3].checked_add(ticks.get(4).copied().unwrap_or(0))?;
+    let idle = ticks.get(3)?.checked_add(ticks.get(4).copied().unwrap_or(0))?;
     Some(SystemTicks { busy: total.checked_sub(idle)?, total })
 }
 

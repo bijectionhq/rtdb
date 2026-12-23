@@ -1388,6 +1388,7 @@ impl Membership {
 impl PoolView {
     /// A view whose summary is `version`, published at `updated_at` and fresh until `refresh_by`, advertising and
     /// leasing exactly `members`.
+    #[allow(clippy::expect_used, reason = "Only simulations and tests link it.")]
     pub fn published(version: u64, updated_at: Millis, refresh_by: Millis, members: Vec<MemberRecord>) -> Self {
         let adverts = Adverts::of(members.iter().map(MemberRecord::advert));
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();

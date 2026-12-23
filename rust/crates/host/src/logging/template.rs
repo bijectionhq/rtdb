@@ -10,11 +10,11 @@ use serde_json::{Map, Value};
 use tracing::Level;
 
 const BUNDLED: [(&str, &str); 1] = [
-    ("rtdb:logging/AwsCloudWatchLayout.json", include_str!("templates/AwsCloudWatchLayout.json")),
+    (DEFAULT_TEMPLATE_URI, include_str!("templates/AwsCloudWatchLayout.json")),
 ];
 
 /// Default bundled JSON event template.
-pub(crate) const DEFAULT_TEMPLATE_URI: &str = BUNDLED[0].0;
+pub(crate) const DEFAULT_TEMPLATE_URI: &str = "rtdb:logging/AwsCloudWatchLayout.json";
 
 const MAX_TEMPLATE_BYTES: u64 = 1 << 20;
 
@@ -143,19 +143,21 @@ fn read_file(path: &std::path::Path) -> Result<String> {
 /// `file:///path`, `file://localhost/path` or `file:/path`, percent-decoded.
 fn file_path(rest: &str) -> Option<std::path::PathBuf> {
     let path = match rest.strip_prefix("//") {
-        Some(authority) => { let slash = authority.find('/')?; if !matches!(&authority[..slash], "" | "localhost") { return None; } &authority[slash..] }
+        Some(rest) => {
+            let (authority, path) = rest.split_at(rest.find('/')?);
+            if !matches!(authority, "" | "localhost") { return None; }
+            path
+        }
         None => rest,
     };
     if !path.starts_with('/') { return None; }
-    let bytes = path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
-            decoded.push(u8::from_str_radix(hex, 16).ok()?);
-            index += 3;
-        } else { decoded.push(bytes[index]); index += 1; }
+    let mut decoded = Vec::with_capacity(path.len());
+    let mut bytes = path.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hex = [bytes.next()?, bytes.next()?];
+            decoded.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else { decoded.push(byte); }
     }
     String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
 }
@@ -262,10 +264,17 @@ fn timestamp(fields: &Map<String, Value>) -> Result<Timestamp> {
 /// `+01:00`, `-0530`, `+01`, optionally after `UTC` or `GMT`, in seconds east of UTC.
 fn fixed_offset(text: &str) -> Option<i32> {
     let text = text.strip_prefix("UTC").or_else(|| text.strip_prefix("GMT")).unwrap_or(text);
-    let (sign, digits) = match text.as_bytes().first()? { b'+' => (1, &text[1..]), b'-' => (-1, &text[1..]), _ => return None };
+    let (sign, digits) = match text.strip_prefix('+') {
+        Some(digits) => (1, digits),
+        None => (-1, text.strip_prefix('-')?),
+    };
     let digits = digits.replace(':', "");
     if !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-    let (hours, minutes) = match digits.len() { 1 | 2 => (digits.parse::<i32>().ok()?, 0), 4 => (digits[..2].parse().ok()?, digits[2..].parse().ok()?), _ => return None };
+    let (hours, minutes) = match digits.len() {
+        1 | 2 => (digits.parse::<i32>().ok()?, 0),
+        4 => { let (hours, minutes) = digits.split_at(2); (hours.parse().ok()?, minutes.parse().ok()?) }
+        _ => return None,
+    };
     (hours <= 18 && minutes < 60).then_some(sign * (hours * 3600 + minutes * 60))
 }
 
@@ -308,8 +317,6 @@ fn date_format(format: &str) -> Result<Vec<DatePart>> {
 }
 
 fn format_date(parts: &[DatePart], time: &DateTime<FixedOffset>) -> String {
-    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     let mut out = String::new();
     let padded = |out: &mut String, value: i64, width: usize| out.push_str(&format!("{value:0width$}"));
     for part in parts {
@@ -320,18 +327,18 @@ fn format_date(parts: &[DatePart], time: &DateTime<FixedOffset>) -> String {
                 match letter {
                     'y' | 'u' if count == 2 => padded(&mut out, i64::from(time.year()).rem_euclid(100), 2),
                     'y' | 'u' => padded(&mut out, i64::from(time.year()), count),
-                    'M' if count == 3 => out.push_str(&MONTHS[time.month0() as usize][..3]),
-                    'M' if count == 4 => out.push_str(MONTHS[time.month0() as usize]),
+                    'M' if count == 3 => out.push_str(&time.format("%b").to_string()),
+                    'M' if count == 4 => out.push_str(&time.format("%B").to_string()),
                     'M' => padded(&mut out, i64::from(time.month()), count),
-                    'E' if count == 4 => out.push_str(DAYS[time.weekday().num_days_from_monday() as usize]),
-                    'E' => out.push_str(&DAYS[time.weekday().num_days_from_monday() as usize][..3]),
+                    'E' if count == 4 => out.push_str(&time.format("%A").to_string()),
+                    'E' => out.push_str(&time.format("%a").to_string()),
                     'd' => padded(&mut out, i64::from(time.day()), count),
                     'H' => padded(&mut out, i64::from(time.hour()), count),
                     'h' => padded(&mut out, i64::from(time.hour12().1), count),
                     'a' => out.push_str(if time.hour12().0 { "PM" } else { "AM" }),
                     'm' => padded(&mut out, i64::from(time.minute()), count),
                     's' => padded(&mut out, i64::from(time.second()), count),
-                    'S' => out.push_str(&format!("{:09}", time.nanosecond().min(999_999_999))[..count]),
+                    'S' => out.extend(format!("{:09}", time.nanosecond().min(999_999_999)).chars().take(count)),
                     'Z' | 'X' | 'x' => {
                         let offset = time.offset().fix().local_minus_utc();
                         if *letter == 'X' && offset == 0 { out.push('Z'); continue; }
@@ -360,6 +367,7 @@ fn pattern(text: &str) -> Result<Vec<Part>> {
 
 struct PatternParser<'a> { text: &'a str, position: usize }
 impl PatternParser<'_> {
+    #[allow(clippy::indexing_slicing, reason = "The parser moves its position only past characters that it read.")]
     fn rest(&self) -> &str { &self.text[self.position..] }
     fn parts(&mut self, nested: bool) -> Result<Vec<Part>> {
         let mut parts = Vec::new();
@@ -419,10 +427,10 @@ impl PatternParser<'_> {
         Ok(())
     }
     fn option(&mut self) -> Result<Option<String>> {
-        if !self.rest().starts_with('{') { return Ok(None); }
-        let end = self.rest().find('}').ok_or_else(|| invalid(format!("the pattern {:?} is missing a }}", self.text)))?;
-        let option = self.rest()[1..end].to_owned();
-        self.position += end + 1;
+        let Some(rest) = self.rest().strip_prefix('{') else { return Ok(None); };
+        let (option, _) = rest.split_once('}').ok_or_else(|| invalid(format!("the pattern {:?} is missing a }}", self.text)))?;
+        let option = option.to_owned();
+        self.position += option.len() + 2;
         Ok(Some(option))
     }
 }

@@ -298,19 +298,19 @@ impl Tracer for TraceRecorder {
         let mut span = RecordedSpan {
             shared: Arc::clone(&self.shared),
             started_tick,
-            record: Some(TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started, ended: started, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation }),
+            record: TraceRecord { context: SpanContext { trace_id, span_id }, parent, name: name.into(), started, ended: started, attributes: Vec::with_capacity(ATTRIBUTES), dropped_attributes: 0, _reservation: reservation },
         };
         for (name, value) in attributes { span.attribute(name, *value); }
         Some(Box::new(span))
     }
 }
-struct RecordedSpan { shared: Arc<Shared>, started_tick: Tick, record: Option<TraceRecord> }
+struct RecordedSpan { shared: Arc<Shared>, started_tick: Tick, record: TraceRecord }
 impl TraceSpan for RecordedSpan {
-    fn context(&self) -> SpanContext { self.record.as_ref().expect("live span owns its record").context }
+    fn context(&self) -> SpanContext { self.record.context }
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
-        let record = self.record.as_mut().expect("live span owns its record");
-        let existing = record.attributes.iter().position(|attribute| attribute.name == name);
-        if existing.is_none() && record.attributes.len() == ATTRIBUTES { record.dropped_attributes = record.dropped_attributes.saturating_add(1); return; }
+        let record = &mut self.record;
+        let known = record.attributes.iter().any(|attribute| attribute.name == name);
+        if !known && record.attributes.len() == ATTRIBUTES { record.dropped_attributes = record.dropped_attributes.saturating_add(1); return; }
         let length = match value { TraceValue::Text(value) => value.len(), _ => 32 };
         let reservation = name.len().checked_add(length).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| self.shared.memory.reserve(bytes).ok());
         let Some(reservation) = reservation else { record.dropped_attributes = record.dropped_attributes.saturating_add(1); return; };
@@ -324,14 +324,20 @@ impl TraceSpan for RecordedSpan {
             TraceValue::Boolean(value) => AttributeValue::Boolean(value),
         };
         let attribute = Attribute { name: name.into(), value, _reservation: reservation };
-        if let Some(index) = existing { record.attributes[index] = attribute; } else { record.attributes.push(attribute); }
+        match record.attributes.iter_mut().find(|held| held.name == name) {
+            Some(held) => *held = attribute,
+            None => record.attributes.push(attribute),
+        }
     }
 }
 impl Drop for RecordedSpan {
     fn drop(&mut self) {
-        let Some(mut record) = self.record.take() else { return; };
         let elapsed = self.shared.monotonic.now().saturating_duration_since(self.started_tick);
-        record.ended = record.started.saturating_add(elapsed);
+        let TraceRecord { context, parent, name, started, ended: _, attributes, dropped_attributes, _reservation } = &mut self.record;
+        let record = TraceRecord {
+            context: *context, parent: *parent, name: std::mem::take(name), started: *started, ended: started.saturating_add(elapsed),
+            attributes: std::mem::take(attributes), dropped_attributes: *dropped_attributes, _reservation: Arc::clone(_reservation),
+        };
         let mut queue = self.shared.queue.lock();
         if queue.closed || queue.records.len() == self.shared.capacity { self.shared.dropped.fetch_add(1, Ordering::Relaxed); return; }
         queue.records.push_back(record); drop(queue); self.shared.ready.notify_one();

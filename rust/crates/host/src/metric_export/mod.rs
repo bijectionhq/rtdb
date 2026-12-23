@@ -186,6 +186,7 @@ struct StepDesk<'a> {
     rolled: Option<i64>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "Every index comes from the list of destinations, which never changes while the desk holds it.")]
 impl StepDesk<'_> {
     fn start(&self, index: usize) {
         let MetricsExporter { publishers, metrics, monotonic, wall, .. } = &*self.exporter;
@@ -244,7 +245,7 @@ impl StepDesk<'_> {
 impl Sources<Stepping, StepNews> for StepDesk<'_> {
     fn sources(&mut self, _: &Stepping) -> Vec<(SteppingSource, BoxFuture<'_, StepNews>)> {
         let monotonic = &self.exporter.monotonic;
-        let next_publish = self.exporter.publishers.iter().map(|publisher| publisher.next).min().expect("configured publishers");
+        let next_publish = self.exporter.publishers.iter().map(|publisher| publisher.next).min();
         let next_roll = self.next_roll;
         let running = &mut self.running;
         vec![
@@ -259,7 +260,10 @@ impl Sources<Stepping, StepNews> for StepDesk<'_> {
                 }
             }.boxed()),
             (SteppingSource::Due, async move {
-                monotonic.sleep_until(next_publish).await;
+                match next_publish {
+                    Some(due) => monotonic.sleep_until(due).await,
+                    None => std::future::pending().await,
+                }
                 StepNews::Told(SteppingEvent::PublicationDue)
             }.boxed()),
         ]
