@@ -7,7 +7,7 @@
 -- A well-signed checkpoint inside an invalid loss declaration cannot release the parent.
 -- Reclamation covers reachability-based collection, logical and physical erasure, and disposal.
 -- Recording a root retirement for an already-occupied `(at, root)` key verifies the full root digest and merges retired and added objects monotonically under K11 rather than failing with an immutable-object conflict.
--- Collection admits a bounded in-memory lineage inventory (`REACH_ENTRIES`) for its fast path, and falls back to paginated streaming closure (`live_birth_catalogs_page`, `children_page`) up to `MAX_CLOSURE_MEMBERS` without silently truncating reachable ancestors or descendants.
+-- Collection admits a bounded in-memory lineage inventory (`REACH_ENTRIES`) for its fast path, and falls back to paginated streaming closure (`live_birth_catalogs_page`) up to `MAX_CLOSURE_MEMBERS` without silently truncating reachable ancestors or descendants.
 -- Collection refuses rtdb.erasure/owner-reference when a member has a stored entry in the retired owner-reference directory.
 -- Its entries stay stored, and supply no reachability or permission to retire objects.
 -- An exhausted closure cap (`MAX_CLOSURE_MEMBERS`) refuses the decision and never certifies that a candidate is unreachable.

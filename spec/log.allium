@@ -388,6 +388,7 @@
 -- An annex that selects no control digest is inline and layered outermost first: an optional v7 prefix, an optional v6 prefix, then a v5 or v4 body.
 -- A nonempty annex without a version ceiling or stamp namespaces uses v4.
 -- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
+-- No process raises a version ceiling, because a database of one shard has no home that grants leases. Only tests call `raise_version_ceiling`.
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
 -- A checked floor raise that records its physical archive boundary adds a single v7 prefix with that big-endian log position before the complete v6, v5 or v4 encoding.
 -- An empty annex encodes as no bytes.
@@ -1154,10 +1155,10 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- This scope alone grants no ordinary write under suspension (Pass C §3.4, Amendment 8).
     -- A node's writer key outlives a tenure: the same node can release a database and win it again, and a duplicate process of the node presents the same key.
     -- A tenure is named by its writer epoch, the head version of the seal that began it (a wake, a failover or a handoff).
-    -- Every roll keeps that epoch: in place, or by a fenced writer's self-seal, which only the capability of the exact predecessor segment sends, requiring identical logical database, pool, writer identity, authenticated writer node, strict version + 1, and a `Predecessor::Segment` naming the rolled segment (`log/src/scoped_head.rs` `roll_epoch`).
+    -- Every roll keeps that epoch: in place, or by a fenced writer's self-seal, which only the capability of the exact predecessor segment sends, requiring identical logical database, pool, writer identity, authenticated writer node, strict version + 1, and a `Predecessor::Segment` naming the rolled segment (tested in `log/src/scoped_head.rs` by `roll_epoch_requires_exact_segment_lineage_pool_and_node_and_rejects_changed_branch`).
     -- Both advance the head version, as an annex write does, while any non-rolling seal (including A-to-B-to-A or A-park-A on the same node) strictly advances `writer_epoch`.
     -- A writer opens only on a Hot head matching its segment's exact database, pool, writer, writer node, and ephemeral `segment_key`, and takes the epoch that head records for that segment (`log/src/seat.rs` `Seat::leased`, `log/src/scoped_head.rs` `HeadObservation::opened_by`). Every later comparison uses the epoch the seat was opened at, never the one of the head it is compared with.
-    -- Every Logkeeper `Writer` carries its exact CAS-installed `Versioned<Head>` (`Writer::installed_head()`), which `Withdrawn::reseal`, `Won::failover`, `SeatLifecycle::roll`, `Seats::roll`, and `PreWarmedSeat::activate_after_fence` read directly instead of issuing a racy post-reseal head read.
+    -- Every Logkeeper `Writer` carries its exact CAS-installed `Versioned<Head>` (`Writer::installed_head()`), which `Withdrawn::reseal`, `Won::failover`, `SeatLifecycle::roll`, `Seats::roll`, and `PreWarmedSeat::activate_after_fence` (called by tests alone) read directly instead of issuing a racy post-reseal head read.
     -- A withdrawn writer returned by Logkeeper proves only that this reseal sent no fence.
     -- On HeadMoved, Withdrawn::reseal discards it and propagates the conflict before Seats::roll can replay the old opening.
     -- On pre-send Busy a returned capability remains eligible for reopening subject to the usual tenure checks.

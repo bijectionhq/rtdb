@@ -12,7 +12,7 @@
 -- This sample reserves no append.
 -- A receipt position instead opens the original signed frame through the writer, rechecking seat ownership after the read.
 -- A missing seal cannot establish that the request was absent.
--- Pre-warming and cutover measure elapsed time on the target log timeline.
+-- Pre-warming and cutover, which only tests run, measure elapsed time on the target log timeline.
 -- Cache lifetime creation and fork attempts use the process and storage entropy ports respectively.
 -- Reopening a valid cache lifetime consumes no entropy.
 -- Cancellation wins a simultaneous wake in membership, handoff, due, route and region recovery loops.
@@ -823,6 +823,9 @@ rule SeatKeepsTheStandingItWasDecidedOn {
         seal.control = decided.control
 }
 
+-- No process runs a pre-warmed handoff. The two rules below hold of cell/src/handoff.rs, which only its tests run: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, and nothing carries a `PreWarmPort` between two nodes.
+-- A planned handoff that runs stops the source writer first, and the successor opens from the sealed head (`HandToSuccessor`).
+
 rule PreWarmedHandoffPhaseOneLeavesSourceServing {
     -- Phase 1 of a planned live takeover hydrates the cold root and tails the active segment in read-only mode on the target node while the source writer continues serving writes with zero interruption.
     -- The target reports PreWarmReady only once its applied position lies within the bounded lag threshold behind the live log head.
@@ -1003,7 +1006,8 @@ entity AnalyticalReaderRole {
     -- A reader is not a read follower: no node relays a bounded or certified read to it, no read placement, follower count or follower scaling counts it, and it takes no ring position, home, handoff or cache-zone duty.
     -- A reader's peer end admits no adapter relay and refuses every peer request; its reads arrive only as Flight SQL tickets on its client listener.
     -- A read-write node's analytical reader directory lists exactly the pool's live AnalyticalReader advertisements, and plans a Flight slice only on an undrained one; a read follower is never an analytical endpoint.
-    -- A reader's advertised schemas count toward schema eligibility like every other member that decodes the pool's storage, so a schema is admitted only once every live reader reads it.
+    -- A reader advertises the schemas that it reads, like every other member that decodes the pool's storage.
+    -- No admission asks for them: a writer admits its own schemas when it opens a database, and a reader that does not read one refuses BehindSchema (dev/architecture/schema-admission-proposal.md).
     -- A reader that drains advertises its member record draining, so new plans stop placing slices on it, and keeps serving the tickets it already admitted until it stops.
     relayed_to_reader: Boolean
     reader_counted_as_follower: Boolean
@@ -2162,7 +2166,7 @@ rule AttachPublishesAReservedFork {
     -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
     -- An attach is Claimed until it holds its name, and then Attaching. Nothing of the fork moves and no pool is reserved for it before that.
     -- A name that another database holds ends the claim. The caller gets rtdb/name-taken, and the fork is prepared as before and expires.
-    -- A preparation pool that drains ends the claim too, with rtdb/pool-closed. The same reservation can claim again under another name.
+    -- A preparation pool that drains ends the claim too, with rtdb.cell/pool-closed. The same reservation can claim again under another name.
     -- A Claimed attach is not discarded, and the fork's expiry ends it. An Attaching one neither expires nor is discarded.
     -- Every control process lists the open attaches of each pool and finishes one that two scans in a row find, from the claim alone, so no selected move of a prepared fork waits for its client (RTDB.System.Multi.ForkPlacement).
     -- No move is reserved for a fork while its attach is open. The route is published before the head lets go of the attach's own move, so a second move would never be admitted by the head.

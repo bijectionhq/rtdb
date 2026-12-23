@@ -229,7 +229,7 @@ entity ConditionalRegister {
 --   Mutation     : one logical state transition prepared once and sent one or more times under one identity.
 --   Tenure       : authority span that admits writes (writer epoch / head version / lease), distinct from locus.
 --   Evidence     : monotone send-doubt latch (`MutationSends`) plus read-back settlement (`settle_immutable`,
---                  `settle_tagged_mutation`, `settle_tagged_delete`, `settle_unknown_seal`, `settle_unknown_annex`).
+--                  `settle_tagged_mutation`, `settle_tagged_delete`, `settle_unknown_seal`, `resend_annex`).
 --                  Once any send of a mutation answers Unknown, a later definite refusal or exhaustion never
 --                  downgrades the mutation to definitely not applied.
 --   Reachability : whether live roots still reference the locus or object; retirement requires absence of
@@ -1705,7 +1705,8 @@ guarantee DefiniteOutcome {
     -- While a move's route does not name its destination yet, the stale pool refuses move-in-flight (Unavailable, retry later), never a guessed pool.
     -- A write refused because a newer writer epoch fenced its writer applied nothing by that send, and the current writer may take it at once under the same key.
     -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.
-    -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported: its placement redirects the database to a node that reads the schema, and a root install passes the refusal through rather than quarantining the database.
+    -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported, and a root install passes the refusal through rather than quarantining the database.
+    -- Its node answers with a redirect that names no node, and no placement asks which node reads the schema (dev/architecture/schema-admission-proposal.md).
     -- Every anomaly is raised from a code its owner declared bound to one kind; no anomaly is built from a free category or narrowed to another kind after it is raised, and one code text names one kind.
     -- A positional anomaly encoding always carries the prior-use-unknown flag, including false, to preserve the following fields.
     -- Human-readable diagnostics omit a false flag and read an absent flag as false.

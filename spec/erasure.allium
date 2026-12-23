@@ -730,7 +730,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- index::section::EraseMask::hides decides exact version identities inside sealed sections and must be derived from the same closure as the row read that consults the section.
 -- The trie catalog's fork cap (catalog ForkCap::hides) decides no erasure and owes no cover of it: it hides assertions above a fork or restore cap that no erase names.
 -- It owes only the one-sided law that it never hides an erase event, so an ancestral erase reaches every descendant line.
--- TrieRead::hides also hides every event, erases included, of a cell outside its file's mask; that limits the domain of versions the file serves and decides no erasure.
+-- CatalogTrie::hides also hides every event, erases included, of a cell outside its file's mask; that limits the domain of versions the file serves and decides no erasure.
 -- Each cover is indexed by m, not by line: a fork child, a restored incarnation and a loss successor read the closure their lineage chain admits.
 
 -- A captured unit closure masks a put by its attachments even when the ledger has no matching row coordinates.

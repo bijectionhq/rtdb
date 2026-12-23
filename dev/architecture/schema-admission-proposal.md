@@ -13,7 +13,7 @@
 - An old node learns of the refusal late. It takes the head over, replays, refuses, and answers a redirect that names no node.
   No placement filters by schema, because every router is built with `schemas: None`.
 - A build with a changed schema for an existing family cannot open a database that admitted the earlier one.
-- `spec/rtdb.allium` (redirect to a node that reads the schema) and `spec/control-plane.allium` (`AnalyticalReaderRole`: admitted only once every live reader reads it) promise more than this.
+- `spec/rtdb.allium` and `spec/control-plane.allium` (`AnalyticalReaderRole`) say the same and point here. A change that builds the proposal updates both.
 
 ## Proposal
 

@@ -16,7 +16,8 @@ The client checks the selected identity and the earlier of the lease expiry and 
 The idle requester shares its deadline across the Home route and head reads, membership, the owner opening, and all Mark attempts and retry waits.
 An adapter handoff uses the same membership evidence for its ranked successor and excludes the source node.
 A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the same private `SealHandoff` as the adapter.
-For a pre-warmed seat, the installed Hot genesis must continue the staged segment through its applied prefix.
+No process runs a pre-warmed handoff: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, only the tests of `handoff.rs` run its phases, and nothing carries a `PreWarmPort` between two nodes.
+There, the installed Hot genesis must continue the staged segment through its applied prefix.
 The predecessor end fixes the handoff delta even when the source committed again after staging or the successor appended its own boundary during open.
 That delta measures the source interval, while a failed branch comparison can require a longer replay.
 The source waits for the database turn under the caller deadline it used to select the successor.
@@ -1810,7 +1811,8 @@ The reader advertises `MemberRole::AnalyticalReader`.
 Before the split, a reader advertised `Follower` under its `Member` certificate.
 Nodes then ranked it among relay followers (`PoolView::followers`, `Membership::resolve_followers`, `Mover::has_read_followers`), and every relay to it failed `FollowerPeer::authenticates`.
 The directory also published real followers as Flight endpoints.
-Now `PoolView` keeps readers only in `analytical_readers`, which serves schema eligibility, because a reader decodes the pool's storage.
+Now `PoolView` keeps readers only in `analytical_readers`.
+The schemas that a reader advertises are read by `PoolView::schema_eligible` alone, which only tests call (see the [schema admission proposal](schema-admission-proposal.md)).
 They have no ring position, relay rank, cache zone or follower count.
 `AnalyticalReaderDirectory::sync_from_pool_view` projects only `AnalyticalReader` records.
 The reader's peer end is `rtdb_cell::peer::node::AnalyticalReaderHandler`, which admits no adapter relay and refuses every peer request.
