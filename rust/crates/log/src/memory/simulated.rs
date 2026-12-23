@@ -399,7 +399,7 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(*self.default_disk_faults.lock()),
             keys: KeyReads::default(),
             slots,
-            appended: self.appended.clone(),
+            appended: self.appended.get().map_or_else(OnceLock::new, |parts| OnceLock::from(Mutex::new(parts.lock().clone()))),
         }))
     }
 
