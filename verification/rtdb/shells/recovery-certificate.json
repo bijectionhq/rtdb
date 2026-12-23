@@ -164,7 +164,7 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "all whole-Cell recovery methods demand their shared qualified service": "(?s)async fn read_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.latest\\(.*?async fn fence_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.fence\\(.*?async fn import_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.import\\("
+        "all whole-Cell recovery methods demand their shared qualified service": "(?s)async fn fence_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.fence\\(.*?async fn import_recovery.*?self\\.recovery\\.service\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.import\\(.*?async fn read_recovery.*?self\\.coverage\\(\\)\\.map_err\\(not_applied\\)\\?;.*?port\\.latest\\("
       }
     },
     {
@@ -188,7 +188,7 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "the operator certificate RPC validates the exact request and withholds evidence while disabled": "(?s)async fn read_surviving_certificate\\(.*?CellName::try_from\\(body\\.source_cell\\).*?Uuid::from_slice\\(&body\\.source_database_id\\)\\.ok\\(\\)\\.filter\\(\\|id\\| !id\\.is_nil\\(\\)\\).*?body\\.manifest_digest\\.as_slice\\(\\)\\.try_into\\(\\).*?match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),.*?Err\\(CertificateReadRefusal::Unavailable\\(_\\)\\) => Outcome::RecoveryCertificateUnavailable"
+        "the operator certificate RPC validates the exact request and withholds evidence while disabled": "(?s)async fn read_surviving_certificate\\(.*?CellName::try_from\\(body\\.source_cell\\).*?Uuid::from_slice\\(&body\\.source_database_id\\)\\.ok\\(\\)\\.filter\\(\\|id\\| !id\\.is_nil\\(\\)\\).*?body\\.manifest_digest\\.as_slice\\(\\)\\.try_into\\(\\).*?match self\\.surviving_certificate\\(request\\)\\.await \\{.*?Err\\(CertificateReadRefusal::Unavailable\\(_\\)\\) => Outcome::RecoveryCertificateUnavailable"
       }
     },
     {
@@ -221,6 +221,14 @@
       ],
       "require": {
         "every shipped image object draws its own salt, and an object without one does not open": "fn\\s+checked\\(salt:\\s+\\[u8;\\s+32\\]\\)\\s+\\->\\s+Option<Self>\\s+\\{\\s+\\(salt\\s+!=\\s+\\[0;\\s+32\\]\\)\\.then_some\\(Self\\(salt\\)\\)\\s+\\}[\\s\\S]*?==\\s+BASE_DOMAIN\\)\\.then_some\\(\\(\\)\\)\\?;\\s+ImageSalt::skip\\(input\\)\\?;[\\s\\S]*?==\\s+SUFFIX_DOMAIN\\)\\.then_some\\(\\(\\)\\)\\?;\\s+ImageSalt::skip\\(input\\)\\?;[\\s\\S]*?base\\.encode\\(\\&ImageSalt::draw\\(entropy\\)\\?\\)\\?[\\s\\S]*?extent\\.encode\\(\\&ImageSalt::draw\\(entropy\\)\\?\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator_reads.rs"
+      ],
+      "require": {
+        "the operator read port withholds a surviving certificate while recovery is disabled": "match self\\.recovery\\.service\\(\\) \\{\\s*Ok\\(port\\) => port\\.read_surviving_certificate\\(request\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),"
       }
     }
   ]

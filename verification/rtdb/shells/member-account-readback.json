@@ -28,11 +28,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+        "rust/crates/adapter-server/src/admin/operator_reads.rs"
       ],
       "require": {
-        "Get dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.get_cell_account\\(home, &account\\)\\.await",
-        "List dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.list_cell_accounts\\(home, after\\.as_ref\\(\\), body\\.limit\\)\\.await"
+        "Get dispatches through the same lifecycle desk as Set": "self\\.plane\\.desk\\(\\)\\.get_cell_account\\(home, account\\)\\.await",
+        "List dispatches through the same lifecycle desk as Set": "self\\.plane\\.desk\\(\\)\\.list_cell_accounts\\(home, after, limit\\)\\.await"
       }
     },
     {

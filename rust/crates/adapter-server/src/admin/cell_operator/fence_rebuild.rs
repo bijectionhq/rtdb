@@ -11,7 +11,7 @@ use rtdb_typed::fence::{FenceActor, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{CellOperatorService, edit_refusal, not_applied};
+use super::{CellOperatorService, OperatorReads, edit_refusal, not_applied};
 
 const MAX_CALLER_LABEL: usize = 256;
 
@@ -27,17 +27,6 @@ impl CellOperatorService {
         let limit = page_limit(body.census_limit)?;
         let (outcome, page) = plane.rebuild_fence_lineage(operator, identity, limit).await.map_err(edit_refusal)?;
         Ok(rebuild_reply(page, Some(&outcome.stamp)))
-    }
-
-    pub(in crate::admin) async fn read_fence_rebuild(
-        &self, operator: OperatorActor, body: proto::ReadFenceRebuildRequest,
-    ) -> Result<proto::FenceRebuildReply, Status> {
-        let plane = &self.plane;
-        let rebuild = rebuild_id(&body.rebuild_id)?;
-        let after = (!body.after_database_id.is_empty()).then(|| database_id(&body.after_database_id)).transpose()?;
-        let limit = page_limit(body.limit)?;
-        let page = plane.read_fence_rebuild(operator, rebuild, after, limit).await.map_err(not_applied)?;
-        Ok(rebuild_reply(page, None))
     }
 
     pub(in crate::admin) async fn dispose_fence_rebuild_member(
@@ -56,6 +45,17 @@ impl CellOperatorService {
     }
 }
 
+impl OperatorReads<'_> {
+    pub(in crate::admin) async fn read_fence_rebuild(
+        &self, operator: OperatorActor, body: proto::ReadFenceRebuildRequest,
+    ) -> Result<proto::FenceRebuildReply, Status> {
+        let rebuild = rebuild_id(&body.rebuild_id)?;
+        let after = (!body.after_database_id.is_empty()).then(|| database_id(&body.after_database_id)).transpose()?;
+        let limit = page_limit(body.limit)?;
+        let page = self.fence_rebuild(operator, rebuild, after, limit).await.map_err(not_applied)?;
+        Ok(rebuild_reply(page, None))
+    }
+}
 
 /// A call without a hold decision freezes the member. A decision names the epoch that the census reported frozen.
 fn census_drop(

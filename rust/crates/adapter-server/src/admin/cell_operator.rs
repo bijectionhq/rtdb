@@ -11,10 +11,10 @@ use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccount
 use rtdb_value::{error::Anomaly, outcome::Fate, timestamp::Timestamp};
 use tonic::Status;
 
+use super::operator_reads::OperatorReads;
 use crate::protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
 mod fence_rebuild;
-
 
 #[derive(Clone)]
 pub(super) struct CellOperatorService {
@@ -24,13 +24,8 @@ pub(super) struct CellOperatorService {
 }
 
 impl CellOperatorService {
-    fn configured_accounts(&self, method: &'static str) -> Result<(&ControlPlane, &AccountId), Status> {
-        self.home.as_ref().map(|home| (self.plane.as_ref(), home))
-            .ok_or_else(|| unsupported_status(method, "This cell does not manage AWS cell accounts"))
-    }
-
     pub(super) async fn set(&self, body: proto::SetCellAccountRequest) -> Result<proto::SetCellAccountReply, Status> {
-        let (plane, home) = self.configured_accounts("SetCellAccount")?;
+        let home = managing(self.home.as_ref(), "SetCellAccount")?;
         let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
         let state = match proto::CellAccountState::try_from(body.state) {
             Ok(proto::CellAccountState::Open) => CellAccountState::Open,
@@ -43,92 +38,13 @@ impl CellOperatorService {
             }
         };
         use proto::set_cell_account_reply::Outcome;
-        let outcome = plane.desk().set_cell_account(home, &account, body.expected_revision, state).await
+        let outcome = self.plane.desk().set_cell_account(home, &account, body.expected_revision, state).await
             .map_err(edit_refusal)?;
         let answer = match outcome {
             AccountEdit::Recorded(record) => Outcome::Recorded(encode_record(record)),
             AccountEdit::Conflict(current) => Outcome::Conflict(proto::CellAccountConflict { current: current.map(encode_record) }),
         };
         Ok(proto::SetCellAccountReply { outcome: Some(answer) })
-    }
-
-    pub(super) async fn get(&self, body: proto::GetCellAccountRequest) -> Result<proto::GetCellAccountReply, Status> {
-        let (plane, home) = self.configured_accounts("GetCellAccount")?;
-        let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
-        let current = plane.desk().get_cell_account(home, &account).await.map_err(not_applied)?;
-        Ok(proto::GetCellAccountReply { current: current.map(encode_record) })
-    }
-
-    pub(super) async fn list(&self, body: proto::ListCellAccountsRequest) -> Result<proto::ListCellAccountsReply, Status> {
-        let (plane, home) = self.configured_accounts("ListCellAccounts")?;
-        let after = body.after_account_id.as_deref().map(AccountId::parse).transpose().map_err(not_applied)?;
-        let page = plane.desk().list_cell_accounts(home, after.as_ref(), body.limit).await.map_err(not_applied)?;
-        Ok(proto::ListCellAccountsReply {
-            accounts: page.accounts.into_iter().map(|(account, record)| proto::CellAccountEntry {
-                account_id: account.as_str().to_owned(),
-                record: Some(encode_record(record)),
-            }).collect(),
-            next_after_account_id: page.next_after.map(|account| account.as_str().to_owned()),
-        })
-    }
-
-    /// The stable fence actor digest of one operator-named identity in this cell, by the same derivation that identity's
-    /// own authenticated calls use. It grants nothing: a forced swap or rebuild still names the digest explicitly.
-    pub(super) async fn resolve_fence_actor(&self, body: proto::ResolveFenceActorRequest) -> Result<proto::ResolveFenceActorReply, Status> {
-        let plane = &self.plane;
-        let realm = rtdb_domain::names::CellName::try_from(plane.desk().cell().as_str().to_owned()).map_err(not_applied)?;
-        resolve_fence_actor(&realm, body)
-    }
-
-    pub(super) async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
-        if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
-        let port = self.recovery.service().map_err(not_applied)?;
-        let Some((certificate, view)) = port.latest(&body.source_cell).await.map_err(not_applied)? else {
-            let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
-            return Err(not_applied(Anomaly::from_code(kind.code(), "The source Cell has no certified recovery cut")));
-        };
-        recovery_certificate::verify_latest_cell_cut(&certificate, &body.source_cell, &view).map_err(not_applied)?;
-        Ok(proto::ReadCellRecoveryReply {
-            certificate: Some(recovery_certificate::encode(&certificate)),
-            view: Some(recovery_certificate::encode_view(&view)),
-        })
-    }
-
-    pub(super) async fn read_surviving_certificate(
-        &self, body: proto::ReadSurvivingRecoveryCertificateRequest,
-    ) -> Result<proto::ReadSurvivingRecoveryCertificateReply, Status> {
-        use proto::read_surviving_recovery_certificate_reply::Outcome;
-
-        let source_cell = rtdb_domain::names::CellName::try_from(body.source_cell)
-            .map_err(|_| invalid_request_status("A valid source Cell is required"))?;
-        let source_database = uuid::Uuid::from_slice(&body.source_database_id).ok().filter(|id| !id.is_nil())
-            .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;
-        let manifest_digest = body.manifest_digest.as_slice().try_into()
-            .map_err(|_| invalid_request_status("A 32-byte manifest digest is required"))?;
-        let installation = body.installation.as_ref().map(recovery_certificate::decode_birth).transpose().map_err(invalid_evidence)?;
-        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, installation };
-
-        let checked = match self.recovery.service() {
-            Ok(port) => port.read_surviving_certificate(request).await,
-            Err(error) => Err(error.into()),
-        };
-        let outcome = match checked {
-            Ok(opened) => Outcome::Certificate(proto::SurvivingRecoveryCertificate {
-                cell_recovery: Some(proto::ReadCellRecoveryReply {
-                    certificate: Some(recovery_certificate::encode(&opened.certificate)),
-                    view: Some(recovery_certificate::encode_view(&opened.view)),
-                }),
-                checked_root: opened.checked_root.map(|root| root.to_vec()),
-                control_spki: opened.control_spki,
-                sealed_certificate: opened.database.certificate.to_vec(),
-                certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
-                checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head)),
-                witnessed_now_micros: opened.database.witnessed_now.0,
-            }),
-            Err(CertificateReadRefusal::Unavailable(_)) => Outcome::RecoveryCertificateUnavailable(data::Empty {}),
-            Err(CertificateReadRefusal::Integrity(_)) => Outcome::RecoveryCertificateIntegrity(data::Empty {}),
-        };
-        Ok(proto::ReadSurvivingRecoveryCertificateReply { outcome: Some(outcome) })
     }
 
     pub(super) async fn fence_recovery(&self, body: proto::FenceRegionLossRequest) -> Result<cell::RegionLossWriterFence, Status> {
@@ -173,6 +89,82 @@ impl CellOperatorService {
             signature: recorded.statement.signature,
             recorded_micros: recorded.recorded_at.0,
         })
+    }
+}
+
+impl OperatorReads<'_> {
+    pub(super) async fn get(&self, body: proto::GetCellAccountRequest) -> Result<proto::GetCellAccountReply, Status> {
+        let home = managing(self.home(), "GetCellAccount")?;
+        let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
+        let current = self.account(home, &account).await.map_err(not_applied)?;
+        Ok(proto::GetCellAccountReply { current: current.map(encode_record) })
+    }
+
+    pub(super) async fn list(&self, body: proto::ListCellAccountsRequest) -> Result<proto::ListCellAccountsReply, Status> {
+        let home = managing(self.home(), "ListCellAccounts")?;
+        let after = body.after_account_id.as_deref().map(AccountId::parse).transpose().map_err(not_applied)?;
+        let page = self.accounts(home, after.as_ref(), body.limit).await.map_err(not_applied)?;
+        Ok(proto::ListCellAccountsReply {
+            accounts: page.accounts.into_iter().map(|(account, record)| proto::CellAccountEntry {
+                account_id: account.as_str().to_owned(),
+                record: Some(encode_record(record)),
+            }).collect(),
+            next_after_account_id: page.next_after.map(|account| account.as_str().to_owned()),
+        })
+    }
+
+    /// The stable fence actor digest of one operator-named identity in this cell, by the same derivation that identity's
+    /// own authenticated calls use. It grants nothing: a forced swap or rebuild still names the digest explicitly.
+    pub(super) async fn resolve_fence_actor(&self, body: proto::ResolveFenceActorRequest) -> Result<proto::ResolveFenceActorReply, Status> {
+        let realm = rtdb_domain::names::CellName::try_from(self.cell().to_owned()).map_err(not_applied)?;
+        resolve_fence_actor(&realm, body)
+    }
+
+    pub(super) async fn read_recovery(&self, body: proto::ReadCellRecoveryRequest) -> Result<proto::ReadCellRecoveryReply, Status> {
+        if body.source_cell.is_empty() { return Err(invalid_request_status("A source Cell is required")); }
+        let port = self.coverage().map_err(not_applied)?;
+        let Some((certificate, view)) = port.latest(&body.source_cell).await.map_err(not_applied)? else {
+            let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory);
+            return Err(not_applied(Anomaly::from_code(kind.code(), "The source Cell has no certified recovery cut")));
+        };
+        recovery_certificate::verify_latest_cell_cut(&certificate, &body.source_cell, &view).map_err(not_applied)?;
+        Ok(proto::ReadCellRecoveryReply {
+            certificate: Some(recovery_certificate::encode(&certificate)),
+            view: Some(recovery_certificate::encode_view(&view)),
+        })
+    }
+
+    pub(super) async fn read_surviving_certificate(
+        &self, body: proto::ReadSurvivingRecoveryCertificateRequest,
+    ) -> Result<proto::ReadSurvivingRecoveryCertificateReply, Status> {
+        use proto::read_surviving_recovery_certificate_reply::Outcome;
+
+        let source_cell = rtdb_domain::names::CellName::try_from(body.source_cell)
+            .map_err(|_| invalid_request_status("A valid source Cell is required"))?;
+        let source_database = uuid::Uuid::from_slice(&body.source_database_id).ok().filter(|id| !id.is_nil())
+            .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;
+        let manifest_digest = body.manifest_digest.as_slice().try_into()
+            .map_err(|_| invalid_request_status("A 32-byte manifest digest is required"))?;
+        let installation = body.installation.as_ref().map(recovery_certificate::decode_birth).transpose().map_err(invalid_evidence)?;
+        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, installation };
+
+        let outcome = match self.surviving_certificate(request).await {
+            Ok(opened) => Outcome::Certificate(proto::SurvivingRecoveryCertificate {
+                cell_recovery: Some(proto::ReadCellRecoveryReply {
+                    certificate: Some(recovery_certificate::encode(&opened.certificate)),
+                    view: Some(recovery_certificate::encode_view(&opened.view)),
+                }),
+                checked_root: opened.checked_root.map(|root| root.to_vec()),
+                control_spki: opened.control_spki,
+                sealed_certificate: opened.database.certificate.to_vec(),
+                certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
+                checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head)),
+                witnessed_now_micros: opened.database.witnessed_now.0,
+            }),
+            Err(CertificateReadRefusal::Unavailable(_)) => Outcome::RecoveryCertificateUnavailable(data::Empty {}),
+            Err(CertificateReadRefusal::Integrity(_)) => Outcome::RecoveryCertificateIntegrity(data::Empty {}),
+        };
+        Ok(proto::ReadSurvivingRecoveryCertificateReply { outcome: Some(outcome) })
     }
 }
 
@@ -229,6 +221,11 @@ fn resolve_fence_actor(
     Ok(proto::ResolveFenceActorReply {
         fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)).to_vec(),
     })
+}
+
+/// The account that owns the cell, for a call about the accounts that it manages.
+fn managing<'a>(home: Option<&'a AccountId>, method: &'static str) -> Result<&'a AccountId, Status> {
+    home.ok_or_else(|| unsupported_status(method, "This cell does not manage AWS cell accounts"))
 }
 
 fn required<T>(field: Option<&T>) -> Result<&T, Status> {

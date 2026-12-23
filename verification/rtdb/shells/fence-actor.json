@@ -117,7 +117,7 @@
         "rust/crates/adapter-server/src/admin/cell_operator.rs"
       ],
       "require": {
-        "the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation": "let realm = rtdb_domain::names::CellName::try_from\\(plane\\.desk\\(\\)\\.cell\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\.map_err\\(not_applied\\)\\?;\\s*resolve_fence_actor\\(&realm, body\\)[\\s\\S]*?let actor = rtdb_auth::fence_actor_digest\\(rtdb_auth::named_stable_actor\\(realm, &selector\\)\\)\\.map_err\\(not_applied\\)\\?;"
+        "the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation": "let realm = rtdb_domain::names::CellName::try_from\\(self\\.cell\\(\\)\\.to_owned\\(\\)\\)\\.map_err\\(not_applied\\)\\?;\\s*resolve_fence_actor\\(&realm, body\\)[\\s\\S]*?let actor = rtdb_auth::fence_actor_digest\\(rtdb_auth::named_stable_actor\\(realm, &selector\\)\\)\\.map_err\\(not_applied\\)\\?;"
       }
     },
     {

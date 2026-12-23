@@ -9,7 +9,7 @@ use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use crate::protocol::decode::data::CheckedRequestCodec;
 
 use super::{cell_operator::{CellOperatorService, edit_refusal, not_applied}, grant_roots::{self, GrantRootAdmin},
-    maintenance, root_admin::OperatorPeer};
+    maintenance, operator_reads::OperatorReads, root_admin::OperatorPeer};
 use crate::protocol::{Verb, RefusalEffect, fences, status::{forbidden_status, internal_status, status_from_verb_anomaly, unsupported_status}};
 
 #[derive(Clone)]
@@ -44,7 +44,17 @@ fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
     bytes.try_into().ok().filter(|id| *id != [0; 16]).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
 }
 
+fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::StoreAdmission {
+    let cell = cell.to_owned();
+    let Some(record) = record else { return proto::StoreAdmission { cell, ..Default::default() } };
+    proto::StoreAdmission {
+        cell, generation: record.generation, revisions: record.revisions.iter().map(str::to_owned).collect(), floor: record.floor,
+    }
+}
+
 impl OperatorService {
+    fn reads(&self) -> OperatorReads<'_> { OperatorReads::of(&self.cell, &self.roots) }
+
     fn dispatch(&self, http: http::Request<Body>) -> crate::dispatch::HttpReply {
         use crate::dispatch::streaming_route;
         use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
@@ -77,6 +87,12 @@ impl OperatorService {
                 })
             };
         }
+        // A read call gets the read port alone, so it can change nothing.
+        macro_rules! reads {
+            ($message:ident, |$body:ident| $target:expr, |$reads:ident, $r:ident| $call:expr) => {
+                authorized!($message, Read, |$body| $target, |s, $r, permit, peer| { let $reads = s.reads(); $call })
+            };
+        }
         match http.uri().path() {
             path::ADMIN => unary!(AdminRequest, |s, r, peer| {
                 let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
@@ -87,21 +103,21 @@ impl OperatorService {
             path::REBUILD_FENCE_REGISTERS => unary!(RebuildFenceRegistersRequest, |s, r, peer|
                 s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await),
             path::READ_FENCE_REBUILD => unary!(ReadFenceRebuildRequest, |s, r, peer|
-                s.cell.read_fence_rebuild(peer.actor, r.into_inner()).await),
+                s.reads().read_fence_rebuild(peer.actor, r.into_inner()).await),
             path::DISPOSE_FENCE_REBUILD_MEMBER => unary!(DisposeFenceRebuildMemberRequest, |s, r, peer|
                 s.cell.dispose_fence_rebuild_member(peer.actor, r.into_inner()).await),
             path::SET_CELL_ACCOUNT => authorized!(SetCellAccountRequest, Write, |b| Target::Accounts { account: Some(b.account_id.clone()) },
                 |s, r, permit, peer| s.cell.set(r.into_inner()).await),
-            path::GET_CELL_ACCOUNT => authorized!(GetCellAccountRequest, Read, |b| Target::Accounts { account: Some(b.account_id.clone()) },
-                |s, r, permit, peer| s.cell.get(r.into_inner()).await),
-            path::LIST_CELL_ACCOUNTS => authorized!(ListCellAccountsRequest, Read, |b| Target::Accounts { account: None },
-                |s, r, permit, peer| s.cell.list(r.into_inner()).await),
-            path::RESOLVE_FENCE_ACTOR => authorized!(ResolveFenceActorRequest, Read, |b| Target::FenceActor,
-                |s, r, permit, peer| s.cell.resolve_fence_actor(r.into_inner()).await),
-            path::READ_CELL_RECOVERY => authorized!(ReadCellRecoveryRequest, Read, |b| Target::Recovery { source: b.source_cell.clone() },
-                |s, r, permit, peer| s.cell.read_recovery(r.into_inner()).await),
-            path::READ_SURVIVING_RECOVERY_CERTIFICATE => authorized!(ReadSurvivingRecoveryCertificateRequest, Read,
-                |b| Target::Recovery { source: b.source_cell.clone() }, |s, r, permit, peer| s.cell.read_surviving_certificate(r.into_inner()).await),
+            path::GET_CELL_ACCOUNT => reads!(GetCellAccountRequest, |b| Target::Accounts { account: Some(b.account_id.clone()) },
+                |reads, r| reads.get(r.into_inner()).await),
+            path::LIST_CELL_ACCOUNTS => reads!(ListCellAccountsRequest, |b| Target::Accounts { account: None },
+                |reads, r| reads.list(r.into_inner()).await),
+            path::RESOLVE_FENCE_ACTOR => reads!(ResolveFenceActorRequest, |b| Target::FenceActor,
+                |reads, r| reads.resolve_fence_actor(r.into_inner()).await),
+            path::READ_CELL_RECOVERY => reads!(ReadCellRecoveryRequest, |b| Target::Recovery { source: b.source_cell.clone() },
+                |reads, r| reads.read_recovery(r.into_inner()).await),
+            path::READ_SURVIVING_RECOVERY_CERTIFICATE => reads!(ReadSurvivingRecoveryCertificateRequest,
+                |b| Target::Recovery { source: b.source_cell.clone() }, |reads, r| reads.read_surviving_certificate(r.into_inner()).await),
             path::FENCE_REGION_LOSS => authorized!(FenceRegionLossRequest, Write,
                 |b| Target::Recovery { source: b.loss.as_ref().ok_or_else(|| invalid_request_status("Missing loss"))?.source_cell.clone() },
                 |s, r, permit, peer| s.cell.fence_recovery(r.into_inner()).await),
@@ -110,8 +126,8 @@ impl OperatorService {
                 |s, r, permit, peer| s.cell.import_recovery(r.into_inner()).await),
             path::RECORD_DESTROYED_REGION => authorized!(RecordDestroyedRegionRequest, Write, |b| Target::Recovery { source: b.source_cell.clone() },
                 |s, r, permit, peer| s.cell.record_destroyed_region(r.into_inner()).await),
-            path::READ_GRANT_ROOTS => authorized!(ReadGrantRootsRequest, Read, |b| Target::GrantRoots { root: None },
-                |s, r, permit, peer| grant_roots::read(s.roots.as_ref(), r.into_inner()).await),
+            path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
+                |reads, r| grant_roots::read(reads.grant_roots(), r.into_inner()).await),
             path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
                 |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Register(r.into_inner())).await),
             path::REMOVE_GRANT_ROOT => authorized!(RemoveGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
@@ -136,8 +152,8 @@ impl OperatorService {
             path::SET_RESERVATION_LIMITS => authorized!(SetReservationLimitsRequest, Write,
                 |b| Target::ReservationLimits { database: database_id(&b.database_id)? },
                 |s, r, permit, peer| s.limits(r.into_inner()).await),
-            path::READ_STORE_ADMISSION => authorized!(ReadStoreAdmissionRequest, Read, |b| Target::StoreAdmission,
-                |s, r, permit, peer| s.cell.plane.store_admission().await.map(|record| s.store_admission(record)).map_err(not_applied)),
+            path::READ_STORE_ADMISSION => reads!(ReadStoreAdmissionRequest, |b| Target::StoreAdmission,
+                |reads, r| reads.store_admission().await.map(|record| store_admission(reads.cell(), record)).map_err(not_applied)),
             path::SET_STORE_ADMISSION => authorized!(SetStoreAdmissionRequest, Write, |b| Target::StoreAdmission,
                 |s, r, permit, peer| s.admit_stores(r.into_inner()).await),
             path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
@@ -204,14 +220,6 @@ impl OperatorService {
         })
     }
 
-    fn store_admission(&self, record: Option<StoreAdmissionRecord>) -> proto::StoreAdmission {
-        let cell = self.cell.plane.desk().cell().as_str().to_owned();
-        let Some(record) = record else { return proto::StoreAdmission { cell, ..Default::default() } };
-        proto::StoreAdmission {
-            cell, generation: record.generation, revisions: record.revisions.iter().map(str::to_owned).collect(), floor: record.floor,
-        }
-    }
-
     async fn admit_stores(&self, body: proto::SetStoreAdmissionRequest) -> Result<proto::SetStoreAdmissionReply, Status> {
         let revisions = rtdb_domain::revision::RevisionSet::new(body.revisions)
             .ok_or_else(|| invalid_request_status("Expected one to eight full lowercase commits"))?;
@@ -220,7 +228,7 @@ impl OperatorService {
             StoreAdmissionEdit::Recorded(record) => (true, Some(record)),
             StoreAdmissionEdit::Conflict(record) => (false, record),
         };
-        Ok(proto::SetStoreAdmissionReply { recorded, admission: Some(self.store_admission(record)) })
+        Ok(proto::SetStoreAdmissionReply { recorded, admission: Some(store_admission(self.cell.plane.desk().cell().as_str(), record)) })
     }
 
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, Status> {

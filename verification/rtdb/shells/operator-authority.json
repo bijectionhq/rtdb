@@ -128,6 +128,30 @@
       "require": {
         "operator replies check retired fields before release": "OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator.rs"
+      ],
+      "require": {
+        "a read call of the operator service gets the read port alone": "authorized!\\(\\$message, Read, \\|\\$body\\| \\$target, \\|s, \\$r, permit, peer\\| \\{ let \\$reads = s\\.reads\\(\\); \\$call \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator.rs"
+      ],
+      "forbid": {
+        "an operator read that holds the whole service": "authorized!\\(\\w+,\\s*Read,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/operator_reads.rs"
+      ],
+      "require": {
+        "the operator read port keeps the control plane private": "pub\\(super\\) struct OperatorReads<'a> \\{\\s*plane: &'a ControlPlane,\\s*home: Option<&'a AccountId>,\\s*recovery: &'a OperatorRecovery,\\s*roots: &'a dyn GrantRootReads,\\s*\\}"
+      }
     }
   ]
 }

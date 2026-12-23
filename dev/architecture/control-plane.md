@@ -1724,6 +1724,7 @@ The reply carries the lineage namespace that fence ids and `Data.ReadFences` use
 `rtdb_auth::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
 Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
 That code is its own kind, `ForbiddenKind::NoStableActor` (`ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR`, Data `Refusal.no_stable_actor`), so it crosses every process boundary and decodes to the same native code; a fence-writing Submit from a principal without a stable actor is refused with it before ordering.
+A read call of the operator service holds `OperatorReads` and never the control plane, so it can give no order.
 On the operator mTLS listener, `Operator.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
 These reads grant nothing; only the forced swap and `Operator.RebuildFenceRegisters` accept a named digest, on the operator listener.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.

@@ -809,6 +809,10 @@ class ControlPlaneShellTests(ShellCase):
              'OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient, ProstCodec, ProstCodec::new'),
             ("each typed RPC advances its permit before release",
              'advance_operator(&$p).await', 'unchecked'),
+            ("a read call of the operator service gets the read port alone",
+             'let $reads = s.reads(); $call', 'let $reads = s; $call'),
+            ("the operator read port keeps the control plane private",
+             "    plane: &'a ControlPlane,\n    home", "    pub plane: &'a ControlPlane,\n    home"),
         ):
             self.check_rejected_replacements("operator-authority", law, original, (mutant,))
         forged = "let actor = rtdb_trust::operator::OperatorActor::from_handshake(&forged);"
@@ -5760,7 +5764,7 @@ class ControlPlaneShellTests(ShellCase):
              "rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector))",
              "rtdb_auth::fence_actor_digest(Some(selector))"),
             ("the operator fence actor read resolves a named identity in the control plane's own cell through the shared derivation",
-             "CellName::try_from(plane.desk().cell().as_str().to_owned())",
+             "CellName::try_from(self.cell().to_owned())",
              "CellName::try_from(\"cell\".to_owned())"),
             ("swap and enrollment replies report the authenticated actor that keys their lineage",
              "fences::reply(actor, namespace, swap)",
