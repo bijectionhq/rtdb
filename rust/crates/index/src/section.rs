@@ -17,7 +17,7 @@ use std::{
 
 use arrow_buffer::i256;
 use rtdb_value::algebra::cut;
-use rtdb_value::index_key::{KeyRange, KeySpan, skip_ordered_place};
+use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
 
@@ -330,6 +330,11 @@ impl HeadSection {
         Section::sorted(self.entries_in(range).cloned().collect())
     }
 
+    /// The entries whose keys lie in `ranges`, as an immutable section.
+    pub fn selecting(&self, ranges: &KeyRanges) -> Section {
+        Section::sorted(ranges.iter().flat_map(|range| self.entries_in(range)).cloned().collect())
+    }
+
     /// Every entry in key order.
     pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.values() }
 
@@ -456,6 +461,14 @@ impl Section {
         Self::sorted(self.run(slice).to_vec())
     }
 
+    /// The entries whose keys lie in `ranges`, as a section of their own that retains no other entry.
+    pub fn selecting(&self, ranges: &KeyRanges) -> Section {
+        match ranges.only() {
+            Some(range) => self.within(range),
+            None => Self::sorted(ranges.iter().flat_map(|range| self.in_range(range)).cloned().collect()),
+        }
+    }
+
     /// The entries whose keys lie in `range`, sharing this run's storage, summaries and zone map.
     /// The view keeps the whole run allocated, so its holder must also hold the run's own charge.
     pub fn view(&self, range: &KeyRange) -> Section {
@@ -516,15 +529,39 @@ impl Section {
         Self::decode_range(bytes, None, charge)
     }
 
+    /// The entries whose keys lie in `ranges`. Each range is sought by itself, so what lies between two of them is neither
+    /// kept nor checked, beyond the block that a range starts in.
+    pub fn decode_ranges(bytes: &[u8], ranges: &KeyRanges, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
+        let (count, restarts) = Self::directory(bytes)?;
+        let mut entries = Vec::new();
+        for range in ranges { Self::decode_run(bytes, (count, &restarts), Some(range), &mut entries, &mut charge)?; }
+        Ok(Self::sorted(entries))
+    }
+
     /// Without a range, validate the complete sealed stream and its restart directory.
     /// With a range, seek to the last restart whose key lies strictly below the range start, decode forward and stop
     /// at the first key at or past the range end: only the directory and the visited entries are validated, and only
     /// selected payloads and summaries are expanded.
     /// Callers that can change keys (fork clipping) must decode without a range and select after that transformation.
-    pub fn decode_range(bytes: &[u8], range: Option<&KeyRange>, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
+    fn decode_range(bytes: &[u8], range: Option<&KeyRange>, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
+        let (count, restarts) = Self::directory(bytes)?;
+        let mut entries = Vec::new();
+        Self::decode_run(bytes, (count, &restarts), range, &mut entries, &mut charge)?;
+        Ok(Self::sorted(entries))
+    }
+
+    /// The number of entries and the checked restart directory.
+    fn directory(bytes: &[u8]) -> Result<(u64, Restarts<'_>)> {
         let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
         let count = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
-        let restarts = Restarts::read(bytes, count)?;
+        Ok((count, Restarts::read(bytes, count)?))
+    }
+
+    /// Appends the entries of `range` to `entries`, whose keys all lie below it.
+    fn decode_run(
+        bytes: &[u8], (count, restarts): (u64, &Restarts<'_>), range: Option<&KeyRange>, entries: &mut Vec<SignedEntry>,
+        charge: &mut impl FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
         let mut slot = match range {
             Some((lo, _)) => restarts.seek(bytes, lo)?,
             None => 0,
@@ -533,7 +570,6 @@ impl Section {
         let (first, mut offset) = next_restart.unwrap_or((count, ENTRIES_START));
         let mut rest = bytes.get(offset..restarts.end)
             .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
-        let mut entries: Vec<SignedEntry> = Vec::new();
         let mut block = BlockReader::default();
         let mut skipped: Option<Vec<u8>> = None;
         let mut last = None;
@@ -556,7 +592,7 @@ impl Section {
             }
             if shared != 0 { charge(shared as u64)?; }
             let key = [prefix, suffix].concat();
-            if range.is_some_and(|(_, hi)| !hi.is_empty() && key.as_slice() >= hi.as_slice()) { return Ok(Self::sorted(entries)); }
+            if range.is_some_and(|(_, hi)| !hi.is_empty() && key.as_slice() >= hi.as_slice()) { return Ok(()); }
             let continuing = block.frame.continuing(&key);
             if range.is_none() && plan.restarts(usize::try_from(index).unwrap_or(usize::MAX), continuing) != restart {
                 return Err(corrupt("An index section's restart directory disagrees with its blocks"));
@@ -574,7 +610,7 @@ impl Section {
             }
             last = Some((version, at, sign));
             let selected = range.is_none_or(|bounds| KeySpan::of(bounds).holds(&key));
-            let payload = block.read(continuing, &mut rest, selected, &mut charge)?;
+            let payload = block.read(continuing, &mut rest, selected, charge)?;
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?) as usize;
@@ -591,7 +627,7 @@ impl Section {
             entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
         }
         if !rest.is_empty() || next_restart.is_some() { return Err(corrupt("An index section has bytes past its last entry")); }
-        Ok(Self::sorted(entries))
+        Ok(())
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
@@ -605,6 +641,15 @@ impl Section {
         let length = from.partition_point(|entry| KeySpan::of(range).holds(&entry.key));
         let start = self.window.start + first;
         start..start + length
+    }
+
+    fn is_sliced(&self, range: &KeyRange) -> bool {
+        let span = self.indexes_in_range(range);
+        let (from, to) = blocks::covering(span.start, span.end);
+        (from..to).all(|index| self.block(index).sliced || {
+            let clip = blocks::clip(index, span.start, span.end, self.data.entries.len());
+            self.run(clip.first..clip.past).iter().all(|entry| temporal_bounds(entry).is_some())
+        })
     }
 
     /// Clip to the view before yielding either end of a run. A whole-block exclusion
@@ -720,20 +765,23 @@ impl Selection {
 #[derive(Debug)]
 struct EntryBlock {
     reach: blocks::Reach,
+    /// Every entry has temporal bounds.
+    sliced: bool,
     summary: OnceLock<SummaryBlock>,
 }
 
 impl EntryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
+        let mut sliced = true;
         let reach = entries.iter().fold(blocks::Reach::nothing(), |reach, entry| {
             let reach = reach.with(entry.at);
             match temporal_bounds(entry) {
                 // A signed piece requires both its version and this edit by the sampled instant.
                 Some((slice, expiry)) => reach.with_slice(entry.version.system_from.max(entry.time), slice.from, slice.to, expiry),
-                None => reach,
+                None => { sliced = false; reach }
             }
         });
-        Self { reach, summary: OnceLock::new() }
+        Self { reach, sliced, summary: OnceLock::new() }
     }
 
     fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
@@ -1191,6 +1239,12 @@ impl<'a> IndexRead<'a> {
             .enumerate()
             .filter(move |(idx, _)| self.section_matches(*idx))
             .map(|(_, section)| section)
+    }
+
+    /// Whether every entry in `range` names the valid time it holds over. A scan by valid time would pass over one that does
+    /// not, and leave its version out of the answer.
+    pub fn is_sliced(&self, range: &KeyRange) -> bool {
+        self.sections.iter().all(|section| section.is_sliced(range))
     }
 
     /// Restrict a held historical section view to an earlier inclusive version.
@@ -2014,6 +2068,50 @@ mod tests {
                 assert!(seeked <= whole);
             }
         }
+    }
+
+    #[test]
+    fn several_ranges_decode_to_exactly_what_they_select() {
+        let sample = |slot: u8| {
+            let mut item = entry(&[1 + slot / 40, 0, 1, slot], slot, 1, Sign::Plus, i128::from(slot));
+            item.payload = vec![slot; 24];
+            item
+        };
+        let section = Section::new((0..120).map(sample).collect());
+        let bytes = section.encode();
+        let head = HeadSection::default().applied(section.entries());
+        let slots = [0_u8, 1, 31, 32, 33, 40, 64, 79, 80, 119];
+        for (a, first) in slots.iter().enumerate() {
+            for (b, second) in slots.iter().enumerate().skip(a) {
+                for third in &slots[b..] {
+                    let bounds = [(sample(*first).key, sample(*second).key), (sample(*third).key, Vec::new())];
+                    let ranges = KeyRanges::of(&bounds);
+                    let selected = section.selecting(&ranges);
+                    let expected: Vec<_> = section.entries().iter()
+                        .filter(|entry| bounds.iter().any(|range| KeySpan::of(range).holds(&entry.key))).cloned().collect();
+                    assert_eq!(selected.entries(), expected);
+                    assert_eq!(Section::decode_ranges(&bytes, &ranges, |_| Ok(())).unwrap(), selected);
+                    assert_eq!(head.selecting(&ranges), selected);
+                }
+            }
+        }
+        assert!(Section::decode_ranges(&bytes, &KeyRanges::default(), |_| Ok(())).unwrap().is_empty());
+    }
+
+    #[test]
+    fn damage_in_a_range_is_refused_and_damage_between_two_is_not_read() {
+        let sample = |slot: u8| entry(&[1, 0, 1, slot], slot, 1, Sign::Plus, 0);
+        let bytes = Section::new((0..200).map(sample).collect()).encode();
+        let restarts = Restarts::read(&bytes, 200).unwrap();
+        // The entry's sum width stands before its one sum, at the end of the entry that precedes a restart.
+        let last_of = |slot: usize| restarts.record(slot + 1).unwrap().1 - size_of::<i128>() - size_of::<u32>();
+        let ranges = KeyRanges::of(&[(sample(0).key, sample(3).key), (sample(190).key, Vec::new())]);
+        let mut between = bytes.clone();
+        between[last_of(1)..last_of(1) + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(Section::decode(&between).is_err());
+        assert_eq!(Section::decode_ranges(&between, &ranges, |_| Ok(())).unwrap().entries().len(), 13);
+        let within = KeyRanges::of(&[(sample(0).key, sample(3).key), (sample(40).key, Vec::new())]);
+        assert!(Section::decode_ranges(&between, &within, |_| Ok(())).is_err());
     }
 
     #[test]
