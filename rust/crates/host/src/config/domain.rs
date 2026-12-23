@@ -30,6 +30,9 @@ pub struct DomainSettings {
     /// `WriterOptions::erase_ledger_bytes`: the node memory that one database's erases may fill. Unset, it is
     /// `DEFAULT_ERASE_LEDGER_BYTES`, or a quarter of the node's execution memory where that is less.
     pub erase_ledger_bytes: Option<u64>,
+    /// `eraseRetirement`: lets old erases leave the ledger. The default is unset, and then no erase ever leaves it.
+    /// Danger: a fork cut before a retired erase, and a database restored to a cut before it, accept the erased unit again
+    /// ([`EraseRetirementSettings`]).
     pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
     pub(crate) cold_tier: ColdTierSettings,
@@ -167,7 +170,13 @@ impl ColdTierSettings {
     }
 }
 
-/// Authoritative window bounds for a domain whose producers mint a new unit for each incarnation.
+/// `domainStorage.eraseRetirement`: authoritative window bounds for a domain whose producers mint a new unit for each
+/// incarnation. Unset by default.
+///
+/// Danger: a retired erase no longer closes its units in every database. Only the one that ordered the erase still refuses
+/// them. A fork cut before the erase, or a database restored to a cut before it, accepts data of the erased unit again and
+/// tells nobody. So leave this unset, unless no producer ever uses a unit twice. Unsetting it later brings no retired
+/// erase back. Every feed cursor from before the newest retired erase also expires.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EraseRetirementSettings {
     pub witness_window: Duration,

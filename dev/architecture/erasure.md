@@ -341,6 +341,9 @@ Reusing the identity after dropping the fence can authorize an old wrapping, and
 Exact unit digests, held copies and unpaid notices have separate observers and retirement conditions.
 A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
+### The setting that forgets
+
+`domainStorage.eraseRetirement` is off unless the configuration sets it, and most deployments should leave it off.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
@@ -391,6 +394,7 @@ The default holds about 280,000 rows of one version, or 700,000 more versions of
 The ledgers are charged to the memory of the whole node and not to the database's fair share of it.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
+How a settled erase could need less memory without it is a [proposal](settled-erases-proposal.md).
 
 ## The key of an erased row in the embedded engine
 
