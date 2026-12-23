@@ -5463,7 +5463,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Already passed on these inputs: `lean/RTDB.Erase.SegmentKeyCopies`.
 - refactor(writer): `pipeline/flow/flow_step.rs` holds the arithmetic of the flow estimates (Verus area `flow_step`): the smoothed sample, the room of the unpublished budget, the window of a group and the threshold of a cut. The answers are the same for every budget below 2^63 bytes. Nothing was compiled or proved. Owes a build, `cargo test --locked -p rtdb-writer flow`, the area with its controls, the census and the rendered index tables.
 - refactor(log): the epoch of an observed head is a `WriterEpoch`.
-  By reading and text search only: nothing was compiled, tested or proved, and no shell gate has run.
+  `cargo check` passed with tests for `rtdb-log`, `rtdb-cell-records` and `rtdb-writer` at a0d4f877e5 with four build repairs; `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host` are not checked yet.
+  No test, proof or shell gate has run.
   `HeadObservation.writer_epoch`, `head_with_epoch`, `observe_head_at`, `matches_recorded_tenure`, `mark_lineage_stamp`, `require_reader_scope` and the cell's `restored_standing` and `seal_absent` take or give the type; a number leaves it by `.0`.
   Verify: `cargo test --locked` for `rtdb-log`, `rtdb-cell-records`, `rtdb-cell`, `rtdb-writer`, `rtdb-adapter-server` and `rtdb-host`.
   Verify: the shell gate with its controls for `fired-row-dues`, `founder-authority`, `hold-private-rewind`, `restorable-floor`, `standing`, `suspension`, `tenure-fences` and `terminal-successor`, whose patterns follow the new text.
@@ -5491,7 +5492,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - fix(verification): the `reverse-birth` shell and its self-test in `shell_tests/reclamation.py` quoted `&claim.key`, which `b27a7324af` made the accessor `claim.key()`, so the rule no longer matched the source. Both quote the accessor now. The rule was matched as text only. Owes the `reverse-birth` shell and its self-tests, and the shell rules over the ten files of `b27a7324af` and `3d9f97d3aa`: a text comparison before and after them found no rule that stopped matching, and left 17 broad rules undecided at its time limit.
   Checks: `python3 verification/rtdb/shell_gate.py reverse-birth`.
 - refactor(cell): the epoch read from an observed head stays a `WriterEpoch` in `ConfirmedHead`, `FenceHome`, `FiredRowDue`, `PendingRowDues` and `PendingRowPosition`.
-  By reading and text search only: nothing was compiled, tested or proved, and no shell gate has run.
+  Not compiled yet, and no test, proof or shell gate has run.
   The adapter server takes the number out where it fills a wire message or a cursor, whose bytes are meant to stay the same.
   Verify: `cargo test --locked` for `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, and the shell gate with its controls for `fired-row-dues`, `tenure-fences` and `terminal-successor`.
   Open: the member census, the fence recovery request, and the reader scopes that a caller sends still hold a `u64`.
