@@ -12,7 +12,7 @@ use vstd::{bytes::*, prelude::*};
 
 use super::column_frame::{ColumnFrame, Misframed, read_column};
 #[cfg(verus_keep_ghost)]
-use super::column_frame::{Column, proper, read, written};
+use super::column_frame::{proper, read, written};
 use crate::field;
 #[cfg(verus_keep_ghost)]
 use crate::field::{bytes16, bytes32, number16, number32, taken};
@@ -63,7 +63,7 @@ verus! {
 pub ghost struct Block {
     pub header: Header,
     pub timestamps: Seq<u8>,
-    pub columns: Seq<Column>,
+    pub columns: Seq<super::column_frame::Column>,
     pub retractions: Option<Seq<u8>>,
 }
 
@@ -125,7 +125,7 @@ pub closed spec fn header_in(input: Seq<u8>) -> Option<(Header, Seq<u8>)> {
 }
 
 /// The next `count` columns of `input` and the bytes after them.
-pub open spec fn columns_in(input: Seq<u8>, count: nat, rows: u32) -> Option<(Seq<Column>, Seq<u8>)>
+pub open spec fn columns_in(input: Seq<u8>, count: nat, rows: u32) -> Option<(Seq<super::column_frame::Column>, Seq<u8>)>
     decreases count,
 {
     if count == 0 {
@@ -142,7 +142,7 @@ pub open spec fn columns_in(input: Seq<u8>, count: nat, rows: u32) -> Option<(Se
 }
 
 /// The stored form of `columns` in front of `tail`.
-pub open spec fn written_columns(columns: Seq<Column>, tail: Seq<u8>) -> Seq<u8>
+pub open spec fn written_columns(columns: Seq<super::column_frame::Column>, tail: Seq<u8>) -> Seq<u8>
     decreases columns.len(),
 {
     if columns.len() == 0 { tail } else { written(columns[0], written_columns(columns.skip(1), tail)) }
@@ -180,7 +180,7 @@ pub open spec fn block_in(input: Seq<u8>) -> Option<Block> {
     }
 }
 
-pub open spec fn columns_of(frames: Seq<ColumnFrame<'_>>) -> Seq<Column> {
+pub open spec fn columns_of(frames: Seq<ColumnFrame<'_>>) -> Seq<super::column_frame::Column> {
     Seq::new(frames.len(), |i: int| frames[i].column())
 }
 

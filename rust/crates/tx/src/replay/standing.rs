@@ -219,7 +219,7 @@ impl Due {
             visited: next,
             cut,
             #[cfg(verus_keep_ghost)]
-            image_cut: standing.image_cut,
+            image_cut: verus_exec_expr!(Ghost(standing.image_cut@)),
             #[cfg(verus_keep_ghost)]
             taken,
         }
