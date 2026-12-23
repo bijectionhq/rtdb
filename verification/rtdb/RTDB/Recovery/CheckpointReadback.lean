@@ -403,7 +403,7 @@ theorem Reads.of_steps {E M I : Type} {F : Fold E M} {digest : Nat → I → D} 
 
 /-- How the log grows. A publication enters it only from an engine whose prefix holds the image it names:
 `append_root_record` takes the record from the `AdmittedRoot` that `Committed::admit_publication` made of the applied
-prefix for that position, and every other append refuses a root record (`refuse_claimed_records`). -/
+prefix for that position (`RecordSections::root`), and every other append refuses a root record (`RecordSections::plain`). -/
 inductive Journal {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
     (decode : E → Option (Published D)) : List E → Prop
   | empty : Journal F digest view decode []

@@ -232,12 +232,14 @@ class NativeDecisions(ShellCase):
             ("own seal and completed version share the sampled prefix",
              "tip.with_seal(&seal)", "tip.with_seal(&another)"),
             ("section append rechecks the supplied authority",
-             "for sections in &entries { refuse_claimed_records(sections)?; }", ""),
-            ("section append rechecks the supplied authority",
-             "let publish = admitted.record_at(next)", "let publish = Some(named)"),
-            ("section append rechecks the supplied authority",
-             "            write.admit_before = until;\n", ""),
-            ("section append rechecks the supplied authority",
+             "RecordSections::root(admitted, ready, next,", "RecordSections::root(admitted, ready, at,"),
+            ("a record that names stored objects is made only from their evidence",
+             "if sections.any_in(SectionFamily::names_stored_objects) {", "if false {"),
+            ("a record that names stored objects is made only from their evidence",
+             "let publish = admitted.record_at(at)", "let publish = Some(named)"),
+            ("a record that names stored objects is made only from their evidence",
+             "        self.admit_before = record.until;\n", ""),
+            ("a record that names stored objects is made only from their evidence",
              ".filter(|admitted| *admitted == named)", ""),
             ("section append rechecks the supplied authority",
              "self.database.require_settled_epoch(writer_epoch)?;\n        let next = ", "let next = "),
@@ -308,3 +310,7 @@ class NativeDecisions(ShellCase):
         for law, original, mutant in cases:
             with self.subTest(law=law, original=original):
                 self.check_rejected_replacements("native-decisions", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "native-decisions", "a control record takes its sections only as RecordSections",
+            "            write.carry(sections);\n            writes.push(write);",
+            ("            write.entry.sections = sections;\n            writes.push(write);",))

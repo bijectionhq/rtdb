@@ -56,7 +56,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
       "require": {
-        "section append rechecks the supplied authority": "fn append_section_group[(][^{]+[{]\\s*for sections in &entries [{] refuse_claimed_records[(]sections[)][?]; [}]\\s*self[.]append_entries[(]writer_epoch, entries, None[)][.]await\\s*[}][\\s\\S]*?fn append_files[(][^{]+[{]\\s*let [(]files, until[)] = self[.]open_claimed[(]writer_epoch, files[)][?];\\s*self[.]append_entries[(]writer_epoch, files[.]into_entries[(][)], until[)][.]await[.]map_err[(]\\|error\\| [{]\\s*if error[.]code != crate::errors::SHARD_LATE [{] return error; [}]\\s*Anomaly::from_code[(]crate::errors::ROOT_OVERTAKEN,[^)]*[)]\\s*[}][)]\\s*[}][\\s\\S]*?fn append_root_record[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];[^}]*?let admitted = self[.]database[.]require_prefix[(][)][?][.]admit_publication[(]next, root[.]named[(][)][.]clone[(][)][)][.]await[?];\\s*let Some[(]ready[)] = self[.]database[.]flush_read[(][)][.]publishable[(]root[)][.]await[?] else [{] return Ok[(]None[)] [}];\\s*let [(]named, until[)] = self[.]open_claimed[(]writer_epoch, ready[)][?];[^}]*?let publish = admitted[.]record_at[(]next[)][.]filter[(]\\|admitted\\| \\*admitted == named[)][^;]+;\\s*let record = [^;]+RootPublish[(]publish[)][^;]+;\\s*match self[.]append_entries[(]writer_epoch, vec!\\[record\\], until[)][.]await [{]\\s*Err[(]error[)] if error[.]code == crate::errors::SHARD_LATE => Ok[(]None[)],\\s*appended => appended[.]map[(]Some[)],\\s*[}]\\s*[}][^{}]*?async fn append_entries[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];\\s*let mut writes = [^;]+;\\s*for sections in entries [{]\\s*let mut write = self[.]reserve_control[(]writer_epoch, Record::Beacon[)][?];\\s*write[.]entry[.]sections = sections;\\s*write[.]admit_before = until;"
+        "section append rechecks the supplied authority": "fn append_section_group[(][^{]+[{]\\s*let entries = entries[.]into_iter[(][)][.]map[(]RecordSections::plain[)][.]collect::<Result<Vec<_>>>[(][)][?];\\s*self[.]append_entries[(]writer_epoch, entries[)][.]await\\s*[}][\\s\\S]*?fn append_files[(][^{]+[{]\\s*let files = RecordSections::files[(]files, self[.]database[.]db_log[.]database_id[(][)], writer_epoch[.]epoch[)][?];\\s*self[.]append_entries[(]writer_epoch, files[)][.]await[.]map_err[(]\\|error\\| [{]\\s*if error[.]code != crate::errors::SHARD_LATE [{] return error; [}]\\s*Anomaly::from_code[(]crate::errors::ROOT_OVERTAKEN,[^)]*[)]\\s*[}][)]\\s*[}][\\s\\S]*?fn append_root_record[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];[^}]*?let admitted = self[.]database[.]require_prefix[(][)][?][.]admit_publication[(]next, root[.]named[(][)][.]clone[(][)][)][.]await[?];\\s*let Some[(]ready[)] = self[.]database[.]flush_read[(][)][.]publishable[(]root[)][.]await[?] else [{] return Ok[(]None[)] [}];\\s*let next = [^;]+;\\s*let record = RecordSections::root[(]admitted, ready, next, self[.]database[.]db_log[.]database_id[(][)], writer_epoch[.]epoch[)][?];\\s*match self[.]append_entries[(]writer_epoch, vec!\\[record\\][)][.]await [{]\\s*Err[(]error[)] if error[.]code == crate::errors::SHARD_LATE => Ok[(]None[)],\\s*appended => appended[.]map[(]Some[)],\\s*[}]\\s*[}][^{}]*?async fn append_entries[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];\\s*let mut writes = [^;]+;\\s*for sections in entries [{]\\s*let mut write = self[.]reserve_control[(]writer_epoch, Record::Beacon[)][?];\\s*write[.]carry[(]sections[)];"
       }
     },
     {
@@ -155,6 +155,22 @@
       "paths": ["rust/crates/writer/src/pipeline/writer/publication.rs"],
       "require": {
         "retained publication settles erasure before returning": "state\\.retry_publication\\(reads, &key, intent\\)\\s*\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*//[^\\n]*\\s*let retry = match current \\{\\s*Some\\(current\\) => Recorded::at\\(applied, retry\\)\\.answer\\(&current\\)\\?,\\s*None => return Err\\(no_writer\\(\\)\\.with_prior_use_unknown\\(\\)\\),\\s*\\};\\s*if let Some\\(receipt\\) = retry \\{\\s*self\\.require_admitted\\(RequestKind::Write\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*//[^\\n]*\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*return Ok\\(receipt\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/record_sections.rs"
+      ],
+      "require": {
+        "a record that names stored objects is made only from their evidence": "pub\\(super\\) struct RecordSections \\{\\s*sections: Entry,\\s*until: Option<Timestamp>,\\s*\\}[\\s\\S]*?fn plain\\(sections: Entry\\) -> Result<Self> \\{\\s*if sections\\.any_in\\(SectionFamily::names_stored_objects\\) \\{\\s*return Err\\([\\s\\S]*?fn files\\([^)]*\\) -> Result<Vec<Self>> \\{\\s*let \\(files, until\\) = claimed\\(ready, database, epoch\\)\\?;\\s*Ok\\(files\\.into_entries\\(\\)\\.into_iter\\(\\)\\.map\\(\\|sections\\| Self \\{ sections, until \\}\\)[\\s\\S]*?fn root\\([^)]*\\) -> Result<Self> \\{\\s*let \\(named, until\\) = claimed\\(ready, database, epoch\\)\\?;\\s*let publish = admitted\\.record_at\\(at\\)\\.filter\\(\\|admitted\\| \\*admitted == named\\)[^;]+;\\s*Ok\\(Self \\{ sections: Entry::single\\([^;]*?RootPublish\\(publish\\)\\)\\?, until \\}\\)[\\s\\S]*?ready\\.append_by\\(database, epoch\\)[\\s\\S]*?self\\.entry\\.sections = record\\.sections;\\s*self\\.admit_before = record\\.until;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "forbid": {
+        "a control record takes its sections only as RecordSections": "\\bentry\\.sections\\s*=[^=]"
       }
     }
   ]

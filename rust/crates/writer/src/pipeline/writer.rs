@@ -10,6 +10,7 @@ mod inquiry;
 mod maintenance_authority;
 mod ports;
 mod publication;
+mod record_sections;
 mod recovery;
 mod revocations;
 mod stages;
@@ -29,6 +30,7 @@ pub(in crate::pipeline) use stages::answer::{AcknowledgedEnd, Answer};
 use submission::burst;
 use turns::{CutBar, Gates, Turns, WriterAct, WriterEvent, WriterSource};
 use witness_time::WitnessTime;
+use record_sections::RecordSections;
 use revocations::{Observation, RevocationPoll};
 use super::fences::{EnrollmentObservation, FenceEnrollmentPoll};
 #[cfg(test)]
@@ -3762,9 +3764,9 @@ impl Writes<'_> {
         if let Some((section, _)) = &census {
             sections.push(section.clone());
         }
-        let sections = rtdb_history::Entry::new(sections)?;
+        let sections = RecordSections::plain(rtdb_history::Entry::new(sections)?)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-        write.entry.sections = sections;
+        write.carry(sections);
         write.genesis = Some(genesis);
         self.commit_one(writer_epoch, write).await?;
         if let Some((_, stored)) = &census {
@@ -3776,12 +3778,12 @@ impl Writes<'_> {
     pub(super) async fn append_sections(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
     ) -> Result<()> {
-        refuse_claimed_records(&sections)?;
+        let sections = RecordSections::plain(sections)?;
         // A decision inside a burst can owe a record of its own (`require_live_publication_time`). Refused here, it takes
         // no position and leaves the writes in flight to land.
         self.database.require_settled_epoch(writer_epoch)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-        write.entry.sections = sections;
+        write.carry(sections);
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
@@ -3811,10 +3813,10 @@ impl Writes<'_> {
         let version = self.database.require_prefix()?.stream.version(at)?;
         let section = rtdb_value::schema::Framed::encode(&pin)?;
         meta.fold_control(&section, version.0)?;
-        let sections = rtdb_history::Entry::new(vec![section])?;
+        let sections = RecordSections::plain(rtdb_history::Entry::new(vec![section])?)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.carry(sections);
         write.admit_before = Some(before);
-        write.entry.sections = sections;
         self.commit_one(writer_epoch, write).await?;
         Ok(pin.original_at.unwrap_or(version))
     }
@@ -3823,9 +3825,9 @@ impl Writes<'_> {
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
         removals: rtdb_row_deadlines::RowRemovals, masked: row_deadlines::reactions::MaskedPlaces,
     ) -> Result<()> {
-        refuse_claimed_records(&sections)?;
+        let sections = RecordSections::plain(sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-        write.entry.sections = sections;
+        write.carry(sections);
         write.head_removals = removals;
         write.masked = masked;
         self.commit_one(writer_epoch, write).await.map(drop)
@@ -3871,9 +3873,9 @@ impl Writes<'_> {
         rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
-            refuse_claimed_records(&sections)?;
+            let sections = RecordSections::plain(sections)?;
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-            write.entry.sections = sections;
+            write.carry(sections);
             write.rewind = rewind.map(Arc::new);
             self.land(writer_epoch, vec![write]).await.map(|(_, restore_opening)| restore_opening)
         }).await
@@ -3902,8 +3904,8 @@ impl Writes<'_> {
     pub(super) async fn append_section_group(
         &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
     ) -> Result<Lsn> {
-        for sections in &entries { refuse_claimed_records(sections)?; }
-        self.append_entries(writer_epoch, entries, None).await
+        let entries = entries.into_iter().map(RecordSections::plain).collect::<Result<Vec<_>>>()?;
+        self.append_entries(writer_epoch, entries).await
     }
 
     /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
@@ -3913,18 +3915,11 @@ impl Writes<'_> {
     pub(super) async fn append_files(
         &mut self, writer_epoch: AppendAuthority, files: PublishableNow<FileRecords>,
     ) -> Result<Lsn> {
-        let (files, until) = self.open_claimed(writer_epoch, files)?;
-        self.append_entries(writer_epoch, files.into_entries(), until).await.map_err(|error| {
+        let files = RecordSections::files(files, self.database.db_log.database_id(), writer_epoch.epoch)?;
+        self.append_entries(writer_epoch, files).await.map_err(|error| {
             if error.code != crate::errors::SHARD_LATE { return error; }
             Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before they were sent")
         })
-    }
-
-    /// The records or the root of `ready` for an append by this writer, with the time its claim ends.
-    fn open_claimed<T>(&self, writer_epoch: AppendAuthority, ready: PublishableNow<T>) -> Result<(T, Option<Timestamp>)> {
-        let (named, until) = ready.append_by(self.database.db_log.database_id(), writer_epoch.epoch)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on a published object belongs to another writer"))?;
-        Ok((named, until.map(Timestamp)))
     }
 
     /// Appends the record of a stored root and reports its position, or `None` where the claim on its object could end
@@ -3938,27 +3933,23 @@ impl Writes<'_> {
         let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let admitted = self.database.require_prefix()?.admit_publication(next, root.named().clone()).await?;
         let Some(ready) = self.database.flush_read().publishable(root).await? else { return Ok(None) };
-        let (named, until) = self.open_claimed(writer_epoch, ready)?;
         let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
-        let publish = admitted.record_at(next).filter(|admitted| *admitted == named)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another record took the root's position"))?;
-        let record = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish))?;
-        match self.append_entries(writer_epoch, vec![record], until).await {
+        let record = RecordSections::root(admitted, ready, next, self.database.db_log.database_id(), writer_epoch.epoch)?;
+        match self.append_entries(writer_epoch, vec![record]).await {
             Err(error) if error.code == crate::errors::SHARD_LATE => Ok(None),
             appended => appended.map(Some),
         }
     }
 
-    /// No entry is sent once a keeper has shown the time `until` past.
+    /// No entry is sent once a keeper has shown the end of its claim past.
     async fn append_entries(
-        &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>, until: Option<Timestamp>,
+        &mut self, writer_epoch: AppendAuthority, entries: Vec<RecordSections>,
     ) -> Result<Lsn> {
         self.database.require_settled_epoch(writer_epoch)?;
         let mut writes = Vec::with_capacity(entries.len());
         for sections in entries {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
-            write.entry.sections = sections;
-            write.admit_before = until;
+            write.carry(sections);
             writes.push(write);
         }
         self.commit_reserved(writer_epoch, writes).await
@@ -3982,16 +3973,6 @@ impl Writes<'_> {
         }
         self.commit_reserved(writer_epoch, writes).await
     }
-}
-
-/// A file record adds names to a catalog and a root record names the catalog, so each is appended only from a
-/// [`PublishableNow`].
-fn refuse_claimed_records(entry: &rtdb_history::Entry) -> Result<()> {
-    if entry.any_in(SectionFamily::names_stored_objects) {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RECORD_NAMES_UNSTORED,
-            "A file record or a root record is appended only with the evidence that its objects are stored"));
-    }
-    Ok(())
 }
 
 impl WriteView<'_> {

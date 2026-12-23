@@ -3055,7 +3055,7 @@ It gives the exact final position and fold, every ordered suffix receipt with it
 Its publication premise concerns each published cut, even when the announcement is delivered after the target.
 `CheckpointReadback.published_of_reads` derives that premise, which is `published` in Bijection's `readback_journal`, from how an engine comes to hold an image: from birth, by folding records, or by opening an image with the digest of one so held.
 `published_of_journal` derives it for a log that only grows by production's appends.
-The writer takes a `RootPublish` record from an `AdmittedRoot`, which `Committed::admit_publication` alone makes and which holds for one position, and `refuse_claimed_records` closes every other append to such a record.
+The writer takes a `RootPublish` record from an `AdmittedRoot`, which `Committed::admit_publication` alone makes and which holds for one position, and `RecordSections` has no other maker for such a record.
 Replay installs only an `AdmittedRoot` too, so the writer refuses before the append what a replay would refuse after it.
 Its decisions `roots::on_stream`, `roots::refused` and `readback::same_image` are Verus contracts.
 Two facts remain assumed there.

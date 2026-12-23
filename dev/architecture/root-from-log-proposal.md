@@ -16,14 +16,14 @@
 | The last masking position (`last_masking`) | The boundary root of a loss (`sealed_last_masking`), and the check of a prewarmed state | The signed genesis of the segment that holds the position gives `masking_base`, and the records from the segment's base to the position are folded over it (`masking_fold`). For a root at the end of a segment, the `masking_base` of the next genesis is the value. |
 | The checkpoint seal | The proof that a parked root is covered (`observe_seal`), and the basis that a loss or a fork signs | Nothing in the log stands for it. A published root needs none: the `RootCovered` record proves its cover. A parked root has no such record. |
 | The older roots that still cover the log (`history`) | The choice of what a drop may take | The replay finds only the records above the root. The history starts with this one root, and a drop waits for the next. |
-| The family erases that the root owes (`owed`) | The mask of every read from the first one | None are owed. Only a seated writer appends a `RootPublish` (`append_root`), and its root owes none. A root that was cut without a writer can owe some, and it has no publication in the log. |
+| The family erases that the root owes (`owed`) | The mask of every read from the first one | None are owed. Only a seated writer appends a `RootPublish`: `RecordSections::root` alone makes such a record, from a root that the writer stored (`append_root`), and that root owes none. A root that was cut without a writer can owe some, and it has no publication in the log. |
 | The depth below the first ancestor | The next root | The lineage manifest of the birth. |
 
 ## What is never guessed
 
 - **The masking position.** Too low a value says that nothing was erased above it, and a later reader could then show erased rows. The value of an older root is too low by construction. If one record between the segment's base and the position is gone, the open is refused as it is today.
   The keepers' own answer about their newest masking position is no substitute: it speaks of the end of the log and not of the root.
-- **The owed erases.** That a publication means "none owed" rests on `append_root` being the only one that appends it. That has to become a stated rule with a check before anything relies on it.
+- **The owed erases.** That a publication means "none owed" rests on two facts. `RecordSections::root` alone makes such a record, which the type and shell `native-decisions` keep. The roots that the writer stores for it are written with an empty `owed` (`flush.rs`), which has no check yet.
 - **The seal.** It is never made up from the publication. A root that was parked and not followed by another stays refused.
 - **The digest of the object.** The register names it. The open does not write another object under that name.
 

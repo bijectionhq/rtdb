@@ -122,7 +122,7 @@ The caller still says which head that is.
 | `masking_mark::decision::ToldThrough` | `decision::told_through`, on a fresh read of the masking mark for the newest erase that the state folded | permanent: the mark only rises, and later erases lie above the position | `RootImage::publish` and `boundary_root`, which compare its database and position with those of the root |
 | `masking_mark::decision::ProvedMark` | `decision::proved_mark`, on the listed ledger of a lost mark, the erases that the head names, open or closed, and what `told_before` shows | permanent: each erase through it was told, and the mark only rises | `MaskingMarkRegisters::restore`, which compares its database and refuses it while it owes an erase |
 | `publication::Stored` | `put_root_leased`, `FileRecords::claimed` | permanent: the put was confirmed under this claim | `Stored::outlasting` |
-| `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `append_files` and `append_root_record` |
+| `publication::PublishableNow` | `Stored::outlasting`, by a fresh keeper ceiling | perishable: the claim ends at its deadline or with its writer epoch | `PublishableNow::append_by`, in `RecordSections::files` and `RecordSections::root` |
 | `collection::ParkedObject` | `CollectionRecords::store_parked` | permanent; it names its database, epoch and checkpoint | the registration of a parked root |
 
 `publication::Claim` describes the claim: its database, writer epoch and deadline. It is no evidence.
