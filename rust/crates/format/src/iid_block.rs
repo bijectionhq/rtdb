@@ -35,6 +35,13 @@ pub open spec fn ascending(keys: Seq<[u8; 16]>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < keys.len() ==> !lex::before(#[trigger] keys[j]@, #[trigger] keys[i]@)
 }
 
+/// The block has `rows` ids, one at least, which never descend from `first` to `last`.
+pub open spec fn fenced(keys: Seq<[u8; 16]>, rows: int, first: Seq<u8>, last: Seq<u8>) -> bool {
+    &&& 0 < rows && keys.len() == rows
+    &&& keys[0]@ == first && keys[rows - 1]@ == last
+    &&& ascending(keys)
+}
+
 pub open spec fn selected(probes: Seq<Iid>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < probes.len() ==> !lex::before(#[trigger] probes[j].0@, #[trigger] probes[i].0@)
 }
@@ -219,6 +226,21 @@ pub(crate) fn in_order(keys: &[[u8; 16]]) -> bool {
         i += 1;
     }
     true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
+fn same(left: &[u8; 16], right: &[u8; 16]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { lex::order(left@, right@); }
+    !less(left, right) && !less(right, left)
+}
+
+/// Whether the block is the one that an entry of a directory describes: `rows` ids, one at least, which never descend from
+/// `first` to `last`. A read passes over the block by those three alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(keys@, rows as int, first@, last@)))]
+pub(crate) fn is_fenced(keys: &[[u8; 16]], rows: usize, first: &[u8; 16], last: &[u8; 16]) -> bool {
+    if rows == 0 || keys.len() != rows { return false; }
+    same(&keys[0], first) && same(&keys[rows - 1], last) && in_order(keys)
 }
 
 /// The first key at or after `from` that is not below `key`.
@@ -657,6 +679,15 @@ mod tests {
             assert!(in_order(&keys) && page.iter().all(|id| contains(&keys, id)));
         }
         assert_eq!(of_page(3, |row| if row == 1 { Err(row) } else { Ok(key(0)) }), Err(1));
+    }
+
+    #[test]
+    fn a_block_is_the_one_described_only_with_its_count_and_both_of_its_ends() {
+        let keys = [key(2), key(2), key(5)];
+        assert!(super::is_fenced(&keys, 3, &key(2), &key(5)));
+        assert!(!super::is_fenced(&keys, 2, &key(2), &key(5)) && !super::is_fenced(&[], 0, &key(2), &key(5)));
+        assert!(!super::is_fenced(&keys, 3, &key(1), &key(5)) && !super::is_fenced(&keys, 3, &key(2), &key(4)));
+        assert!(!super::is_fenced(&[key(2), key(6), key(5)], 3, &key(2), &key(5)));
     }
 
     #[test]

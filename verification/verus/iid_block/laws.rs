@@ -1,4 +1,4 @@
-use crate::iid_block::{chained, contains, holds, in_order, intersects, intervals_meet, meets, of_page, rows_of, selection_meets};
+use crate::iid_block::{chained, contains, holds, in_order, intersects, is_fenced, intervals_meet, meets, of_page, rows_of, selection_meets};
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;
@@ -85,6 +85,22 @@ fn a_selection_skips_no_file(rows: Ghost<Seq<[u8; 16]>>, probes: &[Iid], first: 
             }
         }
     }
+}
+
+/// LAW IID-BLOCK-8. A read of selected ids that skips a range of history by the fences in its directory entry skips no row of
+/// a selected entity. A range whose rows are not between its fences is refused where it is read.
+fn a_selection_skips_no_fenced_range(keys: &[[u8; 16]], rows: usize, probes: &[Iid], first: &Iid, last: &Iid)
+    requires crate::iid_block::selected(probes@),
+{
+    if !is_fenced(keys, rows, &first.0, &last.0) { return; }
+    proof {
+        assert forall|r: int| 0 <= r < keys@.len()
+            implies !lex::before(#[trigger] keys@[r]@, first.0@) && !lex::before(last.0@, keys@[r]@) by {
+            assert(!lex::before(keys@[r]@, keys@[0]@));
+            assert(!lex::before(keys@[rows - 1]@, keys@[r]@));
+        }
+    }
+    a_selection_skips_no_file(Ghost(keys@), probes, first, last);
 }
 
 /// LAW IID-BLOCK-5. A read of id intervals that skips a file by its bounds skips no row of an interval.

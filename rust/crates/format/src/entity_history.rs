@@ -10,7 +10,7 @@ use rtdb_columnar::builders::{
     FundedUInt8Builder, FundedUInt32Builder,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{algebra::cut, error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use tiling::{Fault, Span, Tiling};
@@ -18,6 +18,7 @@ use tiling::{Fault, Span, Tiling};
 use crate::event::EncodedEvent;
 use crate::arrow_tail::footer_in;
 use crate::field;
+use crate::iid_block::{is_fenced, rows_of};
 use crate::ipc::{funded::sole_grant, read::file_block};
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
@@ -138,13 +139,9 @@ impl HistoryRange {
     }
 
     fn check_rows(self, batch: &RecordBatch) -> Result<()> {
-        if batch.num_rows() != self.rows as usize || batch.column(0).null_count() != 0 {
-            return Err(invalid("History range does not account for every row"));
-        }
         let iids = binary(batch, 0)?;
-        if iids.value(0) != self.first.0 || iids.value(self.rows as usize - 1) != self.last.0
-            || (1..self.rows as usize).any(|row| iids.value(row - 1) > iids.value(row)) {
-            return Err(invalid("History range has inconsistent IID fences"));
+        if iids.null_count() != 0 || !is_fenced(ids(iids), self.rows as usize, &self.first.0, &self.last.0) {
+            return Err(invalid("History range has other rows or IID fences than its directory states"));
         }
         Ok(())
     }
@@ -192,6 +189,12 @@ fn binary(batch: &RecordBatch, column: usize) -> Result<&FixedSizeBinaryArray> {
     batch.column(column).as_any().downcast_ref::<FixedSizeBinaryArray>().ok_or_else(wrong_layout)
 }
 
+/// The IIDs of a column whose schema fixes them at 16 bytes.
+fn ids(iids: &FixedSizeBinaryArray) -> &[[u8; 16]] {
+    let (ids, _) = iids.value_data().as_chunks::<16>();
+    ids.get(..iids.len()).unwrap_or(ids)
+}
+
 fn wrong_layout() -> Anomaly { invalid("History range has the wrong Arrow layout") }
 
 pub struct HistoryPage {
@@ -206,11 +209,15 @@ impl HistoryPage {
     #[allow(clippy::expect_used, reason = "`HistoryRange::read` compares the schema, which fixes an IID at 16 bytes.")]
     fn iid(&self, row: usize) -> Iid { Iid(self.iids.value(row).try_into().expect("history IID width")) }
 
+    /// The rows of each wanted id. The ids ascend, so each is looked for behind the rows of the one before it.
     pub fn rows<'a>(&'a self, keys: &'a BTreeSet<Iid>) -> impl Iterator<Item = usize> + 'a {
-        let keys = keys.range(self.iid(0)..=self.iid(self.batch.num_rows() - 1));
-        keys.flat_map(move |key| {
-            let first = cut::partition_places(0, self.batch.num_rows(), |row| self.iid(row) < *key);
-            (first..self.batch.num_rows()).take_while(move |&row| self.iid(row) == *key)
+        let ids = ids(&self.iids);
+        let fences = ids.first().zip(ids.last()).map(|(first, last)| Iid(*first)..=Iid(*last));
+        let mut from = 0;
+        fences.into_iter().flat_map(move |fences| keys.range(fences)).flat_map(move |key| {
+            let (start, end) = rows_of(ids, from, &key.0);
+            from = end;
+            start..end
         })
     }
 
@@ -462,12 +469,40 @@ fn history_range_reuses_authenticated_arrow_buffers() {
     let decoded = range.read(file).unwrap();
     drop(encoded);
     assert!(inside.contains(&(decoded.iids.value(0).as_ptr() as usize)));
-    assert_eq!(decoded.0, reference);
-    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), decoded.0.schema_ref()).unwrap();
-    writer.write(&decoded.0).unwrap();
+    assert_eq!(decoded.batch, reference);
+    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), decoded.batch.schema_ref()).unwrap();
+    writer.write(&decoded.batch).unwrap();
     assert_eq!(writer.into_inner().unwrap(), reference_bytes);
 }
 
+
+#[test]
+fn a_history_page_gives_every_row_of_each_wanted_id_and_only_with_its_own_fences() {
+    let event = |id| crate::event::StoredEvent {
+        admission: None,
+        position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
+        iid: Iid([id; 16]), system_from: Timestamp(4), valid_time: Interval::ALL,
+        operation: crate::event::StoredOperation::DELETE,
+    };
+    let source = EventBatch::new(crate::batch::build_event_batch(&[2, 2, 4, 6, 6, 6].map(event), None, None).unwrap()).unwrap();
+    let mut writer = HistoryWriter::new(Vec::new(), [42; 32], &MemoryBudget::new(1 << 20)).unwrap();
+    writer.append(0, &source).unwrap();
+    let (bytes, root) = writer.finish().unwrap();
+    let encoded = Buffer::from_vec(bytes);
+    let range = ranges(&encoded[root.offset as usize..], root, [42; 32], None).unwrap()[0];
+    let file = encoded.slice_with_length(range.offset as usize, range.length as usize);
+    let page = range.read(file.clone()).unwrap();
+    let rows = |ids: &[u8]| page.rows(&ids.iter().map(|id| Iid([*id; 16])).collect()).collect::<Vec<_>>();
+    assert_eq!(rows(&[1, 2, 3, 6, 7]), [0, 1, 3, 4, 5]);
+    assert_eq!(rows(&[4]), [2]);
+    assert!(rows(&[1, 3, 7]).is_empty());
+    for wrong in [
+        HistoryRange { first: Iid([1; 16]), ..range }, HistoryRange { last: Iid([5; 16]), ..range },
+        HistoryRange { rows: 5, ..range }, HistoryRange { rows: 0, ..range },
+    ] {
+        assert!(wrong.read(file.clone()).is_err());
+    }
+}
 
 #[test]
 fn a_partially_written_history_range_cannot_be_finalized() {
