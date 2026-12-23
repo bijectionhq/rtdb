@@ -1094,8 +1094,8 @@ pub(crate) fn build_zone_map_query(
             }
         }
         (_, RowAccess::All) => {
-            if !predicate.places.is_empty() && predicate.families.is_empty() {
-                query = query.with_places(predicate.places.iter().cloned());
+            if let Some(places) = predicate.closed_places() {
+                query = query.with_places(places.iter().cloned());
             }
         }
         _ => {}
@@ -3128,9 +3128,7 @@ fn plan_typed_covering_query(
         seek::{self, ReadSeek},
     };
 
-    if query.predicate.places.is_empty()
-        || !query.predicate.families.is_empty()
-        || query.predicate.has_membership()
+    if query.predicate.closed_places().is_none()
         || (query.section_after.is_some() && !matches!(query.shape, Shape::Rows { .. }))
         || !query.staged.is_empty()
         || read::query_unit(query).is_some()
