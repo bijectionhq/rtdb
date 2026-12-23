@@ -53,6 +53,17 @@ groups:
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
+      - alert: RtdbWriterEquivocated
+        # Two seals of one segment key that cannot lie on one history. The counter is per process, so a restart ends the
+        # alert and not the finding: the database stays in quarantine.
+        expr: increase(rtdb_writer_equivocated_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A keeper holds a batch that contradicts the writer's under the same segment key, so the key is in other hands or a process acted outside its code. The database is in quarantine
+      - alert: RtdbIncidentUnregistered
+        # Without it, an incident that no root registered would be counted and told to nobody.
+        expr: increase(rtdb_unregistered_incident_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A process raised an incident that has no series of its own, so no other rule can name it. The log line "incident" with registered=false has its kind and code
       - alert: RtdbSeatWithoutKey
         expr: increase(rtdb_seat_without_key_total{job="rtdb"}[5m]) > 0
         annotations:
@@ -179,3 +190,10 @@ groups:
         for: 5m
         annotations:
           summary: A keeper that sent metrics in the last hour sends none now, so its host, its scraper or its path to the receiver is lost
+      - alert: RtdbKeepersLostInSeveralZones
+        # LogkeeperKeepersDownInSeveralZones needs an `up` that reads 0, which a lost host never sends. The window is short,
+        # because a keeper that was replaced on purpose looks the same.
+        expr: count(count by (zone) (last_over_time(up{job="logkeeper"}[15m]) unless on (cell, zone, instance) up{job="logkeeper"} == 1)) >= 2
+        for: 2m
+        annotations:
+          summary: Keepers in two or more zones that answered in the last 15 minutes answer no scrape now, so segments can be without a quorum. The alert ends after 15 minutes although the keepers are still gone

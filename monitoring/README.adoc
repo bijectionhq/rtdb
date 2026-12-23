@@ -51,9 +51,10 @@ These two points are read from the source and the operator guide of Logkeeper. N
 
 `LogkeeperSpaceUnreported` means that the keeper's build does not export its space, so none of the other space alerts can fire for it.
 `RtdbKeeperSilent` covers a lost host, whose `up` series ends instead of reading 0.
+`RtdbKeepersLostInSeveralZones` counts such hosts and keepers that answer 0 by zone. It looks back 15 minutes only, so it ends then although the keepers are still gone.
 No rule here covers a keeper whose instance stays retained after a refused termination, because Auto Scaling counts those in CloudWatch only.
 Set `keepers.retained_alarm_topic_arn` to hear that alarm and the one for a new keeper that does not serve, as link:../aws/terraform/rtdb-cell/README.adoc#_keepers[the cell module] says.
-The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at 67256d27. Change them there and copy them again.
+The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at 62e76ea78. Change them there and copy them again.
 
 == Metrics of a cloud pool
 
@@ -241,8 +242,8 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |Series |Meaning |Alert
 
 |`rtdb_writer_equivocated_total`
-|A keeper answered an append as equivocation. The writer is withdrawn.
-|None
+|A keeper answered an append as equivocation. The writer is withdrawn and the database is in quarantine. The segment key is in other hands, or a process acted outside its code. The error line `Possible key compromise` has both seals.
+|`RtdbWriterEquivocated`
 
 |`rtdb_suspension_non_erase_record_total`
 |A record past the fence of a suspension commits more than an erase, which no write path admits.
@@ -296,6 +297,8 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |A writer opened a database whose newest root object, or birth object, does not open. Counted once for a recovery from an older root, and at each attempt that is refused. The section "A root object that does not open" of `dev/architecture/writer.md` says what to do.
 |`RtdbRootObjectDamaged`
 |===
+
+An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.
 
 == Erasure incidents
 

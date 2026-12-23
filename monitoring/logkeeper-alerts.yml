@@ -19,6 +19,8 @@
 #   logkeeper_witness_ahead_seconds  how far its last signed witness time is
 #                            ahead of its wall clock
 #   logkeeper_witness_stuck  1 while that is more than MAX_WITNESS_STEP (10 min)
+#   logkeeper_clock_unsafe   1 while the keeper's own clock gates refuse to sign a time
+#   logkeeper_clock_error_microseconds  the error bound its host's clock states
 #   logkeeper_certificate_remaining_seconds, logkeeper_certificate_lifetime_seconds
 #                            the certificate's remaining and whole lifetime
 #   logkeeper_certificate_expiring  1 past 5/6 of it without a renewal
@@ -26,6 +28,7 @@
 # Counters:
 #   logkeeper_connections_accepted_total       connections accepted by the keeper
 #   logkeeper_connections_refused_total        connections refused by reason
+#   logkeeper_wal_sync_failures_total          failed syncs of the segment WAL
 #   logkeeper_key_reads_total                  answers of the key buckets before a drop, by bucket and result
 #   logkeeper_forwarding_failures_total        unsuccessful forwarding work by lane
 #   logkeeper_keeper_directory_failures_total  failed directory refreshes and proposals by reason
@@ -108,6 +111,27 @@ groups:
         annotations:
           summary: "Keeper {{ $labels.instance }} signs witness times far ahead of its clock"
           description: "The keeper's last signed witness time is more than 10 minutes ahead of its wall clock (logkeeper_witness_ahead_seconds), so it keeps signing that future time. Witnesses drop its answers while it is a minority of its cell; if keepers in two zones are stuck, before-T witness claims refuse until their clocks catch up. Fix the host clock (NTP). The keeper recovers by itself once its clock passes the stuck time."
+
+      - alert: LogkeeperClockUnsafe
+        # The keeper judges its own clock at each scrape (X-7): unsynchronized,
+        # a stated error past its bound, behind its last time, or a jump
+        # against the boot clock.
+        expr: logkeeper_clock_unsafe{job="logkeeper"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} signs no time, because its clock is not within its bounds"
+          description: "The log line 'refusing to sign a witness' names the fault. A cell stands one such keeper. Repair the time synchronization of the host (chronyc tracking). The keeper signs again by itself."
+
+      - alert: LogkeeperClocksUnsafeInSeveralZones
+        expr: count(count by (zone) (logkeeper_clock_unsafe{job="logkeeper"} == 1)) >= 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Keepers in {{ $value }} zones sign no time, because their clocks are not within their bounds"
+          description: "Segments with members in these zones get no quorum of signed times, so deadlines, pins and leases of the cell stop advancing. Nothing is lost. Look for one common cause first: the time source of the hosts, or an image that was rolled out."
 
       - alert: LogkeeperOwnerHandoffsStuck
         expr: logkeeper_owner_pending_handoffs{job="logkeeper"} > 0
@@ -215,6 +239,16 @@ groups:
         annotations:
           summary: "Source volume {{ $labels.volume }} of keeper {{ $labels.instance }} has less than 1 GiB free"
           description: "No admission limit covers this volume. Once it is full, forwarding from the streams on it fails. Free or add space."
+
+      - alert: LogkeeperWalSyncFailed
+        # Not increase(): the store stops at the failure, so few scrapes can
+        # still show it, and the next process starts at 0.
+        expr: logkeeper_wal_sync_failures_total{job="logkeeper"} > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "The disk of keeper {{ $labels.instance }} failed a sync"
+          description: "The keeper acknowledged nothing of that sync, and its store stops for good. Look for disk errors in the kernel log of the host before it starts again. This does not show that the disk is lost, so do not empty or replace it on this alert alone."
 
       - alert: LogkeeperRestarting
         expr: changes(logkeeper_start_time_seconds{job="logkeeper"}[15m]) >= 3
