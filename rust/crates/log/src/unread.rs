@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod accounting;
+mod descent;
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
 /// and neither does a quorum of keepers that hold nothing: a silent member can still hold the frames and return.
@@ -352,14 +353,10 @@ impl DatabaseLog {
                     }
                 }
             };
-            // Two empty segments can share a base. Nothing else can fail to move down.
-            if above.is_some_and(|above| segment.genesis.base > above || end >= above) {
-                return Err(log_error(Refusal::Corrupted).into());
-            }
-            walked.push(segment.id);
-            if at >= segment.genesis.base {
-                if at > end { return Err(log_error(Refusal::Corrupted).into()); }
-                return Ok(Extent::Segment { segment, end });
+            match descent::descend(above.map(|above| above.0), segment.genesis.base.0, end.0, at.0) {
+                descent::Descent::Holds => return Ok(Extent::Segment { segment, end }),
+                descent::Descent::Broken => return Err(log_error(Refusal::Corrupted).into()),
+                descent::Descent::Older => walked.push(segment.id),
             }
             above = Some(segment.genesis.base);
             below = match &segment.genesis.predecessor {
@@ -399,12 +396,13 @@ impl DatabaseLog {
         for kept in self.installed_keepers().await.map_err(log_error)? {
             if walked.contains(&kept.segment) { continue; }
             match self.open_recorded(&kept).await? {
-                // A swap that lost can leave a newer segment on record, which holds nothing.
-                Recorded::Opens(segment, _) if segment.genesis.base > lost.base => {}
-                Recorded::Opens(_, end) if end >= lost.base => return Err(log_error(Refusal::Corrupted).into()),
-                Recorded::Opens(segment, end) => {
-                    if newest.as_ref().is_none_or(|(_, held)| *held < end) { newest = Some((segment, end)); }
-                }
+                Recorded::Opens(segment, end) => match descent::beside_lost(segment.genesis.base.0, end.0, lost.base.0) {
+                    descent::BesideLost::Newer => {}
+                    descent::BesideLost::Overlaps => return Err(log_error(Refusal::Corrupted).into()),
+                    descent::BesideLost::Older => {
+                        if descent::carries_on(newest.as_ref().map(|(_, held)| held.0), end.0) { newest = Some((segment, end)); }
+                    }
+                },
                 Recorded::KeyRetired => closed.push((kept, true)),
                 Recorded::Closed => closed.push((kept, false)),
             }

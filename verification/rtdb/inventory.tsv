@@ -3990,6 +3990,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/area.json	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/area.json	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 rust/crates/typed/src/query/pair_page.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 rust/crates/typed/src/query/equijoin.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 rust/crates/typed/src/query.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
@@ -4058,6 +4065,7 @@ verification/verus/pending_deadline_roots/laws.rs	pending_deadline_roots	verus	k
 verification/verus/pending_deadline_roots/proof.rs	-	verus	keep	r-w1-core	Which roots a reserved deadline append leaves	design	active
 verification/verus/pending_deadline_roots/proof.rs	pending_deadline_roots	verus	keep	r-w1-core	Which roots a reserved deadline append leaves	design	active
 rust/crates/log/src/unread/accounting.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+rust/crates/log/src/unread/descent.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 verification/verus/loss_accounting/area.json	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 verification/verus/loss_accounting/area.json	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 verification/verus/loss_accounting/laws.rs	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active

@@ -1,5 +1,5 @@
 {
-  "summary": "The decisions of the walk that accounts for history no stored root covers. Every position of a range is asked for or reported as left out, a walk passes each position it was asked for, a silent member is gone only if its exact store is stated to be destroyed, a member that answers never is, and a masking record owes an erase unless a published erase covers its version.",
+  "summary": "The decisions of the walk that accounts for history no stored root covers. Every position of a range is asked for or reported as left out, a walk passes each position it was asked for, a silent member is gone only if its exact store is stated to be destroyed, a member that answers never is, and a masking record owes an erase unless a published erase covers its version. The descent to the segment of a position only moves to older segments, stops at the one that holds the position, and refuses a record that overlaps a lost segment.",
   "caller_sources": [
     "rust/crates/log/src/unread.rs"
   ],
@@ -13,7 +13,12 @@
     "proof::accounting::may_owe_erase": "rust/crates/log/src/unread/accounting.rs",
     "proof::laws::no_position_is_left_unsaid": "verification/verus/loss_accounting/laws.rs",
     "proof::laws::a_walk_skips_no_position": "verification/verus/loss_accounting/laws.rs",
-    "proof::laws::only_a_stated_silent_store_is_gone": "verification/verus/loss_accounting/laws.rs"
+    "proof::laws::only_a_stated_silent_store_is_gone": "verification/verus/loss_accounting/laws.rs",
+    "proof::descent::descend": "rust/crates/log/src/unread/descent.rs",
+    "proof::descent::beside_lost": "rust/crates/log/src/unread/descent.rs",
+    "proof::descent::carries_on": "rust/crates/log/src/unread/descent.rs",
+    "proof::laws::a_descent_goes_down": "verification/verus/loss_accounting/laws.rs",
+    "proof::laws::only_an_older_segment_carries_the_descent_on": "verification/verus/loss_accounting/laws.rs"
   },
   "controls": {
     "an_answer_below_the_position_goes_on": {
@@ -80,6 +85,57 @@
         {
           "file": "rust/crates/log/src/unread/accounting.rs",
           "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_past_the_segment_is_held": {
+      "defect": "A segment that ends below the position counts as the one that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "find": "    } else if at <= end {\n        Descent::Holds",
+          "replace": "    } else if true {\n        Descent::Holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_descent_can_stand_still": {
+      "defect": "A link to a segment that overlaps the one before is followed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "find": "Some(newer) => base <= newer && end < newer,\n        None",
+          "replace": "Some(newer) => base <= newer,\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overlap_with_the_lost_segment_is_older": {
+      "defect": "A segment on record that overlaps the lost one is taken as its history.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "find": "end >= lost_base",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "function": "beside_lost",
           "category": "postcondition not satisfied"
         }
       ]

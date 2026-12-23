@@ -19,6 +19,9 @@ use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS};
 
 use crate::DatabaseLog;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod quorum_step;
+
 /// The longest one fence waits for its segment's votes to be collected and stored.
 pub const FENCE_WAIT: Duration = Duration::from_millis(250);
 
@@ -43,7 +46,7 @@ impl KeptVotes {
     /// The later of two sets of one segment, which also holds every batch of the earlier one.
     pub(crate) fn latest(held: Option<Self>, next: Self) -> Self {
         match held {
-            Some(held) if held.last >= next.last => held,
+            Some(held) if !quorum_step::reaches_past(Some(held.last.0), next.last.0) => held,
             _ => next,
         }
     }
@@ -51,11 +54,10 @@ impl KeptVotes {
 
 /// The highest position that `quorum` members of an open segment accepted.
 fn quorum_end(stamps: &Stamps, quorum: usize) -> Option<Lsn> {
-    let mut open: Vec<Lsn> = stamps.stamps.iter()
+    let open: Vec<u64> = stamps.stamps.iter()
         .filter(|vote| matches!(vote.state, PositionState::Open))
-        .map(|vote| vote.accepted).collect();
-    open.sort_unstable_by(|left, right| right.cmp(left));
-    open.get(quorum.checked_sub(1)?).copied()
+        .map(|vote| vote.accepted.0).collect();
+    quorum_step::quorum_end(&open, quorum).map(Lsn)
 }
 
 /// One database's stored sets, the segment stored last at the end.
@@ -66,7 +68,7 @@ impl VoteLedger {
     /// Whether the ledger changed: a set at or below the segment's stored one adds nothing.
     pub(crate) fn keep(&mut self, segment: SegmentId, kept: &KeptVotes) -> bool {
         if let Some((at, (_, stored))) = self.0.iter().enumerate().find(|(_, (held, _))| *held == segment) {
-            if stored.last >= kept.last { return false; }
+            if !quorum_step::reaches_past(Some(stored.last.0), kept.last.0) { return false; }
             self.0.remove(at);
         }
         self.0.push((segment, kept.clone()));

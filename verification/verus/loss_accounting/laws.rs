@@ -1,6 +1,7 @@
 //! What the accounting of uncovered history never leaves unsaid.
 
 use crate::accounting::*;
+use crate::descent::*;
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +24,27 @@ fn a_walk_skips_no_position(at: u64, through: u64, last: u64, position: u64)
     let step = walked(at, through, last);
     assert(step is Whole ==> position <= through);
     assert(step matches Walked::Next(next) ==> position <= through || next <= position);
+}
+
+/// A descent only goes to segments that end below the one before, so it visits none twice and passes no position.
+fn a_descent_goes_down(base: u64, end: u64, next_base: u64, next_end: u64, at: u64)
+{
+    let first = descend(None, base, end, at);
+    let next = descend(Some(base), next_base, next_end, at);
+    assert(first is Older ==> at < base);
+    assert(!(next is Broken) ==> next_end < base);
+    assert(first is Older && next is Holds ==> next_base <= at <= next_end && next_end < base);
+}
+
+/// A segment on record can hold a position below the lost one only if it ends below it.
+fn only_an_older_segment_carries_the_descent_on(base: u64, end: u64, lost_base: u64, at: u64)
+    requires
+        base <= at <= end,
+        at < lost_base,
+{
+    let place = beside_lost(base, end, lost_base);
+    assert(!(place is Newer));
+    assert(place is Older ==> end < lost_base);
 }
 
 /// Silence alone never counts as a destroyed store, and neither does a statement about a member that answers.
