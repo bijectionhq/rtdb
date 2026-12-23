@@ -4380,7 +4380,7 @@ class ControlPlaneShellTests(ShellCase):
              "                            .map(|parked| parked.version.0)",
              ("Ok(expected_version)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
-             "let retries = self.seats.held(db).is_some()\n                                && !", ("let retries = !",)),
+             "let held = self.seats.held(db).is_some();", ("let held = false;",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              ".ok_or_else(|| written_elsewhere(db))?", (".unwrap_or(Permit::Own)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",

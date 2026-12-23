@@ -2157,7 +2157,7 @@ class HistoryShellTests(ShellCase):
             ("a prepared fork is born for the purpose it names, and a replay under another is refused",
              "\n            && self.born_for(child, &observed, fork.purpose).await?)", ")"),
             ("a child that continues its parent takes no filter",
-             "fork.purpose == ForkPurpose::Continue && fork.filter.is_some()", "false"),
+             "fork.purpose == ForkPurpose::Continue, fork.filter.is_some()", "false, fork.filter.is_some()"),
             ("a fork request that names no known purpose is refused",
              "Ok(proto::ForkPurpose::Unspecified) | Err(_) =>\n                return Err(invalid_request_status(\"adapter fork requires a purpose: continue the database or branch from it\")),",
              "Ok(proto::ForkPurpose::Unspecified) | Err(_) => ForkPurpose::Branch,"),

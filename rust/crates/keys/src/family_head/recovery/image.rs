@@ -45,6 +45,7 @@ use super::{
     fault, prepare_shipment, replaced::{DestroyedRegion, ReplacedRegions},
 };
 use super::family_state::FamilyEraseEffect;
+use super::fence_step::closure_follows;
 use crate::family_head::FamilyHead;
 
 const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v10";
@@ -622,7 +623,7 @@ impl RecoveryImage for CertifiedImage {
 
     fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()> {
         let previous = self.closures.iter().rev().find(|closure| closure.issuer == issuer).map(|closure| closure.position);
-        if issuer.is_nil() || previous.is_some_and(|after| position <= after) {
+        if !closure_follows(!issuer.is_nil(), previous, position) {
             return Err(fault("A recovery closure does not advance its issuer on the image"));
         }
         let erase = FamilyEraseEffect::decode(bytes)?;

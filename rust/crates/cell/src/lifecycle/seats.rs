@@ -51,6 +51,7 @@ use rtdb_format::census::CensusRegister;
 mod asked_dues;
 mod birth;
 mod fence_recovery;
+mod fork_admission;
 mod grant_step;
 mod loss;
 mod movement;

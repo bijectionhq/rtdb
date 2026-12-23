@@ -1,0 +1,53 @@
+{
+  "summary": "Which fence a loss of a Cell takes and which closure an image takes next.",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/cell.rs",
+    "rust/crates/keys/src/family_head/recovery/image.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fence_step::fence_step": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+    "proof::fence_step::closure_follows": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+    "proof::laws::a_retry_finds_its_fence": "verification/verus/recovery_fence/laws.rs",
+    "proof::laws::another_loss_takes_no_fence": "verification/verus/recovery_fence/laws.rs",
+    "proof::laws::a_closure_is_applied_once": "verification/verus/recovery_fence/laws.rs"
+  },
+  "controls": {
+    "a_loss_that_was_not_admitted_retires": {
+      "defect": "A Cell retires for a loss that Control did not admit.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+          "find": "(CellWriters::Serving { generation, admitted: true }, Some(next)) =>",
+          "replace": "(CellWriters::Serving { generation, .. }, Some(next)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+          "function": "fence_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closure_is_applied_twice": {
+      "defect": "A closure at the position of the last one is applied again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+          "find": "Some(previous) => previous < position",
+          "replace": "Some(previous) => previous <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+          "function": "closure_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

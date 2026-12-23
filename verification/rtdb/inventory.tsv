@@ -3996,6 +3996,27 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/keys/src/family_head/recovery/fence_step.rs	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/area.json	-	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/area.json	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/laws.rs	-	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/laws.rs	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/proof.rs	-	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+verification/verus/recovery_fence/proof.rs	recovery_fence	verus	keep	r-w1-core	Which fence a loss of a Cell takes and which closure an image takes next	design	active
+rust/crates/cell/src/lifecycle/seats/fork_admission.rs	fork_admission	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/area.json	-	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/area.json	fork_admission	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/laws.rs	-	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/laws.rs	fork_admission	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/proof.rs	-	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+verification/verus/fork_admission/proof.rs	fork_admission	verus	keep	r-w1-core	Which forks a node prepares and from what parent	design	active
+rust/crates/cell/src/lifecycle/drop_park_step.rs	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/area.json	-	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/area.json	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/laws.rs	-	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/laws.rs	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/proof.rs	-	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
+verification/verus/drop_park_step/proof.rs	drop_park_step	verus	keep	r-w1-core	What a Drop does with a head that did not park	design	active
 rust/crates/format/src/float_xor/window_step.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 verification/verus/xor_window/area.json	-	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 verification/verus/xor_window/area.json	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active

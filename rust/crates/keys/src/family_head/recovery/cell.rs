@@ -10,6 +10,7 @@ pub use super::{
 use super::{
     Bucket, ClosureLink, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
 };
+use super::fence_step::{CellWriters, FenceStep, fence_step};
 use async_trait::async_trait;
 use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_blob::ObjectKey;
@@ -454,20 +455,22 @@ impl WriterGeneration {
     }
 
     fn select_fence(&self, loss: &RegionLoss) -> Result<WriterFence> {
-        match self {
-            Self::Retired(fence) if fence.loss == *loss => {
-                if loss.expected_writer_generation.checked_add(1) != Some(fence.generation) {
-                    return Err(fault("The retired generation does not succeed the selected loss").with_prior_use_unknown());
-                }
-                Ok(fence.clone())
-            }
-            Self::Serving { generation, admitted_loss: Some(admitted) }
-                if *generation == loss.expected_writer_generation && admitted.loss == *loss =>
-            {
-                let generation = generation.checked_add(1).ok_or_else(writer_fenced)?;
-                Ok(WriterFence { loss: loss.clone(), generation, reader_expires_at: admitted.reader_expires_at })
-            }
-            Self::Serving { .. } | Self::Retired(_) => Err(writer_fenced()),
+        let writers = match self {
+            Self::Serving { generation, admitted_loss } => CellWriters::Serving {
+                generation: generation.get(), admitted: admitted_loss.as_ref().is_some_and(|admitted| admitted.loss == *loss),
+            },
+            Self::Retired(fence) => CellWriters::Retired { generation: fence.generation.get(), same_loss: fence.loss == *loss },
+        };
+        match (fence_step(writers, loss.expected_writer_generation.get()), self) {
+            (FenceStep::Standing, Self::Retired(fence)) => Ok(fence.clone()),
+            (FenceStep::Retire(generation), Self::Serving { admitted_loss: Some(admitted), .. }) => Ok(WriterFence {
+                loss: loss.clone(),
+                generation: NonZeroU64::new(generation).ok_or_else(writer_fenced)?,
+                reader_expires_at: admitted.reader_expires_at,
+            }),
+            (FenceStep::Broken, _) =>
+                Err(fault("The retired generation does not succeed the selected loss").with_prior_use_unknown()),
+            (FenceStep::Refuse | FenceStep::Standing | FenceStep::Retire(_), _) => Err(writer_fenced()),
         }
     }
 }

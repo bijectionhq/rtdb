@@ -283,6 +283,27 @@ Paths are relative to `rust/crates/`.
 | `cell-records/src/records.rs` `retire_membership`, `records/routes.rs` `trim_route_journal` | Old membership changes and route pages | A published summary or floor names what stays, and a reader starts there |
 
 `blob`, `store`, `unit-store`, `keys` and `host/src/logkeeper_logs.rs` hold the primitives. They decide nothing.
+
+#### Where the destruction of a key can stop
+
+Each row names a crash between two durable steps of an act that destroys a key, and what a retry finds.
+A key that goes too early is a lost database, and one that nobody destroys is an erase that did not happen.
+The table is read from the code, and no test was run for it.
+Where the log removes something, see "Where a removal can stop" in [writer.md](writer.md).
+
+| Act | What it checks first | It stops after | What stands | What the retry does |
+| --- | --- | --- | --- | --- |
+| Key series of a database, `DatabaseKeys::destroy_series` | The disposal verdict is `Gone`, no owner references the database, the edge to its parent is closed and its id is spent. The grant names the space of this database. | one of the two copies of a generation became a tombstone | The generation reads as `Destroying` and opens nothing. | It destroys the generation again, and goes on to the first one that was never minted. |
+| The same | The same | the series, before the log, the lineage record or the tombstones of the database | The tombstones, which go last, still lead to the database. | It repeats the disposal and finds the keys destroyed. |
+| Keyring of ended objects, `RingInventory::retire` | No other claim names the ring and every object is absent, or its discard is closed. The write names the revision that was judged. | the `RETIRING` fence, before both tombstones | The ring holds no seed, and no object can register in it. | The inventory, the settlement and an update recognise the fence and finish it. Claims go only once the ring answers retired. |
+| One object or page, `puncture_object`, `puncture_then_delete` | Nobody else reads the object, the leases of readers lapsed, both regions are settled. | the puncture in the primary, before the recovery copy | The act answers `Unsettled` and the object stays. | It punctures the recovery copy, and deletes the object only then. |
+| Swaps of an erase, `close_swaps`, `confirm_swaps` | The generation that is closed is the one of the pass. | some rings are closed | The closure stays owed, because no answer counts as closed. | It closes the other rings, and confirms the primary revision of each. |
+| Family secret, `destroy_last_member` | No other member that was born or imported here is outside its own disposal. `hold_fence::retire_slot` refuses while an instance, a waiter or a lease stands. | the lineage record is removed, before the secret | The birth record of the last member, which goes last. The register of the family is permanent and still lists it. | It finds the step by the birth record, and destroys the secret and then the slot. |
+| Recovery bucket, `ExpiredBucket::of` | A round of the keepers lies wholly past the expiry. | some of its three generations are destroyed | The bucket is registered as live and its keys are gone. Its expiry refused every use already. | It destroys the others, and then the witness closes the bucket. |
+| Family head, `FamilyHead::commit` | Both regions are prepared and the witness compares the head. | the preparation, or the witness | The witness alone says which head stands. An epoch that is still open stays pending. | It reads the outcome and settles both regions by it. |
+
+The last two run only behind `RecoveryActivation` and `EraseActivation`, which refuse in production.
+A disposal that is built without a `KeyRetirement` skips the series and still forgets the tombstones. Only readers and tests build one, and none of them disposes.
 `erase-ledger/src/masking_mark.rs` and `fold-persisted/src/persisted/page_reader.rs` delete in tests only.
 Caches and in-memory indexes are not listed: a miss reads the store again.
 

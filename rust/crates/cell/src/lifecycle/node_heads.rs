@@ -20,6 +20,7 @@ use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreF
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version};
+use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
@@ -167,18 +168,19 @@ impl HeadAuthority for NodeHeads {
                         Err(error) => {
                             // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
                             // ledger that lost an entry.
-                            let retries = self.seats.held(db).is_some()
-                                && ![rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code);
-                            if retries || !self.heads.ends_from_hot(db, expected_version, ledgers).await.unwrap_or(false) {
-                                return Err(error);
-                            }
-                            // Another node's writer can park until its own advertisement proves it gone: the Drop goes to that node.
-                            let permit = match place {
-                                Some(Place::Writer(writer)) => {
+                            let held = self.seats.held(db).is_some();
+                            let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code);
+                            let ends_from_hot = self.heads.ends_from_hot(db, expected_version, ledgers).await.unwrap_or(false);
+                            let writer = match place { Some(Place::Writer(writer)) => Some(writer), _ => None };
+                            let permit = match (after_failed_park(held, lasting, ends_from_hot, writer.is_some()), writer) {
+                                // Another node's writer can park until its own advertisement proves it gone: the Drop goes to
+                                // that node.
+                                (AfterFailedPark::ProveWriterGone, Some(writer)) => {
                                     self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
                                         .ok_or_else(|| written_elsewhere(db))?
                                 }
-                                _ => Permit::Own,
+                                (AfterFailedPark::EndFromHot, _) => Permit::Own,
+                                (AfterFailedPark::Refuse | AfterFailedPark::ProveWriterGone, _) => return Err(error),
                             };
                             // No roll, wake or takeover can give this head a segment to park from.
                             self.seats.release(db).await;

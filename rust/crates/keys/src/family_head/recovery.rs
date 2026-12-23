@@ -27,6 +27,7 @@ pub mod replaced;
 mod bucket_step;
 mod cose;
 mod destroyed;
+mod fence_step;
 mod opened;
 mod shipped;
 mod verified;

@@ -1,0 +1,51 @@
+{
+  "summary": "Which forks a node prepares and from what parent. Premise: the caller reads the parent once more after its edge is open.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/fork.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fork_admission::fork_shape": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+    "proof::fork_admission::parent_answer": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+    "proof::laws::an_ended_parent_without_the_cut_is_not_forked": "verification/verus/fork_admission/laws.rs",
+    "proof::laws::a_continuation_is_never_filtered": "verification/verus/fork_admission/laws.rs"
+  },
+  "controls": {
+    "an_ended_parent_is_forked": {
+      "defect": "An ended parent is forked without its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "find": "if moving || keeps_cut {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "function": "parent_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continuation_is_filtered": {
+      "defect": "A fork that continues its parent leaves rows out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "find": "} else if continues && filtered {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork_admission.rs",
+          "function": "fork_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

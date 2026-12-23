@@ -24,6 +24,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, RuntimeBundle}};
 
+use super::fork_admission::{ForkShape, ParentAnswer, ParentHead, fork_shape, parent_answer};
 use super::*;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
@@ -83,19 +84,20 @@ impl Seats {
             Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
         let moving = self.require_fork_parent(log, &observed, version, None).await?;
-        match decide::place(&observed.head, self.me, &self.pool) {
-            Place::Ended { .. } if moving => {}
-            Place::Ended { .. } => {
-                if !self.retained_terminal_cut(log, parent, &observed.head, version).await? {
-                    return Err(Anomaly::gone(format!("{parent} has ended")));
-                }
-            }
-            Place::Writer(_) => {
-                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
-            }
-            Place::Here | Place::Parked { .. } => {}
+        let head = match decide::place(&observed.head, self.me, &self.pool) {
+            Place::Ended { .. } => ParentHead::Ended {
+                moving, keeps_cut: !moving && self.retained_terminal_cut(log, parent, &observed.head, version).await?,
+            },
+            Place::Writer(_) => ParentHead::WriterElsewhere,
+            Place::Here | Place::Parked { .. } => ParentHead::Reachable,
+        };
+        match parent_answer(head) {
+            ParentAnswer::Forkable => Ok((observed, moving)),
+            ParentAnswer::Ended => Err(Anomaly::gone(format!("{parent} has ended"))),
+            ParentAnswer::AskWriter => Err(Anomaly::from_code(
+                rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork"),
+            )),
         }
-        Ok((observed, moving))
     }
 
     /// The databases born of `db`, and the attempts to bear one, as its lineage register tells them.
@@ -110,11 +112,11 @@ impl Seats {
     /// attempt, and adopts the child's `Cold{ForkRoot}` head. No pool name is bound yet.
     pub async fn prepare_fork(&self, child: Db, fork: &PreparedFork) -> Result<Born> {
         let parent = fork.parent;
-        if parent == child {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
-        }
-        if fork.purpose == ForkPurpose::Continue && fork.filter.is_some() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter"));
+        let refused = |message| Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, message));
+        match fork_shape(parent == child, fork.purpose == ForkPurpose::Continue, fork.filter.is_some()) {
+            ForkShape::Admitted => {}
+            ForkShape::OwnParent => return refused("A fork requires a distinct child database"),
+            ForkShape::FilteredContinuation => return refused("A fork that continues its parent takes no filter"),
         }
         let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK, "The fork feed key is invalid"))?;

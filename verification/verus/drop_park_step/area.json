@@ -1,0 +1,50 @@
+{
+  "summary": "What a Drop does with a head that did not park: refuse, prove the writer elsewhere gone, or end from Hot. Premise: no writer can park the head that ends_from_hot names.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/node_heads.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::drop_park_step::after_failed_park": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+    "proof::laws::a_writer_that_can_park_is_not_ended": "verification/verus/drop_park_step/laws.rs",
+    "proof::laws::a_writer_elsewhere_is_proved_gone_first": "verification/verus/drop_park_step/laws.rs"
+  },
+  "controls": {
+    "a_held_writer_is_ended": {
+      "defect": "A held writer whose park can succeed on a retry is ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+          "find": "if (held && !lasting) || !ends_from_hot {",
+          "replace": "if !ends_from_hot {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+          "function": "after_failed_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_elsewhere_is_ended": {
+      "defect": "A writer on another node is ended without proof that it is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+          "find": "} else if elsewhere {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/drop_park_step.rs",
+          "function": "after_failed_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
