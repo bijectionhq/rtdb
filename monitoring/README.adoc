@@ -307,6 +307,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`rtdb_root_object_damaged_total`
 |A writer opened a database whose newest root object, or birth object, does not open. Counted once for a recovery from an older root, and at each attempt that is refused. The section "A root object that does not open" of `dev/architecture/writer.md` says what to do.
 |`RtdbRootObjectDamaged`
+
+|`rtdb_recovery_ship_stalled_total`
+|A sealed log segment keeps failing to ship to recovery history. Counted from the ninth failure in a row on, about nine minutes after the first, then once every five minutes. The writer goes on trying, and it serves reads and writes meanwhile. The log line names the database, the segment and the error: check the recovery bucket, its key and the keepers.
+|`RtdbRecoveryShipStalled`
 |===
 
 An incident whose kind and code no process registered is counted in `rtdb_unregistered_incident_total`, and `RtdbIncidentUnregistered` alerts on any. The log line `incident` with `registered=false` names it. Register the kind, and give it a rule of its own.
