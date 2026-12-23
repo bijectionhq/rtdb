@@ -373,6 +373,9 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     assert_eq!(writer.db_log.head().await.unwrap(), head);
 }
 
+/// How far a keeper's clock may run ahead, in microseconds: what a witness proves to have passed lies this far behind the reading.
+pub(crate) const CLOCK_BOUND: i64 = 1_500_000;
+
 #[tokio::test]
 async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
     let cell = Cell::new();
@@ -389,7 +392,7 @@ async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
     assert_eq!(writer.db_log.head().await.unwrap(), before);
     assert_eq!(writer.writes().tx_status(&request.key).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
-    cell.at(2_000);
+    cell.at(2_000 + CLOCK_BOUND);
     let applied = writer.apply_transaction(&request).await.unwrap();
     assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
     let retry = writer.apply_transaction(&request).await.unwrap();
@@ -412,11 +415,11 @@ async fn decide_group_respects_witnessed_not_before_without_taking_a_position() 
     let pending = writer.transact(request.clone()).await.unwrap_err();
     assert_eq!(pending.code.name, "rtdb/window-pending");
     assert_eq!(pending.category(), AnomalyCategory::Busy);
-    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(1_500)));
+    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(1_500 + CLOCK_BOUND as u64)));
     assert_eq!(writer.applied_head().await.unwrap().cut().basis.position(), head_before);
     assert_eq!(writer.tx_status(&request.key).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
-    cell.at(2_500);
+    cell.at(2_500 + CLOCK_BOUND);
     let applied = writer.transact(request.clone()).await.unwrap();
     assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
     assert!(applied.system_time >= Timestamp(2_500));
@@ -1719,6 +1722,10 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     assert!(offered.is_subset(&applied), "each table the restore's root offered a job for after the first is offered again and compacted");
 }
 
+/// Where the root objects of a database are stored. The claim of an upload has the object's name in its own key, so the name
+/// alone would stop the claim, before the restore is in the log.
+pub(crate) const ROOTS_OF: &str = "immutable/db/";
+
 /// A restored database whose newest root predates the restore: the publish after it failed, so only the live head holds the
 /// restore's cap. The second value is the undone write's cut.
 async fn restored_without_a_root(cell: &Cell) -> (WriterCore, rtdb_value::coord::TimedCut) {
@@ -1726,7 +1733,7 @@ async fn restored_without_a_root(cell: &Cell) -> (WriterCore, rtdb_value::coord:
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     writer.forks().retained_root(None).await.unwrap();
     let failed = cell.faults.failures();
-    cell.faults.fail_next_write(&format!("db/{DATABASE}/roots/"));
+    cell.faults.fail_next_write(&format!("{ROOTS_OF}{DATABASE}/roots/"));
     writer.forks().restore_to(c).await.unwrap();
     assert_eq!(cell.faults.failures(), failed + 1, "the publish after the restore failed");
     let marker = writer.head().meta.last_restore_marker().expect("the restore is in the log");
@@ -2907,7 +2914,7 @@ async fn a_follower_that_meets_the_record_of_a_collected_root_goes_on_from_a_new
     let newest = writer.state().root_publishes.clone().unwrap().1.root;
     assert_ne!(collected, newest);
     let top = rtdb_fold_persisted::catalog::root_key(&collected, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
-    cell.store.delete(&top).await.unwrap();
+    cell.lose(&top).await;
 
     follower.refresh().await.unwrap();
     assert_eq!(follower.head().cut(), writer.head().cut());
@@ -4102,7 +4109,7 @@ async fn a_derived_job_whose_object_was_collected_appends_nothing() {
     let request = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
     let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
     let output = rtdb_value::object::published_object_key(record.publication().outputs[0].name).unwrap();
-    cell.store.delete(&rtdb_blob::key::ObjectKey::new(output).unwrap()).await.unwrap();
+    cell.lose(&rtdb_blob::key::ObjectKey::new(output).unwrap()).await;
     let publication = rtdb_catalog::PublicationRequest::prepare(record, request.ledger.clone()).unwrap();
     let prepared = writer.flush_read().publication_basis().unwrap().prepare(publication, &writer.buffers).await.unwrap();
     let before = writer.state().head;

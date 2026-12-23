@@ -3301,7 +3301,7 @@ pub(super) mod publication_tests {
         let memory = MemoryBudget::new(8 << 20);
         let window = ColdReadWindow { from: Timestamp::MIN, to: Timestamp::MAX };
         if let OffloadLoss::ManifestBeforeCheckpoint = loss {
-            cell.store.delete(&cold.summary.manifest_key).await.unwrap();
+            cell.lose(&cold.summary.manifest_key).await;
             drop(writer);
             let recovered = cell.reader(DATABASE).await;
             assert!(recovered.state().holds_unrooted_publication());
@@ -3375,7 +3375,7 @@ pub(super) mod publication_tests {
             let index = changed_twice.iter().position(|changed| *changed).expect("a run rewritten by both erases");
             let final_run = &prior[index];
             assert_ne!(final_run.metadata_key(), tries[index].metadata_key());
-            cell.store.delete(&final_run.metadata_key()).await.unwrap();
+            cell.lose(&final_run.metadata_key()).await;
             let after = cell.reader(CHILD).await;
             let selected = load_cold_tries(after.head().snapshot(), &after.buffers(), &memory, &table(), window, None, None)
                 .await.unwrap();
@@ -3396,7 +3396,7 @@ pub(super) mod publication_tests {
         let mut wrong = trie.clone();
         wrong.metadata_file.expected.as_mut().unwrap().sha256[0] ^= 1;
         assert!(read_metadata(&child.buffers(), key.clone(), Some(&wrong), &memory).await.is_err());
-        cell.store.delete(&key).await.unwrap();
+        cell.lose(&key).await;
         for reader in [&child, &reopened] {
             let failure = read_metadata(&reader.buffers(), key.clone(), Some(trie), &memory).await.err().unwrap();
             assert!(failure.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));

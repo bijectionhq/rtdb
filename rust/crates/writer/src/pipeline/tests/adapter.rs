@@ -24,6 +24,9 @@ crate::pipeline::test_support::cases::typed_submission_fixture!();
 const UNIT: &[u8] = b"unit/subject";
 const OTHER_UNIT: &[u8] = b"unit/other";
 
+/// A unit of the row `id` alone. A unit has at least eight bytes.
+fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
+
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
@@ -84,7 +87,7 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different.clone())]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind.clone()).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);
-    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"plain"), carrier(b"next", different)]);
+    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"unit/plain"), carrier(b"next", different)]);
     assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, twice, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);
     assert_eq!(read_unit(stored_rows(&cell.reader(DATABASE).await).await), fresh);
@@ -1196,7 +1199,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
         kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let document = |id: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", &unit_of(id)) else { unreachable!() };
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
         adapter::Mutation::Put { table, row }
     };
@@ -1218,7 +1221,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
 
     end_idle_hold(&child).await;
     cell.at(2_000);
-    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+    let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(&unit_of(b"gone"))]);
     assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     child.erasure_work().hold_family_closure().await.unwrap();
     let resolved = child.head().cut();
@@ -1249,7 +1252,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let document = |id: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", id) else { unreachable!() };
+        let adapter::Mutation::Put { table, mut row } = put_unit(id, b"row", &unit_of(id)) else { unreachable!() };
         row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
         adapter::Mutation::Put { table, row }
     };
@@ -1259,7 +1262,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         (key.clone(), move |head: &HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
             .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents))
     };
-    for (first, unseen) in [(document(b"child-only"), false), (erase_unit(b"kept"), true)] {
+    for (first, unseen) in [(document(b"child-only"), false), (erase_unit(&unit_of(b"kept")), true)] {
         let other_build = rtdb_index::projection::OtherBuild::enter();
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -1276,7 +1279,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
         assert!(matches!(submit(&mut child, child_epoch, write).await.adapter, Some(Evidence::Applied { .. })));
         end_idle_hold(&child).await;
         cell.at(2_000);
-        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(b"gone")]);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(&unit_of(b"gone"))]);
         assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         while child.apply_lineage_masks().await.unwrap() {}
         let written = child.head();
@@ -3548,8 +3551,8 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
-        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
+        attempt_lease_micros: NonZeroU64::new(10_000_000).unwrap(),
+        stock: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() },
     }));
     let earlier_predecessor = writer.head().cut().basis.position();
     writer.apply_transaction(&put(9, 9, "different predecessor")).await.unwrap();
@@ -3560,7 +3563,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let deadline = Timestamp(head.cut().system_time.0 + 500);
+    let deadline = Timestamp(head.cut().system_time.0 + 5_000_000);
     let issued = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     assert_eq!(issued.ticket, repeated.ticket);
@@ -3614,7 +3617,7 @@ async fn a_table_drop_yields_to_the_turn_of_another_caller() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = long_turns();
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
     let conflict = conflict_over(&writer, b"k");
     writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     let before = writer.head().cut();
@@ -3635,7 +3638,8 @@ fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::Aft
     }, vec![Footprint::Predicate(absent(id).predicate().unwrap().clone())])
 }
 
-fn short_turns() -> crate::ReservationPolicy { turns_of(1_000) }
+/// Longer than a write may be timed ahead of the clock.
+fn short_turns() -> crate::ReservationPolicy { turns_of(10_000_000) }
 
 fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
@@ -3662,7 +3666,7 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
     let mut grants = Vec::new();
     for id in [b"a", b"b"] {
         let conflict = conflict_over(&writer, id);
-        let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+        let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
         grants.push((conflict.clone(), writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap()));
         writer.apply_transaction(&put(id[0], i64::from(id[0]), "moves the head")).await.unwrap();
     }
@@ -3707,7 +3711,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     let subject = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
     submit(&mut writer, epoch, subject).await;
     let conflict = conflict_over(&writer, b"other");
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
@@ -3758,7 +3762,7 @@ async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = short_turns();
     let conflict = conflict_over(&writer, b"other");
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
     let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     let fence = writer.head().cut().basis.position();
@@ -4196,7 +4200,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
+    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(10_000_000).unwrap() };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
     let head = writer.head().cut();
     let conflict = AfterConflict::admitted(DecidingConflict {
@@ -4204,7 +4208,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
         incarnation: writer.head().meta.incarnation_at(head.basis.position()), position: head.basis.position(),
         attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(head.system_time.0 + 100_000)).await.unwrap();
+    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(head.system_time.0 + 10_000_000)).await.unwrap();
     let ticketed = |write| GuardedWrite::adapter(PRINCIPAL, write).with_turn(Turn { attempt: Some(grant.ticket.clone()) });
     let request = ticketed(submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]));
     let kept = writer.apply_transaction(&request).await.unwrap();
@@ -4235,7 +4239,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     assert_eq!(writer.head().cut(), before);
     assert_eq!(writer.head().meta.reservation_register(), &book);
 
-    let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
+    let redemption = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 10_000_000)).await.unwrap_err();
     assert_eq!(redemption.code, rtdb_tx::errors::RESERVATION_RESTORED);
     assert_eq!(redemption.effect(), OutcomeEffect::NotApplied);
     assert_eq!(redemption.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
@@ -4243,7 +4247,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
         database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation: marker, position: restored.ordering_position(), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
+    let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 10_000_000)).await.unwrap();
     assert!(fresh.ticket.sequence() > marker);
 }
 
@@ -4326,11 +4330,11 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(100_000).unwrap() };
+    let stock = StockLimit { count: std::num::NonZeroU32::MIN, lease_micros: NonZeroU64::new(10_000_000).unwrap() };
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
     let head = writer.head();
     let cut = head.cut();
-    let expiry = Timestamp(cut.system_time.0 + 100_000);
+    let expiry = Timestamp(cut.system_time.0 + 10_000_000);
     let conflict = AfterConflict::admitted(DecidingConflict {
         database: cut.basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation: head.meta.incarnation_at(cut.basis.position()), position: cut.basis.position(),
@@ -4376,7 +4380,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
 
-    cell.reach(expiry.0);
+    cell.reach(expiry.0 + CLOCK_BOUND);
     let replayed = publish(&mut writer, &id, turn).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!((replayed.basis, replayed.system_time, replayed.adapter.as_ref()),
@@ -6630,7 +6634,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
     restorer.options.due_reporter = Some(armed.clone());
     // The parked root's object is written between the private park and the exposure.
-    cell.faults.fail_next_write(&format!("db/{DATABASE}/roots/"));
+    cell.faults.fail_next_write(&format!("{ROOTS_OF}{DATABASE}/roots/"));
     restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
     drop(restorer);
     assert!(log.head().await.is_err(), "the restored head is still hidden");

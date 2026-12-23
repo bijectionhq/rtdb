@@ -1774,7 +1774,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 #[cfg(test)]
 #[tokio::test]
 async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
-    use logkeeper_contract::{Next, SealEnvelope};
+    use logkeeper_contract::Next;
     use rtdb_value::error::{ConflictKind, Kind};
     use super::test_support::{Cell, DATABASE};
 
@@ -1788,9 +1788,7 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.maintenance.fence(&segment).await.unwrap();
-    log_b
-        .heads
-        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 
@@ -1882,7 +1880,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
 #[tokio::test]
 async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_contract::{Next, SealEnvelope};
+    use logkeeper_contract::Next;
     use super::test_support::{Cell, DATABASE};
 
     #[derive(Default)]
@@ -1917,9 +1915,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
     log_b.maintenance.fence(&segment).await.unwrap();
-    log_b
-        .heads
-        .seal(SealEnvelope::new(&log_b.db, head.version, Next::Hot { checkpoint: None, last_allowed: None }))
+    crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
 

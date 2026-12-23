@@ -182,7 +182,7 @@ async fn cold_reader_decodes_only_the_selected_head_and_refuses_a_truncated_imag
 
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
 async fn seal_hot(log: &DatabaseLog, version: HeadVersion) -> (Versioned<Head>, Box<dyn Writer>) {
-    match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+    match crate::cell_logs::seal_after_quiet(log, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a seal to Hot installs a writer, not {head:?}"),
     }
@@ -3776,23 +3776,23 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     request.window.not_before = Some(Timestamp(1_200));
     let head_before = writer.db_log.head().await.unwrap();
 
-    // Witness interval [1_000, 1_500] straddles not_before = 1_200: lo < N must refuse window-pending
+    // The keepers read 1_000 and 1_500, so the witness straddles not_before = 1_200: lo < N must refuse window-pending
     // with retry_after = N - lo, leaving log head and receipt ledger untouched.
     let pending = writer.apply_transaction(&request).await.unwrap_err();
     assert_eq!(pending.code.name, "rtdb/window-pending");
     assert_eq!(pending.category(), AnomalyCategory::Busy);
-    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(200)));
+    assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(200 + CLOCK_BOUND as u64)));
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert_eq!(
         writer.writes().tx_status(&request.key).await.unwrap_err().code.name,
         "rtdb/unknown-transaction"
     );
 
-    // Once lo reaches 1_200 (interval [1_200, 1_700]), the same key commits with t >= hi >= lo >= N.
-    log.set_time(1_200);
+    // Once lo reaches 1_200, the same key commits with t >= hi >= lo >= N.
+    log.set_time(1_200 + CLOCK_BOUND);
     let applied = writer.apply_transaction(&request).await.unwrap();
     assert!(matches!(&applied.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
-    assert!(applied.system_time >= Timestamp(1_700));
+    assert!(applied.system_time >= Timestamp(1_700 + CLOCK_BOUND));
     assert!(applied.system_time >= Timestamp(1_200));
 
     // Durable ledger lookup runs before the window check: a retry of the durable key replays,
@@ -8024,6 +8024,7 @@ async fn a_restore_that_stops_before_its_append_leaves_the_parked_head() {
                 let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
                     else { panic!("expected a private writer"); };
                 drop(writer);
+                crate::cell_logs::past_quiet().await;
             }
             assert!(registers.restore_state(&log.db, scope.retry_digest, epoch).await.unwrap().is_some(), "{stopped:?}");
         }
@@ -8068,6 +8069,7 @@ async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence
         restorer.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None, None).await.unwrap_err();
         assert_eq!(cell.faults.failures(), 1, "{lost}");
         drop(restorer);
+        crate::cell_logs::past_quiet().await;
 
         let mut retry = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
         let (sealed, recorded) = retry.forks().restore_cold_cut(&log, to, base.version, scope.clone(), None, None).await.unwrap();
@@ -8131,6 +8133,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
                 let Sealed::Hot { writer, .. } = private.seal(base.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
                     else { panic!("expected a private writer"); };
                 drop(writer);
+                crate::cell_logs::past_quiet().await;
             }
             assert!(log.head().await.is_err(), "the mark hides the head: {stopped:?}");
         }
@@ -8170,6 +8173,7 @@ async fn a_later_act_ends_or_finishes_the_restore_another_caller_left() {
         assert_eq!(cell.faults.failures(), 1, "{lost}");
         assert!(error.prior_use_unknown(), "the record is committed, so the restore may have been applied: {lost}");
         drop(restorer);
+        crate::cell_logs::past_quiet().await;
         let (_, working, claim) = log.scoped_heads.as_ref().unwrap()
             .restore_state(&log.db, scope.retry_digest, observed.writer_epoch.0).await.unwrap().expect("the mark stands");
         assert_eq!(matches!(working.value, Head::Cold(..)), lost == parked_root, "{lost}");
@@ -8434,7 +8438,7 @@ async fn replace_receipt(cell: &Cell, base: &Versioned<Head>, bytes: bytes::Byte
     let domain = &reader.options.domain;
     let key = cell.store.list(None).await.unwrap().into_iter()
         .find(|entry| entry.key.as_str().contains(&format!("{DATABASE}/restores/"))).expect("the receipt is stored").key;
-    cell.store.delete(&key).await.unwrap();
+    cell.lose(&key).await;
     let publication = reader.flush_read()
         .publications_under(crate::pipeline::AppendAuthority::succeeding(base).unwrap()).unwrap().publication();
     rtdb_reclaim_ledger::receipt_seals::record_restore(publication.store.as_ref(), domain, DATABASE, &[7; 32], bytes).await.unwrap();
@@ -8501,6 +8505,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
         assert_eq!(judge.fork_history().recorded_restore([7; 32]).await.unwrap_err().code, crate::errors::RESTORE_GIVEN_UP);
     }
     running.forks().restore_cold_cut(&log, to, base.version, scope([7; 32]), None, None).await.unwrap_err();
+    crate::cell_logs::past_quiet().await;
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
     assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_none());
     assert_eq!(log.head().await.unwrap(), base, "the running attempt undid nothing");
@@ -8508,6 +8513,7 @@ async fn a_restore_refused_for_good_is_given_up_before_and_under_a_running_attem
     cell.faults.fail_next_write("/restores/");
     let mut pending = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
     pending.forks().restore_cold_cut(&log, to, base.version, scope([9; 32]), None, None).await.unwrap_err();
+    crate::cell_logs::past_quiet().await;
     assert!(!later.forks().give_up_refused_restore(&log, [9; 32]).await.unwrap(), "its record may be committed");
     let mut finisher = cell.storage.reader_state(DATABASE).await.unwrap();
     assert!(finisher.forks().settle_standing_restore(&log, None).await.unwrap().is_some(), "the other key restores");
@@ -8546,6 +8552,7 @@ async fn given_up_restore_goes_back(keepers_lost: bool) {
         publication.keys.publish().await.unwrap();
     }
     drop(restorer);
+    crate::cell_logs::past_quiet().await;
 
     if keepers_lost { cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1); }
     let mut later = cell.storage.reader_state(DATABASE).await.unwrap();

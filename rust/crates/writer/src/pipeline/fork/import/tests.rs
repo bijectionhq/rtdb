@@ -1271,7 +1271,7 @@ const OWED_UNIT: [u8; 32] = [0x0d; 32];
 async fn recovered_boundary(owes: bool) -> (
     Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
 ) {
-    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use logkeeper_contract::{Next, Sealed};
 
     let unit = OWED_UNIT;
     let (_source_cell, mut image, _) = source().await;
@@ -1293,7 +1293,7 @@ async fn recovered_boundary(owes: bool) -> (
     let log = cell.logs.database_log(std::sync::Arc::new(cell.logs.handle(1)), REPLACEMENT);
     let version = log.head().await.unwrap().version;
     let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap()
+    let Sealed::Hot { writer, .. } = crate::cell_logs::seal_after_quiet(&log, version, next).await.unwrap()
     else { panic!("a seal to Hot installs a writer") };
     drop(writer);
 

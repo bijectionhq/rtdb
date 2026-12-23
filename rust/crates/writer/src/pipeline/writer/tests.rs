@@ -112,14 +112,14 @@ async fn bounded_writes_still_stamp_before_append() {
     let database = cell.writer(DATABASE, 1).await;
     let seat = database.db_log.seat().unwrap().clone();
     let writer = WriterHandle::new(database);
-    cell.at(10_000);
+    cell.at(2_000_000);
     let rounds = seat.stamp_rounds();
     let mut lower = put(1, 1, "lower");
-    lower.window.not_before = Some(Timestamp(9_000));
+    lower.window.not_before = Some(Timestamp(400_000));
     writer.transact(lower).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 1);
     let mut upper = put(2, 2, "upper");
-    upper.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(20_000), upper.key.as_bytes()).unwrap();
+    upper.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(2_700_000), upper.key.as_bytes()).unwrap();
     writer.transact(upper).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 2);
     let mut bounded = put(3, 3, "horizon");
@@ -330,10 +330,10 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: vec![1] };
-    let deadline = Timestamp(20_000);
+    let deadline = Timestamp(20_000_000);
     let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
         .with_stage_lease(Some(StageLease::Requested { until }));
-    cell.at(10_000);
+    cell.at(10_000_000);
     let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part(deadline), 4096).await.unwrap();
     let held = writer.head().meta.staging_root().clone();
     let row_cut = writer.head().cut();
@@ -352,7 +352,7 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     let mut writer = cell.writer(DATABASE, 2).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
     assert_eq!(writer.head().meta.publication_order_time(), deadline);
-    let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000)), 4096)
+    let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000_000)), 4096)
         .await.unwrap_err();
     assert_eq!(renewal.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
     assert_eq!(writer.head().meta.staging_root(), &held);
@@ -373,21 +373,21 @@ async fn publish_requires_every_staged_leg_live_at_its_grant() {
     let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
         .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
 
-    cell.at(10_000);
-    let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000), 4096).await.unwrap();
-    let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000), 4096).await.unwrap();
-    cell.at(15_000);
-    let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000), 4096).await.unwrap();
+    cell.at(10_000_000);
+    let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000_000), 4096).await.unwrap();
+    let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000_000), 4096).await.unwrap();
+    cell.at(15_000_000);
+    let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000_000), 4096).await.unwrap();
     assert_eq!(renewed.part, first.part);
     assert_eq!(renewed.manifest, second.manifest);
 
-    cell.at(31_000);
+    cell.at(33_000_000);
     let root = writer.head().meta.staging_root().clone();
     let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Lease })));
     assert_eq!(writer.head().meta.staging_root(), &root);
-    let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
+    let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000_000), 4096).await;
     assert!(late.is_err());
     assert_eq!(writer.head().meta.staging_root(), &root);
     assert_eq!(writer.abandon_publication(admission, &id, renewed.manifest).await.unwrap(), root.charged_bytes());
@@ -415,7 +415,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
-    let lease = NonZeroU64::new(1_000).unwrap();
+    let lease = NonZeroU64::new(10_000_000).unwrap();
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: lease,
         stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: lease },
@@ -430,7 +430,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         database: basis.database_id(), principal: [3; 32], scope: [1; 32],
         incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(predicate)]);
-    let deadline = Timestamp(writer.reservation_now().0 + 500);
+    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
     let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
 
     let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap() };
@@ -1552,7 +1552,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None,
     });
     writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
-    let lease = NonZeroU64::new(100_000).unwrap();
+    let lease = NonZeroU64::new(10_000_000).unwrap();
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
     }));
@@ -1565,7 +1565,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
         valid: ValidSelect::All, filter: None,
     })]);
     let authority = writer.authority().unwrap();
-    let deadline = Timestamp(writer.reservation_now().0 + 1_000);
+    let deadline = Timestamp(writer.reservation_now().0 + 5_000_000);
     writer.redeem_local_conflict(authority.epoch.0, conflict, deadline).await.unwrap();
 
     let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);

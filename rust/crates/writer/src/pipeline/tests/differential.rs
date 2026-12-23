@@ -148,7 +148,7 @@ pub const WIDER: &[Workload] = &[
     Workload {
         name: "typed-rows",
         writes: &[
-            Write::Submit(&[Typed::Define, put("a", "one"), held("b", "two", "unit/b")]), Write::Submit(&[Typed::Add("n", 4)]), Write::Flush,
+            Write::Submit(&[Typed::Define, put("a", "one"), held("b", "two", "unit/two")]), Write::Submit(&[Typed::Add("n", 4)]), Write::Flush,
             Write::Submit(&[Typed::Put { id: "a", value: "one for a while", unit: None, valid: Some((10, 20)) }, Typed::Add("n", -1)]),
             Write::Submit(&[Typed::Delete("b"), Typed::Global("release")]), Write::Flush, Write::Submit(&[put("c", "tail")]),
         ],
