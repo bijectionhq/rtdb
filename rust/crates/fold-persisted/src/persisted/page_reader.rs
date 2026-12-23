@@ -29,6 +29,7 @@ use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::I
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
+use crate::byte_bound::ByteBound;
 use crate::live::IndexBatch;
 
 /// Default number of persisted pages prefetched concurrently ahead of the active page.
@@ -953,7 +954,7 @@ impl PageReader {
         let footer = footer_place(file_size, trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?;
         let bytes = self.read_range(footer.clone(), memory).await?;
         let length = bytes.as_slice().len();
-        let bound = length.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
+        let bound = ByteBound::of(length).times(16).plus(65_536).get()
             .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
         let opening = memory.reserve(bound)?;
         let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer.start, None)?;
@@ -2470,12 +2471,8 @@ impl CachedLayout {
     #[doc(hidden)]
     pub fn add_builder_bound(&self, bound: usize) -> Result<usize> {
         self.decoder.schema().fields().iter().try_fold(bound, |bound, field| {
-            let schema_bytes = from_field(field)?
-                .retained_bytes()?
-                .checked_mul(4)
-                .and_then(|bytes| bytes.checked_add(4096))
-                .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))?;
-            bound.checked_add(schema_bytes)
+            let schema_bytes = ByteBound::of(from_field(field)?.retained_bytes()?).times(4).plus(4096);
+            schema_bytes.plus(bound).get()
                 .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))
         })
     }

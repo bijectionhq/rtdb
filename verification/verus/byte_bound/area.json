@@ -1,0 +1,60 @@
+{
+  "summary": "What an allocation is funded with. The bound is the exact sum of its byte counts wherever that sum can be addressed, and is refused everywhere else. The caller chooses the counts.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state.rs",
+    "rust/crates/fold-persisted/src/live/state/table.rs",
+    "rust/crates/fold-persisted/src/live/transaction.rs",
+    "rust/crates/fold-persisted/src/live/transaction/pending.rs",
+    "rust/crates/fold-persisted/src/live/rows.rs",
+    "rust/crates/fold-persisted/src/head/sketches.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::byte_bound::ByteBound::of": "rust/crates/fold-persisted/src/byte_bound.rs",
+    "proof::byte_bound::ByteBound::plus": "rust/crates/fold-persisted/src/byte_bound.rs",
+    "proof::byte_bound::ByteBound::with": "rust/crates/fold-persisted/src/byte_bound.rs",
+    "proof::byte_bound::ByteBound::times": "rust/crates/fold-persisted/src/byte_bound.rs",
+    "proof::byte_bound::ByteBound::get": "rust/crates/fold-persisted/src/byte_bound.rs",
+    "proof::laws::a_reservation_is_the_whole_sum": "verification/verus/byte_bound/laws.rs"
+  },
+  "controls": {
+    "a_part_over_memory_counts_as_nothing": {
+      "defect": "A part that exceeds addressable memory is left out of the sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/byte_bound.rs",
+          "find": "            None => other,",
+          "replace": "            None => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/byte_bound.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_counts_once": {
+      "defect": "A bound for many counts the size of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/byte_bound.rs",
+          "find": "Some(bytes) => bytes.checked_mul(count),",
+          "replace": "Some(bytes) => Some(bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/byte_bound.rs",
+          "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3969,6 +3969,13 @@ verification/verus/ranked_plan/area.json	-	verus	keep	r-w4-query	RANKED-PLAN-1: 
 verification/verus/ranked_plan/area.json	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
 verification/verus/ranked_plan/proof.rs	-	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
 verification/verus/ranked_plan/proof.rs	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
+rust/crates/fold-persisted/src/byte_bound.rs	byte_bound	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/area.json	-	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/area.json	byte_bound	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/laws.rs	-	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/laws.rs	byte_bound	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/proof.rs	-	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+verification/verus/byte_bound/proof.rs	byte_bound	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
 rust/crates/typed/src/submit/reaction/key.rs	reaction_key	verus	keep	r-w4-query	REACTION-KEY-1, REACTION-KEY-2: the row key of a reaction deadline and the reaction, lane and place that it names determine each other	design	active
 rust/crates/typed/src/submit/reaction.rs	reaction_key	verus	keep	r-w4-query	REACTION-KEY-1, REACTION-KEY-2: the row key of a reaction deadline and the reaction, lane and place that it names determine each other	design	active
 verification/verus/reaction_key/area.json	-	verus	keep	r-w4-query	REACTION-KEY-1, REACTION-KEY-2: the row key of a reaction deadline and the reaction, lane and place that it names determine each other	design	active

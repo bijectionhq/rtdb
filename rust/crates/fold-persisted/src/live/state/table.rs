@@ -203,7 +203,7 @@ impl LiveTable {
     }
 
     pub(super) fn located_row_bytes(count: usize) -> Result<usize> {
-        count.checked_mul(std::mem::size_of::<(u32, u32)>() + std::mem::size_of::<EventHeader>()).and_then(|bytes| bytes.checked_add(256))
+        ByteBound::of(count).times(std::mem::size_of::<(u32, u32)>() + std::mem::size_of::<EventHeader>()).plus(256).get()
             .ok_or_else(|| invalid("Located leaf rows exceed addressable memory"))
     }
 
@@ -511,7 +511,7 @@ impl LiveTable {
     }
 
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
-        let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
+        let _reservation = memory.reserve(ByteBound::of(self.relation.len()).times(64).plus(4096).get().ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
         let redacted_leg = self.relation.iter().any(|(_, batch)| batch.view().has_redacted_leg());
         let recency = !self.relation.is_empty() && self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
@@ -635,7 +635,7 @@ impl BlockPages<'_> {
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
     pub fn copy(&self, rows: &[u32]) -> Result<FundedBatch> {
         if let Some(sources) = &self.sources {
-            let bytes = rows.len().checked_mul(32).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(|| invalid("Invalid block row selection size"))?;
+            let bytes = ByteBound::of(rows.len()).times(32).plus(1024).get().ok_or_else(|| invalid("Invalid block row selection size"))?;
             let result = self.memory.reserve(bytes).and_then(|_scratch| {
                 let positions = rows.iter().map(|&row| {
                     let (index, offset) = self.table.relation.last_started(row)
@@ -658,8 +658,8 @@ impl BlockPages<'_> {
                 Err(error) => return Err(error),
             }
         }
-        let base = rows.len().checked_mul(std::mem::size_of::<EventRef<'_>>())
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Page row allocation overflow"))?;
+        let base = ByteBound::of(rows.len()).times(std::mem::size_of::<EventRef<'_>>()).plus(4096).get()
+            .ok_or_else(|| invalid("Page row allocation overflow"))?;
         let bound = self.table.column_types.iter().try_fold(base, |bytes, (name, ty)| {
             bytes.checked_add(document_type_bytes(name, ty, None)?).ok_or_else(|| invalid("Page schema allocation overflow"))
         })?;
@@ -685,7 +685,7 @@ impl BlockPages<'_> {
 
     pub(super) fn copy_relayout(&self, rows: &[u32]) -> Result<Option<FundedBatch>> {
         if rows.is_empty() { return Ok(None); }
-        let bound = rows.len().checked_mul(96).and_then(|bytes| bytes.checked_add(4096))
+        let bound = ByteBound::of(rows.len()).times(96).plus(4096).get()
             .ok_or_else(|| invalid("Invalid block row selection size"))?;
         let _selection = self.memory.reserve(bound)?;
         let mut selected = BTreeMap::<usize, Vec<usize>>::new();
@@ -771,7 +771,7 @@ impl BlockPages<'_> {
                     rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD,
                     rtdb_format::event::DELETE_UNITS_FIELD, rtdb_format::event::RETRY_HORIZON_FIELD,
                 ].contains(&field.name().as_str()) => {
-                    let bytes = input.num_rows().checked_mul(64).and_then(|bytes| bytes.checked_add(1024))
+                    let bytes = ByteBound::of(input.num_rows()).times(64).plus(1024).get()
                         .ok_or_else(|| invalid("Page row allocation overflow"))?;
                     scratch.push(self.memory.reserve(bytes)?);
                     arrow_array::new_null_array(field.data_type(), input.num_rows())

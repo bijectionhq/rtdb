@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
+use crate::byte_bound::ByteBound;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 use super::{CatalogCheckpoint, CatalogCut, CatalogPublication};
 
@@ -401,11 +402,12 @@ impl Snapshot {
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
         let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
-        self.visible.layered.iter().try_fold(std::mem::size_of::<Self>(), |bytes, (table, segments)| {
-            bytes.checked_add(table.schema.len()).and_then(|bytes| bytes.checked_add(table.table.len()))
-                .and_then(|bytes| segments.len().checked_mul(std::mem::size_of::<LayeredTable>()).and_then(|segments| bytes.checked_add(segments)))
-                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
-        })
+        let mut bytes = ByteBound::of(std::mem::size_of::<Self>());
+        for (table, segments) in self.visible.layered.iter() {
+            bytes = bytes.plus(table.schema.len()).plus(table.table.len())
+                .with(ByteBound::of(segments.len()).times(std::mem::size_of::<LayeredTable>())).plus(512);
+        }
+        bytes.get().ok_or_else(overflow)
     }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {
@@ -827,17 +829,14 @@ fn schema_sources_bound<'a>(
     sources: impl Iterator<Item = (&'a TableRef, &'a StructFields<LogicalType>)>,
 ) -> Result<usize> {
     let overflow = || Anomaly::from_code(crate::errors::SCHEMA_SIZE, "Schema allocation bound exceeds addressable memory");
-    let mut bytes = 4096usize;
+    let mut bytes = ByteBound::of(4096);
     for (table, types) in sources {
-        bytes = bytes.checked_add(database.len()).and_then(|n| n.checked_add(table.schema.len()))
-            .and_then(|n| n.checked_add(table.table.len())).and_then(|n| n.checked_add(1024)).ok_or_else(overflow)?;
+        bytes = bytes.plus(database.len()).plus(table.schema.len()).plus(table.table.len()).plus(1024);
         for (name, ty) in types {
-            let retained = ty.retained_bytes()?;
-            bytes = bytes.checked_add(name.len()).and_then(|n| n.checked_add(512))
-                .and_then(|n| n.checked_add(retained)).ok_or_else(overflow)?;
+            bytes = bytes.plus(name.len()).plus(512).plus(ty.retained_bytes()?);
         }
     }
-    bytes.checked_mul(16).ok_or_else(overflow)
+    bytes.times(16).get().ok_or_else(overflow)
 }
 
 #[cfg(test)]

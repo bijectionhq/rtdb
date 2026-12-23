@@ -72,19 +72,18 @@ impl PendingTable {
         let event_count = batches.iter().try_fold(events.len(), |count, page| {
             count.checked_add(page.batch.len()).ok_or_else(size_error)
         })?;
-        let scratch = event_count.checked_mul(512).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-        let scratch = events.iter().try_fold(scratch, |bytes, event| match &event.operation {
-            StoredOperation::Put(document) => Value::document_retained_bytes(document)?.checked_mul(4)
-                .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error),
-            _ => Ok(bytes),
-        })?;
-        let scratch = batches.iter().try_fold(scratch, |bytes, page| {
-            page.batch.put_types().iter().try_fold(bytes, |bytes, (name, ty)| {
-                ty.retained_bytes()?.checked_add(name.len()).and_then(|size| size.checked_mul(4))
-                    .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
-            })
-        })?;
-        let _scratch = budget.reserve(scratch)?;
+        let mut scratch = ByteBound::of(event_count).times(512).plus(4096);
+        for event in events {
+            if let StoredOperation::Put(document) = &event.operation {
+                scratch = scratch.with(ByteBound::of(Value::document_retained_bytes(document)?).times(4));
+            }
+        }
+        for page in batches {
+            for (name, ty) in page.batch.put_types() {
+                scratch = scratch.with(ByteBound::of(ty.retained_bytes()?).plus(name.len()).times(4));
+            }
+        }
+        let _scratch = budget.reserve(scratch.get().ok_or_else(size_error)?)?;
         let mut document_types = Vec::new();
         let mut next_event = written.events;
         for (upto, batch) in positions() {
