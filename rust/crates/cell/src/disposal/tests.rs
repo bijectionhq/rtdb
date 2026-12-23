@@ -132,7 +132,7 @@ async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first
         if attempted {
             timers.arm_named(&DueMarker::of_db(pool.clone(), 50, DueKind::Unbound, db), "node", Some("50000")).await.unwrap();
         }
-        let drop = rtdb_cell_records::records::DropRecord { unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let drop = rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
         logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
         let ended = logs.end(db.0).await.unwrap();
@@ -219,7 +219,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
     registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
 
-    let drop = rtdb_cell_records::records::DropRecord { unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let drop = rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
     fixture_logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
@@ -377,7 +377,7 @@ mod drop_record_tests {
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
-        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
@@ -414,7 +414,7 @@ mod drop_record_tests {
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let db = Db(uuid::Uuid::from_u128(1));
-        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
         let expiry = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), rtdb_cell_due::due_runner::drop_expiry_at(&record), DueKind::Dispose, db);
         registers.timers().arm(&expiry, "node").await.unwrap();

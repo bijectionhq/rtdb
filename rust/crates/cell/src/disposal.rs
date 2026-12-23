@@ -382,7 +382,7 @@ pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) ->
 fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     use rtdb_cell_records::records::DropOrigin;
 
-    let drop = |holds| DropRecord { unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
+    let drop = |holds| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
     let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
     let said = |decision| DropHolds::ordered(HoldStatement { dropped, decision }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
@@ -501,8 +501,8 @@ enum DropProof {
 /// Committed head-slot value observed by the control process before disposing registers.
 #[derive(Clone, Debug)]
 pub(crate) enum ObservedHead {
-    /// A committed log head record, with the deadline of the drop that its End selected.
-    Head { head: Versioned<Head>, unreadable_by_micros: Option<i64> },
+    /// A committed log head record, with the record of the drop that its End selected.
+    Head { head: Versioned<Head>, drop: Option<DropRecord> },
     /// A durable unborn retirement fence (`HeadSlot::RetiredUnborn`) preventing any future birth head.
     RetiredUnborn(logkeeper_contract::UnbornFenceReceipt),
 }
@@ -551,7 +551,7 @@ impl DatabaseHeads for HeadRegisters {
             .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
         if record.db.pool != address.pool { return Ok(None); }
         let head: Versioned<Head> = record.into();
-        let mut unreadable_by_micros = None;
+        let mut drop = None;
         if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
             use rtdb_log::head_annex::{ControlKind, HeadAnnex};
             let control = HeadAnnex::decode(&head.annex)
@@ -563,12 +563,12 @@ impl DatabaseHeads for HeadRegisters {
             };
             let bytes = rtdb_log::scoped_head::checked_control_body(bytes, control).map_err(log_error)?;
             use crate::lifecycle::acts::DropEvidence;
-            unreadable_by_micros = match crate::lifecycle::pool_heads::decode_drop_envelope(&address, &head, &bytes)?.0 {
-                DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record.unreadable_by_micros),
+            drop = match crate::lifecycle::pool_heads::decode_drop_envelope(&address, &head, &bytes)?.0 {
+                DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => Some(record),
                 DropEvidence::ForkDiscard { .. } => None,
             };
         }
-        Ok(Some(ObservedHead::Head { head, unreadable_by_micros }))
+        Ok(Some(ObservedHead::Head { head, drop }))
     }
 }
 
@@ -628,10 +628,10 @@ impl RegisterDisposer<'_> {
     /// last steps forget them. The decided End still selects its evidence for retained receipts. `now` is when the end is
     /// recorded.
     async fn drop_proven(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db, now: Millis) -> Result<DropProof> {
-        let (head, unreadable_by_micros) = match heads.head(pool, db).await? {
+        let (head, drop) = match heads.head(pool, db).await? {
             None => return Ok(DropProof::Unproven),
             Some(ObservedHead::RetiredUnborn(_)) => return Ok(DropProof::Proven { selected_predecessor: None, end: None }),
-            Some(ObservedHead::Head { head, unreadable_by_micros }) => (head, unreadable_by_micros),
+            Some(ObservedHead::Head { head, drop }) => (head, drop),
         };
         let selected_predecessor = match &head.value {
             Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty() => true,
@@ -645,9 +645,9 @@ impl RegisterDisposer<'_> {
         };
         match LogEnded::read(self.0.directory().shared(), cell, db.0, &head.value).await {
             Ok(_) => {
-                let end = crate::head_evidence::database_end(&self.0.control_records(), cell, db, &head.value).await?.map(|end| (end, EndedAt {
-                    head_version: head.version.0, position: head.value.recorded().0, unreadable_by_micros, recorded_at_millis: now,
-                }));
+                let end = crate::head_evidence::database_end(&self.0.control_records(), cell, db, &head.value).await?.map(|end| {
+                    (end, EndedAt::of(head.version.0, head.value.recorded().0, drop.as_ref(), now))
+                });
                 Ok(if end.is_some() { DropProof::Proven { selected_predecessor, end } } else { DropProof::Unproven })
             }
             Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
@@ -820,7 +820,12 @@ pub(super) fn drop_end() -> Head {
 #[async_trait::async_trait]
 impl DatabaseHeads for Dropped {
     async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> {
-        Ok(Some(ObservedHead::Head { head: test_head(pool, 2, drop_end()), unreadable_by_micros: Some(10) }))
+        Ok(Some(ObservedHead::Head {
+            head: test_head(pool, 2, drop_end()),
+            drop: Some(DropRecord {
+                admitted_at_micros: Some(4), unreadable_by_micros: 10, origin: Default::default(), holds: DropHolds::Unbound,
+            }),
+        }))
     }
 }
 
@@ -832,7 +837,7 @@ struct Every(Option<Head>);
 #[async_trait::async_trait]
 impl DatabaseHeads for Every {
     async fn head(&self, pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> {
-        Ok(self.0.clone().map(|head| ObservedHead::Head { head: test_head(pool, 2, head), unreadable_by_micros: None }))
+        Ok(self.0.clone().map(|head| ObservedHead::Head { head: test_head(pool, 2, head), drop: None }))
     }
 }
 
@@ -892,7 +897,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     timers.arm(&other, "node").await.unwrap();
     let claim = claimed(&node, &disposal, &node_id).await;
     let key = claim.marker.key();
-    let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     records.record_drop(&pool, db, &drop).await.unwrap();
     assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.is_err());
     let elsewhere = Pool::new("other");
@@ -1010,7 +1015,9 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     assert!(records.name(&pool, name).await.unwrap().is_none());
     let ended = records.ended(&cell, db).await.unwrap().expect("the end outlives the birth record");
     assert_eq!(ended.end, DatabaseEnd::Dropped);
-    assert_eq!(ended.at, Some(EndedAt { head_version: 2, position: 5, unreadable_by_micros: Some(10), recorded_at_millis: 80 }));
+    assert_eq!(ended.at, Some(EndedAt {
+        head_version: 2, position: 5, unreadable_by_micros: Some(10), dropped_at_micros: Some(4), ordered: Some(false), recorded_at_millis: 80,
+    }));
     assert!(ended.was_born_with(db, db.0.as_bytes()), "whoever proves the birth key learns the end");
     let decided = Head::End {
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,

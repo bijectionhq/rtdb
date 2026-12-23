@@ -209,8 +209,10 @@ A stop between the two leaves the birth record, and the repeat finds the same re
 That record is what stays of a database after its deletion, also when an installation is deleted.
 It holds the id, the id of the database it was forked from, a digest of the birth key, and the end. It holds no name, label or key, and no erase reaches it.
 It also says where and when the database ended (`EndedAt`): the version of the head that holds the End, the last position, the drop's `unreadable_by`, and when the control process recorded the end by its own clock.
-A record from before this field stays without it for good, because the birth record that proved the rest is gone.
-A build from before this field cannot read a record that has it. It refuses the question about that database with an error and never with another end, so an older node answers again only after its upgrade.
+For a drop it says when the drop was admitted at the earliest (`dropped_at_micros`, the keepers' witnessed time that `DropRecord.admitted_at_micros` keeps), and whether somebody ordered it or RTDB ended a database that no name served.
+Nobody may calculate that time from the deadline, because the bound that was configured then is not kept.
+A record from before one of these fields stays without it for good, because the birth record that proved the rest is gone.
+A build from before one of them cannot read a record that has it. It refuses the question about that database with an error and never with another end, so an older node answers again only after its upgrade.
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
 Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
 While the birth record still stands, the end is read from the head, and every grant that could read the database is told of it: the birth admits the caller, and the grant covers the pool and the birth key with the right to read. An interval or a whole-cell grant counts there, and after disposal it does not, because a digest cannot be compared with an interval.

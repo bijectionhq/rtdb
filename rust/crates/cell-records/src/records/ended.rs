@@ -40,8 +40,27 @@ pub struct EndedAt {
     /// no ordered or expired drop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable_by_micros: Option<i64>,
+    /// When the drop was admitted, at least ([`DropRecord::admitted_at_micros`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_at_micros: Option<i64>,
+    /// Whether somebody ordered the drop, with a decision about legal holds, or RTDB ended a database that no name served.
+    /// `None` where the End is neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordered: Option<bool>,
     /// When the control process recorded the end, by its own clock. The database had ended by then.
     pub recorded_at_millis: i64,
+}
+
+impl EndedAt {
+    /// The end at `position`, which the head of `head_version` holds. `drop` is the record that its End selected.
+    pub fn of(head_version: u64, position: u64, drop: Option<&DropRecord>, recorded_at_millis: i64) -> Self {
+        Self {
+            head_version, position, recorded_at_millis,
+            unreadable_by_micros: drop.map(|drop| drop.unreadable_by_micros),
+            dropped_at_micros: drop.and_then(|drop| drop.admitted_at_micros),
+            ordered: drop.map(|drop| match drop.holds { DropHolds::Ordered(_) => true, DropHolds::Unbound => false }),
+        }
+    }
 }
 
 /// The end of a disposed database (`ControlFamily::EndedDatabase`). Register disposal writes it before it deletes the birth
@@ -179,7 +198,7 @@ mod tests {
             fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 7, time_micros: None } }),
             ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
         };
-        let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80 };
+        let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80, ..EndedAt::default() };
         let ended = EndedDatabase::of(db, &birth, DatabaseEnd::Dropped, at);
         records.record_end(&cell, db, &ended).await.unwrap();
         records.record_end(&cell, db, &EndedDatabase::of(db, &birth, DatabaseEnd::Ended, EndedAt::default())).await.unwrap();
@@ -203,5 +222,26 @@ mod tests {
         let read: EndedDatabase = serde_json::from_str(&old).unwrap();
         assert_eq!((read.end.clone(), read.at), (DatabaseEnd::Dropped, None));
         assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let placed = r#"{"head_version":4,"position":9,"unreadable_by_micros":70,"recorded_at_millis":80}"#;
+        let read: EndedAt = serde_json::from_str(placed).unwrap();
+        assert_eq!((read.dropped_at_micros, read.ordered), (None, None), "nothing tells them later");
+        assert_eq!(serde_json::to_string(&read).unwrap(), placed);
+    }
+
+    #[test]
+    fn the_end_of_a_drop_tells_when_it_was_admitted_and_whether_it_was_ordered() {
+        let db = Db(uuid::Uuid::from_u128(1));
+        let hour = std::time::Duration::from_secs(3600);
+        let ordered = DropHolds::ordered(HoldStatement { dropped: db, decision: HoldDecision::NoInstallation }, db).unwrap();
+        let told = |holds| EndedAt::of(4, 9, Some(&DropRecord::stamp(50, hour, DropOrigin::default(), holds)), 80);
+        assert_eq!((told(ordered.clone()).dropped_at_micros, told(ordered.clone()).ordered), (Some(50), Some(true)));
+        assert_eq!((told(DropHolds::Unbound).dropped_at_micros, told(DropHolds::Unbound).ordered), (Some(50), Some(false)));
+        assert_eq!(EndedAt::of(4, 9, None, 80), EndedAt { head_version: 4, position: 9, recorded_at_millis: 80, ..EndedAt::default() });
+
+        let old = DropRecord { admitted_at_micros: None, ..DropRecord::stamp(50, hour, DropOrigin::default(), ordered) };
+        let stored = serde_json::to_string(&old).unwrap();
+        assert!(!stored.contains("admitted_at_micros"), "a record without it keeps its bytes: {stored}");
+        assert_eq!(serde_json::from_str::<DropRecord>(&stored).unwrap(), old);
+        assert_eq!(EndedAt::of(4, 9, Some(&old), 80).dropped_at_micros, None, "nobody calculates it from the deadline");
     }
 }

@@ -13,6 +13,10 @@ pub struct DropRecord {
     /// By when the dropped database's data is unreadable, in microseconds: the lower bound of the
     /// keepers' witnessed time when the drop was admitted, plus the legal erasure bound.
     pub unreadable_by_micros: i64,
+    /// The keepers' witnessed time when the drop was admitted, at least. `None` in a record from before this was kept. The
+    /// deadline does not tell it, because the bound that was configured then is not kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admitted_at_micros: Option<i64>,
     pub origin: DropOrigin,
     pub holds: DropHolds,
 }
@@ -124,7 +128,10 @@ impl DropRecord {
     /// of the setting never moves this drop's deadline (K11).
     pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Self {
         let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
-        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin, holds }
+        Self {
+            unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), admitted_at_micros: Some(fork_time_lo_micros),
+            origin, holds,
+        }
     }
 
     /// Refuses an order that names no writer epoch. Without one nothing ties its hold decision to a writer that stopped,

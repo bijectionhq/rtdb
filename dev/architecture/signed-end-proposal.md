@@ -1,6 +1,13 @@
 # Proposal: a signed statement of how a database ended
 
-**This is a proposal. None of it is built.**
+**This is a proposal. The statement and the read are not built. RTDB records what they would say.**
+
+## Recommendation
+
+Build the basic form, and let the deleting system require form A: it also sees the End on the head before it deletes.
+The two false `DROPPED` answers that were found were wrong decisions in RTDB, and every pool runs the same decision, so a second pool would have signed both. Only a look at the head, past that decision, would have stopped them.
+The head look also works in a cell with one pool, and it can begin before RTDB signs anything; its price is a read grant on the heads and a reader of their format.
+No caller label is told in any form, neither as text nor as a digest.
 
 ## The problem
 
@@ -123,14 +130,13 @@ Its answer is part of the signed end and under the same signature. Two statement
 
 | Field | Where it stands while the drop record exists | Where it stands afterwards |
 |---|---|---|
-| time of the drop | nowhere: the record keeps only the deadline | nowhere |
+| time of the drop | `DropRecord::admitted_at_micros` | `EndedAt::dropped_at_micros` |
 | `unreadable_by_micros` | the drop record | `EndedAt`, unless the record is older than that field |
 | end position | the End of the head | `EndedAt`, and the head slot |
-| ordered, or ended by RTDB itself | `DropRecord::holds` | nowhere |
+| ordered, or ended by RTDB itself | `DropRecord::holds` | `EndedAt::ordered` |
 
-- The time of the drop must be recorded before it can be told. The deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
+- The time of the drop is recorded since the two fields exist. A drop from before them can never tell it: the deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
 - `recorded_at_millis` is not the time of the drop. The control process writes it at disposal, about a day after the deadline.
-- Two optional fields would close the gap: the witnessed time in `DropRecord`, copied to `EndedAt` at disposal, and whether the drop was ordered. A process from before such a field refuses a record that has it, so every process is upgraded first. A drop from before the fields can never tell them.
 - The witnessed time is the lower bound that the deadline was computed from. The answer must call it that: the drop was admitted at this time or later.
 
 ### The caller label
@@ -163,5 +169,4 @@ The digest is worth its cost only if one asker holds several identities and must
 2. For A: who gives the read access, and whether RTDB ships the command that reads the head.
 3. For B: whether the statement must say how many pools the cell has, so that a caller can tell "one pool" from "the other pool did not answer".
 4. How the verification keys of a retired pool are kept, for a statement that is checked years later.
-5. Whether the time of the drop and "ordered or not" are recorded from now on. Every drop before that decision stays without them.
-6. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
+5. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.

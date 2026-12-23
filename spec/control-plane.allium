@@ -1484,6 +1484,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The successor of a declared loss continues the lost branch, so its order names the successor and the parent of the first database of its line.
 -- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a hold decision.
 -- The drop record binds the caller label, the decoded writer epoch and the hold decision of its order.
+-- It also keeps the keepers' witnessed time at which the drop was admitted at the earliest. A record from before that has none, and nobody calculates it from the deadline.
+-- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.
 -- DeleteInstallation returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
