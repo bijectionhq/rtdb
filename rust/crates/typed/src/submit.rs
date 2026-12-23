@@ -1,6 +1,7 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
+mod branch;
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -19,6 +20,7 @@ mod stored;
 
 use disclosure::{RestsOn, tells_of_rows};
 use label_ceiling::Unlabelled;
+pub use branch::Branch;
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
@@ -1522,12 +1524,6 @@ impl Submit {
 pub struct Head {
     pub cut: LogCut,
     pub time: Option<Timestamp>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum Branch {
-    Primary,
-    Alternative,
 }
 
 /// Which list a refusal's mutation index addresses in a conditional submission.
