@@ -15,7 +15,9 @@ import public "data/types.proto";
 
 // A request that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, in any of
 // its messages, because the field can be a later arm. A new arm or field of a request therefore comes with a feature that the
-// caller names in x-rtdb-require, and a server that does not have the feature refuses the call.
+// caller names in x-rtdb-require, and a server that does not have the feature refuses the call. The change that retires a field
+// of a request reserves its number and judges it in rtdb-adapter-api::evidence::retired_wire: it is refused if a request without
+// it asks for something else, and ignored if not.
 //
 // A relay forwards these names and adds the feature of a call that it carries to another pool: changes.owner-relay or
 // typed.family-member-relay. During a rolling upgrade a node of the earlier release may not have a forwarded or added name. It

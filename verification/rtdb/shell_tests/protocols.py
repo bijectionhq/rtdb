@@ -2536,8 +2536,8 @@ class ProtocolsShellTests(ShellCase):
              "if let Err(status) = require_known_features(request.headers()) {",
              ("if false {",)),
             ("only a feature of the release passes outside the Data service",
-             "Requirement::Feature(name) if has_feature(name) => Ok(()),",
-             ("Requirement::Feature(_) => Ok(()),",)),
+             "Asked::Feature { known: has_feature(name), offered: offered(name) },",
+             ("Asked::Feature { known: true, offered: offered(name) },",)),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, mutants)
 

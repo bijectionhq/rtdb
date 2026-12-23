@@ -29,7 +29,7 @@
         "rust/crates/adapter-server/src/protocol/requirement.rs"
       ],
       "require": {
-        "only a feature of the release passes outside the Data service": "Requirement::Feature\\(name\\) if has_feature\\(name\\) => Ok\\(\\(\\)\\),\\s*Requirement::Feature\\(name\\) => Err\\("
+        "only a feature of the release passes outside the Data service": "Requirement::Feature\\(name\\) => Asked::Feature \\{ known: has_feature\\(name\\), offered: offered\\(name\\) \\},[\\s\\S]*?judge\\(callee, asked\\)"
       }
     },
     {

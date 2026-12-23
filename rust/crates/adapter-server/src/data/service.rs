@@ -33,9 +33,9 @@ use family_subjects::FamilySubjects;
 
 use rtdb_adapter_api::evidence::edep;
 use crate::protocol::status::observe_wire_edep;
-use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
+use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 use rtdb_adapter_api::status::invalid_request_status;
-use crate::protocol::requirement::{has_feature, judge_requirements};
+use crate::protocol::requirement::require_data_features;
 use crate::protocol::database::to_wire;
 use std::{
     future::Future,
@@ -62,7 +62,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
-        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unmet_requirement_status, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
+        RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
     },
 };
 use rtdb_auth::chain::ChainAdmission;
@@ -500,22 +500,7 @@ fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_count
 }
 
 fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
-    judge_requirements(metadata.as_ref(), |requirement| match requirement {
-        Requirement::ServedRevision(accepted) => require_served_revision(&accepted, verbs::served_revision()),
-        Requirement::Feature(name)
-            if listener_supports_feature(name, owner_feeds, family_subjects, owner_counters) && has_feature(name) => Ok(()),
-        Requirement::Feature(name) => Err(unmet_requirement_status(name, "A required Data feature is unavailable".into())),
-    })
-}
-
-/// `served` is the commit compiled into this process, so no reconnect or pool change can come between this check and
-/// the work the process then does.
-fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
-    if accepted.accepts(served) {
-        return Ok(());
-    }
-    let served = if served.is_empty() { "no stated revision" } else { served };
-    Err(unmet_requirement_status(SERVED_REVISION_FEATURE, format!("This process serves {served}, and the call requires {accepted}")))
+    require_data_features(metadata.as_ref(), |name| listener_supports_feature(name, owner_feeds, family_subjects, owner_counters))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -2315,6 +2300,8 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::{requirement::{Callee, require}, status::unmet_requirement_status};
+    use rtdb_adapter_api::requirement::{Requirement, SERVED_REVISION_FEATURE, ServedRevisions};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_grpc::deadline::GRPC_TIMEOUT_HEADER;
 
@@ -2539,6 +2526,10 @@ mod tests {
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "typed.future"));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
+        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| true)
     }
 
     fn commits(digits: &[char]) -> ServedRevisions {

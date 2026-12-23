@@ -1,0 +1,57 @@
+//! Whether a process meets what a call requires of the process that answers it.
+//!
+//! A caller names a feature or a set of accepted builds because a process without them would answer another question. A
+//! requirement that the process does not meet is therefore refused, never ignored.
+//!
+//! `verification/verus/requirement_step` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Callee {
+    /// The Data service, whose calls the process that admits them applies.
+    Data,
+    /// Another service. Control or another node can apply its call, so the build that admits it says nothing.
+    Other,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Asked {
+    /// `known`: this release has the feature. `offered`: this listener is set up to serve it.
+    Feature { known: bool, offered: bool },
+    /// `accepted`: the build of this process is in the set.
+    Revision { accepted: bool },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Verdict {
+    Met,
+    Unmet,
+    /// A set of builds on a call that no build can be held to.
+    NotHeld,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Met == match asked {
+            Asked::Feature { known, offered } => known && offered,
+            Asked::Revision { accepted } => callee is Data && accepted,
+        },
+        out is NotHeld == (asked is Revision && callee is Other),
+))]
+pub(super) fn judge(callee: Callee, asked: Asked) -> Verdict {
+    let met = match asked {
+        Asked::Feature { known, offered } => known && offered,
+        Asked::Revision { accepted } => match callee {
+            Callee::Data => accepted,
+            Callee::Other => return Verdict::NotHeld,
+        },
+    };
+    if met { Verdict::Met } else { Verdict::Unmet }
+}

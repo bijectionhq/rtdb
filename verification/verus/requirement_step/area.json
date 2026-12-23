@@ -1,0 +1,51 @@
+{
+  "summary": "What a call requires of the process that answers it. A feature is met only when the release has it and the listener offers it, and a set of builds only on a Data call of a process whose build is in the set.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/requirement.rs",
+    "rust/crates/adapter-server/src/data/service.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+    "proof::laws::an_absent_feature_is_never_met": "verification/verus/requirement_step/laws.rs",
+    "proof::laws::only_a_named_build_answers_a_data_call": "verification/verus/requirement_step/laws.rs"
+  },
+  "controls": {
+    "a_known_feature_is_enough": {
+      "defect": "A listener that does not serve a feature passes it because the release knows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "find": "=> known && offered,\n        Asked::Revision { accepted } => match",
+          "replace": "=> known,\n        Asked::Revision { accepted } => match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_routed_call_is_held_to_a_build": {
+      "defect": "A call that another node can apply passes for the build that admits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "find": "Callee::Other => return Verdict::NotHeld,",
+          "replace": "Callee::Other => accepted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
