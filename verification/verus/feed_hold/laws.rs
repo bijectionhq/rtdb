@@ -1,6 +1,6 @@
 // What a reader may rely on when its page is read under a named hold.
 use crate::delivery::expired;
-use crate::feed_hold_step::{held, Held};
+use crate::feed_hold_step::{held, hold_judged_at, stands, within, Held};
 use vstd::prelude::*;
 
 verus! {
@@ -34,6 +34,15 @@ pub fn a_hold_does_not_reach_past_the_floor(after: u64, floor: u64, from: Option
     let gone = expired(after, floor, 0, 0, false);
     let out = held(after, floor, from, same);
     assert(gone ==> out == (Held::Before { floor }));
+}
+
+/// A hold never ends before its expiry has truly passed, and an erase waits past it for no longer than the witness is wide.
+pub fn a_hold_ends_late_and_not_by_much(earliest: i64, latest: i64, Ghost(now): Ghost<int>, Ghost(expires): Ghost<int>)
+    requires earliest <= latest, within(now, earliest, latest),
+{
+    let seen = hold_judged_at(earliest, latest);
+    assert(!stands(expires, seen as int) ==> expires <= now);
+    assert(stands(expires, seen as int) ==> now < expires + (latest - earliest));
 }
 
 }

@@ -7818,3 +7818,4 @@ rust/crates/value/src/sequence.rs	receipt_visibility	verus	keep	r-w1-core	Lemma 
 rust/crates/value/src/sequence.rs	value_columns	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (value_columns)	design	active
 rust/crates/database/src/serving.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
 rust/crates/session/src/admission.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
+rust/crates/database/src/serving.rs	feed_hold	verus	keep	r-w1-core	Caller of feed_hold: a live feed hold is judged at the earlier end of a keeper witness	design	active

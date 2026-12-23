@@ -1,18 +1,21 @@
 {
-  "summary": "A page of a feed or an archive is read under a named hold only at a cursor that neither the hold nor the retained floor left behind, and only while the enrollment stands that the reader began with.",
+  "summary": "A page of a feed or an archive is read under a named hold only at a cursor that neither the hold nor the retained floor left behind, and only while the enrollment stands that the reader began with. A hold is judged at the earlier end of a keeper witness: it never ends before its expiry, and an erase that waits for it waits past that by at most the width of the witness. Premises: the true time lies in the witness, and a hold lapses only at or after its expiry at the time it is judged at.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/retention.rs",
-    "rust/crates/database/src/read_capture.rs"
+    "rust/crates/database/src/read_capture.rs",
+    "rust/crates/database/src/serving.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::feed_hold_step::held": "rust/crates/typed/src/changes/feed_hold_step.rs",
+    "proof::feed_hold_step::hold_judged_at": "rust/crates/typed/src/changes/feed_hold_step.rs",
     "proof::laws::no_page_below_the_hold": "verification/verus/feed_hold/laws.rs",
     "proof::laws::a_replaced_hold_ends_the_reader": "verification/verus/feed_hold/laws.rs",
     "proof::laws::the_told_floor_is_far_enough": "verification/verus/feed_hold/laws.rs",
-    "proof::laws::a_hold_does_not_reach_past_the_floor": "verification/verus/feed_hold/laws.rs"
+    "proof::laws::a_hold_does_not_reach_past_the_floor": "verification/verus/feed_hold/laws.rs",
+    "proof::laws::a_hold_ends_late_and_not_by_much": "verification/verus/feed_hold/laws.rs"
   },
   "controls": {
     "a_page_below_the_hold": {
@@ -62,6 +65,23 @@
         {
           "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
           "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_ends_at_the_later_end": {
+      "defect": "A hold is judged at the later end of the witness, so history goes that its reader still has a right to.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
+          "find": "    let _ = latest;\n    earliest\n",
+          "replace": "    let _ = earliest;\n    latest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_hold_step.rs",
+          "function": "hold_judged_at",
           "category": "postcondition not satisfied"
         }
       ]
