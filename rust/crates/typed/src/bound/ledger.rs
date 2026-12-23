@@ -170,6 +170,11 @@ impl BoundRow {
     /// What `owner`'s block holds in the parent's account.
     pub fn granted(&self, owner: u64) -> u64 { self.blocks.get(&owner).copied().unwrap_or(0) }
 
+    /// Whether `block` of `owner` has a row under this parent. `None` where the two contradict each other.
+    pub fn stores(&self, owner: u64, block: &BlockRow) -> Option<bool> {
+        pool::stored(block.spent, block.headroom, self.granted(owner))
+    }
+
     /// The owners holding a block, every one of which a reclaim reads.
     pub fn owners(&self) -> impl Iterator<Item = u64> + '_ { self.blocks.keys().copied() }
 
@@ -463,6 +468,20 @@ mod tests {
         assert!(matches!(judge(0, BlockRow::default(), 1, 1, i64::MAX, Some(&parent), None, OnFull::Refuse),
             Judged::Unrepresentable));
         assert_eq!(parent, BoundRow::new(1));
+    }
+
+    #[test]
+    fn a_block_has_a_row_exactly_while_its_parent_lists_it() {
+        let mut parent = BoundRow::new(10);
+        assert_eq!(parent.stores(1, &BlockRow::default()), Some(false));
+        let mut block = lent(&mut parent, 1, 4);
+        assert_eq!(parent.stores(1, &block), Some(true));
+        assert_eq!(parent.stores(2, &block), None, "the parent lists nothing for this owner");
+        assert_eq!(parent.stores(1, &BlockRow::default()), None, "the parent still lists the block");
+        parent.fold(1, &mut block);
+        assert_eq!(parent.stores(1, &block), Some(false));
+        let full = BlockRow { spent: u64::MAX, headroom: 1, ..BlockRow::default() };
+        assert_eq!(parent.stores(1, &full), None);
     }
 
     #[test]

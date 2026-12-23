@@ -459,7 +459,7 @@ impl Changes {
             Err(Unruled::Unauthorized) => delta > 0 && !client && !may_owe,
         },
 ))]
-pub(super) fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool) -> Result<bool, Unruled> {
+fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool) -> Result<bool, Unruled> {
     if delta <= 0 { return Ok(false); }
     if !client { return if may_owe { Ok(false) } else { Err(Unruled::Unauthorized) }; }
     match supplied {
@@ -467,6 +467,37 @@ pub(super) fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>
         Some(BoundDisposition::OweDebt) if !tested => Ok(false),
         Some(BoundDisposition::OweDebt) | None => Err(Unruled::Invalid),
     }
+}
+
+/// How an operation's change of a group is judged.
+pub(super) struct Charge {
+    /// It refuses past the maximum.
+    pub(super) refuses: bool,
+    /// A refusal of the group names it.
+    pub(super) contributes: bool,
+}
+
+/// A bound that a stage is seeding refuses nothing. A group that the fit condition tests is answered there, so no refusal names
+/// what raised it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        seeding ==> (out matches Ok(charge) && !charge.refuses && !charge.contributes),
+        !seeding ==> match out {
+            Ok(charge) => {
+                &&& charge.refuses == (delta > 0 && client && supplied == Some(BoundDisposition::Refuse))
+                &&& charge.contributes == (delta > 0 && !tested)
+                &&& delta > 0 ==> if client { supplied is Some && !(tested && supplied == Some(BoundDisposition::OweDebt)) } else { may_owe }
+            },
+            Err(Unruled::Invalid) => delta > 0 && client && (supplied is None || tested && supplied == Some(BoundDisposition::OweDebt)),
+            Err(Unruled::Unauthorized) => delta > 0 && !client && !may_owe,
+        },
+))]
+pub(super) fn charge(
+    seeding: bool, delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool,
+) -> Result<Charge, Unruled> {
+    if seeding { return Ok(Charge { refuses: false, contributes: false }); }
+    let refuses = rule(delta, client, supplied, tested, may_owe)?;
+    Ok(Charge { refuses, contributes: delta > 0 && !tested })
 }
 
 /// Every group's history, by group in opening order.
@@ -662,6 +693,20 @@ mod tests {
         assert_eq!(debits, [(0, 10, -5), (2, 10, 4)]);
         assert!(changes.replace(20, None, share(2, 1)).is_none(), "one operation writes under one declaration");
         assert!(changes.replace(10, share(3, i128::MIN), None).is_none());
+    }
+
+    #[test]
+    fn a_seeding_bound_refuses_nothing_and_a_tested_group_names_nothing() {
+        let judged = |seeding, delta, client, supplied, tested, may_owe| {
+            charge(seeding, delta, client, supplied, tested, may_owe).ok().map(|charge| (charge.refuses, charge.contributes))
+        };
+        assert_eq!(judged(true, 5, true, None, false, false), Some((false, false)));
+        assert_eq!(judged(false, 5, true, None, false, true), None);
+        assert_eq!(judged(false, 5, true, Some(BoundDisposition::Refuse), false, false), Some((true, true)));
+        assert_eq!(judged(false, 5, true, Some(BoundDisposition::Refuse), true, false), Some((true, false)));
+        assert_eq!(judged(false, 5, false, None, false, true), Some((false, true)));
+        assert_eq!(judged(false, 5, false, None, false, false), None);
+        assert_eq!(judged(false, -5, true, None, false, false), Some((false, false)));
     }
 
     #[test]

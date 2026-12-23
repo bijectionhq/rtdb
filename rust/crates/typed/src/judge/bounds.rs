@@ -50,12 +50,12 @@ mod prefix;
 mod rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod verdict;
-use debits::{Changes, Histories, Share, Unruled};
+use debits::{Changes, Charge, Histories, Share, Unruled};
 use rows::Groups;
 use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
-use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority};
+use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority, tighter_limit::tighter_limit};
 
 use super::{AtCommit, Overlay};
 use crate::{
@@ -257,9 +257,7 @@ impl Held {
         let read = owners.map(|other| -> Result<_, Unread> {
             let block = self.block(view, key, other, true)?;
             let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
-            if block.spent.checked_add(block.headroom) != Some(parent.granted(other)) {
-                return Err(Refusal::EvidenceUnavailable.into());
-            }
+            parent.stores(other, &block).ok_or(Refusal::EvidenceUnavailable)?;
             Ok(Some((other, block)))
         }).collect();
         Ok(gathered(read)?.into_iter().collect())
@@ -355,9 +353,7 @@ impl GroupPlan {
             if step.refuses {
                 for (from, to, rise) in rises(&step.changes).ok_or(Refusal::EvidenceUnavailable)? {
                     let level = timeline.highest(from, to).map_err(fault)?;
-                    if let Some(headroom) = span::passes(level, rise, step.max).ok_or(Refusal::EvidenceUnavailable)? {
-                        least = Some(least.map_or(headroom, |least| least.min(headroom)));
-                    }
+                    least = tighter_limit(least, span::passes(level, rise, step.max).ok_or(Refusal::EvidenceUnavailable)?);
                 }
             }
             if let Some(headroom) = least {
@@ -371,6 +367,16 @@ impl GroupPlan {
             None => delete(table.clone(), self.ledger.time_key(place)),
         }).collect()))
     }
+}
+
+/// How a submitted operation is judged on the bounds it changes.
+struct Operation {
+    /// A client mutation of a table, which declares each of its debits.
+    client: bool,
+    dispositions: BTreeMap<BoundKey, BoundDisposition>,
+    /// The bounds it changes that a stage is seeding.
+    seeding: Vec<(TableName, String)>,
+    at: DebitSite,
 }
 
 /// The generation each bound of a table is in.
@@ -568,8 +574,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
         }
         let mut moves = Moves::new();
-        // The bounds this operation charges and never refuses for.
-        let mut unenforced: Vec<(TableName, String)> = Vec::new();
+        let mut seeded: Vec<(TableName, String)> = Vec::new();
         for write in writes {
             match write {
                 Write::Define { def, lineage, .. } => {
@@ -597,8 +602,8 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             totals.extend(seeding(view, changed, &row_key, &staged)?);
             if totals.is_empty() { continue; }
             for total in totals.iter().filter(|total| total.seed.is_some()) {
-                if !unenforced.iter().any(|(table, index)| table == changed && index == total.index) {
-                    unenforced.push((changed.clone(), total.index.to_owned()));
+                if !seeded.iter().any(|(table, index)| table == changed && index == total.index) {
+                    seeded.push((changed.clone(), total.index.to_owned()));
                 }
             }
             let fresh = self.overlay.fresh.contains(changed);
@@ -647,51 +652,37 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             }
         }
         let Moves { flat: changes, timed } = moves;
-        let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-        let unenforced = |key: &BoundKey| unenforced.iter().any(|(table, index)| *table == key.table && *index == key.index);
+        let at = DebitSite { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? };
+        let op = Operation { client: table.is_some(), dispositions, seeding: seeded, at };
         for (group, (max, mut changes)) in timed {
             changes.retain(|_, change| *change != 0);
             if changes.is_empty() { continue; }
-            let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
-            if unenforced(&group.key) {
-                let steps = group.timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
-                steps.push(TimedStep { max, refuses: false, changes, at: DebitSite { order, site, ordinal } });
-                continue;
-            }
-            let tested = self.fit_keys.contains_key(&group.key);
             let rise = rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max().unwrap_or(0);
-            let refuses = debits::rule(
-                rise, table.is_some(), dispositions.get(&group.key).copied(), tested, self.authority == BoundAuthority::Write,
-            ).map_err(|unruled| match unruled {
-                Unruled::Invalid => invalid(),
-                Unruled::Unauthorized => Refusal::Unauthorized,
-            })?;
-            if rise > 0 && !tested { group.contributors.push((site, ordinal)); }
-            let steps = group.timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
-            steps.push(TimedStep { max, refuses, changes, at: DebitSite { order, site, ordinal } });
+            let refuses = self.charge(&op, group, rise)?;
+            let steps = self.charges.groups.get_mut(group).and_then(|group| group.timed.as_mut()).ok_or(Refusal::EvidenceUnavailable)?;
+            steps.push(TimedStep { max, refuses, changes, at });
         }
         let debits = changes.debits();
-        let mut refuses = Vec::with_capacity(debits.len());
-        for debit in &debits {
-            let group = self.charges.groups.get_mut(debit.group).ok_or(Refusal::EvidenceUnavailable)?;
-            if unenforced(&group.key) {
-                refuses.push(false);
-                continue;
-            }
-            let tested = self.fit_keys.contains_key(&group.key);
-            // Removing a negative cell increases exposure even without a Put or Add.
-            refuses.push(debits::rule(
-                debit.delta, table.is_some(), dispositions.get(&group.key).copied(), tested, self.authority == BoundAuthority::Write,
-            ).map_err(|unruled| match unruled {
-                Unruled::Invalid => invalid(),
-                Unruled::Unauthorized => Refusal::Unauthorized,
-            })?);
-            if debit.delta > 0 && !tested {
-                group.contributors.push((site, ordinal));
-            }
-        }
-        self.charges.histories.record(&debits, &refuses, DebitSite { order, site, ordinal }).ok_or(Refusal::EvidenceUnavailable)?;
+        // Removing a negative cell increases exposure even without a Put or Add.
+        let refuses = debits.iter().map(|debit| self.charge(&op, debit.group, debit.delta)).collect::<Result<Vec<_>, _>>()?;
+        self.charges.histories.record(&debits, &refuses, at).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(())
+    }
+
+    /// Whether `op` refuses past the maximum of `group`, which it raises by `delta`.
+    fn charge(&mut self, op: &Operation, group: usize, delta: i128) -> Result<bool, Refusal> {
+        let Operation { client, dispositions, seeding, at: DebitSite { site, ordinal, .. } } = op;
+        let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
+        let seeding = seeding.iter().any(|(table, index)| *table == group.key.table && *index == group.key.index);
+        let (supplied, tested) = (dispositions.get(&group.key).copied(), self.fit_keys.contains_key(&group.key));
+        let Charge { refuses, contributes } = debits::charge(
+            seeding, delta, *client, supplied, tested, self.authority == BoundAuthority::Write,
+        ).map_err(|unruled| match unruled {
+            Unruled::Invalid => Refusal::InvalidMutation { mutation: *ordinal as usize }.at(*site),
+            Unruled::Unauthorized => Refusal::Unauthorized,
+        })?;
+        if contributes { group.contributors.push((*site, *ordinal)); }
+        Ok(refuses)
     }
 
     /// The stored slices of a `Period` row that `write` takes away, each over exactly the valid time it takes.
@@ -812,7 +803,10 @@ impl Reclaims {
         let before = predecessor.read_blocks(view, key, parent.owners())?;
         let mut blocks = before.clone();
         parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let writes = moved_rows(key, &parent, &before, &blocks)?;
+        let mut writes = vec![parent_write(key, &parent)?];
+        for (&owner, block) in blocks.iter().filter(|(owner, block)| before.get(*owner) != Some(*block)) {
+            writes.push(block_write(key, &parent, owner, block)?);
+        }
         self.0.insert(key.clone(), ExactReclaim { parent, blocks, writes });
         Ok(true)
     }
@@ -904,20 +898,11 @@ fn settle<S: StoredRows>(
             return Err(Refusal::EvidenceUnavailable);
         }
         if state.moved_parent {
-            writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, parent).ok_or(Refusal::EvidenceUnavailable)? });
+            writes.push(parent_write(&key, parent)?);
         }
         for owner in &state.moved {
             let block = state.blocks.get(owner).ok_or(Refusal::EvidenceUnavailable)?;
-            if block.spent.checked_add(block.headroom) != Some(parent.granted(*owner)) {
-                return Err(Refusal::EvidenceUnavailable);
-            }
-            // An emptied block is deleted: its parent no longer lists its owner, and a parent lists every block row there is.
-            let write = if block.granted() == 0 {
-                delete(bound::bound_blocks_table().table, key.block_key(*owner))
-            } else {
-                Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, *owner, block).ok_or(Refusal::EvidenceUnavailable)? }
-            };
-            writes.push(write);
+            writes.push(block_write(&key, parent, *owner, block)?);
         }
     }
     Ok(writes)
@@ -1041,7 +1026,7 @@ fn judge_bound<S: StoredRows>(
     let mut account = bound.parent(view, key)?;
     let block = bound.block(view, key, owner, account.blocks.contains_key(&owner))?;
     let credit = account.credits.get(&owner).copied().unwrap_or(0);
-    if block.spent.checked_add(block.headroom) != Some(account.granted(owner))
+    if account.stores(owner, &block).is_none()
         || (account.mode == Mode::Exact && block.headroom != 0)
         || (credit != 0 && block.spent != 0)
     {
@@ -1103,16 +1088,13 @@ fn refusal(unread: Unread) -> Refusal {
     }
 }
 
-/// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed, an
-/// emptied one deleted, so a parent lists every block row there is.
-fn moved_rows(key: &LedgerKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Result<Vec<Write>, Refusal> {
-    let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)? }];
-    for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
-        if block.granted() == 0 {
-            writes.push(delete(bound::bound_blocks_table().table, key.block_key(*owner)));
-            continue;
-        }
-        writes.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(key, *owner, block).ok_or(Refusal::EvidenceUnavailable)? });
-    }
-    Ok(writes)
+fn parent_write(key: &LedgerKey, parent: &BoundRow) -> Result<Write, Refusal> {
+    Ok(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)? })
+}
+
+/// The write of a block that moved. An emptied block is deleted, so a parent lists every block row there is.
+fn block_write(key: &LedgerKey, parent: &BoundRow, owner: u64, block: &BlockRow) -> Result<Write, Refusal> {
+    let table = bound::bound_blocks_table().table;
+    if !parent.stores(owner, block).ok_or(Refusal::EvidenceUnavailable)? { return Ok(delete(table, key.block_key(owner))); }
+    Ok(Write::Put { table, row: bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)? })
 }

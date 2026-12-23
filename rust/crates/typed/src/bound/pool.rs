@@ -100,3 +100,17 @@ pub(super) fn charged(spent: u64, headroom: u64, live: u64, add: u64) -> Result<
     if add > live { return Err(add - live); }
     Ok((if spent <= u64::MAX - add { spent + add } else { u64::MAX }, headroom - add))
 }
+
+/// Whether a block that holds this has a row. A parent lists every row there is and lists no empty block. None when the parent
+/// lists another amount than the block holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> spent + headroom != listed,
+        out matches Some(row) ==> row == (listed != 0),
+))]
+pub(super) fn stored(spent: u64, headroom: u64, listed: u64) -> Option<bool> {
+    match spent.checked_add(headroom) {
+        Some(held) if held == listed => Some(held != 0),
+        _ => None,
+    }
+}

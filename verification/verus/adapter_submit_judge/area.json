@@ -127,6 +127,7 @@
     "proof::debits::Changes::add": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Changes::debits": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::rule": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::charge": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::new": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::open": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::record": "rust/crates/typed/src/judge/bounds/debits.rs",
@@ -181,6 +182,7 @@
     "proof::pool::lent": "rust/crates/typed/src/bound/pool.rs",
     "proof::pool::refunded": "rust/crates/typed/src/bound/pool.rs",
     "proof::pool::charged": "rust/crates/typed/src/bound/pool.rs",
+    "proof::pool::stored": "rust/crates/typed/src/bound/pool.rs",
     "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs"
   },
@@ -2325,6 +2327,74 @@
         {
           "file": "rust/crates/typed/src/bound/pool.rs",
           "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seeding_bound_refuses": {
+      "defect": "Judge a bound that a stage is still seeding.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "    if seeding { return Ok(Charge { refuses: false, contributes: false }); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tested_group_names_what_raised_it": {
+      "defect": "Let a refusal name what raised a group that the fit condition tests.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "contributes: delta > 0 && !tested }",
+          "replace": "contributes: delta > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_block_contradicts_its_parent": {
+      "defect": "Take a block that holds another amount than its parent lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "Some(held) if held == listed => Some(held != 0),",
+          "replace": "Some(held) => Some(held != 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_empty_block_keeps_its_row": {
+      "defect": "Keep the row of an emptied block.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "find": "=> Some(held != 0),",
+          "replace": "=> Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/pool.rs",
+          "function": "stored",
           "category": "postcondition not satisfied"
         }
       ]
