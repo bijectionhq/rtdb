@@ -3865,8 +3865,12 @@ async fn eval_index_only_rows(
         .iter()
         .chain(planned.descriptor.filter_columns.iter().map(|c| &c.name))
         .all(|name| project.keeps(name));
-    let mut rows: Vec<AdapterRow> = Vec::with_capacity(limit.min(1024));
-    let mut last_keyset: Option<Keyset> = None;
+    let mut page: read::RowPage<AdapterRow, Keyset> = read::RowPage::new(limit);
+    let position_of = |row: &Row| if planned.use_primary_resume {
+        read::primary_keyset(row, defined.def.valid_time())
+    } else {
+        Keyset::of_page(order, row, query.predicate.spans_places(), defined.def.valid_time())
+    };
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     let mut rows_examined = 0u64;
     let mut entries_scanned = 0usize;
@@ -3918,7 +3922,7 @@ async fn eval_index_only_rows(
                 read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, version, &[], budget)?;
             }
             if page_plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
-                if rows.len() == limit {
+                if page.is_full() {
                     hit_lookahead = Some((candidate.suffix, candidate.place));
                     break;
                 }
@@ -3928,16 +3932,8 @@ async fn eval_index_only_rows(
                     source.range.written_at(Timestamp(version.system_from)).await?
                 };
                 let origin = AdapterOrigin::Committed { database: None, position };
-                if rows.len() + 1 == limit {
-                    last_keyset = Some(if planned.use_primary_resume {
-                        read::primary_keyset(&row, defined.def.valid_time())
-                    } else {
-                        Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
-                    });
-                }
-                let projected_row = if project_keeps_all_index_cols { row } else { project.apply(row) };
-                budget.charge(projected_row.held_bytes() as u64)?;
-                rows.push((projected_row, origin));
+                page.push(row, position_of, |row| (if project_keeps_all_index_cols { row } else { project.apply(row) }, origin));
+                if let Some((row, _)) = page.rows().last() { budget.charge(row.held_bytes() as u64)?; }
             }
         }
         last_suffix_place = Some((candidate.suffix, candidate.place));
@@ -3948,6 +3944,7 @@ async fn eval_index_only_rows(
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
 
+    let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
     let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
@@ -4205,8 +4202,12 @@ async fn eval_late_materialize_rows(
     }));
     let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
 
-    let mut rows: Vec<AdapterRow> = Vec::with_capacity(limit.min(1024));
-    let mut last_keyset: Option<Keyset> = None;
+    let mut page: read::RowPage<AdapterRow, Keyset> = read::RowPage::new(limit);
+    let position_of = |row: &Row| if planned.use_primary_resume {
+        read::primary_keyset(row, defined.def.valid_time())
+    } else {
+        Keyset::of_page(order, row, query.predicate.spans_places(), defined.def.valid_time())
+    };
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
@@ -4225,7 +4226,7 @@ async fn eval_late_materialize_rows(
             hit_work_cap = true;
             break;
         }
-        let remaining = limit + 1 - rows.len();
+        let remaining = limit + 1 - page.rows().len();
         let wanted = remaining
             .max(min_batch)
             .min(MAX_LATE_MATERIALIZE_BATCH)
@@ -4374,7 +4375,7 @@ async fn eval_late_materialize_rows(
                     }
                 }
                 if matches_pred {
-                    if rows.len() == limit {
+                    if page.is_full() {
                         hit_lookahead = Some((candidate.suffix, candidate.place));
                         break;
                     }
@@ -4385,15 +4386,7 @@ async fn eval_late_materialize_rows(
                         held.clone()
                     };
                     let (row, origin) = answered.ok_or_else(unfetched)?;
-                    if rows.len() + 1 == limit {
-                        last_keyset = Some(if planned.use_primary_resume {
-                            read::primary_keyset(&row, defined.def.valid_time())
-                        } else {
-                            Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
-                        });
-                    }
-                    let projected = if project_keeps_all_needed { row } else { project.apply(row) };
-                    rows.push((projected, origin));
+                    page.push(row, position_of, |row| (if project_keeps_all_needed { row } else { project.apply(row) }, origin));
                 }
             }
             if hit_lookahead.is_some() {
@@ -4404,13 +4397,14 @@ async fn eval_late_materialize_rows(
         if hit_lookahead.is_some() {
             break;
         }
-        if rows.len() < limit {
+        if !page.is_full() {
             min_batch = if min_batch == 1 { 512 } else { MAX_LATE_MATERIALIZE_BATCH };
         }
     }
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
 
+    let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
     let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };

@@ -73,6 +73,7 @@ pub mod operator_cases;
 mod page_cuts;
 mod page_room;
 mod primary;
+mod row_page;
 pub mod series;
 mod work;
 
@@ -95,6 +96,7 @@ pub use primary::{
     filter_supports_vectorized, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
+pub use row_page::RowPage;
 pub(crate) use primary::check_cursor as check_primary_cursor;
 pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 

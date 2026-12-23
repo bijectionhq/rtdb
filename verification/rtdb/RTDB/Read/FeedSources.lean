@@ -35,7 +35,10 @@ A feed refuses a file that has no page directory.
 
 | Premise | Where it comes from |
 | --- | --- |
-| `Block.within` | Read: what a writer stores as the bound of a file, a run or a page holds each of its rows. Files are checked against their digest and not against their rows. |
+| `Block.within` for row ids | The bound holds each id that the builder is given: Verus `iid_bounds`, `a_file_records_every_row`, `a_branch_hides_no_row`. Read: the builder is given the id of each row of the page. |
+| `Block.within` for keys | The bound encloses each key that is added to it, and a range that holds the key meets it: Verus `primary_walk`, `a_page_encloses_its_keys`, `a_key_in_range_keeps_its_page`. Read: the statistics add the key of each put. |
+| `Block.within` for the times of a cold run | Read: the manifest of a run covers the times of its events. |
+| the stored bytes | A file is checked against its digest and not against its rows, so a file that a faulty writer made is taken as it is. |
 | the sources are all | Read: `iter_segments`, the live files of the catalog and the cold archive hold each event of the table that the head holds. `FeedReader::open` refuses a head whose listing of the table is not loaded. |
 | the signed page | Read: where every signed address of the window is held and no erase lies in it, `Nomination::signed` takes the rows that these addresses name in place of the first pass. |
 -/
