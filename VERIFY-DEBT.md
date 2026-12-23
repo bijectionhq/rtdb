@@ -7641,3 +7641,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the five areas with their controls, a build of `rtdb-columnar` and `rtdb-format`, `cargo test --locked -p rtdb-columnar --lib ipc::` and `cargo test --locked -p rtdb-format --lib`. The index tables of `TRACE.md` are owed for the three new areas.
 - feat(typed), 2026-12-23: the recorded answer of a row page that ends early covers the ids up to its cursor (`through_cursor`). Not run:
   build, `cargo test --locked -p rtdb-typed recorded_answer`, `-p rtdb-typed primary`, `-p rtdb-typed-memory early_page`, `-p rtdb-database --lib adapter_read`.
+- feat(typed), 2026-12-23: a row page refused for its first row's size says how many bytes it needs (`first_row_exceeds_page`). Not run:
+  build, `cargo test --locked -p rtdb-typed row_page_max_page_bytes`.

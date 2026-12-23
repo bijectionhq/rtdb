@@ -600,7 +600,7 @@ async fn unit_page<S: SectionSource>(
                     .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
                 if total > cap {
                     if page.is_empty() {
-                        return Err(crate::errors::read_page_bytes_exceeded(cap));
+                        return Err(crate::errors::first_row_exceeds_page(cap, total));
                     }
                     return Ok(Answer::Rows { rows: page, resume: last });
                 }
@@ -3005,7 +3005,7 @@ async fn ordered_answer<S: SectionSource>(
                                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
                             if total > cap {
                                 if rows.is_empty() {
-                                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                                    return Err(crate::errors::first_row_exceeds_page(cap, total));
                                 }
                                 let footprint = observed(Some(&candidate));
                                 if let Some(work) = &mut work { work.section(work.index_entries > 0); }
@@ -4040,7 +4040,7 @@ fn select_page<'r, R: Clone + 'r>(
                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
             if total > cap {
                 if rows.is_empty() {
-                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                    return Err(crate::errors::first_row_exceeds_page(cap, total));
                 }
                 more = true;
                 break;
@@ -4376,6 +4376,15 @@ mod ranked_access_tests {
         assert_eq!(err.code, crate::errors::READ_PAGE_BYTES);
         assert_eq!(err.context.get("max-page-bytes").and_then(|v| v.as_u64()), Some(256));
         assert_eq!(budget.charged(), 0);
+        let needed = err.context.get("needed-page-bytes").and_then(|v| v.as_u64()).expect("the refusal names the row's size");
+        assert!(needed > 1024);
+        for (ceiling, fits) in [(needed, true), (needed - 1, false)] {
+            let page = row_page(
+                rows.iter().map(|(r, o)| (r, o)), &[], true, false, false, &Projection::All, 32, None,
+                &mut crate::workspace::Account::new(1 << 20), Some(ceiling),
+            );
+            assert_eq!(page.is_ok(), fits, "the caller raises the ceiling once");
+        }
 
         // Positive ceiling fitting >=1 row emits a strict byte-bounded prefix with exact
         // Keyset resume; paging recovers all 8 rows in order with zero skips or duplicates.

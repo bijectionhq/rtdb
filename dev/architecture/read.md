@@ -1682,6 +1682,7 @@ The same byte limit bounds the sealed answer recipe, including its authenticatio
 An ordinary sibling still selects a bounded prefix in `answer_at`, even when the same probe also appears inside fusion.
 Zero `max_page_bytes` is refused `InvalidRequest`.
 When a single indivisible hit or page metadata exceeds `max_page_bytes`, the engine refuses `LimitExceeded(PageBytes)` carrying only the caller's own ceiling before copying the oversized row, without disclosing hidden row sizes.
+A page of rows refused for its first row also says how many bytes that row needs (`first_row_exceeds_page`): the reader may see the row, and can raise the ceiling once.
 The materialized estimates fund selection and early refusal.
 At live `DataService::read` and sealed `sealed_snapshot_read`, `bounded_read_page` also compares the completed protobuf `ReadPage` against the same ceiling.
 This includes all queries, IPC bodies, cursor tokens, observations, recipes, definitions, work, audit and clock evidence together, excluding the reply envelope and transport framing.

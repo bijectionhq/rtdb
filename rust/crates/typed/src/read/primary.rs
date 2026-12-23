@@ -759,7 +759,7 @@ pub(super) async fn answer<S: SectionSource>(
                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
             if total > cap {
                 if page.is_empty() {
-                    return Err(crate::errors::read_page_bytes_exceeded(cap));
+                    return Err(crate::errors::first_row_exceeds_page(cap, total));
                 }
                 let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A nonempty row page has a last row"))?);
                 let (answer, erasure) = progress.project(page, erasure);
