@@ -11,6 +11,7 @@ use crate::{
     arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place},
     batch::EventBatch,
     field,
+    file_block::page_after,
     frame_step::frame_is,
     ipc::PageDecoder,
     zone_map::{
@@ -470,9 +471,7 @@ fn decoder(footer: &[u8], footer_start: u64, refuse: fn(&'static str) -> Anomaly
     if decoder.dictionary_count() != 0 { return Err(refuse("Run frames require an independently decodable schema")); }
     let mut end = 0;
     for page in 0..decoder.page_count() {
-        let range = decoder.page_range(page)?;
-        if range.is_empty() || range.start < end { return Err(refuse("Run page ranges overlap or are empty")); }
-        end = range.end;
+        end = page_after(end, &decoder.page_range(page)?).ok_or_else(|| refuse("Run page ranges overlap or are empty"))?;
     }
     Ok(decoder)
 }

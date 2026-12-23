@@ -45,6 +45,8 @@ pub mod vector_index_spec;
 mod field;
 mod file_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod list_ends;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frame_step;
 pub mod page_directory;
 pub mod probe;

@@ -1,0 +1,87 @@
+{
+  "summary": "A valid time that a catalog records is the nearest multiple of the grain outward or an end of time, so the bound stays a bound and does not tell two times of one grain apart (floor, ceil, is_coarse). A grain that is not positive widens to the ends of time.",
+  "caller_sources": [
+    "rust/crates/format/src/catalog_time.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::grain::is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::floor": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::grain::ceil": "rust/crates/format/src/catalog_time/grain.rs",
+    "proof::laws::a_widened_range_covers_its_times": "verification/verus/catalog_grain/laws.rs",
+    "proof::laws::a_bound_hides_the_time_in_its_grain": "verification/verus/catalog_grain/laws.rs",
+    "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
+  },
+  "controls": {
+    "a_fine_time_passes_as_coarse": {
+      "defect": "An exact valid time is recorded where no erase reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "Some(past) => past == 0,",
+          "replace": "Some(past) => past >= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "function": "is_coarse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lower_bound_narrows": {
+      "defect": "The recorded lower bound is after the time, so a reader prunes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "match micros.checked_sub(past)",
+          "replace": "match micros.checked_add(grain - past)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upper_bound_narrows": {
+      "defect": "The recorded upper bound is before the time, so a reader prunes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "match micros.checked_add(grain - past)",
+          "replace": "match micros.checked_sub(past)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "function": "ceil",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upper_bound_past_the_last_time_falls": {
+      "defect": "A time near the last one is recorded exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "Some(at) => at, None => i64::MAX }",
+          "replace": "Some(at) => at, None => micros }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "function": "ceil",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -17,6 +17,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::StatsSeed, time::Interval, logica
 
 use crate::{
     held::Held,
+    list_ends::ListEnds,
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
     page_directory::PageDirectory,
     run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader, one_parent::OneParent, page_leaves::PageLeaves},
@@ -1011,7 +1012,7 @@ impl MetadataFile {
         let mut ids = Vec::with_capacity(self.nodes.len());
         let mut offsets = Vec::with_capacity(self.nodes.len());
         let mut iid = Vec::new();
-        let mut recency_ends = vec![0i32];
+        let mut recency_ends = ListEnds::none();
         let mut recency_times = Vec::new();
         let mut recency_indices = Vec::new();
         let mut leaf_pages = Vec::new();
@@ -1028,7 +1029,7 @@ impl MetadataFile {
                         recency_times.push(ceiling.0);
                         recency_indices.push(i32::try_from(*child).map_err(invalid)?);
                     }
-                    recency_ends.push(i32::try_from(recency_times.len()).map_err(invalid)?);
+                    push_length(&mut recency_ends, children.len())?;
                     "branch-recency"
                 }
                 MetadataNode::Leaf { data_page_index, columns } => {
@@ -1058,8 +1059,8 @@ impl MetadataFile {
                 let records = build_struct(child, vec![
                     Arc::new(TimestampMicrosecondArray::from(times).with_timezone("UTC")),
                     Arc::new(Int32Array::from(indices)),
-                ], None, indices_len(&ends))?;
-                build_list(field, ends, records)
+                ], None, ends.total())?;
+                build_list(field, ends.into_offsets(), records)
             }
             "leaf" => {
                 let (pages, columns) = leaves.take().ok_or_else(repeated)?;
@@ -1207,8 +1208,6 @@ fn list_item(field: &Field) -> Result<&Arc<Field>> {
     }
 }
 
-fn indices_len(offsets: &[i32]) -> usize { offsets.last().map_or(0, |end| *end as usize) }
-
 fn build_list(field: &Field, offsets: Vec<i32>, array: ArrayRef) -> Result<ArrayRef> {
     Ok(Arc::new(ListArray::try_new(list_item(field)?.clone(), OffsetBuffer::new(ScalarBuffer::from(offsets)), array, None).map_err(invalid)?))
 }
@@ -1243,22 +1242,20 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
             _ => None,
         }).collect();
         if let Some(spans) = spans {
-            let mut ends = vec![0];
-            for span in &spans {
-                push_statistics_offset(&mut ends, span.len())?;
-            }
-            let values = assemble_statistics(item, &spans, indices_len(&ends))?;
-            return build_list(field, ends, values);
+            let mut ends = ListEnds::none();
+            for span in &spans { push_length(&mut ends, span.len())?; }
+            let values = assemble_statistics(item, &spans, ends.total())?;
+            return build_list(field, ends.into_offsets(), values);
         }
     }
-    let mut ends = vec![0];
+    let mut ends = ListEnds::none();
     let arrays = leaves.iter().map(|columns| {
         let array = match columns.0.as_ref() {
             LeafSource::Page(page, _, _) => align_statistics(item, page),
             _ => build_field_values(item, &columns.values()?),
         }?;
-        let array = placed_children(array, columns.base(), indices_end(&ends)?)?;
-        push_statistics_offset(&mut ends, array.len())?;
+        let array = placed_children(array, columns.base(), ends.last())?;
+        push_length(&mut ends, array.len())?;
         Ok(array)
     }).collect::<Result<Vec<_>>>()?;
     let arrays = arrays.iter().map(AsRef::as_ref).collect::<Vec<_>>();
@@ -1270,19 +1267,11 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     } else {
         copy_selected_cells(&arrays, &picks).map_err(invalid)?
     };
-    build_list(field, ends, values)
+    build_list(field, ends.into_offsets(), values)
 }
 
-fn indices_end(ends: &[i32]) -> Result<i32> {
-    ends.last().copied().ok_or_else(|| invalid("Metadata statistics have no first offset"))
-}
-
-fn push_statistics_offset(ends: &mut Vec<i32>, len: usize) -> Result<()> {
-    let end = indices_end(ends)?;
-    let next = end.checked_add(i32::try_from(len).map_err(invalid)?)
-        .ok_or_else(|| invalid("Metadata statistics row offset overflow"))?;
-    ends.push(next);
-    Ok(())
+fn push_length(ends: &mut ListEnds, length: usize) -> Result<()> {
+    if ends.push(length) { Ok(()) } else { Err(invalid("Metadata list offset overflow")) }
 }
 
 fn supports_direct_statistics(data_type: &DataType) -> bool {
@@ -1822,15 +1811,6 @@ mod metadata_wave_tests {
         let budget = MemoryBudget::new(1 << 20);
         let expected = Arc::clone(rtdb_columnar::kernel::concat_from_arrays(&aligned, &budget).unwrap().array());
         assert_eq!(encode(actual), encode(expected));
-    }
-
-    #[test]
-    fn metadata_statistics_offsets_reject_overflow() {
-        let mut ends = vec![0];
-        push_statistics_offset(&mut ends, i32::MAX as usize).unwrap();
-        push_statistics_offset(&mut ends, 0).unwrap();
-        assert!(push_statistics_offset(&mut ends, 1).is_err());
-        assert_eq!(ends, [0, i32::MAX, i32::MAX]);
     }
 
     #[test]

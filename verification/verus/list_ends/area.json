@@ -1,0 +1,126 @@
+{
+  "summary": "The offsets of a stored list column start at zero and never fall, a list has the length that it was added with, and a length that no offset states is refused and changes nothing (ListEnds).",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/statistics.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::list_ends::ListEnds::none": "rust/crates/format/src/list_ends.rs",
+    "proof::list_ends::ListEnds::last": "rust/crates/format/src/list_ends.rs",
+    "proof::list_ends::ListEnds::push": "rust/crates/format/src/list_ends.rs",
+    "proof::list_ends::ListEnds::total": "rust/crates/format/src/list_ends.rs",
+    "proof::list_ends::ListEnds::place": "rust/crates/format/src/list_ends.rs",
+    "proof::list_ends::ListEnds::into_offsets": "rust/crates/format/src/list_ends.rs",
+    "proof::laws::lists_do_not_overlap": "verification/verus/list_ends/laws.rs",
+    "proof::laws::an_added_list_keeps_its_length": "verification/verus/list_ends/laws.rs",
+    "proof::laws::before_count": "verification/verus/list_ends/laws.rs"
+  },
+  "controls": {
+    "an_offset_passes_its_field": {
+      "defect": "An offset past the 32 bits wraps to a negative one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "if length > (i32::MAX - end) as usize { return false; }",
+          "replace": "if length > i32::MAX as usize { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "push",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "a_refused_length_adds_an_empty_list": {
+      "defect": "A refused length leaves an empty list behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "as usize { return false; }",
+          "replace": "as usize { self.ends.push(end); return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offsets_start_at_one": {
+      "defect": "The first value belongs to no list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "ends.push(0);",
+          "replace": "ends.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "none",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_starts_at_its_end": {
+      "defect": "Every list reads as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "Some(self.ends[at] as usize..",
+          "replace": "Some(self.ends[at + 1] as usize.."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_only_list_has_no_place": {
+      "defect": "A column of one list answers that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "if at >= self.ends.len() - 1 { return None; }",
+          "replace": "if self.ends.len() == 2 || at >= self.ends.len() - 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_total_is_the_first_offset": {
+      "defect": "The lists are said to hold no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "find": "self.ends[self.ends.len() - 1]",
+          "replace": "self.ends[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/list_ends.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

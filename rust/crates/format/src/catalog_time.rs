@@ -5,32 +5,15 @@
 //! reveals of an erased version is then no finer than what the database's own history already keeps, and a bound that
 //! was sound before widening, for pruning or for supersession, is sound after it.
 
+mod grain;
+
+pub use grain::{ceil, floor, is_coarse};
+
 use crate::trie::proto::TemporalMetadata;
-
-/// The greatest multiple of `grain` at or below `micros`; an end of time stays.
-pub fn floor(micros: i64, grain: i64) -> i64 {
-    assert!(grain > 0, "valid-time grain must be positive");
-    if is_coarse(micros, grain) { return micros; }
-    micros.checked_sub(micros.rem_euclid(grain)).unwrap_or(i64::MIN)
-}
-
-/// The least multiple of `grain` at or above `micros`, `i64::MAX` past the last; an end of time stays.
-pub fn ceil(micros: i64, grain: i64) -> i64 {
-    assert!(grain > 0, "valid-time grain must be positive");
-    if is_coarse(micros, grain) { return micros; }
-    micros.checked_add(grain - micros.rem_euclid(grain)).unwrap_or(i64::MAX)
-}
-
-/// Whether `micros` is as a catalog may hold it: a multiple of `grain`, or an end of time.
-pub fn is_coarse(micros: i64, grain: i64) -> bool {
-    assert!(grain > 0, "valid-time grain must be positive");
-    micros == i64::MIN || micros == i64::MAX || micros.rem_euclid(grain) == 0
-}
 
 /// `temporal` with its valid-time bounds widened to `grain`. System times are the log's, which no writer supplies,
 /// and stay exact.
 pub fn coarsened(temporal: TemporalMetadata, grain: i64) -> TemporalMetadata {
-    assert!(grain > 0, "valid-time grain must be positive");
     TemporalMetadata {
         min_valid_from: temporal.min_valid_from.map(|micros| floor(micros, grain)),
         max_valid_from: temporal.max_valid_from.map(|micros| ceil(micros, grain)),
@@ -42,7 +25,6 @@ pub fn coarsened(temporal: TemporalMetadata, grain: i64) -> TemporalMetadata {
 
 /// Whether `temporal` holds its valid-time bounds no finer than `grain`.
 pub fn is_coarsened(temporal: &TemporalMetadata, grain: i64) -> bool {
-    assert!(grain > 0, "valid-time grain must be positive");
     [temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to]
         .into_iter().flatten().all(|micros| is_coarse(micros, grain))
 }
@@ -62,6 +44,14 @@ mod tests {
             assert_eq!((floor(i64::MIN, grain), ceil(i64::MIN, grain)), (i64::MIN, i64::MIN));
             assert_eq!((floor(i64::MAX, grain), ceil(i64::MAX, grain)), (i64::MAX, i64::MAX));
             assert!(is_coarse(i64::MIN, grain) && is_coarse(i64::MAX, grain) && is_coarse(3 * grain, grain) && !is_coarse(3 * grain + 7, grain));
+        }
+    }
+
+    #[test]
+    fn a_bound_near_an_end_of_time_and_one_without_a_grain_widen_to_the_ends() {
+        assert_eq!((floor(i64::MIN + 1, TEST_GRAIN_MICROS), ceil(i64::MAX - 1, TEST_GRAIN_MICROS)), (i64::MIN, i64::MAX));
+        for grain in [0, -1, i64::MIN] {
+            assert_eq!((floor(7, grain), ceil(7, grain), is_coarse(7, grain)), (i64::MIN, i64::MAX, false));
         }
     }
 

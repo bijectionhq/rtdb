@@ -13,7 +13,7 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
-use crate::bloom::BloomFilter;
+use crate::{bloom::BloomFilter, list_ends::ListEnds};
 
 enum Mask {
     All,
@@ -322,13 +322,14 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
             ))),
             Flavour::Children(_) => {
                 let item = Arc::new(Field::new("$data$", DataType::Int32, false));
-                let mut offsets = vec![0i32];
+                let mut ends = ListEnds::none();
                 let mut children = Vec::new();
                 for cell in cells() {
-                    if let Some(Flavour::Children(indices)) = cell { children.extend_from_slice(indices); }
-                    offsets.push(i32::try_from(children.len()).map_err(invalid)?);
+                    let indices = match cell { Some(Flavour::Children(indices)) => indices.as_slice(), _ => &[] };
+                    children.extend_from_slice(indices);
+                    if !ends.push(indices.len()) { return Err(invalid("Statistics list offset overflow")); }
                 }
-                (true, Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(offsets)),
+                (true, Arc::new(ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(ends.into_offsets())),
                     Arc::new(Int32Array::from(children)), nulls()).map_err(invalid)?))
             }
             Flavour::Bounds(..) => {
@@ -370,23 +371,17 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
 fn build_blooms<'a>(
     blooms: impl ExactSizeIterator<Item = Option<&'a BloomFilter>> + Clone,
 ) -> Result<BinaryArray> {
-    let mut offsets = Vec::with_capacity(blooms.len() + 1);
+    let mut ends = ListEnds::none();
     let mut validity = NullBufferBuilder::new(blooms.len());
-    let mut end = 0i32;
-    offsets.push(end);
     for bloom in blooms.clone() {
         validity.append(bloom.is_some());
-        if let Some(bloom) = bloom {
-            let size = i32::try_from(bloom.serialized_size()).map_err(|_| bloom_allocation_overflow())?;
-            end = end.checked_add(size).ok_or_else(bloom_allocation_overflow)?;
-        }
-        offsets.push(end);
+        if !ends.push(bloom.map_or(0, BloomFilter::serialized_size)) { return Err(invalid("Bloom metadata allocation overflow")); }
     }
 
-    let mut values = vec![0u8; end as usize];
-    for (bloom, (start, end)) in blooms.zip(offsets.iter().zip(offsets.iter().skip(1))) {
+    let mut values = vec![0u8; ends.total()];
+    for (at, bloom) in blooms.enumerate() {
         if let Some(bloom) = bloom {
-            let mut target = values.get_mut(*start as usize..*end as usize)
+            let mut target = ends.place(at).and_then(|place| values.get_mut(place))
                 .ok_or_else(|| invalid("Bloom metadata offsets pass its bytes"))?;
             bloom.write_bytes(&mut target)?;
             if !target.is_empty() {
@@ -394,12 +389,8 @@ fn build_blooms<'a>(
             }
         }
     }
-    BinaryArray::try_new(OffsetBuffer::new(offsets.into()), Buffer::from_vec(values), validity.finish())
+    BinaryArray::try_new(OffsetBuffer::new(ends.into_offsets().into()), Buffer::from_vec(values), validity.finish())
         .map_err(invalid)
-}
-
-fn bloom_allocation_overflow() -> Anomaly {
-    invalid("Bloom metadata allocation overflow")
 }
 
 fn visible_run_spans<R: RunEndIndexType>(

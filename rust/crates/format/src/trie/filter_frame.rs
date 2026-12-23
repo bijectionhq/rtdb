@@ -18,6 +18,24 @@ use vstd::{bytes::*, prelude::*};
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BITS: u32 = 0x100_0000;
 
+/// The fewest bits of a new filter.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const LEAST_BITS: u32 = 64;
+
+/// How many bits a new filter for `entries` IIDs has: ten for each, for about one false answer in a hundred. A stored filter
+/// of that size is read back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        LEAST_BITS <= out <= MAX_BITS,
+        out < MAX_BITS ==> out >= 10 * entries,
+        out > LEAST_BITS ==> out <= 10 * entries,
+))]
+pub fn bits_for(entries: usize) -> u32 {
+    if entries > (MAX_BITS / 10) as usize { return MAX_BITS; }
+    let bits = 10 * entries as u32;
+    if bits < LEAST_BITS { LEAST_BITS } else { bits }
+}
+
 /// Why bytes are no filter.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum Misread {

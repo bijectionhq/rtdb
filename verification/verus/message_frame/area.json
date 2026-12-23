@@ -1,0 +1,142 @@
+{
+  "summary": "The prefix of an Arrow message states its metadata with the zeros that end both on the alignment, and a length that the field cannot state is refused (MessageFrame::of, whole). A buffer of a body lies behind the one before it and its zeros (placed_buffer).",
+  "caller_sources": [
+    "rust/crates/columnar/src/ipc.rs",
+    "rust/crates/columnar/src/ipc/framing.rs",
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/write.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::message_frame::MessageFrame::of": "rust/crates/columnar/src/ipc/message_frame.rs",
+    "proof::message_frame::MessageFrame::metadata_length": "rust/crates/columnar/src/ipc/message_frame.rs",
+    "proof::message_frame::MessageFrame::padding": "rust/crates/columnar/src/ipc/message_frame.rs",
+    "proof::message_frame::MessageFrame::whole": "rust/crates/columnar/src/ipc/message_frame.rs",
+    "proof::message_frame::placed_buffer": "rust/crates/columnar/src/ipc/message_frame.rs",
+    "proof::laws::a_body_starts_on_its_alignment": "verification/verus/message_frame/laws.rs",
+    "proof::laws::buffers_do_not_overlap": "verification/verus/message_frame/laws.rs"
+  },
+  "controls": {
+    "a_long_length_wraps_in_its_field": {
+      "defect": "Metadata past 2 GiB is stated with a negative length.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "if length > i32::MAX as usize { return None; }",
+          "replace": "if length > u32::MAX as usize { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_is_not_aligned_with_its_metadata": {
+      "defect": "The body starts on a multiple of four, whatever the alignment.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "match unpadded.checked_next_multiple_of(alignment)",
+          "replace": "match unpadded.checked_next_multiple_of(4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_stated_length_leaves_out_the_zeros": {
+      "defect": "The prefix states no metadata, which ends the stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "-> i32 { self.length }",
+          "replace": "-> i32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "metadata_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_zeros_are_written": {
+      "defect": "The zeros that the prefix states are not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "-> usize { self.padding }",
+          "replace": "-> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reserved_bytes_leave_out_the_prefix": {
+      "defect": "The bytes reserved for a message leave out its prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "(self.prefix + self.length as usize)",
+          "replace": "(self.length as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_buffer_overlaps": {
+      "defect": "The next buffer is placed on this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "Some(next) => Some((length as i64, next))",
+          "replace": "Some(_) => Some((length as i64, at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "placed_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_buffer_states_its_zeros": {
+      "defect": "The zeros behind a buffer are stated as its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "Some((length as i64, next))",
+          "replace": "Some((taken as i64, next))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "function": "placed_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

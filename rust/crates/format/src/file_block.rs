@@ -85,9 +85,18 @@ impl FileBlock {
     }
 }
 
+/// Where a page of a run ends, once it holds a byte and starts no earlier than `end`, where the page before it ends.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> end <= page.start < page.end,
+    out matches Some(next) ==> next == page.end,
+))]
+pub fn page_after(end: u64, page: &Range<u64>) -> Option<u64> {
+    if page.start < page.end && end <= page.start { Some(page.end) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::FileBlock;
+    use super::{FileBlock, page_after};
 
     #[test]
     fn a_block_lies_whole_inside_its_region() {
@@ -99,5 +108,11 @@ mod tests {
         for (start, metadata, body) in [(7, 16, 4), (8, 16, 5), (u64::MAX, 1, 0), (8, 16, u64::MAX)] {
             assert_eq!(FileBlock::new(start, metadata, body, 8..28), None);
         }
+    }
+
+    #[test]
+    fn a_page_holds_a_byte_and_lies_behind_the_page_before_it() {
+        assert_eq!((page_after(8, &(8..9)), page_after(8, &(16..24))), (Some(9), Some(24)));
+        assert_eq!((page_after(8, &(7..9)), page_after(8, &(8..8))), (None, None));
     }
 }
