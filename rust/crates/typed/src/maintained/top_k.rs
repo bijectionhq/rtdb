@@ -329,11 +329,6 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         self.snapshot_bytes_checked(measure_bytes).unwrap_or(u64::MAX)
     }
 
-    /// Immediately zero all retained entries and poison on erasure closure.
-    pub fn invalidate_erasure(&mut self) {
-        self.poison(RefillReason::ErasureInvalidated);
-    }
-
     /// Immediately zero all retained entries and poison on database restore.
     pub fn invalidate_restore(&mut self) {
         self.poison(RefillReason::RestoreInvalidated);
@@ -806,7 +801,7 @@ mod tests {
         }
 
         // Erasure invalidation zeroes state and poisons immediately.
-        top.invalidate_erasure();
+        top.invalidate_with(RefillReason::ErasureInvalidated);
         assert!(top.is_poisoned());
         assert_eq!(top.retained_bytes(), 0);
         assert!(top.snapshot().is_empty());

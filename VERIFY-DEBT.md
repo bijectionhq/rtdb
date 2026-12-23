@@ -831,6 +831,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(typed): the maintained top-k windows lose `invalidate_erasure`, which production never called.
+  An erase reaches them through `MaintainedRankedState::step_page` and `handle_erasure`, which clear every leg with `invalidate_with`.
+  No behaviour changes. A new case of `fused_aliases_probe_native_ids_and_repair_in_ordinary_rank_order` steps an `Erased` event through a fused, joined state.
+  By reading only. Nothing was compiled, tested or proved.
+  Compile `rtdb-typed`, then run `cargo test --locked -p rtdb-typed maintained`.
 - refactor(keys): `qualify_key_service`, `ErasureRequirement`, `ErasureProfile`, `BucketKeyService::open_retiring`, the code `rtdb/key-service-unqualified` and the fields `durable` and `irreversible_destroy` of `Qualification`, which nothing else read, are gone. No production path called them.
   The deployment already decides it. `Deployment::Cloud` opens `BucketKeyService::open` alone, which refuses drifted media before it makes any key. `Deployment::Local` opens `BucketKeyService::files`, listens on loopback only, and is now documented to promise neither durable custody nor physical erasure. In-memory keys live only beside in-memory media.
   By reading only. Nothing was compiled, tested or proved. Behaviour is unchanged: every configuration that started before still starts, and every one that was refused is still refused.

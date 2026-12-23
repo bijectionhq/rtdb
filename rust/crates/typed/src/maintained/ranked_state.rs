@@ -6301,6 +6301,22 @@ mod tests {
         fresh.handle_erasure();
         assert_eq!(fresh.retained_bytes(), 0);
 
+        // An erase that the feed tells ends every leg and the partner index, whichever table it names.
+        for named in [Some(table("products")), Some(table("sellers")), None] {
+            let mut erased = seed(&spec, "é", 1);
+            erased.ingest_partner_rows(3, vec![(seller("é"), origin(3))], None, |_| true).unwrap();
+            let mut erased = erased.finish().unwrap();
+            assert!(erased.snapshot_bytes_checked().unwrap() > 0);
+            assert_eq!(erased.step_page(&clear_page(vec![RankedChangeEvent::Erased { table: named }])),
+                RankedStateStep::NeedsRefill(RefillReason::ErasureInvalidated));
+            assert!(erased.is_poisoned());
+            assert_eq!(erased.retained_bytes(), 0);
+            assert_eq!(erased.snapshot_bytes_checked(), Ok(0));
+            let RankedSnapshot::JoinedLeft { left, .. } = erased.snapshot_answer() else { panic!() };
+            let RankedSnapshot::Fused { entries, .. } = *left else { panic!() };
+            assert!(entries.is_empty());
+        }
+
         let mut invalid = seed(&spec, "é", 1);
         invalid.ingest_partner_rows(3, vec![], None, |_| true).unwrap();
         let mut invalid = invalid.finish().unwrap();

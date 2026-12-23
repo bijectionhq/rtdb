@@ -328,10 +328,6 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         Ok(())
     }
 
-    pub fn invalidate_erasure(&mut self) {
-        self.invalidate_with(RefillReason::ErasureInvalidated);
-    }
-
     pub fn invalidate_restore(&mut self) {
         self.invalidate_with(RefillReason::RestoreInvalidated);
     }
