@@ -1,6 +1,9 @@
 #![allow(clippy::disallowed_types, reason = "Positions are looked up by key. Only pruning walks them, and it keeps each entry by its own position.")]
 
+mod reach;
+
 use super::*;
+use reach::{Marks, Newest, Reach};
 
 /// What one staged write at `position` changed, as a read set fetched below it sees: per table, the entities it wrote,
 /// each with the `_id` key bytes of its put. A table the write names without rows, or whose ids have no byte order, it
@@ -21,6 +24,11 @@ pub(super) struct TableTouch {
     pub(super) whole_ranges: bool,
     /// Each entity written, with the `_id` key bytes its put carried.
     pub(super) rows: BTreeMap<Iid, Option<Vec<u8>>>,
+}
+
+impl TableTouch {
+    /// What the write did to the table for a read that asks for rows of which it names one iff `named`.
+    fn reach(&self, named: bool) -> Reach { Reach { whole: self.whole, unordered: self.whole_ranges, named } }
 }
 
 impl ReadFootprint {
@@ -103,40 +111,29 @@ impl ReadFootprint {
         }
     }
 
-    pub(super) fn table(&self, table: &TableRef) -> Option<Option<&TableTouch>> {
-        self.tables.as_ref().map(|tables| tables.get(table))
+    /// Whether the write may have changed what `reached` looks for in `table`.
+    fn meets(&self, table: &TableRef, reached: impl FnOnce(&TableTouch) -> bool) -> bool {
+        self.tables.as_ref().is_none_or(|tables| tables.get(table).is_some_and(reached))
     }
 
     /// Whether the write may have changed the entity `iid` of `table`.
     pub(super) fn meets_row(&self, table: &TableRef, iid: Iid) -> bool {
-        match self.table(table) {
-            None => true,
-            Some(None) => false,
-            Some(Some(touch)) => touch.whole || touch.rows.contains_key(&iid),
-        }
+        self.meets(table, |touch| touch.reach(touch.rows.contains_key(&iid)).row())
     }
 
     /// Whether the write may have changed which rows of `table` a key range `[lo, hi)` holds, or any of `held`.
     pub(super) fn meets_range(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[(Vec<u8>, Vec<StoredEvent>)]) -> bool {
-        let touch = match self.table(table) {
-            None => return true,
-            Some(None) => return false,
-            Some(Some(touch)) => touch,
-        };
         let within = |key: &[u8]| key >= lo && (hi.is_empty() || key < hi);
-        touch.whole
-            || touch.whole_ranges
-            || touch.rows.values().any(|key| key.as_deref().is_some_and(within))
-            || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))
+        self.meets(table, |touch| {
+            let named = touch.rows.values().any(|key| key.as_deref().is_some_and(within))
+                || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)));
+            touch.reach(named).keys()
+        })
     }
 
     /// Whether the write wrote any row of `table`.
     pub(super) fn meets_table(&self, table: &TableRef) -> bool {
-        match self.table(table) {
-            None => true,
-            Some(None) => false,
-            Some(Some(touch)) => touch.whole || touch.whole_ranges || !touch.rows.is_empty(),
-        }
+        self.meets(table, |touch| touch.reach(!touch.rows.is_empty()).keys())
     }
 }
 
@@ -145,25 +142,22 @@ impl ReadFootprint {
 /// non-home placement, or receipt `iid`, turning `judge_preresolved` from O(N²) to O(N).
 #[derive(Default)]
 pub struct FootprintIndex {
-    everything_pos: u64,
-    non_home_pos: u64,
-    table_pos: std::collections::HashMap<TableRef, u64>,
-    whole_table_pos: std::collections::HashMap<TableRef, u64>,
-    row_pos: std::collections::HashMap<TableRef, std::collections::HashMap<Iid, u64>>,
+    everything: Newest,
+    non_home: Newest,
+    tables: std::collections::HashMap<TableRef, TableMarks>,
     row_entries: usize,
-    receipt_iid_pos: std::collections::HashMap<Iid, u64>,
+    receipts: std::collections::HashMap<Iid, Newest>,
+}
+
+/// The newest writes of one table and of each of its rows.
+#[derive(Default)]
+struct TableMarks {
+    marks: Marks,
+    rows: std::collections::HashMap<Iid, Newest>,
 }
 
 impl FootprintIndex {
-    pub fn clear(&mut self) {
-        self.everything_pos = 0;
-        self.non_home_pos = 0;
-        self.table_pos.clear();
-        self.whole_table_pos.clear();
-        self.row_pos.clear();
-        self.row_entries = 0;
-        self.receipt_iid_pos.clear();
-    }
+    pub fn clear(&mut self) { *self = Self::default(); }
 
     /// Reclaims row and receipt entries strictly older than `min_retained_pos` once the
     /// maps grow beyond a small slack bound, keeping memory strictly bounded across long generations.
@@ -171,15 +165,14 @@ impl FootprintIndex {
         const PRUNE_THRESHOLD: usize = 16_384;
         if self.row_entries > PRUNE_THRESHOLD {
             let mut kept = 0usize;
-            self.row_pos.retain(|_, rows| {
-                rows.retain(|_, pos| *pos >= min_retained_pos);
-                kept += rows.len();
-                !rows.is_empty()
-            });
+            for table in self.tables.values_mut() {
+                table.rows.retain(|_, newest| newest.kept_from(min_retained_pos));
+                kept += table.rows.len();
+            }
             self.row_entries = kept;
         }
-        if self.receipt_iid_pos.len() > PRUNE_THRESHOLD {
-            self.receipt_iid_pos.retain(|_, pos| *pos >= min_retained_pos);
+        if self.receipts.len() > PRUNE_THRESHOLD {
+            self.receipts.retain(|_, newest| newest.kept_from(min_retained_pos));
         }
     }
 
@@ -187,77 +180,46 @@ impl FootprintIndex {
         self.record_at_position(footprint.position, footprint, write);
     }
 
-    pub fn has_non_home_after(&self, snapshot: u64) -> bool {
-        self.non_home_pos > snapshot
-    }
+    pub fn has_non_home_after(&self, snapshot: u64) -> bool { self.non_home.after(snapshot) }
 
-    pub fn has_everything_after(&self, snapshot: u64) -> bool {
-        self.everything_pos > snapshot
-    }
+    pub fn has_everything_after(&self, snapshot: u64) -> bool { self.everything.after(snapshot) }
 
     pub fn receipt_iid_touched_after(&self, iid: Iid, snapshot: u64) -> bool {
-        self.everything_pos > snapshot
-            || self.receipt_iid_pos.get(&iid).is_some_and(|&pos| pos > snapshot)
+        self.everything.after(snapshot) || self.receipts.get(&iid).is_some_and(|newest| newest.after(snapshot))
     }
 
     /// Records a write at the position `pos` it will take, before its footprint names one.
-    /// Receipt rows are kept in `receipt_iid_pos` alone.
+    /// Receipt rows are kept in `receipts` alone.
     pub fn record_at_position(&mut self, pos: u64, footprint: &ReadFootprint, write: &crate::live::StagedWrite) {
-        if write.tables().values().any(|tw| !tw.placement().is_home()) {
-            self.non_home_pos = self.non_home_pos.max(pos);
-        }
+        if write.tables().values().any(|tw| !tw.placement().is_home()) { self.non_home.record(pos); }
         let receipts = receipts_table();
         if let Some(ledger) = write.tables().get(&receipts) {
             match ledger.batch() {
                 Some(batch) => {
-                    for header in batch.headers() {
-                        self.receipt_iid_pos.entry(header.iid)
-                            .and_modify(|p| *p = (*p).max(pos))
-                            .or_insert(pos);
-                    }
+                    for header in batch.headers() { self.receipts.entry(header.iid).or_default().record(pos); }
                 }
-                None => {
-                    self.everything_pos = self.everything_pos.max(pos);
-                }
+                None => self.everything.record(pos),
             }
         }
         let Some(tables) = &footprint.tables else {
-            self.everything_pos = self.everything_pos.max(pos);
+            self.everything.record(pos);
             return;
         };
         for (table, touch) in tables {
-            if touch.whole || touch.whole_ranges || !touch.rows.is_empty() {
-                if let Some(existing) = self.table_pos.get_mut(table) {
-                    *existing = (*existing).max(pos);
-                } else {
-                    self.table_pos.insert(table.clone(), pos);
-                }
-            }
-            if touch.whole {
-                if let Some(existing) = self.whole_table_pos.get_mut(table) {
-                    *existing = (*existing).max(pos);
-                } else {
-                    self.whole_table_pos.insert(table.clone(), pos);
-                }
-            }
-            if *table != receipts && !touch.rows.is_empty() {
-                let rows = if let Some(rows) = self.row_pos.get_mut(table) {
-                    rows
-                } else {
-                    self.row_pos.entry(table.clone()).or_default()
-                };
-                for &iid in touch.rows.keys() {
-                    match rows.entry(iid) {
-                        std::collections::hash_map::Entry::Occupied(mut slot) => {
-                            let p = slot.get_mut();
-                            *p = (*p).max(pos);
-                        }
-                        std::collections::hash_map::Entry::Vacant(slot) => {
-                            slot.insert(pos);
-                            self.row_entries += 1;
-                        }
-                    }
-                }
+            let reach = touch.reach(!touch.rows.is_empty());
+            if !reach.keys() { continue; }
+            let held = if let Some(held) = self.tables.get_mut(table) {
+                held
+            } else {
+                self.tables.entry(table.clone()).or_default()
+            };
+            held.marks.record(reach, pos);
+            if *table == receipts { continue; }
+            for &iid in touch.rows.keys() {
+                held.rows.entry(iid).or_insert_with(|| {
+                    self.row_entries += 1;
+                    Newest::default()
+                }).record(pos);
             }
         }
     }
@@ -266,48 +228,38 @@ impl FootprintIndex {
     /// recorded in `self` after `snapshot`. Returns `false` if any read overlaps (or if any range/seek
     /// table was touched after `snapshot`), so the caller falls back to full per-decision verification.
     pub fn reads_disjoint_after(&self, reads: &ReadSet, snapshot: u64, receipt_iid: Option<Iid>) -> bool {
-        if self.everything_pos > snapshot
-            || !reads.anchors.is_empty()
-            || !reads.markers.is_empty()
-            || !reads.binding_premises.is_empty()
-            || reads.batch_times.keys().any(|pos| *pos > snapshot)
-        {
+        if self.touches_beside_ranges(reads, snapshot) {
             return false;
         }
         if let Some(iid) = receipt_iid && self.receipt_iid_touched_after(iid, snapshot) {
             return false;
         }
-        if reads.counts.keys().chain(reads.clearance.keys()).chain(reads.clearance_seeds.keys())
-            .any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
-        {
-            return false;
-        }
-        if reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
-            return false;
-        }
-        if reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot)) {
-            return false;
-        }
-        if reads.ranges.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
-            return false;
-        }
-        if reads.seeks.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot)) {
-            return false;
-        }
-        true
+        !reads.ranges.keys().chain(reads.seeks.keys()).any(|(table, _, _)| self.table_touched_after(table, snapshot))
+    }
+
+    /// Whether a write above `snapshot` may have changed a read of `reads` that is no range, seek or receipt.
+    /// No footprint names an anchor, a marker or a binding premise, so any write may have changed them.
+    fn touches_beside_ranges(&self, reads: &ReadSet, snapshot: u64) -> bool {
+        self.everything.after(snapshot)
+            || !reads.anchors.is_empty()
+            || !reads.markers.is_empty()
+            || !reads.binding_premises.is_empty()
+            || reads.batch_times.keys().any(|pos| *pos > snapshot)
+            || reads.folds().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
+            || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
+            || reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
     }
 
     fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
-        self.everything_pos > snapshot
-            || self.table_pos.get(table).is_some_and(|&pos| pos > snapshot)
+        self.everything.after(snapshot) || self.tables.get(table).is_some_and(|held| held.marks.any.after(snapshot))
     }
 
     fn row_touched_after(&self, table: &TableRef, iid: Iid, snapshot: u64) -> bool {
-        self.everything_pos > snapshot
-            || self.whole_table_pos.get(table).is_some_and(|&pos| pos > snapshot)
-            || self.row_pos.get(table).and_then(|rows| rows.get(&iid)).is_some_and(|&pos| pos > snapshot)
-            // An iid is keyed by its table, so only a read of the receipts table itself finds one here.
-            || self.receipt_iid_pos.get(&iid).is_some_and(|&pos| pos > snapshot)
+        // An iid is keyed by its table, so only a read of the receipts table itself finds one among the receipts.
+        self.receipt_iid_touched_after(iid, snapshot)
+            || self.tables.get(table).is_some_and(|held| {
+                held.marks.row_after(held.rows.get(&iid).copied().unwrap_or_default(), snapshot)
+            })
     }
 }
 
@@ -370,9 +322,15 @@ impl ReadSet {
         self.receipts.keys().all(|(a, ns, k)| *a == anchor && *ns == namespace && k.as_slice() == key)
     }
 
-    /// Indexed O(read_keys) variant of [`Self::only_receipt_touched`] for a single generation's
-    /// monotonically recorded [`FootprintIndex`], falling back to `written` only for ranges/seeks
-    /// whose table was actually written after `snapshot`.
+    /// The counts and clearances of this set, each with its table.
+    fn folds(&self) -> impl Iterator<Item = &(TableRef, CountRange)> {
+        self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
+    }
+
+    /// Judges the keys that [`Self::touched`] names from a single generation's monotonically recorded
+    /// [`FootprintIndex`], and reads `written` only for ranges and seeks whose table was written after `snapshot`.
+    /// Returns `None` if any non-receipt read (or any other receipt) may have changed, and else whether the set holds
+    /// the single receipt `(anchor, namespace, key)`, which every write moves.
     pub fn only_receipt_touched_indexed<'a, I>(
         &self,
         snapshot: u64,
@@ -388,40 +346,16 @@ impl ReadSet {
         if written.clone().into_iter().next().is_none() {
             return Some(false);
         }
-        if index.everything_pos > snapshot
-            || !self.anchors.is_empty()
-            || !self.markers.is_empty()
-            || !self.binding_premises.is_empty()
-            || self.batch_times.keys().any(|pos| *pos > snapshot)
-        {
+        if index.touches_beside_ranges(self, snapshot) || !self.receipts_match_only(anchor, namespace, key) {
             return None;
         }
-        if !self.receipts_match_only(anchor, namespace, key) { return None; }
-        let receipt_touched = !self.receipts.is_empty();
-        if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
-            .any(|(table, range)| range.valid_at().is_none() || index.table_touched_after(table, snapshot))
-        {
-            return None;
-        }
-        if self.coverages.keys().any(|(table, _, _)| index.table_touched_after(table, snapshot)) {
-            return None;
-        }
-        if self.points.keys().any(|(table, iid)| index.row_touched_after(table, *iid, snapshot)) {
-            return None;
-        }
-        if self.ranges.iter().any(|((table, lo, hi), held)| {
+        if self.ranges.iter().chain(&self.seeks).any(|((table, lo, hi), held)| {
             index.table_touched_after(table, snapshot)
                 && written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
         }) {
             return None;
         }
-        if self.seeks.iter().any(|((table, lo, hi), held)| {
-            index.table_touched_after(table, snapshot)
-                && written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))
-        }) {
-            return None;
-        }
-        Some(receipt_touched)
+        Some(!self.receipts.is_empty())
     }
 }
 
@@ -452,7 +386,7 @@ impl ReadSet {
                 touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
             }
         }
-        for (table, range) in self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys()) {
+        for (table, range) in self.folds() {
             if range.valid_at().is_none() || written.iter().any(|write| write.meets_table(table)) {
                 touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
             }
@@ -479,53 +413,6 @@ impl ReadSet {
             touched.insert(ReadKey::BatchTime { pos: *pos });
         }
         touched
-    }
-
-    /// Zero-allocation check for the preresolved fast path.
-    /// Returns `None` if any non-receipt read (or any other receipt) was touched by `written`.
-    /// Returns `Some(false)` if nothing was touched, or `Some(true)` if only the single receipt
-    /// `(anchor, namespace, key)` was touched.
-    pub fn only_receipt_touched<'a, I>(
-        &self,
-        snapshot: u64,
-        written: I,
-        anchor: rtdb_value::id::Place,
-        namespace: Option<[u8; 32]>,
-        key: &[u8],
-    ) -> Option<bool>
-    where
-        I: IntoIterator<Item = &'a ReadFootprint> + Clone,
-    {
-        if written.clone().into_iter().next().is_none() {
-            return Some(false);
-        }
-        if !self.anchors.is_empty()
-            || !self.markers.is_empty()
-            || !self.binding_premises.is_empty()
-            || self.batch_times.keys().any(|pos| *pos > snapshot)
-        {
-            return None;
-        }
-        if !self.receipts_match_only(anchor, namespace, key) { return None; }
-        let receipt_touched = !self.receipts.is_empty();
-        if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
-            .any(|(table, range)| range.valid_at().is_none() || written.clone().into_iter().any(|write| write.meets_table(table)))
-        {
-            return None;
-        }
-        if self.coverages.keys().any(|(table, _, _)| written.clone().into_iter().any(|write| write.meets_table(table))) {
-            return None;
-        }
-        if self.points.keys().any(|(table, iid)| written.clone().into_iter().any(|write| write.meets_row(table, *iid))) {
-            return None;
-        }
-        if self.ranges.iter().any(|((table, lo, hi), held)| written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))) {
-            return None;
-        }
-        if self.seeks.iter().any(|((table, lo, hi), held)| written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))) {
-            return None;
-        }
-        Some(receipt_touched)
     }
 
     /// Advances the visibility instant of the sole prefetched receipt `(anchor, namespace, key)` in place

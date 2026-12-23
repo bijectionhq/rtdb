@@ -1805,7 +1805,13 @@ class WriterShellTests(ShellCase):
              "for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {",
              "for pos in self.batch_times.keys().filter(|pos| **pos > snapshot + 1) {"),
             ("a range or seek is touched by a put in its bounds or a write of an entity it holds",
-             "\n            || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))", ""),
+             "\n                || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))", ""),
+            ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
+             "self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())", "self.counts.keys()"),
+            ("the conflict index records a write under its table, each of its rows and each receipt",
+             "held.marks.record(reach, pos);", "if reach.whole { held.marks.record(reach, pos); }"),
+            ("the conflict index records a write under its table, each of its rows and each receipt",
+             "for header in batch.headers() { self.receipts.entry(header.iid).or_default().record(pos); }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

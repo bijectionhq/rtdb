@@ -4039,6 +4039,13 @@ verification/verus/ranked_answer/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-13: e
 verification/verus/ranked_answer/proof.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
 verification/verus/ranked_answer/leaf.rs	-	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
 verification/verus/ranked_answer/leaf.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
+rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs	read_conflict	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/area.json	-	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/area.json	read_conflict	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/laws.rs	-	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/laws.rs	read_conflict	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/proof.rs	-	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
+verification/verus/read_conflict/proof.rs	read_conflict	verus	keep	r-w2-fold	READ-CONFLICT-1/2/3: the index of the newest writes misses no write above a snapshot that may have changed a read	design	active
 rust/crates/log/src/segment_log/authority.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 rust/crates/log/src/segment_log/landing.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 verification/verus/append_landing/area.json	-	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active

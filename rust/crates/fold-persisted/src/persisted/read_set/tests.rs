@@ -607,7 +607,7 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
 }
 
 #[test]
-fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness() {
+fn footprint_index_matches_the_touched_keys_and_tracks_disjointness() {
     use crate::live::{IndexBatch, StagedWrite, TableWrite};
     use rtdb_value::position::{TransactionKey, TxId};
 
@@ -641,6 +641,9 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     index.record(&fp2, &w2);
     index.record(&fp3, &w3);
     let written = [&fp2, &fp3];
+    let linear = |reads: &ReadSet| {
+        reads.touched(1, &written).iter().all(|key| matches!(key, ReadKey::Receipt { .. })).then_some(!reads.receipts.is_empty())
+    };
 
     // Disjoint point read + own receipt: both indexed and linear agree only receipt is touched.
     let mut disjoint = read_at(1);
@@ -651,7 +654,7 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     );
     assert_eq!(
         disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
-        disjoint.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
+        linear(&disjoint),
     );
     assert_eq!(
         disjoint.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-fresh"),
@@ -665,7 +668,7 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     conflict.points.insert((table.clone(), Iid([20; 16])), Vec::new());
     assert_eq!(
         conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
-        conflict.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
+        linear(&conflict),
     );
     assert_eq!(
         conflict.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-conflict"),
@@ -678,7 +681,7 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     ledger.points.insert((receipts.clone(), Iid([102; 16])), Vec::new());
     assert_eq!(
         ledger.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-ledger"),
-        ledger.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-ledger"),
+        linear(&ledger),
     );
     assert!(!index.reads_disjoint_after(&ledger, 1, None));
 

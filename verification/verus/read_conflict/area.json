@@ -1,0 +1,92 @@
+{
+  "summary": "A decision that read an older head commits only if no write above it may have changed a read. The index of the newest writes names a row or a table exactly if one of those writes may have changed it, in any order of recording, and what it drops lies at or below every snapshot that is still compared.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
+    "rust/crates/writer/src/speculation/conflict_window.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reach::Reach::row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Reach::keys": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Newest::record": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Newest::after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Newest::kept_from": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Marks::record": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::Marks::row_after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::laws::no_write_above_a_snapshot_is_missed": "verification/verus/read_conflict/laws.rs",
+    "proof::laws::a_dropped_record_lies_at_or_below_every_snapshot": "verification/verus/read_conflict/laws.rs",
+    "proof::laws::a_table_without_a_new_write_has_no_changed_range": "verification/verus/read_conflict/laws.rs"
+  },
+  "controls": {
+    "an_older_write_hides_a_newer_one": {
+      "defect": "The last recorded write replaces a newer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "        if self.0 < position { self.0 = position; }\n",
+          "replace": "        self.0 = position;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_write_leaves_a_row_unchanged": {
+      "defect": "A write that may have changed every row does not reach the row that a decision read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn row(self) -> bool { self.whole || self.named }",
+          "replace": "fn row(self) -> bool { self.named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_without_an_order_misses_the_ranges": {
+      "defect": "A put whose key has no byte order does not reach a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn keys(self) -> bool { self.whole || self.unordered || self.named }",
+          "replace": "fn keys(self) -> bool { self.whole || self.named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_write_after_the_snapshot_is_dropped": {
+      "defect": "The record of the oldest compared write is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "bool { oldest <= self.0 }",
+          "replace": "bool { oldest < self.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "kept_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

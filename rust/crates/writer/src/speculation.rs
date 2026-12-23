@@ -568,7 +568,7 @@ impl SpeculativeHead {
             .and_then(|w| w.batch())
             .and_then(|b| b.header(0).ok())
             .map(|h| h.iid)?;
-        // Must have at most its own receipt in `reads` (matching `only_receipt_touched`),
+        // Must have at most its own receipt in `reads` (matching `only_receipt_touched_indexed`),
         // and be completely disjoint from both the retained history and earlier writes in this wave.
         match reads.receipts_match_only(request.anchor, namespace, request.key.as_bytes()) {
             true => {}
