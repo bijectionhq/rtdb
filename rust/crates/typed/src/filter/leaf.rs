@@ -21,15 +21,8 @@ impl<V: Borrow<Value>> Cell for V {
 
 pub(super) fn read<V: Cell, R: Fn(&Column) -> V>(read: &R, column: &Column) -> V { read(column) }
 
-/// The canonical order of values. Integers and decimals of any scale compare as numbers, as they do in a predicate
-/// between two tables.
-pub(super) fn compare(left: &Value, right: &Value) -> Ordering {
-    match (left, right) {
-        (Value::Decimal { .. }, Value::Decimal { .. } | Value::Int64(_)) | (Value::Int64(_), Value::Decimal { .. }) =>
-            compare_values(left, right),
-        _ => left.cmp(right),
-    }
-}
+/// The canonical order of values, which a predicate between two tables and the keys of an ordered index follow too.
+pub(super) fn compare(left: &Value, right: &Value) -> Ordering { compare_values(left, right) }
 
 pub(super) fn contains(values: &[Value], value: &Value) -> bool {
     values.iter().any(|held| compare(held, value).is_eq())

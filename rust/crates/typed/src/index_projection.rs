@@ -9,7 +9,7 @@ use rtdb_index::{
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
-use rtdb_value::{error::Result, index_key::{FieldValue, KeyRange, OrderedField, ordered_place, prefix_range, split_ordered_field, retained_field}};
+use rtdb_value::{error::Result, index_key::{FieldValue, KeyRange, OrderedField, ordered_place, prefix_range, retained_field, split_ordered_field, split_retained_field}};
 use sha2::{Digest, Sha256};
 
 use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
@@ -203,9 +203,13 @@ pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
     Some(prefix_range(key))
 }
 
+/// The first value of an ordered key, and what follows it.
 pub(crate) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
-    let (field, rest) = split_ordered_field(key)?;
-    let value = match field {
+    split_ordered_field(key).map(|(field, rest)| (typed_value(field), rest))
+}
+
+fn typed_value(field: OrderedField) -> Value {
+    match field {
         OrderedField::Null => Value::Null,
         OrderedField::Bool(value) => Value::Bool(value),
         OrderedField::Int64(value) => Value::Int64(value),
@@ -214,8 +218,7 @@ pub(crate) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
         OrderedField::Binary(value) => Value::Binary(value),
         OrderedField::Timestamp(value) => Value::Timestamp(value),
         OrderedField::Id(value) => Value::Id(value),
-    };
-    Some((value, rest))
+    }
 }
 
 /// The conjuncts that can be checked using an entry's id and covered filter fields.
@@ -249,9 +252,9 @@ impl<'a> CoveredFilter<'a> {
         use super::filter::Column;
         if self.terms.is_empty() { return Some(true); }
         let mut values = BTreeMap::new();
-        for field in self.fields {
-            let (value, rest) = ordered_value(payload)?;
-            values.insert(field.as_str(), value);
+        for name in self.fields {
+            let (field, rest) = split_retained_field(payload)?;
+            values.insert(name.as_str(), typed_value(field));
             payload = rest;
         }
         if !payload.is_empty() { return None; }
@@ -385,6 +388,56 @@ mod tests {
                 let [OrderedField::Float64(value)] = decoded.filter_values.as_slice() else { panic!("missing sample") };
                 assert_eq!(value.to_bits(), expected);
                 assert_eq!(decoded.valid.is_some(), valid_time);
+            }
+        }
+    }
+
+    #[test]
+    fn a_test_on_the_covered_fields_is_the_test_on_the_row() {
+        use rtdb_index::projection::FlatRouting;
+        use crate::{filter::{Column, Compare, Filter}, model::ValidTime};
+
+        let column = |name: &str, ty, backfill| ColumnDef { name: name.into(), ty, nullable: true, backfill };
+        let added = [column("late", ColumnType::Float64, Some(Value::Float64(F64(-0.0))))];
+        let def = TableDef {
+            table: crate::model::TableName::new("app", "notes").unwrap(),
+            columns: vec![
+                column("body", ColumnType::Utf8, None), column("score", ColumnType::Float64, None), column("note", ColumnType::Utf8, None),
+            ],
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        };
+        let fields = ["score".to_owned(), "note".to_owned(), "late".to_owned()];
+        let index = IndexDef { name: "search".into(), kind: IndexKind::Text {
+            column: "body".into(), analyzer: Default::default(), filter_fields: fields.to_vec(),
+        } };
+        let held = projection(&def, &index, &added).unwrap();
+
+        let floats: Vec<_> = [0, 1 << 63, 1.5_f64.to_bits(), f64::NAN.to_bits(), 0x7fff_ffff_ffff_ffff, u64::MAX].into_iter()
+            .map(|bits| Value::Float64(F64(f64::from_bits(bits)))).chain([Value::Null]).collect();
+        let texts = [Value::Utf8("\u{e9}".into()), Value::Utf8("e\u{301}".into()), Value::Utf8("x\0".repeat(40_000)), Value::Null];
+        let mut tests = Vec::new();
+        for (name, operands) in [("score", floats.as_slice()), ("late", floats.as_slice()), ("note", texts.as_slice())] {
+            let column = Column::Field(name.into());
+            tests.push(Filter::IsNull(column.clone()));
+            for op in [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge] {
+                tests.extend(operands.iter().map(|value| Filter::Compare { column: column.clone(), op, value: value.clone() }));
+            }
+        }
+        for score in &floats {
+            for note in &texts {
+                let row = Row {
+                    id: vec![1], place: b"home".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+                    columns: BTreeMap::from([("score".into(), score.clone()), ("note".into(), note.clone())]),
+                };
+                let mut shown = row.clone();
+                shown.columns.insert("late".into(), Value::Float64(F64(-0.0)));
+                let image = Image { row, version: VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 } };
+                let entries = held.derive(&image.project(&added), &FlatRouting).entries;
+                let [(_, payload, _)] = entries.as_slice() else { panic!("an empty text has one document entry") };
+                for test in &tests {
+                    let covered = CoveredFilter::new(&fields, Some(test));
+                    assert_eq!(covered.matches(&[1], payload), Some(test.matches(&shown)), "{test:?}");
+                }
             }
         }
     }

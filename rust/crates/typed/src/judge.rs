@@ -12,6 +12,7 @@ use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::held_losses::{LossKind, LossTally};
+use crate::query::tuple_expr::compare_values;
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
@@ -2041,9 +2042,12 @@ impl<'a> UniqueTuple<'a> {
             .then_some(Self { columns, place, values, time })
     }
 
+    /// Values tie here where their keys are one, so a row holds the tuple exactly where its entry lies under the
+    /// tuple's prefix.
     fn held_by(&self, row: &Row) -> bool {
         row.valid.contains(self.time) && row.live_at(self.time) && row.place == self.place
-            && self.columns.iter().zip(self.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value)
+            && self.columns.iter().zip(self.values)
+                .all(|(column, value)| compare_values(row.columns.get(column).unwrap_or(&Value::Null), value).is_eq())
     }
 }
 

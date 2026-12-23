@@ -31,6 +31,16 @@ verus! {
 
     pub open spec fn canonical_of(bits: u64) -> u64 { if nan(bits) { 0x7ff8_0000_0000_0000 } else { bits } }
 
+    /// The word of a float that keeps the bits of a NaN: `key_of` of every number, and one word for each NaN.
+    pub open spec fn retained_of(bits: u64) -> u64 {
+        if bits & 0x8000_0000_0000_0000 == 0 { bits ^ 0x8000_0000_0000_0000 } else { !bits }
+    }
+
+    /// The bits that a retained word holds.
+    pub open spec fn bits_of(word: u64) -> u64 {
+        if word & 0x8000_0000_0000_0000 == 0 { !word } else { word ^ 0x8000_0000_0000_0000 }
+    }
+
     /// The numeric value: the two zeros are one zero, and every NaN is the quiet NaN.
     pub open spec fn numeric_of(bits: u64) -> u64 {
         if nan(bits) { 0x7ff8_0000_0000_0000 } else if bits == 0x8000_0000_0000_0000 { 0 } else { bits }
@@ -169,6 +179,21 @@ verus! {
         assert(!(0u64 & 0x7fff_ffff_ffff_ffff > 0x7ff0_0000_0000_0000)) by (bit_vector);
     }
 
+    /// Every float is read back from its retained word, bit for bit, and a number has the word of its key.
+    pub proof fn retained_words(bits: u64)
+        ensures
+            bits_of(retained_of(bits)) == bits,
+            retained_of(bits_of(bits)) == bits,
+            !nan(bits) ==> retained_of(bits) == key_of(bits),
+    {
+        let s = 0x8000_0000_0000_0000u64;
+        assert(!(!bits) == bits && (bits ^ s) ^ s == bits) by (bit_vector);
+        assert(bits & s == 0 ==> (bits ^ s) & s != 0 && !bits & s != 0) by (bit_vector)
+            requires s == 0x8000_0000_0000_0000u64;
+        assert(bits & s != 0 ==> (bits ^ s) & s == 0 && !bits & s == 0) by (bit_vector)
+            requires s == 0x8000_0000_0000_0000u64;
+    }
+
     /// The order key and the stored form separate exactly the same values.
     pub proof fn classes(a: u64, b: u64)
         ensures
@@ -206,6 +231,14 @@ pub const fn key(bits: u64) -> u64 {
 pub const fn signed_key(bits: u64) -> i64 {
     (key(bits) as i128 - 0x8000_0000_0000_0000i128) as i64
 }
+
+/// The word that a stored total and a covered field keep: [`key`] for every number, and the bits of each NaN apart.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retained_of(bits)))]
+pub const fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { !bits } }
+
+/// The bits that [`retained`] was given (`retained_words`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bits_of(word)))]
+pub const fn from_retained(word: u64) -> u64 { if word & SIGN == 0 { !word } else { word ^ SIGN } }
 
 /// The bits one value is stored under when its encoding is an identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == canonical_of(bits)))]

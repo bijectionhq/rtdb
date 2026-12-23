@@ -154,7 +154,7 @@ pub fn ordered_scalar<'a>(value: &FieldValue<'a>) -> Option<Scalar<'a>> { scalar
 /// Encodes a scalar in the stable Total ledger or residual index payload format.
 /// The format retains the original NaN bits, including group addresses whose source rows are gone.
 pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(scalar(value, |bits| if bits >> 63 == 0 { bits ^ (1 << 63) } else { !bits }), out)
+    append_field(scalar(value, crate::float_bits::retained), out)
 }
 
 fn scalar<'a>(value: &FieldValue<'a>, float_word: impl FnOnce(u64) -> u64) -> Option<Scalar<'a>> {
@@ -200,13 +200,10 @@ pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
     split_field(key, crate::float_order::f64_from_key)
 }
 
-/// Inverse of retained_field. All bit patterns are values here, including
+/// Decodes the first value that [`retained_field`] wrote. All bit patterns are values here, including
 /// the all-ones key that the ordered codec reserves for canonical NaN.
 pub fn split_retained_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
-    split_field(key, |bits| {
-        let sign = 1 << 63;
-        f64::from_bits(if bits & sign == 0 { !bits } else { bits ^ sign })
-    })
+    split_field(key, |word| f64::from_bits(crate::float_bits::from_retained(word)))
 }
 
 fn split_field(key: &[u8], float: fn(u64) -> f64) -> Option<(OrderedField, &[u8])> {
@@ -379,6 +376,20 @@ mod tests {
             let (OrderedField::Float64(decoded), tail) = split_ordered_field(&key).unwrap() else { panic!() };
             assert!(tail.is_empty());
             assert_eq!(decoded.to_bits(), if value.is_nan() { f64::NAN.to_bits() } else { value.to_bits() });
+        }
+    }
+
+    #[test]
+    fn a_retained_float_is_read_back_bit_for_bit_and_a_number_has_its_ordered_form() {
+        for bits in [0, 1, 1 << 63, 1.5_f64.to_bits(), (-1.5_f64).to_bits(), f64::INFINITY.to_bits(), f64::NEG_INFINITY.to_bits(),
+            f64::NAN.to_bits(), 0x7fff_ffff_ffff_ffff, 0xfff0_0000_0000_0001, u64::MAX]
+        {
+            let value = FieldValue::Float64(f64::from_bits(bits));
+            let mut kept = Vec::new();
+            assert!(retained_field(&value, &mut kept));
+            let (OrderedField::Float64(read), tail) = split_retained_field(&kept).unwrap() else { panic!() };
+            assert_eq!((read.to_bits(), tail), (bits, [].as_slice()));
+            if !read.is_nan() { assert_eq!(kept, encode(value)); }
         }
     }
 

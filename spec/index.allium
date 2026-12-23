@@ -434,6 +434,7 @@ rule RankTextAtCut {
     -- The row filter selects hits after statistics are established, and callers cannot supply statistics.
     -- The projection's declared scalar filter fields enter its identity and every posting payload.
     -- Covered predicate terms are checked from those payloads during scoring, after computing the same corpus statistics.
+    -- A payload keeps each float bit for bit, an absent value as null and a later column as its backfill, so a term has the same truth on the payload as on the row.
     -- The corpus comes from the signed sections and the admitted staged view.
     -- Requests carry the probe and selection without document, token or term counts.
     -- A page includes at most 128 hits.

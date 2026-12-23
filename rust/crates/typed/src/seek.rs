@@ -1413,6 +1413,9 @@ mod tests {
         }
     }
 
+    /// Admission refuses an operand of another type, but a read recorded before it did keeps its filter and the ranges
+    /// of its window. A later change is sought in those ranges before the query is checked again, so they must hold
+    /// every row that the filter selects. A registered interest is checked for each page and refuses first.
     #[test]
     fn a_bound_of_another_type_cuts_the_keys_where_the_row_test_does() {
         let mut def = parts_table();
