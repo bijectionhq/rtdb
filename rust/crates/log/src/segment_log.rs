@@ -200,6 +200,10 @@ impl std::error::Error for SegmentLogError {}
 /// `MAX_APPEND_RECORDS` rows and truncates the verified ones to the caller's limit. A smaller page discards verified
 /// rows and transfers them again with the next page.
 const PAGE_SIZE: usize = logkeeper_contract::MAX_APPEND_RECORDS;
+/// How many head rounds one call asks before it answers that the head is unavailable.
+const FRESH_ROUNDS: u8 = 3;
+/// How long a head read waits for a roll of its own seat. A roll that is stuck shows nothing about the head.
+const ROLL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 mod authority;
 pub use authority::ObservedAuthority;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -231,6 +235,7 @@ pub use retained::{Retained, RetainedEnd};
 mod sealed;
 pub(crate) use sealed::Claimed;
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
+mod round_step;
 mod served_step;
 mod scan;
 pub use scan::{FindTxError, Records, ScanError};
@@ -299,6 +304,17 @@ impl SeatedLog {
             Err(SegmentLogError::Unavailable)
         } else {
             Ok(())
+        }
+    }
+
+    /// The stand once no roll is in flight, or `Unavailable` if a roll does not end in [`ROLL_WAIT`].
+    async fn settled_stand(&self) -> SegmentLogResult<Arc<crate::seat::Stand>> {
+        let clock = self.log.monotonic.as_ref();
+        let until = clock.now().saturating_add(ROLL_WAIT);
+        tokio::select! {
+            biased;
+            stand = self.writer.settled() => Ok(stand),
+            () = clock.sleep_until(until) => Err(SegmentLogError::Unavailable),
         }
     }
 
@@ -845,52 +861,64 @@ impl SegmentLog {
 
     /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
+    ///
+    /// The rounds and the waits for a roll are bounded, and a call that reaches a bound answers `Unavailable`. A round reads
+    /// the head after it began, so each further round needs a whole roll that ended during the one before it.
     pub async fn fresh_head(&self) -> SegmentLogResult<FreshHead> {
         let seat = self.seated_on()?;
-        let (before, fresh, own) = loop {
+        let mut left = FRESH_ROUNDS;
+        loop {
+            left -= 1;
             let before = seat.stand();
-            let fresh = seat.log.head_reads.fresh(&seat.log.db).await;
+            let answered = match seat.log.head_reads.fresh(&seat.log.db).await {
+                Ok(Fresh::Hot { segment, query, .. }) => Some((segment.id, query)),
+                Ok(Fresh::Settled(_)) | Err(Refusal::Fenced) => None,
+                Err(Refusal::Unreachable) => return self.unanswered_head(seat).await,
+                Err(error) => return Err(log_error(error)),
+            };
+            let named = answered.as_ref().map(|(segment, _)| *segment);
             // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
             // than the published one waits for the roll in flight before it reads the seat as fenced.
-            let own = match &fresh {
-                Ok(Fresh::Hot { segment, .. }) if segment.id != seat.writer.stand().segment.id => seat.writer.settled().await,
+            let own = match named {
+                Some(segment) if segment != seat.writer.stand().segment.id => seat.settled_stand().await?,
                 _ => seat.writer.stand(),
             };
-            // The seat rolled off the segment that this round answered from, so the round names no successor of another
-            // writer. The next round starts after that roll.
-            if matches!(&fresh, Ok(Fresh::Hot { segment, .. }) if segment.id != own.segment.id && own.owns_segment(segment.id)) {
-                continue;
-            }
-            break (before, fresh, own);
-        };
-        match fresh {
-            Ok(Fresh::Hot { segment, query, .. }) if segment.id == own.segment.id => {
-                if !query.committed() {
-                    return Ok(FreshHead::Uncommitted);
+            let held = named.is_some_and(|segment| own.owns_segment(segment));
+            match (round_step::judged(named.map(|segment| segment.0), own.segment.id.0, held, left), answered) {
+                (round_step::Round::Own, Some((_, query))) => {
+                    if !query.committed() {
+                        return Ok(FreshHead::Uncommitted);
+                    }
+                    return Ok(FreshHead::Held {
+                        end: crate::ends::FreshEnd::answered(seat.database_id(), own.segment.id.0, seat.epoch, query.target.0),
+                        last_masking: query.last_masking.min(query.target),
+                    });
                 }
-                Ok(FreshHead::Held {
-                    end: crate::ends::FreshEnd::answered(seat.database_id(), own.segment.id.0, seat.epoch, query.target.0),
-                    last_masking: query.last_masking.min(query.target),
-                })
+                (round_step::Round::Again, _) => {}
+                (round_step::Round::Own | round_step::Round::Open, _) => return Err(SegmentLogError::Unavailable),
+                (round_step::Round::Foreign, _) => {
+                    before.mark_fenced();
+                    return Ok(FreshHead::Fenced);
+                }
             }
-            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(Refusal::Fenced) => {
-                before.mark_fenced();
+        }
+    }
+
+    /// No round answers while the head still names a fenced segment no successor has replaced yet, nor while the seat's own
+    /// segment holds records above its commit. The seat's own fence is final, so it settles that this seat no longer writes,
+    /// though it answers no head; records above the commit are the tail moving.
+    async fn unanswered_head(&self, seat: &SeatedLog) -> SegmentLogResult<FreshHead> {
+        let own = seat.writer.stand();
+        let query = seat.log.segments.query(&own.segment).await.map_err(|_| SegmentLogError::Unavailable)?;
+        // A roll of this seat fences the segment itself before it publishes the next one.
+        let stands = !query.fenced || seat.settled_stand().await?.segment.id == own.segment.id;
+        match round_step::silent(query.fenced, stands, query.committed()) {
+            round_step::Silence::Fenced => {
+                own.mark_fenced();
                 Ok(FreshHead::Fenced)
             }
-            // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
-            // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
-            // seat no longer writes, though it answers no head; records above the commit are the tail moving.
-            Err(Refusal::Unreachable) => match seat.log.segments.query(&own.segment).await {
-                Ok(query) if query.fenced => {
-                    // A roll of this seat fences the segment itself before it publishes the next one.
-                    if seat.writer.settled().await.segment.id != own.segment.id { return Err(SegmentLogError::Unavailable); }
-                    own.mark_fenced();
-                    Ok(FreshHead::Fenced)
-                }
-                Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
-                Ok(_) | Err(_) => Err(SegmentLogError::Unavailable),
-            },
-            Err(error) => Err(log_error(error)),
+            round_step::Silence::Uncommitted => Ok(FreshHead::Uncommitted),
+            round_step::Silence::Open => Err(SegmentLogError::Unavailable),
         }
     }
 
@@ -3383,6 +3411,8 @@ mod tests {
     enum DuringRound {
         /// The round answers from the old segment, and its answer arrives after the roll.
         Rolls,
+        /// Every round answers from the segment that the seat rolls off before the answer arrives.
+        KeepsRolling,
         /// The roll has fenced the old segment and waits for its registration, so the round finds no open segment.
         IsRolling,
     }
@@ -3410,6 +3440,12 @@ mod tests {
                     Some(DuringRound::Rolls) => {
                         let answer = self.inner.fresh(db).await;
                         self.seat.roll(from, None).await.unwrap();
+                        answer
+                    }
+                    Some(DuringRound::KeepsRolling) => {
+                        let answer = self.inner.fresh(db).await;
+                        self.seat.roll(from, None).await.unwrap();
+                        *self.during.lock().unwrap() = Some(DuringRound::KeepsRolling);
                         answer
                     }
                     Some(DuringRound::IsRolling) => {
@@ -3505,6 +3541,26 @@ mod tests {
         let (answer, ()) = tokio::join!(log.fresh_head(), release);
         assert!(matches!(answer, Err(SegmentLogError::Unavailable)));
         assert_ne!(log.seat().unwrap().segment().id, old.segment.id, "the roll finished");
+        log.seat().unwrap().require_current().unwrap();
+    }
+
+    #[tokio::test]
+    async fn rounds_that_only_answer_from_left_segments_end_as_unavailable() {
+        let (log, _) = log_with_a_roll(DuringRound::KeepsRolling).await;
+        let old = log.seat().unwrap().stand();
+        assert!(matches!(log.fresh_head().await, Err(SegmentLogError::Unavailable)));
+        assert!(!old.fence_seen());
+        log.seat().unwrap().require_current().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_roll_ends_a_head_read_as_unavailable() {
+        let (log, registrar) = log_with_a_roll(DuringRound::IsRolling).await;
+        let old = log.seat().unwrap().stand();
+        assert!(matches!(log.fresh_head().await, Err(SegmentLogError::Unavailable)));
+        assert!(!old.fence_seen(), "a stuck roll shows no other writer");
+        registrar.released.notify_one();
+        log.seat().unwrap().writer.settled().await;
         log.seat().unwrap().require_current().unwrap();
     }
 

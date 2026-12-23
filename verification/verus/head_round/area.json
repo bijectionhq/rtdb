@@ -1,0 +1,67 @@
+{
+  "summary": "What the fresh head rounds of one call say of the seat that asked. A round that names the seat's own segment answers. One that names a segment which the seat rolled off is asked again, and is open after the last round (judged). Only a segment that the seat never held, or no open segment, reads as another writer (only_another_writer_fences_the_seat). A fence of the seat's segment is another writer's only while the seat still stands there (silent). That a roll adds the segments it leaves to the held ones, and that the stand is read after the round, is checked by reading.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::round_step::judged": "rust/crates/log/src/segment_log/round_step.rs",
+    "proof::round_step::silent": "rust/crates/log/src/segment_log/round_step.rs",
+    "proof::laws::only_another_writer_fences_the_seat": "verification/verus/head_round/laws.rs"
+  },
+  "controls": {
+    "a_left_segment_reads_as_another_writer": {
+      "defect": "A round that answered from a segment the seat rolled off fences the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "find": "else if !held { Round::Foreign }",
+          "replace": "else if held { Round::Foreign }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_round_asks_again": {
+      "defect": "A call never ends while its rounds lag.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "find": "else if left > 0 { Round::Again }\n            else { Round::Open }",
+          "replace": "else { Round::Again }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seats_own_fence_ends_it": {
+      "defect": "The fence of a roll in flight ends the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "find": "if stands { Silence::Fenced } else { Silence::Open }",
+          "replace": "Silence::Fenced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/round_step.rs",
+          "function": "silent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

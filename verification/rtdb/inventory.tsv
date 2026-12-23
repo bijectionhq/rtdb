@@ -4021,6 +4021,13 @@ verification/verus/native_page_cut/laws.rs	-	verus	keep	r-w1-core	Pages of a nat
 verification/verus/native_page_cut/laws.rs	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
 verification/verus/native_page_cut/proof.rs	-	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
 verification/verus/native_page_cut/proof.rs	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+rust/crates/log/src/segment_log/round_step.rs	head_round	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/area.json	-	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/area.json	head_round	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/laws.rs	-	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/laws.rs	head_round	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/proof.rs	-	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
+verification/verus/head_round/proof.rs	head_round	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
 rust/crates/session/src/txn/basis.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
