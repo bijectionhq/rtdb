@@ -17,11 +17,10 @@ pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, c
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Admits an applied head under the stream's current family erasure reading.
-pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> HeadState {
-    let head = head.with_lineage_erasures(reader.current());
-    let Some(read) = reader.reading() else { return head };
-    head.with_erasure_reader(Arc::clone(reader), read.mark().clone())
+/// Admits an applied head under the stream's current family erasure reading. Refuses while there is none.
+pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> Result<HeadState> {
+    let read = reader.require_reading()?;
+    Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.mark().clone()))
 }
 
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
@@ -177,9 +176,9 @@ impl ErasureWork<'_> {
             Box::pin(self.remove_unfinished_copies()).await?;
         }
         let own = *self.database.options.database.as_bytes();
-        if self.database.erasure_reader.reading().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own))
-            && !self.database.erasure_reader.current().has_unresolved()
-        {
+        if self.database.erasure_reader.reading().is_some_and(|read| {
+            read.mark().0.iter().all(|(database, _)| *database == own) && !read.erasures().has_unresolved()
+        }) {
             return Ok(());
         }
         Box::pin(self.hold_family_closure_slow()).await
@@ -196,7 +195,7 @@ impl ErasureWork<'_> {
     /// entry has landed past it.
     pub(super) async fn masking_current(&mut self, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         self.refresh_ledgers_now().await?;
-        Ok(*planned == self.database.erasure_reader.mark())
+        Ok(self.database.erasure_reader.reading().is_some_and(|read| read.mark() == planned))
     }
 
     /// Records a member's local resolution of each pending ancestor erase: ordered apply in an unsharded member,
@@ -204,12 +203,12 @@ impl ErasureWork<'_> {
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
     /// Read admission takes the committed family mask independently of this operation.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
-        if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.current().has_unresolved() {
+        if self.database.seat.phase.writer().is_none() || !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() {
             return Ok(());
         }
         let resolved = async {
             self.finish_owed_erasure().await?;
-            for erase in self.database.erasure_reader.current().unresolved() { self.resolve_family_erase(erase).await?; }
+            for erase in self.database.erasure_reader.require_reading()?.erasures().unresolved() { self.resolve_family_erase(erase).await?; }
             self.database.publish_exact_mirror();
             Ok(())
         }.await;
@@ -223,7 +222,8 @@ impl ErasureWork<'_> {
     /// lands.
     fn report_parts_stalled(&self, error: &Anomaly) {
         if error.code == crate::errors::FLUSH_UNSETTLED { return; }
-        let current = self.database.erasure_reader.current();
+        let Some(read) = self.database.erasure_reader.reading() else { return };
+        let current = read.erasures();
         for erase in current.unresolved() {
             let named = match current.resolution_parts(erase.issuer, erase.position) {
                 Some(parts) => format!("{} records in this database and none after them names the rest of its rows, due by {}", parts.entries, parts.erase_by.0),
@@ -244,7 +244,8 @@ impl ErasureWork<'_> {
     async fn resolve_family_erase(&mut self, erase: rtdb_fold_core::erasure::FamilyErase) -> Result<()> {
         let mut next = None;
         loop {
-            let current = self.database.erasure_reader.current();
+            let read = self.database.erasure_reader.require_reading()?;
+            let current = read.erasures();
             if !current.unresolved().contains(&erase) { return Ok(()); }
             let part = current.resolution_parts(erase.issuer, erase.position).map_or(0, |parts| parts.entries);
             if next.is_some_and(|next| part != next) {
@@ -265,7 +266,8 @@ impl ErasureWork<'_> {
     /// for the refused callers to return nor for the next flush. A failure leaves it to the next write or flush.
     /// Answers whether there was one to resolve.
     pub(super) async fn resolve_after_burst(&mut self) -> bool {
-        if !self.database.erasure_reader.current().has_unresolved() || self.database.settled_prefix().is_err() {
+        let owed = self.database.erasure_reader.reading().is_some_and(|read| read.erasures().has_unresolved());
+        if !owed || self.database.settled_prefix().is_err() {
             return false;
         }
         if let Err(error) = self.resolve_family_erasures().await {
@@ -278,7 +280,7 @@ impl ErasureWork<'_> {
     /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
     /// A retryable refusal leaves the flush pending until the local resolution entry is committed.
     pub fn require_family_resolved(&self) -> Result<()> {
-        if !self.database.erasure_reader.current().has_unresolved() { return Ok(()); }
+        if !self.database.erasure_reader.require_reading()?.erasures().has_unresolved() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
             "This database has not yet resolved an erase by unit its fork family's root issued"))
     }
@@ -957,7 +959,7 @@ impl ErasureView<'_> {
 
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
-    pub fn masked(&self, head: &HeadState) -> HeadState {
+    pub fn masked(&self, head: &HeadState) -> Result<HeadState> {
         mask_applied_head(head, &self.database.erasure_reader)
     }
 
@@ -1058,9 +1060,11 @@ impl ErasureView<'_> {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
-            // A parked database takes no write, so an erase of its family does not wake it.
+            // A parked database takes no write, so an erase of its family does not wake it. One whose ledgers were not read may
+            // owe an erase, so it is due.
             has_unfinished_erase: meta.open_held_copies().is_some()
-                || disposition == crate::due::Disposition::Serving && self.database.erasure_reader.current().has_unresolved(),
+                || disposition == crate::due::Disposition::Serving
+                    && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

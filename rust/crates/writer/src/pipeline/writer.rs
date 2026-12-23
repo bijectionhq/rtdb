@@ -1983,7 +1983,7 @@ impl WriterCore {
     /// Whether a burst takes a new group now ([`crate::acknowledged::takes_group`]).
     fn takes_group(&self) -> bool {
         crate::acknowledged::takes_group(
-            self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),
+            self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),
         )
     }
 
@@ -3281,7 +3281,7 @@ impl Writes<'_> {
                         basis: self.database.applied_head()?.cut().basis,
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
-                    let mark = self.database.erasure_reader.mark();
+                    let mark = self.database.erasure_reader.require_reading()?.mark().clone();
                     Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request)).await?.basis.position())
                 }
             };
@@ -3346,7 +3346,7 @@ impl Writes<'_> {
             Request::RouterCalibration(request) => (request.retry()?, Some(request.id.scope.table.clone())),
             _ => return Err(order_error("A router submission carries another request")),
         };
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         self.database.require_admitted(kernel.kind())?;
         let admission = if erases { view.admit_resolution()? } else {
             view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?
@@ -3420,10 +3420,10 @@ impl WriteView<'_> {
         let durable = TransactState::captured(state)?.with_legal_erasure_bound(self.database.options.legal_erasure_bound);
         let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
+        let erasures = Arc::clone(self.database.erasure_reader.require_reading()?.erasures());
         let mut pipeline = SpeculativeHead::new(
-            durable, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
+            durable, erasures, self.burst_capacity().saturating_mul(depth), self.database.store.keys().entropy().as_ref(),
         )?;
-        pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
             pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
         }

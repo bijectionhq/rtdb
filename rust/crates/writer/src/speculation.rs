@@ -299,16 +299,18 @@ pub struct SpeculativeHead {
 }
 
 impl SpeculativeHead {
-    /// `durable` is the folded state through the log's committed end. `max_in_flight` bounds
-    /// the speculative suffix.
-    pub fn new(durable: TransactState, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+    /// `durable` is the folded state through the log's committed end, and `erasures` the lineage chain's erases as its
+    /// database last read them. `max_in_flight` bounds the speculative suffix.
+    pub fn new(
+        durable: TransactState, erasures: Arc<LineageErasures>, max_in_flight: usize, entropy: &dyn logkeeper_contract::effects::Entropy,
+    ) -> Result<Self> {
         let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self {
             durable,
             in_flight: order::Queue::new(),
             conflicts: ConflictWindow::new(incarnation),
             max_in_flight: max_in_flight.max(1),
-            erasures: LineageErasures::none(),
+            erasures,
             deadline_index: None,
             speculative_cache: std::sync::Mutex::new(Vec::new()),
         })
@@ -937,7 +939,7 @@ mod tests {
             rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
+        SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), LineageErasures::none(), 8, rtdb_effects::system::entropy().as_ref()).unwrap()
     }
 
     #[test]

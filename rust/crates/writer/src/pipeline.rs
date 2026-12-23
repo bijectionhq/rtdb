@@ -643,18 +643,24 @@ impl WriterCore {
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
-        Ok(self.read_head(self.durable_transactions()?.head()))
+        self.read_head(self.durable_transactions()?.head())
     }
 
     /// The applied head with every stored row that a count has to hold. Held copies that no closing record keeps are among them,
     /// because the record that removes them takes them out of the count.
-    fn counted_head(&self) -> Result<HeadState> { Ok(self.erasure().masked(self.durable_transactions()?.head())) }
+    fn counted_head(&self) -> Result<HeadState> { self.erasure().masked(self.durable_transactions()?.head()) }
 
     /// `head` under the erasures as last read, for a reader: held copies that no closing record keeps yet are hidden.
-    fn read_head(&self, head: &HeadState) -> HeadState {
-        let masked = self.erasure().masked(head);
+    fn read_head(&self, head: &HeadState) -> Result<HeadState> {
+        let masked = self.erasure().masked(head)?;
         let masks = Arc::clone(masked.snapshot().lineage_erasures());
-        masked.for_readers(masks)
+        Ok(masked.for_readers(masks))
+    }
+
+    /// Reads the chain's erase ledgers where no reading stands yet, as after a root was installed without a seat.
+    pub(crate) async fn read_erases_once(&mut self) -> Result<()> {
+        if self.erasure_reader.reading().is_some() { return Ok(()); }
+        self.erasure_work().refresh_ledgers_now().await
     }
 
     /// The applied head of a database the test has opened.
@@ -671,11 +677,11 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
                 "The requested basis has not applied"));
         }
-        Ok(self.read_head(&HeadState::new(
+        self.read_head(&HeadState::new(
             head.snapshot().clone().with_system_time_cap(Some(at.system_time))?,
             Arc::clone(head.catalog()),
             Arc::clone(&head.meta),
-        )))
+        ))
     }
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first` as
@@ -756,10 +762,10 @@ impl WriterCore {
     fn publish_exact_mirror(&self) {
         let next = self.seat.phase.ready().and_then(|state| {
             let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
-            Some(VerifiedExactState::capture(
+            VerifiedExactState::capture(
                 self.database_id(), state.head, applied, &self.erasure_reader,
                 || self.erase_ledger(),
-            ))
+            )
         });
         let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()), next);
         drop(previous);
@@ -840,15 +846,15 @@ impl WriterCore {
         let time = time.unwrap_or_else(|| home.meta.census_fold().time());
         let moment_time = home.meta.census_fold().moment_time();
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        let masks = self.erasure_reader.current();
+        let read = self.erasure_reader.require_reading()?;
 
-        let mut fold = match self.erasure().masked(home).birth_census(&self.buffers, &self.options.memory).await? {
+        let mut fold = match self.erasure().masked(home)?.birth_census(&self.buffers, &self.options.memory).await? {
             Some(birth) => birth.census,
             None => home.meta.census_fold().clone(),
         };
         fold.advance_at(time, moment_time)?;
         let catalog = home.snapshot().table_catalog();
-        let placed_masks = home.meta.source_erasures(&masks);
+        let placed_masks = home.meta.source_erasures(read.erasures());
         let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
         aggregate.merge(&totals)?;
         Ok((aggregate, moment_time))

@@ -168,11 +168,11 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a rewind whose receipt is stored is finished from it before any attempt could ask the private segment',
              '        if let Some(SavedRestore::Rewind(recorded)) = saved {\n            return self.finish_from_receipt(', ('        if false {\n            return self.finish_from_receipt(',)),
             ('hold-private-rewind', 'a finisher checks the kept end, the parked base and the erases of the receipt before it folds the restore',
-             'if !self.database.erasure_reader.mark().covers(&recorded.erased) {', ('if false {',)),
+             'if !self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased) {', ('if false {',)),
             ('hold-private-rewind', 'a finisher checks the kept end, the parked base and the erases of the receipt before it folds the restore',
              'log.kept_end(&segment, parked.through, at, &recorded.end)', ('log.kept_end(&segment, claimed, at, &recorded.end)',)),
             ('hold-private-rewind', 'a receipt names the erases that were read before the restore was folded',
-             'let erased = self.database.erasure_reader.mark();', ('let erased = LedgerMark::empty();',)),
+             'let erased = self.database.erasure_reader.require_reading()?.mark().clone();', ('let erased = LedgerMark::empty();',)),
             ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
              '&& fence.verify_evidence(verifier).is_ok();', (';',)),
             ('hold-private-rewind', "a park on a receipt replaces only the working head it was judged on, by Logkeeper's own plan",
@@ -1744,8 +1744,8 @@ class WriterShellTests(ShellCase):
             'if !database.takes_group() { break "family_erase"; }', ("",))
         self.check_rejected_replacements(
             "group-commit", "a waiting family resolution closes intake until the writer is settled",
-            "self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),",
-            ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.current().has_unresolved(), true,"))
+            "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),",
+            ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), true,"))
         self.check_rejected_replacements(
             "group-commit", "an entry whose census moment cannot be read is refused",
             "if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections)? {",
@@ -1889,7 +1889,7 @@ class WriterShellTests(ShellCase):
             (commit, "pending.tip == cut.tip && ", ""),
             (commit, "Arc::ptr_eq(&pending.meta, &cut.meta)", "true"),
             (commit, "Arc::ptr_eq(state.transactions.head().catalog(), &catalog)", "true"),
-            (commit, "self.database.erasure_reader.mark() == erase", "true"),
+            (commit, "self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase)", "true"),
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
@@ -2473,10 +2473,10 @@ class WriterShellTests(ShellCase):
             ("a live attachment checks the catalog and database before reusing its Home bundle",
              "if current.database() != base.opening.database() {", ("if false {",)),
             ("a database without a recovered prefix refuses its head and is never answered as an empty one",
-             "Ok(self.read_head(self.durable_transactions()?.head()))",
-             ("Ok(self.read_head(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head()))",)),
+             "self.read_head(self.durable_transactions()?.head())",
+             ("self.read_head(self.seat.phase.prefix().map_or(&TransactState::default(), |state| &state.transactions).head())",)),
             ("opening evidence comes from the authenticated replay prefix",
-             "db.applied_head().map(|head| Arc::clone(&head.meta))", ("Ok(Arc::default())",)),
+             "db.durable_transactions().map(|state| Arc::clone(&state.head().meta))", ("Ok(Arc::default())",)),
             ("a seat orders authenticated openings through its one runtime slot",
              "let mut runtime = self.runtime.lock().await;", ("let mut runtime = RuntimeSlot::default();",)),
             ("a follower read rejects a superseded installation generation",

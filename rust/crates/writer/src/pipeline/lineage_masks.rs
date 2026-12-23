@@ -108,7 +108,7 @@ impl WriterCore {
                 erase_by = Some(erase_by.map_or(entry.erase_by, |first: Timestamp| first.min(entry.erase_by)));
             }
         }
-        let (epoch, planned) = (self.authority()?.epoch.0, self.erasure_reader.mark());
+        let (epoch, planned) = (self.authority()?.epoch.0, self.erasure_reader.require_reading()?.mark().clone());
         let change = RouterCommit { basis: head.cut().basis, change: RouterChange::Taint { ids, erase_by } };
         Box::pin(self.writes().apply_router(epoch, &planned, rtdb_tx::request::Request::Router(change))).await?;
         Ok(true)

@@ -1,10 +1,12 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnavailableKind, UnsupportedKind};
 
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
 pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Erase.code(),
     Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Erase)));
+/// An answer over rows was asked for before any erase ledger of the database was read. Whoever asks reads them first.
+pub const ERASES_UNREAD: Code = Code::new("rtdb.erasure/erases-unread", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A publisher tried to raise the mark of a database that has ended.

@@ -1257,9 +1257,8 @@ impl FlushWriter<'_> {
     /// The masks are read before any await, so a mark the caller took after that resolution is the upload's own.
     /// A cut that found no unflushed row still writes the batch times an earlier group left in no file.
     async fn resolved_upload(&mut self) -> Result<CutUpload> {
-        let erased = self.database.erasure_reader.current();
-        let mark = self.database.erasure_reader.mark();
-        self.database.erasure_work().masked_under(&mark);
+        let read = self.database.erasure_reader.require_reading()?;
+        self.database.erasure_work().masked_under(read.mark());
         let upload_expires = self.database.flush_read().upload_lease_expires().await?;
         let state = self.database.require_prefix()?;
         let cut = state.cut.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
@@ -1270,7 +1269,7 @@ impl FlushWriter<'_> {
             Version(cut.through()),
             frozen,
             head,
-            erased,
+            Arc::clone(read.erasures()),
             self.database.flush_read().publications_leased(upload_expires)?,
             Arc::clone(&self.database.flush_cut.memory),
             Arc::clone(&self.database.store),
@@ -1304,7 +1303,7 @@ impl FlushWriter<'_> {
                 _ => None,
             })
             .collect();
-        let basis = TableBasis { cut, catalog: Arc::clone(catalog), erase: self.database.erasure_reader.mark() };
+        let basis = TableBasis { cut, catalog: Arc::clone(catalog), erase: self.database.erasure_reader.require_reading()?.mark().clone() };
         let files = if absorbed.is_empty() {
             TableFiles::Original(uploaded)
         } else {
@@ -1364,7 +1363,8 @@ impl FlushWriter<'_> {
         let stands = state.cut.as_ref().is_some_and(|pending| {
             pending.at == cut.at && pending.tip == cut.tip && Arc::ptr_eq(&pending.meta, &cut.meta)
         });
-        let unmoved = Arc::ptr_eq(state.transactions.head().catalog(), &catalog) && self.database.erasure_reader.mark() == erase;
+        let unmoved = Arc::ptr_eq(state.transactions.head().catalog(), &catalog)
+            && self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase);
         match table_step(stands, unmoved, prepared.files.named().entries().is_empty()) {
             TableStep::Stale => return Ok(None),
             TableStep::Overtaken => return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
@@ -1433,7 +1433,7 @@ impl FlushWriter<'_> {
     fn sketch_drops(&self) -> Result<Vec<rtdb_format::catalog::entry::DroppedSketches>> {
         let head = self.database.require_prefix()?.transactions.head();
         Ok(head.catalog().sketch_drops(
-            &self.database.erasure_reader.current(), head.meta.last_undo(), |table| head.meta.shown_now(table) > 0,
+            self.database.erasure_reader.require_reading()?.erasures(), head.meta.last_undo(), |table| head.meta.shown_now(table) > 0,
         ))
     }
 
@@ -1477,8 +1477,8 @@ impl FlushWriter<'_> {
             covered, told, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
-            erase: self.database.erasure_reader.mark(),
-            owed: self.database.unresolved_birth_erases(through),
+            erase: self.database.erasure_reader.require_reading()?.mark().clone(),
+            owed: self.database.unresolved_birth_erases(through)?,
         };
         Ok(Checkpoint {
             basis, catalogs: self.database.catalogs().clone(), since: state.delta_base().cloned(),
@@ -1578,7 +1578,7 @@ impl FlushWriter<'_> {
 
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
-        Ok(planned.is_none_or(|mark| *mark == self.database.erasure_reader.mark())
+        Ok(planned.is_none_or(|mark| self.database.erasure_reader.reading().is_some_and(|read| read.mark() == mark))
             && self.sketch_drops()?.is_empty())
     }
 
@@ -2668,7 +2668,7 @@ impl FlushRead<'_> {
         let state = self.database.require_prefix()?;
         let cut = state.cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
         let (tip, consumed) = cut.map_or_else(|| (None, state.consumed()), |cut| (Some(cut.tip), cut.consumed));
-        let owed = self.database.unresolved_birth_erases(root_publish.frontier);
+        let owed = self.database.unresolved_birth_erases(root_publish.frontier)?;
         let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let root = certify_root(seat, tip, consumed, root).await?;

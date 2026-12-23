@@ -81,8 +81,8 @@ impl WriterCore {
     }
 
     /// Every ledger of the chain as the decision's closure read it (§2.10-H.17.2(1), H.19 G8).
-    pub(in crate::pipeline) fn family_hold_mask_read(&self) -> rtdb_fold_core::erasure::LedgerMark {
-        self.erasure_reader.mark()
+    pub(in crate::pipeline) fn family_hold_mask_read(&self) -> Result<rtdb_fold_core::erasure::LedgerMark> {
+        Ok(self.erasure_reader.require_reading()?.mark().clone())
     }
 
     /// The family lineage: the founder's id, constant for the family's life, which keys its fence slot and every
@@ -342,7 +342,7 @@ impl FamilyCapture {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(issuer, &self.erasure_reader.current());
+                let head = with_capture_masks(issuer, self.erasure_reader.require_reading()?.erasures());
                 self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
                 self.capture_hold_head(&head, units, admission, &mut captured).await?;
                 continue;

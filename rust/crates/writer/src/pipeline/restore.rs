@@ -684,7 +684,7 @@ impl Forks<'_> {
                 kept: None, scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
-            let census = self.database.erasure().masked(&point.head)
+            let census = self.database.erasure().masked(&point.head)?
                 .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
@@ -1094,7 +1094,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         self.database.erasure_work().refresh_ledgers_now().await?;
-        if !self.database.erasure_reader.mark().covers(&recorded.erased) {
+        if !self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
                 "The erase ledgers read now miss an erase that this restore applied"));
         }
@@ -1296,8 +1296,8 @@ impl Forks<'_> {
                 // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
                 // restore takes it from there. This database's own erase needs the head, which the mark hides.
                 self.database.erasure_work().refresh_ledgers_now().await?;
-                let erased = self.database.erasure_reader.current().latest_inherited();
-                let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
+                let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
+                let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -1345,7 +1345,7 @@ impl Forks<'_> {
             .map(|dependency| dependency.0);
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
-        let erased = self.database.erasure_reader.mark();
+        let erased = self.database.erasure_reader.require_reading()?.mark().clone();
         let prepared = Prepared::Rewind(PreparedRewind {
             placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
         });
@@ -1366,7 +1366,7 @@ impl Forks<'_> {
         use rtdb_value::schema::Framed;
 
         let time = restore.marker_commit.ok_or_else(invalid_restore)?;
-        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head());
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         let record = rtdb_fold_persisted::history::RestoreRecord {
             position: restore.position, cap: restore.cap, marker_commit: restore.marker_commit,
             at: restore.at, through: restore.through, root: restore.root, kept: None,
@@ -1536,7 +1536,7 @@ impl Forks<'_> {
                 let mut stored_census = None;
                 if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
                     let mut qualified = sections.sections().to_vec();
-                    if let Some(admission) = self.database.applied_head()?.meta.inherited_birth_admission()? {
+                    if let Some(admission) = self.database.durable_transactions()?.head().meta.inherited_birth_admission()? {
                         qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
                     }
                     if let Some(birth) = self.database.persist_birth_census(epoch, at).await? {
@@ -1718,7 +1718,7 @@ impl Forks<'_> {
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &self.database.erasure().masked(self.database.require_prefix()?.transactions.head()),
+            &self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?,
             &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
         Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))

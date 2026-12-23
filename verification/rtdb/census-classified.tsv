@@ -2426,7 +2426,7 @@ rust/crates/writer/src/pipeline/erasure.rs	require_ledger_room	shell	require_roo
 rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_ancestors	shell	builds the value from its own arguments; open callees: durable_transactions (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	passes the call on with its own arguments; open callees: mark (this file)
+rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copies the mark of the held reading, or passes its refusal on; open callees: require_reading (erase-ledger/src/erase_ledger.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_lineage	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	seated_hold_gate	shell	gives back what it holds
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_fenced_family_hold	shell	passes the call on with its own arguments; open callees: settle_family_hold_below (this file)

@@ -178,7 +178,7 @@ impl WriterCore {
         let chain = self.chain_of(head.meta.descent()).await?;
         self.erasure_reader.refresh(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await?;
         rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &self.erasure().masked(head), &self.buffers, &self.options.memory, head.cut(),
+            &self.erasure().masked(head)?, &self.buffers, &self.options.memory, head.cut(),
         ).await
     }
 }
@@ -262,8 +262,8 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
                     "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later"));
             }
-            let masked_under = self.database.erasure_reader.mark();
-            let head = self.database.erasure().masked(&head);
+            let read = self.database.erasure_reader.require_reading()?;
+            let head = self.database.erasure().masked(&head)?;
             let memory = &self.database.catalogs.memory;
             let meta = head.meta.materialized_through(last_cap.max(birth_version.0));
             let closed = head.snapshot().lineage_erasures().closed_units()
@@ -290,7 +290,7 @@ impl Forks<'_> {
             };
             let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at), child).await?;
             // An overtaken attempt leaves birth claims for collection even after staging closes.
-            if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
+            if self.database.erasure_work().masking_current(read.mark()).await? { break root; }
         };
         let (filter_digest, sealed_filter) = self.database.options.record_keys.stage_fork_filter(child, &fork, filter).await?;
         fork.filtered = Some(FilteredFork {

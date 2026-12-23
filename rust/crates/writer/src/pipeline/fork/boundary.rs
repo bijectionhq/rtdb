@@ -173,12 +173,12 @@ impl WriterCore {
     }
 
     /// The family erases this database was born owing and had not resolved at `through`. Each root cut there carries them.
-    pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Vec<AppliedClosure> {
-        let masks = self.erasure_reader.current();
+    pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
+        let read = self.erasure_reader.require_reading()?;
         let debt = &self.seat.opening_debt;
         let resolved: Vec<_> = debt.iter()
-            .map(|owed| masks.first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
-        super::owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect()
+            .map(|owed| read.erasures().first_resolution(owed.issuer.into_bytes(), owed.position).map(|at| at.0)).collect();
+        Ok(super::owed_step::outstanding(&resolved, through.0).into_iter().filter_map(|at| debt.get(at).cloned()).collect())
     }
 
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
@@ -212,7 +212,7 @@ impl WriterCore {
     ) -> Result<RootRef> {
         let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
-        let applied = self.erasure().masked(state.transactions.head());
+        let applied = self.erasure().masked(state.transactions.head())?;
         // No writer resolves a pending family erase before this root, so its files keep what the resolution must name.
         let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);
         let applied = applied.with_lineage_erasures(Arc::new(masks));
@@ -244,7 +244,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version) })
+        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
     }
 
     /// Resume K4 from the very image replay opened. Listing again can select another

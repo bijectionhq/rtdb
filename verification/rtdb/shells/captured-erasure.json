@@ -32,7 +32,9 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\s*\\}"
+        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\s*\\}",
+        "an applied head gets its masks from a reading or is refused": "pub fn mask_applied_head\\([^)]*\\) -> Result<HeadState> \\{\\s*let read = reader\\.require_reading\\(\\)\\?;\\s*Ok\\(head\\.with_lineage_erasures\\(Arc::clone\\(read\\.erasures\\(\\)\\)\\)",
+        "a due report counts ledgers that were not read as an unfinished erase": "\\.reading\\(\\)\\.is_none_or\\(\\|read\\| read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\),\\s*\\.\\.crate::due::DeriveInput::default\\(\\)"
       }
     },
     {
@@ -203,7 +205,12 @@
         "a deletion judges a ledger against its mark, which it reads before the listing": "pub async fn active_erases\\([\\s\\S]*?Some\\(\\(marks, marks\\.read\\(issuer\\)\\.await\\?\\)\\)[\\s\\S]*?let positions = stored_listing\\(store, domain, issuer\\)\\.await\\?;[\\s\\S]*?require_frontier\\(store, domain, issuer, before\\)\\.await\\?;[\\s\\S]*?marks\\.committed\\(store, issuer, mark, before, listed\\.to_vec\\(\\)\\)\\.await,[\\s\\S]*?None => unmarked\\(issuer, before, listed\\.to_vec\\(\\)\\),[\\s\\S]*?MASKING_MARK_MISSING\\]\\) => Some\\(error\\),[\\s\\S]*?Ok\\(ActiveErases \\{ listed, retired, short \\}\\)",
         "the erases that name a table come only from a ledger without a gap": "pub async fn naming_table\\([\\s\\S]*?\\(retirement::entries\\(retired\\), retirement::through\\(retired\\)\\);[\\s\\S]*?number \\+= 1;[\\s\\S]*?if entry\\.number != number \\{ return Err\\(gap\\(issuer, position\\)\\); \\}[\\s\\S]*?newest = Some\\(position\\);[\\s\\S]*?Ok\\(\\(newest >= Some\\(through\\)\\)\\.then_some\\(naming\\)\\)",
         "a refresh reads every mark of the chain and keeps only a held ledger that reaches it": "pub async fn refresh\\(&self, chain: &\\[Uuid\\][\\s\\S]*?for db in chain \\{\\s*let mark = match ancestors \\{\\s*_ if \\*db == self\\.own => marks\\.read\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Leased => marks\\.leased\\(\\*db\\)\\.await\\?,\\s*AncestorMarks::Fresh => marks\\.fresh\\(\\*db\\)\\.await\\?,\\s*\\};\\s*masked\\.insert\\(\\*db, mark\\);[\\s\\S]*?&& cached\\.is_some_and\\(\\|ledger\\| is_held\\(ledger\\.newest\\(\\), mark\\.erase, retired\\)\\)\\s*\\{\\s*continue;[\\s\\S]*?let start = positions\\.partition_point\\(\\|position\\| Some\\(\\*position\\) <= ledger\\.newest\\(\\)\\);",
-        "a fresh mark is read from the register and never from the lease": "pub async fn fresh\\(&self, db: Uuid\\) -> Result<MaskingMark> \\{\\s*let started = self\\.clock\\.now\\(\\);\\s*let mark = self\\.read\\(db\\)\\.await\\?;"
+        "a fresh mark is read from the register and never from the lease": "pub async fn fresh\\(&self, db: Uuid\\) -> Result<MaskingMark> \\{\\s*let started = self\\.clock\\.now\\(\\);\\s*let mark = self\\.read\\(db\\)\\.await\\?;",
+        "a reader that read no ledger refuses instead of answering that nothing is erased": "pub fn require_reading\\(&self\\) -> Result<Reading> \\{\\s*self\\.reading\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::ERASES_UNREAD,",
+        "only a finished refresh forms a reading, and another debt at birth ends it": "(?s)if cache\\.birth_masks != masks \\{\\s*cache\\.birth_masks = masks;\\s*cache\\.current = None;\\s*\\}.*?let mark = LedgerMark\\(cache\\.ledgers\\.iter\\(\\)[^;]*;\\s*cache\\.current = Some\\(Reading \\{ erasures: Arc::clone\\(&merged\\), mark \\}\\);\\s*Ok\\(merged\\)"
+      },
+      "forbid": {
+        "no erase ledger is taken as empty without a reading": "LineageErasures::none|unwrap_or_default\\(\\)\\.erasures"
       }
     },
     {
@@ -496,6 +503,14 @@
       ],
       "require": {
         "the successor walk names the erase of each patch it follows": "async fn follow_with\\([\\s\\S]*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);[\\s\\S]*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}[\\s\\S]*?Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "an applied head is given out after its erase ledgers were read": "Self::AppliedHead\\(reply\\) => \\{\\s*let result = async \\{\\s*db\\.read_erases_once\\(\\)\\.await\\?;\\s*db\\.require_prefix\\(\\)\\?\\.capture_basis\\(db\\.applied_head\\(\\)\\?\\)"
       }
     }
   ]

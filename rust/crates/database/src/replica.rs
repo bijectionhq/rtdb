@@ -384,7 +384,7 @@ pub struct AppliedHead {
 impl AppliedHead {
     fn of(follower: &Follower, services: &FollowedServices, ended: bool, standing: ServedStanding) -> Self {
         let head = follower.committed()
-            .map(|state| state.capture_basis(services.masked(state.transactions.head())))
+            .map(|state| state.capture_basis(services.masked(state.transactions.head())?))
             .transpose();
         let (head, mapping_fault) = match head {
             Ok(head) => (head, None),

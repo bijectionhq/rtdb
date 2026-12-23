@@ -466,7 +466,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         Version(42),
         Some(head.live().freeze(key).unwrap()),
         &head,
-        writer.erasure_reader.current(),
+        Arc::clone(writer.erasure_reader.reading().unwrap().erasures()),
         writer.flush_read().publications().unwrap(),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         Arc::clone(&writer.store),
@@ -2521,7 +2521,7 @@ async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_fa
     let unacknowledged = writer.apply_transaction(&erase(2, 1)).await.unwrap_err();
     assert!(unacknowledged.prior_use_unknown(), "the erase is durable, so its failure is no refusal");
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
-    assert!(writer.erasure_reader.current().unresolved().is_empty());
+    assert!(writer.erasure_reader.reading().unwrap().erasures().unresolved().is_empty());
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![], false));
     cell.faults.fail_next_write("/erase-ledger/");
     assert!(writer.erasure_work().reclaim_keys().await.is_err());
@@ -2531,7 +2531,7 @@ async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_fa
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![], true));
     writer.erasure_work().reclaim_keys().await.unwrap();
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![position], false));
-    assert_eq!(writer.erasure_reader.mark().newest(*DATABASE.as_bytes()), Some(position));
+    assert_eq!(writer.erasure_reader.reading().unwrap().mark().newest(*DATABASE.as_bytes()), Some(position));
     assert!(due.has(DATABASE, &DueKey::Erase));
 }
 

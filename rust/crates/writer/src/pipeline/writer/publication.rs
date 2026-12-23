@@ -401,9 +401,9 @@ impl WriterCore {
     pub(super) async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
         if units.is_empty() { return Ok(()); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let family = self.erasure_reader.current();
+        let read = self.erasure_reader.require_reading()?;
         let reads = self.durable_transactions()?.staging_unit_reads(units);
-        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units, &family)).await?;
+        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units, read.erasures())).await?;
         Ok(())
     }
 
@@ -472,7 +472,8 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let current = self.require_prefix()?.transactions.head().with_lineage_erasures(self.erasure_reader.current());
+        let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
+        let current = self.require_prefix()?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
         // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
         // may have been published in the history that was lost, so its absence does not say that nothing applied.
         if current.meta.succeeds_loss().is_some()

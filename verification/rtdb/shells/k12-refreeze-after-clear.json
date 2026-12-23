@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "a root cut without a writer keeps what the pending resolution must name": "let\\s+applied\\s*=\\s*self\\.erasure\\(\\)\\.masked\\(state\\.transactions\\.head\\(\\)\\);\\s*(?://[^\\n]*\\s*)*let\\s+masks\\s*=\\s*applied\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.before_resolution\\(rtdb_typed::seek::is_units\\);\\s*let\\s+applied\\s*=\\s*applied\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);\\s*let\\s+meta\\s*="
+        "a root cut without a writer keeps what the pending resolution must name": "let\\s+applied\\s*=\\s*self\\.erasure\\(\\)\\.masked\\(state\\.transactions\\.head\\(\\)\\)\\?;\\s*(?://[^\\n]*\\s*)*let\\s+masks\\s*=\\s*applied\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.before_resolution\\(rtdb_typed::seek::is_units\\);\\s*let\\s+applied\\s*=\\s*applied\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);\\s*let\\s+meta\\s*="
       }
     },
     {

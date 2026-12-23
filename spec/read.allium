@@ -2137,6 +2137,7 @@ entity FollowedRead {
     -- A bound below the live floor is refused before resolving family masks.
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- Every seat opened at a head, whether it writes, follows or only reads, takes the floor in force from the head register it was opened or seated at, never from a fresh probe a writer alone takes; a database opened at none refuses `rtdb/floor-unread` rather than admitting every cut.
+    -- A head answers rows only under a reading of its lineage's erase ledgers; before the first one it refuses `rtdb.erasure/erases-unread` (Unavailable), and a database without any erase was read as such.
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- Unsharded change pages take the same mask before reading their history and recheck it before delivery.
     -- A put masked solely by a closed attachment retains its valid-time tombstone and can contribute an admitted receipt-only change slot.

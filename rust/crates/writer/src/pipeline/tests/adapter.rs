@@ -7257,7 +7257,7 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
         assert_eq!(rows.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), [b"kept".as_slice()], "no cut shows a row of the unit");
     }
 
-    let owed = writer.erasure_reader.current().unresolved();
+    let owed = writer.erasure_reader.reading().unwrap().erasures().unresolved();
     assert_eq!(owed.len(), 1, "the issuer owes its own erase the rows");
     let first = rtdb_tx::request::FamilyResolution::new(*DATABASE.as_bytes(), owed[0].clone(), 1);
     writer.writes().apply_resolution(&first).await.unwrap();
@@ -7266,7 +7266,7 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
     let mut writer = cell.writer(DATABASE, 2).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     assert!(put_refused(&cell, &mut writer, epoch, 22, b"late", UNIT).await);
-    assert!(!writer.erasure_reader.current().has_unresolved(), "a write is decided only after the last part");
+    assert!(!writer.erasure_reader.reading().unwrap().erasures().has_unresolved(), "a write is decided only after the last part");
     let resolution = erase_ledger::resolution(store.as_ref(), &domain, DATABASE, DATABASE, position).await.unwrap();
     assert!(!resolution.parts.is_empty(), "one record did not name them all");
     let mut named = std::collections::BTreeSet::new();
@@ -7414,7 +7414,7 @@ async fn a_fork_born_after_its_parent_resolved_an_erase_resolves_it_too_and_take
     assert!(put_refused(&cell, &mut leaf, leaf_epoch, 1, b"late", UNIT).await);
     let own = resolution_of(&leaf, OTHER, DATABASE, position).await.expect("the fork records a resolution of its own");
     assert!(own > above, "the fork's own record lies above the parent's that it inherited");
-    assert!(!leaf.erasure_reader.current().has_unresolved());
+    assert!(!leaf.erasure_reader.reading().unwrap().erasures().has_unresolved());
     assert!(!put_refused(&cell, &mut leaf, leaf_epoch, 2, b"kept", b"unit/other").await);
     let authority = leaf.authority().unwrap();
     leaf.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
@@ -7760,7 +7760,7 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
     for attempt in 1..=2 {
         cell.faults.fail_next_write("/erase-ledger/");
         assert!(fork.erasure_work().hold_family_closure().await.is_err(), "{attempt}");
-        assert!(fork.erasure_reader.current().has_unresolved());
+        assert!(fork.erasure_reader.reading().unwrap().erasures().has_unresolved());
         assert_eq!(told(), attempt);
         assert!(due.has(CHILD, &DueKey::HeldCopies), "{attempt}: the next attempt is owed");
     }

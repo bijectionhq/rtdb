@@ -310,7 +310,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a root owes what was unresolved at its own cut": "owed: self\\.database\\.unresolved_birth_erases\\(through\\),\\s*\\};[\\s\\S]*?let owed = self\\.database\\.unresolved_birth_erases\\(root_publish\\.frontier\\);\\s*let root = RootRef \\{ history: self\\.root_checkpoint\\(through\\)\\?, root_publish, through, last_masking, depth, owed \\};"
+        "a root owes what was unresolved at its own cut": "owed: self\\.database\\.unresolved_birth_erases\\(through\\)\\?,\\s*\\};[\\s\\S]*?let owed = self\\.database\\.unresolved_birth_erases\\(root_publish\\.frontier\\)\\?;\\s*let root = RootRef \\{ history: self\\.root_checkpoint\\(through\\)\\?, root_publish, through, last_masking, depth, owed \\};"
       },
       "forbid": {
         "no root of the writer states a debt of its own": "\\bowed: Vec::new\\(\\)"

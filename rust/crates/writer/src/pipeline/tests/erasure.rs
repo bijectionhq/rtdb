@@ -50,6 +50,45 @@ async fn a_fork_reads_and_writes_on_however_much_its_ancestors_erase() {
     child.erasure_work().refresh_ledgers().await.expect("a new writer reads them too");
 }
 
+#[tokio::test]
+async fn a_fresh_database_was_read_as_one_without_an_erase() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let mut reader = cell.reader(DATABASE).await;
+    for database in [&writer, &reader] {
+        let read = database.erasure_reader.reading().expect("the open read the ledger");
+        assert_eq!(read.mark(), &rtdb_fold_core::erasure::LedgerMark(vec![(*DATABASE.as_bytes(), None)]));
+        assert!(database.applied_head().is_ok());
+    }
+    let owner = Arc::new(());
+    let seed = reader.open_replica_follower(&owner).await.unwrap();
+    assert!(seed.services.masked(reader.state().transactions.head()).is_ok(), "a follower starts from what its seat read");
+}
+
+/// The restart of an issuer and of its fork, each from its root and without a seat. The head of the root stands before any
+/// ledger was read, and no row of it is answered.
+#[tokio::test(start_paused = true)]
+async fn a_root_installed_without_a_seat_answers_no_row_until_its_ledgers_are_read() {
+    let (cell, parent, child) = erased_in_a_family().await;
+    drop((parent, child));
+    cell.past_lease();
+    for id in [DATABASE, CHILD] {
+        let mut restarted = cell.storage.reader_state(id).await.unwrap();
+        restarted.forks().load_newest_root().await.unwrap();
+        assert_eq!(restarted.applied_head().err().unwrap().code, rtdb_erase_ledger::errors::ERASES_UNREAD);
+        restarted.publish_exact_mirror();
+        assert!(restarted.exact_mirror.read().unwrap().is_none(), "no mirror answers for it either");
+
+        restarted.read_erases_once().await.unwrap();
+        assert!(restarted.applied_head().is_ok());
+        let read = restarted.erasure_reader.reading().unwrap();
+        assert!(read.mark().newest(*DATABASE.as_bytes()).is_some(), "the reading holds the parent's erase");
+        restarted.read_erases_once().await.unwrap();
+        assert!(Arc::ptr_eq(read.erasures(), restarted.erasure_reader.reading().unwrap().erasures()), "one reading is enough");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
@@ -131,12 +170,12 @@ async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_
 async fn a_projection_is_overtaken_by_an_ancestors_erase_acknowledged_after_its_mark() {
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     child.erasure_work().refresh_ledgers_now().await.unwrap();
-    let planned = child.erasure_reader.mark();
+    let planned = child.erasure_reader.reading().unwrap().mark().clone();
     assert!(child.erasure_work().masking_current(&planned).await.unwrap(), "no ledger of the chain moved");
     cell.at(4_000);
     parent.apply_transaction(&erase(5, 2)).await.unwrap();
     assert!(!child.erasure_work().masking_current(&planned).await.unwrap());
-    let moved = child.erasure_reader.mark();
+    let moved = child.erasure_reader.reading().unwrap().mark().clone();
     assert!(child.erasure_work().masking_current(&moved).await.unwrap(), "the next attempt masks under what was just read");
 }
 

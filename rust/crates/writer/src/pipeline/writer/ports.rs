@@ -310,11 +310,15 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
-                let result = db.require_prefix().and_then(|state| state.capture_basis(db.applied_head()?));
+                let result = async {
+                    db.read_erases_once().await?;
+                    db.require_prefix()?.capture_basis(db.applied_head()?)
+                }
+                .await;
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedHeadMeta(reply) => {
-                let result = db.applied_head().map(|head| Arc::clone(&head.meta));
+                let result = db.durable_transactions().map(|state| Arc::clone(&state.head().meta));
                 finish(db, status, reply, result);
             }
             Self::ReplayedHead(reply) => {
@@ -468,6 +472,10 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::DueReport { disposition, reply } => {
+                if disposition == Disposition::Serving && let Err(error) = db.read_erases_once().await {
+                    tracing::warn!(database = %db.options.database, code = %error.code,
+                        "The erase ledgers were not read for a due report, which therefore counts an unfinished erase");
+                }
                 let result = db.erasure().due_report(false, disposition).await;
                 finish(db, status, reply, result);
             }

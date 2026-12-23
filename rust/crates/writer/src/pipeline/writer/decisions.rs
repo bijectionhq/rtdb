@@ -469,7 +469,7 @@ impl Writes<'_> {
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
         let stream = self.database.require_prefix()?.stream;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
@@ -611,7 +611,7 @@ impl Writes<'_> {
         }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.require_prefix()?.stream;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let family_mask_read = self.database.family_hold_mask_read()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
@@ -723,16 +723,18 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
-        let closure = self.database.erasure_work().hold_family_closure().await;
-        let family_mask_read = self.database.family_hold_mask_read();
+        let closure = match self.database.erasure_work().hold_family_closure().await {
+            Ok(()) => self.database.family_hold_mask_read(),
+            Err(error) => Err(error),
+        };
         let mut clock = GroupClock::default();
         let mut deferred_drops: Vec<Prefetched> = Vec::new();
         let mut remaining = requests.into_iter();
         while !remaining.as_slice().is_empty() {
-            if !missed && closure.is_ok() && remaining.len() >= 4 {
+            if !missed && let Ok(family_mask_read) = &closure && remaining.len() >= 4 {
                 let installed = Box::pin(self.try_parallel_adapter_wave(
                     remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
-                    features, &family_mask_read,
+                    features, family_mask_read,
                 )).await;
                 if installed > 0 {
                     remaining.nth(installed - 1);
@@ -761,7 +763,7 @@ impl Writes<'_> {
                 if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
                     return Ok(Some(Planned::Answer(Unsent::Current(receipt))));
                 }
-                closure.as_ref().map_err(Clone::clone)?;
+                let family_mask_read = closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;

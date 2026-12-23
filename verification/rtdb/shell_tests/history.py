@@ -285,6 +285,25 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
 
+    def test_no_row_is_answered_without_a_reading_of_the_erase_ledgers(self):
+        for law, original, mutant in (
+            ("a reader that read no ledger refuses instead of answering that nothing is erased",
+             "self.reading().ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,",
+             "self.reading().or(Some(Reading { erasures: LineageErasures::none(), mark: LedgerMark::empty() })).ok_or_else(|| Anomaly::from_code(\n            crate::errors::ERASES_UNREAD,"),
+            ("only a finished refresh forms a reading, and another debt at birth ends it",
+             "            cache.birth_masks = masks;\n            cache.current = None;\n", "            cache.birth_masks = masks;\n"),
+            ("an applied head gets its masks from a reading or is refused",
+             "let read = reader.require_reading()?;", "let Some(read) = reader.reading() else { return Ok(head.clone()) };"),
+            ("a due report counts ledgers that were not read as an unfinished erase",
+             "is_none_or(|read| read.erasures().has_unresolved()),\n            ..", "is_some_and(|read| read.erasures().has_unresolved()),\n            .."),
+            ("an applied head is given out after its erase ledgers were read",
+             "db.read_erases_once().await?;\n                    db.require_prefix()", "db.require_prefix()"),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "captured-erasure", "no erase ledger is taken as empty without a reading",
+            "Ok(merged)", ("Ok(LineageErasures::none())",))
+
     def test_captured_family_mask_only_advances_across_committed_ledger_entries(self):
         shell = "captured-erasure"
         for law, original, mutant in (
@@ -1238,7 +1257,7 @@ class HistoryShellTests(ShellCase):
             ("the seated writer certifies a root that tells the inherited erases it still owes",
              "depth: basis.meta.fork_depth(), owed: basis.owed.clone()", "depth: basis.meta.fork_depth(), owed: inherited"),
             ("a root owes what was unresolved at its own cut",
-             "self.database.unresolved_birth_erases(root_publish.frontier)", "Vec::new()"),
+             "self.database.unresolved_birth_erases(root_publish.frontier)?", "Vec::new()"),
             ("the debt that a cut root carries is the debt of the root the database opened from",
              "self.seat.opening_debt = root.owed().to_vec();", ""),
             ("writerless promotion requires the exact still protected identity at that epoch",
