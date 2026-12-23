@@ -1,4 +1,129 @@
 path	item	status	reason
+rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
+rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error
+rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
+rust/crates/keys/src/bucket.rs	master	shell	passes the call to unwrap_master; open callees: unwrap_master (this file)
+rust/crates/keys/src/bucket.rs	object	shell	passes the domain and generation to object_name
+rust/crates/keys/src/bucket.rs	read	shell	passes the call to read_stored; open callees: read_stored (this file)
+rust/crates/keys/src/bucket.rs	read_stored	shell	one read of the bucket; Stored::decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/keys/src/bucket.rs	unwrap	shell	fetches the master and passes it to unwrap_wrapped_key
+rust/crates/keys/src/bucket.rs	with_retirement	shell	passes the service to KeyRetirement::for_service
+rust/crates/keys/src/bucket.rs	wrap	shell	fetches the master and passes it to wrap_with_key
+rust/crates/keys/src/bucket/file.rs	blocking	shell	runs one blocking operation through offload and names the action in its error; open callees: offload (this file)
+rust/crates/keys/src/bucket/file.rs	decrypt	shell	one Record::open call, which decides whether the record is authentic; open callees: open (this file), bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/file.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one Record::open call, which decides whether the record is authentic; open callees: bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one Record::seal call; open callees: bind (keys/src/bucket.rs)
+rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
+rust/crates/keys/src/bucket/memory.rs	names	shell	copies the names of the map
+rust/crates/keys/src/compartment.rs	compartment_unit_keyring	shell	passes the lineage and the unit to PublicationKeys::for_compartment
+rust/crates/keys/src/compartment.rs	ensure_compartment_key	shell	passes the keyring of the unit to ensure_keyring
+rust/crates/keys/src/compartment.rs	keyring_id	shell	passes the lineage and the unit to compartment_keyring_id; open callees: compartment_keyring_id (this file)
+rust/crates/keys/src/compartment.rs	retire_compartment_key	shell	passes the keyring of the unit to retire; open callees: retire (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in; open callees: destroy_series_in (this file)
+rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
+rust/crates/keys/src/database_secret.rs	fixed_subkeys	shell	passes the secret to DatabaseSubkeys::derive
+rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
+rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
+rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
+rust/crates/keys/src/family_head/recovery.rs	binding	shell	adds the encoded bucket and locator to one binding
+rust/crates/keys/src/family_head/recovery.rs	canonical	shell	one serde_json call after the domain
+rust/crates/keys/src/family_head/recovery.rs	end	shell	reads the end of the term that bucket_step::term gives
+rust/crates/keys/src/family_head/recovery.rs	open_bucket_record	shell	one Record::open call under the binding of the bucket
+rust/crates/keys/src/family_head/recovery.rs	open_object	shell	opens the record and passes its bytes to Object::verify, which decides; open callees: verify (this file)
+rust/crates/keys/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket
+rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket on after require_domain; open callees: require_domain (this file), destroy (keys/src/family_head/recovery/destroyed.rs)
+rust/crates/keys/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
+rust/crates/keys/src/family_head/recovery/cell.rs	keep_after	shell	takes one clock round and passes it to admit_reader, which decides
+rust/crates/keys/src/family_head/recovery/cell.rs	reader_live	shell	IrreversibleDeadline::judge of Logkeeper decides; each verdict keeps its own answer
+rust/crates/keys/src/family_head/recovery/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file)
+rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes the sealed bytes to the medium of the bucket and region; open callees: medium (this file)
+rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	reads one object from the medium of the bucket and region; open callees: medium (this file), require (keys/src/family_head/recovery/family_state.rs)
+rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
+rust/crates/keys/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
+rust/crates/keys/src/family_head/recovery/family_state.rs	create	shell	one conditional put; a lost put and any other error keep apart
+rust/crates/keys/src/family_head/recovery/family_state.rs	prepare	shell	reads the state of the header and passes the header to create_exact; open callees: state (this file), create_exact (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	prepare_successor	shell	stages the next state and passes its root to FamilyHeader::successor; open callees: stage (this file), successor (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	read_header	shell	reads one object; FamilyHeader::open and state decide whether it is the one asked for; open callees: require (this file), state (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	read_registration	shell	reads one object from the medium; open callees: require (this file)
+rust/crates/keys/src/family_head/recovery/family_state.rs	root	shell	passes the encoded state to root_of
+rust/crates/keys/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (keys/src/family_head/recovery.rs)
+rust/crates/keys/src/family_head/recovery/witness.rs	change_page	shell	runs the caller's step over the page that BucketPage::checked accepts; open callees: update (this file), checked (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	encode	shell	passes the value to canonical
+rust/crates/keys/src/family_head/recovery/witness.rs	read_generation	shell	reads the writer generation of the enrolled cell; open callees: enrolled_cell (this file), generation (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	read_page	shell	reads one register; BucketPage::checked decides whether it is the page asked for; open callees: checked (this file), decode (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	tenure_evidence	shell	reads one register and decodes it; open callees: decode (this file)
+rust/crates/keys/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (keys/src/family_head/recovery/family_state.rs)
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (keys/src/family_head/recovery/witness.rs)
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
+rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
+rust/crates/keys/src/keyrings.rs	ensure_keyring	shell	creates the lineage key and then the keyring
+rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the end of the lease to runs, which decides
+rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
+rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
+rust/crates/keys/src/keyrings.rs	keyring_name	shell	passes the id to KeyringName::of_id
+rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
+rust/crates/keys/src/keyrings.rs	named_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
+rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
+rust/crates/keys/src/keyrings.rs	puncture_object	shell	clears the lease under its lock and passes the puncture to update_in_step; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), ring (this file), clear (keys/src/keyrings/leases.rs), update_in_step (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	recorded_objects	shell	copies the object names of the keyring that held returns; open callees: held (this file)
+rust/crates/keys/src/keyrings.rs	retire	shell	clears the lease under its lock and passes the ring to Keyrings::retire; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), retire (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	settle	shell	passes the answer of the key home to regions; open callees: regions (this file), settle (keys/src/keyrings/keyring.rs)
+rust/crates/keys/src/keyrings.rs	successor	shell	fetches the keyring and passes the leaf to successor_for; open callees: keyring (this file)
+rust/crates/keys/src/keyrings.rs	successor_for	shell	passes the leaf to Keyring::successor_for; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/ggm.rs	leaves	shell	copies the range that path::leaves gives
+rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	rotation::add_successor decides; open callees: add_successor (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	close_swaps	shell	passes the bound to close_through of the key home
+rust/crates/keys/src/keyrings/keyring.rs	closed_through	shell	reads the closed bound of one stored keyring
+rust/crates/keys/src/keyrings/keyring.rs	confirm_swaps	shell	passes the closure to confirm_closure of the key home
+rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	rotation::is_punctured decides; open callees: is_punctured (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	object_name	shell	one lookup of a name
+rust/crates/keys/src/keyrings/keyring.rs	of_id	shell	writes the id through hex; open callees: hex (keys/src/bucket.rs)
+rust/crates/keys/src/keyrings/keyring.rs	page_key	shell	derives the key of a page from the leaf of the cover; open callees: leaf (keys/src/keyrings/ggm.rs)
+rust/crates/keys/src/keyrings/keyring.rs	puncture_object	shell	passes the subtree of the object to rotation::puncture
+rust/crates/keys/src/keyrings/keyring.rs	puncture_page	shell	passes the subtree of the page to rotation::puncture
+rust/crates/keys/src/keyrings/keyring.rs	read	shell	reads one keyring and opens it; open callees: stored (this file), open (this file)
+rust/crates/keys/src/keyrings/keyring.rs	read_primary	shell	reads one keyring of the primary region and opens it; open callees: open (this file)
+rust/crates/keys/src/keyrings/keyring.rs	replace_successors	shell	rotation::replace_successors decides; open callees: replace_successors (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	seal	shell	fetches the lineage key and passes it to format::seal
+rust/crates/keys/src/keyrings/keyring.rs	successor_for	shell	rotation::successor_for decides; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	successors	shell	rotation::successors decides
+rust/crates/keys/src/keyrings/keyring/format.rs	open	shell	passes the opened bytes to decode; open_sealed decides whether they are authentic; open callees: decode (this file), aad (this file)
+rust/crates/keys/src/keyrings/leases.rs	live	shell	passes the key to live_cached; open callees: live_cached (this file)
+rust/crates/keys/src/keyrings/leases.rs	now	shell	reads the clock
+rust/crates/keys/src/keyrings/leases.rs	runs	shell	passes both times in nanoseconds to lease_step::is_running, which decides
+rust/crates/keys/src/keyrings/lineage_secrets.rs	adopt_recovered	shell	passes the founder and the key to adopt; open callees: adopt (this file)
+rust/crates/keys/src/keyrings/lineage_secrets.rs	create_key	shell	one conditional create of the key home; each state it finds keeps its own answer; open callees: commit (keys/src/family_head.rs)
+rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease under its lock and passes one retirement to the key home; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), commit (keys/src/family_head.rs)
+rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	opens the reader of the primary region and the key home
+rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (keys/src/family_head.rs), hex (keys/src/bucket.rs)
+rust/crates/keys/src/keyrings/page.rs	chunk_key	shell	passes the page key and the column to expand
+rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call
+rust/crates/keys/src/lineage.rs	change_column_coordinate	shell	passes the call to RowIidKey
+rust/crates/keys/src/lineage.rs	change_place	shell	passes the call to RowIidKey
+rust/crates/keys/src/lineage.rs	change_range	shell	passes the call to RowIidKey
+rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey
+rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey
+rust/crates/keys/src/lineage.rs	eq	shell	one constant-time comparison
+rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call
+rust/crates/keys/src/lineage.rs	name	shell	one HMAC call
+rust/crates/keys/src/lineage.rs	place	shell	passes the call to LineageIdKeys; open callees: place_prefix (this file)
+rust/crates/keys/src/lineage.rs	place_of	shell	passes the call to LineageIdKeys; open callees: place_of (keys/src/family_head/recovery/replaced.rs)
+rust/crates/keys/src/lineage.rs	row_coordinate	shell	passes the call to RowIidKey
+rust/crates/keys/src/lineage.rs	table_iid	shell	passes the call to RowIidKey
+rust/crates/keys/src/memory.rs	memory_keyrings	shell	passes the call to memory_keyrings_on
+rust/crates/keys/src/memory.rs	memory_keyrings_on	shell	builds the key home in memory and hands it on; open callees: memory_home (this file)
+rust/crates/keys/src/memory.rs	unwrap	shell	passes the held key to unwrap_wrapped_key; open callees: with_key (this file)
+rust/crates/keys/src/memory.rs	wrap	shell	passes the held key to wrap_with_key; open callees: with_key (this file)
+rust/crates/keys/src/pool_lineage.rs	open	shell	builds the wrapping and hands it to LineageSecrets::with_clock
+rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
+rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
+rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/net/src/lib.rs	member_address_refusal	shell	gives each error of logkeeper_proto::member_address its code
 rust/crates/net/src/lib.rs	poll_peer_expiry	shell	polls the expiry of the stream, if there is one; open callees: poll (this file)
 rust/crates/net/src/lib.rs	require_member_address	shell	logkeeper_proto::member_address decides; its error gets a code
