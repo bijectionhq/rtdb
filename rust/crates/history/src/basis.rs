@@ -21,25 +21,16 @@ pub mod marker_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod reverse;
 mod time_search;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod time_span;
 pub use interval::{RestoreLink, UndoneSpan};
 pub use reverse::{RestoreBoundary, RestoreStep};
 use time_search::Candidates;
+use time_span::{SurvivingSpan, TimeSearch, surviving_span};
 
 enum TimeSelection {
     Surviving(Version),
     Undone(RestoreLink),
-}
-
-struct SurvivingSpan {
-    first: Version,
-    last: Version,
-    marker_commit: Option<Timestamp>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TimeSearch {
-    LastAtOrBefore,
-    FirstAtOrAfter,
 }
 
 /// Logical facts about the observed prefix. The adapter supplies coverage when the basis is opened.
@@ -173,7 +164,7 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first, last, marker_commit } = match Self::surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
+        let SurvivingSpan { first, last, marker_commit } = match surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
             Ok(span) => span,
             Err(link) => return Ok(Some(link.marker)),
         };
@@ -213,7 +204,7 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let SurvivingSpan { first, last, .. } = match Self::surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
+        let SurvivingSpan { first, last, .. } = match surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
             Ok(span) => span,
             Err(link) => return Ok(TimeSelection::Undone(link)),
         };
@@ -225,24 +216,6 @@ impl History {
             left = left.after_seen(at, recorded_data_time(Version(at)).await?.is_none_or(|time| time <= asked));
         }
         Ok(TimeSelection::Surviving(Version(left.first)))
-    }
-
-    fn surviving_span(
-        head: Version, asked: Timestamp, restores: &[RestoreLink], search: TimeSearch,
-    ) -> std::result::Result<SurvivingSpan, RestoreLink> {
-        let mut last = head;
-        for link in restores {
-            if link.marker > last { continue; }
-            let Some(commit) = link.marker_commit else { continue; };
-            if asked > commit || (asked == commit && (search == TimeSearch::LastAtOrBefore || link.cap_time != Some(asked))) {
-                return Ok(SurvivingSpan { first: link.marker, last, marker_commit: Some(commit) });
-            }
-            if asked > link.cap_time.unwrap_or(Timestamp::MIN) {
-                return Err(*link);
-            }
-            last = link.cap;
-        }
-        Ok(SurvivingSpan { first: Version(0), last, marker_commit: None })
     }
 }
 

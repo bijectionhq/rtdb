@@ -1,0 +1,142 @@
+//! Which stretch of surviving versions a time falls in, or which restore undid the versions that were current then.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::{coord::Version, timestamp::Timestamp};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use crate::basis::RestoreLink;
+
+/// Versions with no restore between them, both ends included.
+pub(super) struct SurvivingSpan {
+    pub(super) first: Version,
+    pub(super) last: Version,
+    /// The instant of the restore marker that opens the span. None where the span opens the history.
+    pub(super) marker_commit: Option<Timestamp>,
+}
+
+/// The two searches differ only where the marker and its cap have the same time.
+#[derive(Clone, Copy)]
+pub(super) enum TimeSearch {
+    LastAtOrBefore,
+    FirstAtOrAfter,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Restores of one line, newest first. An older one ends at or below the cap of a newer one, or lies whole within what the
+/// newer one undid.
+pub(super) open spec fn chained(restores: Seq<RestoreLink>) -> bool {
+    &&& forall|i: int| 0 <= i < restores.len()
+        ==> (#[trigger] restores[i]).cap.0 < restores[i].marker.0 && restores[i].marker_commit is Some
+    &&& forall|i: int, j: int| 0 <= i < j < restores.len() ==> {
+        ||| (#[trigger] restores[j]).marker.0 <= (#[trigger] restores[i]).cap.0
+        ||| restores[i].cap.0 <= restores[j].cap.0 && restores[j].marker.0 < restores[i].marker.0
+    }
+}
+
+/// Whether a line that ends at `head` lacks `version` because of this restore.
+pub(super) open spec fn undid(link: RestoreLink, head: Version, version: u64) -> bool {
+    link.marker.0 <= head.0 && link.cap.0 < version < link.marker.0
+}
+
+/// Whether `asked` lies after the time of the cap and not after the restore.
+pub(super) open spec fn while_undone(link: RestoreLink, asked: Timestamp) -> bool {
+    &&& link.marker_commit matches Some(commit) && asked.0 <= commit.0
+    &&& match link.cap_time { Some(cap) => cap.0 < asked.0, None => i64::MIN < asked.0 }
+}
+
+} // verus!
+
+/// Restores come newest first, and one whose marker lies above the line that is left has undone nothing of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(span) ==> {
+            &&& chained(restores@) ==> span.first.0 <= span.last.0 <= head.0
+            &&& chained(restores@) ==> forall|i: int, version: u64| 0 <= i < restores@.len()
+                && span.first.0 <= version <= span.last.0 ==> !#[trigger] undid(restores@[i], head, version)
+            &&& span.marker_commit matches Some(commit) ==> commit.0 <= asked.0
+        },
+        out matches Err(link) ==> {
+            &&& exists|i: int| 0 <= i < restores@.len() && link == #[trigger] restores@[i]
+            &&& chained(restores@) ==> link.marker.0 <= head.0
+            &&& while_undone(link, asked)
+        },
+))]
+pub(super) fn surviving_span(
+    head: Version, asked: Timestamp, restores: &[RestoreLink], search: TimeSearch,
+) -> Result<SurvivingSpan, RestoreLink> {
+    let mut last = head;
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= restores@.len(),
+            chained(restores@) ==> {
+                &&& last.0 <= head.0
+                &&& last.0 == head.0 || exists|p: int| 0 <= p < next && last.0 == (#[trigger] restores@[p]).cap.0
+                &&& forall|k: int| 0 <= k < next && (#[trigger] restores@[k]).marker.0 <= head.0 ==> last.0 <= restores@[k].cap.0
+            },
+        decreases restores@.len() - next,
+    ))]
+    while next < restores.len() {
+        let link = restores[next];
+        next += 1;
+        if link.marker.0 > last.0 { continue; }
+        let Some(commit) = link.marker_commit else { continue; };
+        let same_instant = match search {
+            TimeSearch::LastAtOrBefore => true,
+            TimeSearch::FirstAtOrAfter => match link.cap_time { Some(cap) => cap.0 != asked.0, None => true },
+        };
+        if asked.0 > commit.0 || (asked.0 == commit.0 && same_instant) {
+            return Ok(SurvivingSpan { first: link.marker, last, marker_commit: Some(commit) });
+        }
+        let after_cap = match link.cap_time { Some(cap) => asked.0 > cap.0, None => asked.0 > i64::MIN };
+        if after_cap { return Err(link); }
+        last = link.cap;
+    }
+    Ok(SurvivingSpan { first: Version(0), last, marker_commit: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link(cap: u64, cap_time: i64, marker: u64, commit: i64) -> RestoreLink {
+        RestoreLink {
+            cap: Version(cap), cap_time: Some(Timestamp(cap_time)), marker: Version(marker), marker_commit: Some(Timestamp(commit)),
+        }
+    }
+
+    fn span(head: u64, asked: i64, search: TimeSearch) -> Result<(u64, u64), u64> {
+        let restores = [link(9, 90, 30, 300), link(10, 100, 20, 200), link(3, 30, 5, 50)];
+        surviving_span(Version(head), Timestamp(asked), &restores, search)
+            .map(|span| (span.first.0, span.last.0)).map_err(|link| link.marker.0)
+    }
+
+    #[test]
+    fn a_time_falls_in_one_surviving_span_or_in_what_a_restore_undid() {
+        use TimeSearch::LastAtOrBefore;
+        for (asked, expected) in [
+            (301, Ok((30, 40))), (300, Ok((30, 40))), (299, Err(30)), (150, Err(30)), (91, Err(30)),
+            (90, Ok((5, 9))), (50, Ok((5, 9))), (49, Err(5)), (30, Ok((0, 3))), (0, Ok((0, 3))),
+        ] {
+            assert_eq!(span(40, asked, LastAtOrBefore), expected, "at {asked}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_ends_before_a_restore_does_not_know_it() {
+        assert_eq!(span(25, 199, TimeSearch::LastAtOrBefore), Err(20));
+        assert_eq!(span(25, 299, TimeSearch::LastAtOrBefore), Ok((20, 25)));
+    }
+
+    #[test]
+    fn a_marker_with_the_time_of_its_cap_is_not_the_first_at_that_time() {
+        let restores = [link(4, 70, 8, 70)];
+        let first = |search| surviving_span(Version(9), Timestamp(70), &restores, search).ok().map(|span| (span.first.0, span.last.0));
+        assert_eq!(first(TimeSearch::LastAtOrBefore), Some((8, 9)));
+        assert_eq!(first(TimeSearch::FirstAtOrAfter), Some((0, 4)));
+    }
+}

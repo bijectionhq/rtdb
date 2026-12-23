@@ -2953,11 +2953,10 @@ class HistoryShellTests(ShellCase):
     def test_hosted_basis_authenticates_the_interval_and_applies_both_floors(self):
         for shell, law, original, changes in (
             ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
-             "if asked > commit || (asked == commit && (search == TimeSearch::LastAtOrBefore || link.cap_time != Some(asked))) {",
-             ("if asked > commit {", "if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {")),
+             "surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore)",
+             ("surviving_span(head, asked, &[], TimeSearch::LastAtOrBefore)", "surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter)")),
             ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
-             "if asked > link.cap_time.unwrap_or(Timestamp::MIN) {",
-             ("if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {",)),
+             "Err(link) => return Ok(TimeSelection::Undone(link)),", ("Err(link) => return Ok(TimeSelection::Surviving(link.cap)),",)),
             ("hosted-history-basis", "AsOf chooses the greatest eligible surviving version and preserves its asked time separately",
              "is_none_or(|time| time <= asked)", ("is_none_or(|time| asked > time)",)),
             ("hosted-history-basis", "the Exact version cannot round down and both restore endpoints survive",

@@ -4045,6 +4045,14 @@ verification/verus/peer_admission/laws.rs	-	verus	keep	r-w1-core	The member reco
 verification/verus/peer_admission/laws.rs	peer_admission	verus	keep	r-w1-core	The member records admit a certified peer only of its own cell, pool and role while its lease runs, and a writer only by its recorded key [rtdb-cell-membership]	design	active
 verification/verus/peer_admission/proof.rs	-	verus	keep	r-w1-core	The member records admit a certified peer only of its own cell, pool and role while its lease runs, and a writer only by its recorded key [rtdb-cell-membership]	design	active
 verification/verus/peer_admission/proof.rs	peer_admission	verus	keep	r-w1-core	The member records admit a certified peer only of its own cell, pool and role while its lease runs, and a writer only by its recorded key [rtdb-cell-membership]	design	active
+rust/crates/history/src/basis/time_span.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+rust/crates/history/src/basis.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/area.json	-	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/area.json	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/laws.rs	-	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/laws.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/proof.rs	-	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+verification/verus/time_span/proof.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
 rust/crates/history/src/audit/bound_step.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 rust/crates/history/src/audit.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 verification/verus/audit_bound/area.json	-	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active

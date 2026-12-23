@@ -1,0 +1,66 @@
+{
+  "summary": "Which stretch of surviving versions a time falls in, or which restore undid the versions that were current then. No version of the stretch was undone by a restore of the line. Premise: the restores are those of one line, newest first, as the lineage validates them.",
+  "caller_sources": [
+    "rust/crates/history/src/basis.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::time_span::surviving_span": "rust/crates/history/src/basis/time_span.rs",
+    "proof::laws::a_selected_version_was_never_undone": "verification/verus/time_span/laws.rs"
+  },
+  "controls": {
+    "an_undone_time_takes_the_cap": {
+      "defect": "A time while undone versions were current is refused although the cap had that time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "Some(cap) => asked.0 > cap.0,",
+          "replace": "Some(cap) => asked.0 >= cap.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "function": "surviving_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_span_runs_past_the_cap": {
+      "defect": "The span below a restore holds versions that the restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "last = link.cap;",
+          "replace": "last = link.marker;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "function": "surviving_span",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_span_starts_at_the_cap": {
+      "defect": "The span above a restore holds versions that the restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "find": "first: link.marker, last,",
+          "replace": "first: link.cap, last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_span.rs",
+          "function": "surviving_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6773,3 +6773,7 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `same-plan-other-coordinator-refused`: only the same coordinator may replace its old attempt. | Retired with `FreezeAttempt::supersedes`, which only the anchor called. |
 | `first-split`: registration is one-way, and a database scopes its erases from its first Place. | Retired. `Registration` is deleted, and a database has one shard. |
 | `held-copy-subject-erase`: a restore installs a hold's registrations as they stood at the cut. | Retired. It named only a test of the deleted type. |
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `hosted-history-basis`: the loop over the restores in "AsOf refuses the signed open interval before using the observed Head" | The contract of `surviving_span` in the Verus area `time_span`. The shell law keeps the call and the refusal. |
