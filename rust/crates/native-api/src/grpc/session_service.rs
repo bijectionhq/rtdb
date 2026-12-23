@@ -54,7 +54,7 @@ use crate::{
     grpc::{
         native_capabilities, native_paths,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
-        write_request::WriteRequestCodec,
+        request_codec::RequestCodec,
     },
     transact::{self, decode_retry_key, require_main_source},
 };
@@ -490,7 +490,7 @@ macro_rules! unary {
 }
 
 macro_rules! server_streaming {
-    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty, $codec:expr) => {{
         struct Method(NativeService);
         impl ServerStreamingService<$req> for Method {
             type Response = $reply;
@@ -504,7 +504,7 @@ macro_rules! server_streaming {
         let service = $service;
         let request = $request;
         Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default())
+            let mut grpc = Grpc::new($codec)
                 .max_decoding_message_size(MAX_MESSAGE_BYTES)
                 .max_encoding_message_size(MAX_MESSAGE_BYTES);
             Ok(grpc.server_streaming(Method(service), request).await)
@@ -527,9 +527,9 @@ impl Service<http::Request<Body>> for NativeService {
         }
         let service = self.clone();
         match request.uri().path() {
-            native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame),
-            native_paths::CHANGES => server_streaming!(service, request, changes, proto::ChangesRequest, proto::ChangesFrame),
-            native_paths::TRANSACT => unary!(service, request, transact, proto::TransactRequest, proto::Receipt, WriteRequestCodec::default()),
+            native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame, RequestCodec::default()),
+            native_paths::CHANGES => server_streaming!(service, request, changes, proto::ChangesRequest, proto::ChangesFrame, RequestCodec::default()),
+            native_paths::TRANSACT => unary!(service, request, transact, proto::TransactRequest, proto::Receipt, RequestCodec::default()),
             native_paths::TX_STATUS => unary!(service, request, tx_status, proto::TxStatusRequest, proto::Receipt, ProstCodec::default()),
             native_paths::CAPABILITIES => unary!(service, request, capabilities, proto::CapabilitiesRequest, Capabilities, ProstCodec::default()),
             _ => Box::pin(async move { Ok(unimplemented()) }),

@@ -11,8 +11,8 @@ mod changes;
 pub mod client;
 pub mod query;
 pub mod replica;
+mod request_codec;
 pub mod session_service;
-mod write_request;
 
 pub use client::NativeClient;
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};

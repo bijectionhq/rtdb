@@ -19,6 +19,8 @@ type AdmitReply = fn(&[u8]) -> Result<(), Status>;
 
 struct MessageSchema {
     critical: Vec<u32>,
+    /// Retired numbers that a request may carry, because they asked only for evidence beside the same rows.
+    advisory: &'static [u32],
     reserved: Vec<ReservedRange>,
     fields: HashMap<u32, FieldSchema>,
     /// One bit for each oneof of the message.
@@ -104,7 +106,14 @@ fn register(
         ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
         _ => Vec::new(),
     };
-    schemas.insert(name, MessageSchema { critical, reserved: message.reserved_range, fields, choices, admit });
+    let advisory: &[u32] = match name.as_str() {
+        // observe_receiver_clock and custody_release_evidence.
+        ".rtdb.v1.QueryRequest" => &[6, 7],
+        // custody_release_evidence.
+        ".rtdb.v1.ChangesRequest" => &[11],
+        _ => &[],
+    };
+    schemas.insert(name, MessageSchema { critical, advisory, reserved: message.reserved_range, fields, choices, admit });
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
@@ -147,7 +156,7 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
             return Err(crate::status::edep_refusal(super::certificate::unsupported_extension()));
         }
         let retired = schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32)));
-        if retired && mode.refuses_retired() {
+        if retired && mode.refuses_retired() && !schema.advisory.contains(&tag) {
             return Err(Status::invalid_argument("Message carries a retired protobuf field"));
         }
         let field = schema.fields.get(&tag);
@@ -177,7 +186,7 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
     Ok(())
 }
 
-/// Rejects reserved numbers and unknown choices in a request and its declared message fields before Prost decodes it.
+/// Rejects reserved numbers, except the advisory ones, and unknown choices in a request and its declared message fields before Prost decodes it.
 pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
     check(bytes, schema::<M>()?, Check::Request, PROTO_RECURSION_LIMIT)
 }

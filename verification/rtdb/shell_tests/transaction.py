@@ -4127,7 +4127,7 @@ class TransactionShellTests(ShellCase):
              "check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;",
              ("",)),
             ("retired fields are taken from the message reserved ranges",
-             "if retired && mode.refuses_retired() {",
+             "if retired && mode.refuses_retired() && !schema.advisory.contains(&tag) {",
              ("if false {",)),
             ("an unknown arm of a choice never passes for an absent choice",
              "if mode.refuses_unknown_choice() && unknown && chosen != schema.choices {",
