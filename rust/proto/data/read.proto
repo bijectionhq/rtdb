@@ -511,7 +511,7 @@ message ReadRequest {
   // The encoded request has a 4 MiB budget apart from the shared section cursor allowance.
   repeated Query queries = 3;
   // For a head lookup, include the cut's frame and its Exact seal.
-  // A named position always includes cut evidence.
+  // A named position always includes cut evidence, unless the read is `unwitnessed`.
   bool require_cut_evidence = 6;
   reserved 8;
   reserved "preparation_estimate";
@@ -545,11 +545,19 @@ message ReadRequest {
   // without it). Only then does the read record recorded_answer and answer_recipe and hold the
   // answer as a read witness in ephemeral custody. Defaults to false: every other read records
   // nothing and writes nothing. A query whose witness can only be its recorded answer is refused
-  // InvalidReadWitness without it.
+  // InvalidReadWitness without it, except in an unwitnessed read.
   bool record_answers = 20;
   // Return ReadPage.signed_cut, the writer's signature over a committed prefix
   // that reaches the cut. Refused with the speculative selector.
   SignedCutRequest signed_cut = 21;
+  // The caller presents no witness of this read, neither in a guard nor in a watch. The page then carries none: each
+  // footprint in it says `unwitnessed`, and recorded_answer and answer_recipe are empty. No query is refused because its
+  // witness cannot be made. The cut's frame and Exact seal prove the position and not the answers. An unwitnessed read
+  // carries them only if require_cut_evidence is set, and is then refused SealUnavailable or CutUnsealable if the frame
+  // cannot be opened. A read at a named position without this field carries them always, as before. Erasure, labels,
+  // epochs and the history window are checked as in every read. Refused InvalidRequest together with record_answers and
+  // with a strict scan, whose answer is a proof. Requires typed.unwitnessed-read: an older server ignores the field.
+  bool unwitnessed = 22;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.

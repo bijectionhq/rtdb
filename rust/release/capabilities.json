@@ -111,6 +111,7 @@
     "typed.unit-binding-adoption",
     "typed.unit-binding-lineage",
     "typed.unit-id-minimum",
+    "typed.unwitnessed-read",
     "typed.vector-closed-distance",
     "typed.vector-route",
     "units.home-prefix"

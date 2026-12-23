@@ -642,6 +642,17 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
+=== A read can say that it presents no witness
+
+`ReadRequest.unwitnessed` is new, under the capability `typed.unwitnessed-read`.
+A caller sets it when it will use nothing of the answer in a guard or a watch.
+A count or a total over many places, and a fused search with a membership selector, were refused with `InvalidReadWitness` when their witness did not fit and `record_answers` was not set.
+With the field they are answered.
+The answers then carry no witness, and each footprint says `unwitnessed`.
+Such a read at a named position carries the seal of the position only if it sets `require_cut_evidence`.
+Reads without the field do not change.
+A server of an earlier build ignores the field, so look for the capability first.
+
 === A typed change feed goes on over a row with a long history
 
 A page of the hosted `Changes` and of the sealed changes held every version of each row that it told of.

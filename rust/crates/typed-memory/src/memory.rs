@@ -35,7 +35,7 @@ use rtdb_typed::{
     judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
-    read::{self, AdapterOrigin, ReadResult},
+    read::{self, AdapterOrigin, AnswerWitness, ReadResult},
     reservation::{self, AfterConflict},
     submit::{
         ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
@@ -103,7 +103,7 @@ pub struct MemoryJoinOrder {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReadOptions {
     pub max_page_bytes: Option<u64>,
-    pub omit_recorded_answers: bool,
+    pub witness: AnswerWitness,
 }
 
 /// A finished read and its authenticated witnesses, in query order.

@@ -10,6 +10,7 @@ use bytes::Bytes;
 use rtdb_adapter_api::evidence::edep;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::interest::{IndexedSelection, WitnessInterest};
+use rtdb_typed::read::AnswerWitness;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -693,7 +694,8 @@ impl ReadCall {
         let read_evidence = if request.cut_evidence { AdapterReadEvidence::Exact } else { AdapterReadEvidence::None };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
-        let record_answers = request.record_answers;
+        let record_answers = request.witness == AnswerWitness::Recorded;
+        let unwitnessed = request.witness == AnswerWitness::Unasked;
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
@@ -819,7 +821,7 @@ impl ReadCall {
                 *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
             }
             let mut witnesses = Vec::new();
-            if !redeems_count && (read.local_sections || speculative.is_none()) {
+            if !unwitnessed && !redeems_count && (read.local_sections || speculative.is_none()) {
                 let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
                 let expected = selections.into_iter().zip(counts).zip(complete_aggregates);
                 for (number, (((selection, counted), complete), answer)) in expected.zip(&read.answers).enumerate() {
@@ -869,8 +871,8 @@ impl ReadCall {
             }) {
                 return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
             }
-            let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
-            if speculative.is_none() {
+            let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), &tokens).await?;
+            if speculative.is_none() && !unwitnessed {
                 let mut fuse_records = std::mem::take(&mut read.fuse_records);
                 let records = std::mem::take(&mut read.recorded_answers);
                 if !records.is_empty() && records.len() != page.answers.len() {
@@ -2481,6 +2483,27 @@ mod tests {
             let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
             assert_eq!(inputs.components.len(), 2);
             assert!(inputs.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+            let without_handles = ReadRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
+            assert!(matches!(Arc::clone(&read).checked_read(DecodedRead::try_from(&without_handles).unwrap()).await.err(),
+                Some(Reason::InvalidReadWitness(_))), "the fused window has no witness but its record");
+            let unwitnessed = ReadRequest { record_answers: false, unwitnessed: true, ..request.clone() };
+            let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&unwitnessed).unwrap()).await.unwrap().chunks;
+            let bare = replies.next().await.unwrap().unwrap();
+            assert_eq!(bare.answers.len(), page.answers.len());
+            assert_eq!(bare.answers[0].answer, page.answers[0].answer);
+            for answer in &bare.answers {
+                assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+                let footprints: Vec<_> = match &answer.answer {
+                    Some(proto::answer::Answer::Rows(rows)) => rows.footprint.iter().collect(),
+                    Some(proto::answer::Answer::Fused(fused)) => {
+                        assert!(fused.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
+                        fused.footprint.iter().chain(fused.components.iter().filter_map(|leg| leg.footprint.as_ref())).collect()
+                    }
+                    _ => answer.summary_footprint.iter().collect(),
+                };
+                assert!(!footprints.is_empty() && footprints.iter().all(|footprint|
+                    matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Unwitnessed(_)))));
+            }
             let seal = |number: usize| {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
                     page.answers[number].summary_footprint.as_ref().or_else(|| {

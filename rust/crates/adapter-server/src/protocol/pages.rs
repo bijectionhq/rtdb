@@ -11,7 +11,7 @@
 //! batch, or returns the marker of the restore the cursor sits in once every read table passes it.
 
 use rtdb_adapter_api::evidence::edep;
-use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, HostedChange, InterestChange}};
+use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{EncodedChanges, HostedChange, InterestChange}};
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
@@ -668,9 +668,10 @@ fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
 
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
 /// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
+/// `witnesses` holds the sealed dependency of each answer, or is absent for a read that asked for none.
 pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
-    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
+    witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
     let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
@@ -688,10 +689,14 @@ pub async fn typed_read_page(
             }
             _ => None,
         };
+        let witness = match witnesses {
+            Some(sealed) => FootprintWitness::sealed(sealed.get(index).and_then(Option::as_deref)),
+            None => FootprintWitness::Unasked,
+        };
         let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
-            typed_wire::columnar_answer_to_wire(answer, columnar, witnesses.get(index).and_then(Option::as_deref), resume)
+            typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume)
         } else {
-            typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+            typed_wire::sealed_answer_to_wire(answer, witness, resume)
         }.map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);

@@ -96,7 +96,7 @@ pub use primary::{
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::check_cursor as check_primary_cursor;
-pub use work::{AccessPath, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
+pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
     report.record(work);

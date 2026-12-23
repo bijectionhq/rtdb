@@ -6,6 +6,7 @@ use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected},
     interest::Selection,
     query::Query,
+    read::AnswerWitness,
     recorded_answer::AnswerObservation,
     submit::{Evidence, Guard, Submit},
 };
@@ -39,7 +40,7 @@ impl Reference for Embedded {
     async fn read(
         &self, query: &Query, at: Option<u64>, scope: &ReaderScope, record: bool, max_page_bytes: Option<u64>,
     ) -> rtdb_value::error::Result<Page> {
-        let options = ReadOptions { max_page_bytes, omit_recorded_answers: !record };
+        let options = ReadOptions { max_page_bytes, witness: if record { AnswerWitness::Recorded } else { AnswerWitness::Inline } };
         let mut read = self.0.read_with_options(
             std::slice::from_ref(query), at, scope, 128 << 20, options, self.cut().system_time, None,
         ).await.map_err(|refusal| refusal.reason)?;

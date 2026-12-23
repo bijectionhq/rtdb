@@ -317,7 +317,7 @@ Ordinary `Rows` uses its compatible declared projection or the bounded primary s
 Hosted and embedded reads use the same typed-page plan to select an operator under the admitted definitions and visibility.
 Both engines use `ReadResult::record_pages` to capture a query or its fused components under the answering cut and scope.
 Embedded `read` and `read_bounded` retain observations by default.
-Embedded `read_with_options` can omit them, matching hosted `record_answers = false` without changing the page or its continuation.
+Embedded `read_with_options` takes an `AnswerWitness`: `Inline` omits them, matching hosted `record_answers = false` without changing the page or its continuation, and `Unasked` also seals no witness, matching hosted `unwitnessed`.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.
@@ -638,6 +638,10 @@ An oversized witness retries with neighboring candidate ranges merged within the
 The sealer then tries whole candidate places before returning the unsealed place scope.
 Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.
 An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
+In a read with `ReadRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `place_wide` invites the client to guard the whole place.
+Such a read serves a caller that presents nothing of it, as an old cut is read: no query is refused because its witness cannot be made, neither the summary over places whose dependency is too large nor the fused search with a membership selector.
+It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
+Every check of erasure, labels, epochs and the history window is the same as in another read.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.

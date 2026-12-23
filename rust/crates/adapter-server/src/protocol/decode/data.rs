@@ -12,6 +12,7 @@ use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddres
 use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
+use rtdb_typed::read::AnswerWitness;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
@@ -518,8 +519,8 @@ pub struct DecodedRead {
     pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
     pub max_page_bytes: Option<u64>,
-    /// Whether the read is transactional: only then are its answers recorded and held as read witnesses.
-    pub record_answers: bool,
+    /// What the caller presents of the answers later. Only the answers of a transactional read are recorded and held.
+    pub witness: AnswerWitness,
 }
 
 impl From<ReadAt> for ReadCut {
@@ -558,12 +559,13 @@ fn read_fault(fault: ReadFault) -> Status {
         ReadFault::ScanNeedsOneCommittedQuery => "a strict scan requires one committed query",
         ReadFault::SpeculationProvesNothing => "a speculative read carries no cut evidence, staged edits or retained section cursor",
         ReadFault::EpochsOfSpeculation => "an epoch expectation requires a committed read",
+        ReadFault::ProofOfUnwitnessed => "an unwitnessed read records no answer and is no strict scan",
     })
 }
 
 impl DecodedRead {
     pub fn records_all_place_series(&self) -> bool {
-        self.record_answers && self.queries.as_ref().is_ok_and(|queries| {
+        self.witness == AnswerWitness::Recorded && self.queries.as_ref().is_ok_and(|queries| {
             queries.iter().any(|query| query.query.is_all_place_series())
         })
     }
@@ -627,7 +629,16 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                 Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
                     | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
             epochs: request.expect_epochs.is_some(),
+            recorded: request.record_answers,
+            unwitnessed: request.unwitnessed,
         }).map_err(read_fault)?;
+        let witness = if request.unwitnessed {
+            AnswerWitness::Unasked
+        } else if request.record_answers {
+            AnswerWitness::Recorded
+        } else {
+            AnswerWitness::Inline
+        };
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
@@ -646,7 +657,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             epochs,
             max_page_bytes: request.max_page_bytes,
-            record_answers: request.record_answers,
+            witness,
         })
     }
 }
@@ -1756,7 +1767,7 @@ mod tests {
             queries: vec![base_query.clone()],
             ..Default::default()
         };
-        assert!(!DecodedRead::try_from(&default_req).unwrap().record_answers);
+        assert_eq!(DecodedRead::try_from(&default_req).unwrap().witness, AnswerWitness::Inline);
 
         let transactional_req = proto::ReadRequest {
             queries: vec![base_query],
@@ -1764,15 +1775,15 @@ mod tests {
             ..Default::default()
         };
         let mut read = DecodedRead::try_from(&transactional_req).unwrap();
-        assert!(read.record_answers);
+        assert_eq!(read.witness, AnswerWitness::Recorded);
         assert!(!read.records_all_place_series());
         read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed::query::Shape::InstantSeries {
             ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
         };
         assert!(read.records_all_place_series());
-        read.record_answers = false;
+        read.witness = AnswerWitness::Inline;
         assert!(!read.records_all_place_series());
-        read.record_answers = true;
+        read.witness = AnswerWitness::Recorded;
         read.queries.as_mut().unwrap()[0].query.predicate.places.insert(vec![1]);
         assert!(!read.records_all_place_series());
 
@@ -1797,7 +1808,38 @@ mod tests {
         };
         assert_eq!(DecodedRead::try_from(&invalid_req).err().unwrap().code(), tonic::Code::InvalidArgument);
         let redeeming_req = proto::ReadRequest { record_answers: true, ..invalid_req };
-        assert!(DecodedRead::try_from(&redeeming_req).unwrap().record_answers);
+        assert_eq!(DecodedRead::try_from(&redeeming_req).unwrap().witness, AnswerWitness::Recorded);
+        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..redeeming_req };
+        assert_eq!(DecodedRead::try_from(&unwitnessed).err().unwrap().code(), tonic::Code::InvalidArgument);
+        let unrecorded = proto::ReadRequest { record_answers: false, ..unwitnessed };
+        assert_eq!(DecodedRead::try_from(&unrecorded).err().unwrap().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn an_unwitnessed_read_gets_cut_evidence_only_when_it_asks_and_records_no_answer() {
+        let count = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::CompleteCount(proto::Empty {})),
+            ..Default::default()
+        };
+        let named = proto::ReadRequest {
+            database_id: Some(Bytes::from_static(&[1; 16])),
+            selector: Some(proto::read_request::Selector::At(1)),
+            queries: vec![count],
+            ..Default::default()
+        };
+        assert!(DecodedRead::try_from(&named).unwrap().cut_evidence);
+        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..named };
+        let read = DecodedRead::try_from(&unwitnessed).unwrap();
+        assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, false));
+        let proven = proto::ReadRequest { require_cut_evidence: true, ..unwitnessed.clone() };
+        let read = DecodedRead::try_from(&proven).unwrap();
+        assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, true));
+        let recorded = proto::ReadRequest { record_answers: true, ..unwitnessed };
+        assert_eq!(DecodedRead::try_from(&recorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }
 

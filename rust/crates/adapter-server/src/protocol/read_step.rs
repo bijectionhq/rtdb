@@ -1,7 +1,8 @@
 //! What a read asks of its cut, who answers it, and which of its pages may leave.
 //!
 //! Only a read that asks for the speculative head sees what is not yet durable. The Verus area `read_basis` proves that no
-//! page of another read shows it, and that such a read asks for nothing that only a durable cut can prove.
+//! page of another read shows it, and that such a read asks for nothing that only a durable cut can prove. A read whose
+//! caller presents no witness gets the evidence of its cut only if it asks for it.
 
 #![allow(unexpected_cfgs)]
 
@@ -33,6 +34,10 @@ pub(crate) struct ReadAsks {
     /// A query answers for every row, or for the absence of one.
     pub(crate) complete: bool,
     pub(crate) epochs: bool,
+    /// The answers are recorded, to be presented by their handles.
+    pub(crate) recorded: bool,
+    /// The caller presents no witness of the read.
+    pub(crate) unwitnessed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +46,7 @@ pub(crate) enum ReadFault {
     ScanNeedsOneCommittedQuery,
     SpeculationProvesNothing,
     EpochsOfSpeculation,
+    ProofOfUnwitnessed,
 }
 
 /// Whether the read answers with the evidence of its cut, or why it is refused.
@@ -48,8 +54,9 @@ pub(crate) enum ReadFault {
     ensures
         out is Ok == ((asks.strict_scan ==> asks.one_query && !(cut is Speculative))
             && (cut is Speculative ==> !asks.cut_evidence && !asks.signed_cut && !asks.staged
-                && !asks.resumed && !asks.complete && !asks.epochs)),
-        out matches Ok(evidence) ==> evidence == (asks.strict_scan || cut is Exact || asks.cut_evidence),
+                && !asks.resumed && !asks.complete && !asks.epochs)
+            && (asks.unwitnessed ==> !asks.strict_scan && !asks.recorded)),
+        out matches Ok(evidence) ==> evidence == (asks.strict_scan || asks.cut_evidence || (cut is Exact && !asks.unwitnessed)),
 ))]
 pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
     let speculative = matches!(cut, ReadCut::Speculative);
@@ -62,7 +69,10 @@ pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
     if speculative && asks.epochs {
         return Err(ReadFault::EpochsOfSpeculation);
     }
-    Ok(asks.strict_scan || matches!(cut, ReadCut::Exact(_)) || asks.cut_evidence)
+    if asks.unwitnessed && (asks.strict_scan || asks.recorded) {
+        return Err(ReadFault::ProofOfUnwitnessed);
+    }
+    Ok(asks.strict_scan || asks.cut_evidence || (matches!(cut, ReadCut::Exact(_)) && !asks.unwitnessed))
 }
 
 /// Who may answer a read.

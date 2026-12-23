@@ -151,6 +151,8 @@ message ReadFootprint {
     bytes derived = 4;
     // Use the table, places and families to make a whole-place guard.
     Empty place_wide = 5;
+    // The read was `unwitnessed`: nothing here may be made into a guard or a watch.
+    Empty unwitnessed = 13;
   }
   // The text ranking used exact admitted statistics after exceeding the epoch partition limit.
   bool text_statistics_partition_limit = 6;
@@ -273,7 +275,7 @@ message Answer {
   }
   message EmptyRange {
     // Absent if the range stayed empty. Then summary_footprint.derived
-    // authenticates the interval for Guard.witnessed and Interest.witnessed.
+    // authenticates the interval for Guard.witnessed and Interest.witnessed, except in an unwitnessed read.
     optional uint64 first_occupied = 1;
   }
   message FirstExpiry {

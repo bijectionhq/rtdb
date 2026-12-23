@@ -32,6 +32,23 @@ pub fn a_speculative_read_promises_no_evidence(asks: ReadAsks) {
     assert(out matches Ok(evidence) ==> !evidence);
 }
 
+/// A read whose caller presents nothing gets the evidence of its cut only if it asks for it, so an old cut whose frame is gone
+/// refuses it for nothing that it did not want.
+pub fn an_unwitnessed_read_gets_only_the_evidence_it_asks_for(cut: ReadCut, asks: ReadAsks)
+    requires asks.unwitnessed,
+{
+    let out = judge(cut, asks);
+    assert(out matches Ok(evidence) ==> evidence == asks.cut_evidence);
+}
+
+/// Every other read at a named position gets the evidence of its cut, asked for or not.
+pub fn a_read_at_a_named_position_gets_its_evidence(position: u64, asks: ReadAsks)
+    requires !asks.unwitnessed,
+{
+    let out = judge(ReadCut::Exact(position), asks);
+    assert(out matches Ok(evidence) ==> evidence);
+}
+
 /// Only the writer answers a speculative read, whatever else the read asks.
 pub fn only_the_writer_answers_a_speculative_read(at_epoch: bool, writer_view: bool) {
     let out = read_seat(ReadCut::Speculative, at_epoch, writer_view);

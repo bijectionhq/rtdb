@@ -6062,29 +6062,29 @@ fn a_refused_second_recipe_leaves_no_unissued_first_handle() {
 fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);
-    let page = |after, omit_recorded_answers| {
+    let page = |after, witness| {
         let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, resume_empty_window: false, include_system_from: false }, ..text() };
         complete(db.read_with_options(
             &[query], None, &ReaderScope::Unrestricted, 1 << 20,
-            ReadOptions { omit_recorded_answers, ..Default::default() }, Timestamp(2), None,
+            ReadOptions { witness, ..Default::default() }, Timestamp(2), None,
         )).unwrap()
     };
-    let first = page(None, false);
+    let first = page(None, AnswerWitness::Recorded);
     let Answer::Rows { resume: Some(next), .. } = &first.result.answers[0].answer else { panic!("first page") };
     let initial = db.answers.lock().unwrap().clone();
     assert_eq!(initial.len(), 1);
     for _ in 0..3 {
-        let last = page(Some(next.clone()), true);
+        let last = page(Some(next.clone()), AnswerWitness::Inline);
         assert!(matches!(&last.result.answers[0].answer, Answer::Rows { resume: None, .. }));
         assert!(last.recorded_answers.is_empty());
         assert!(Arc::ptr_eq(&initial.0, &db.answers.lock().unwrap().0));
     }
-    let last = page(Some(next.clone()), false);
+    let last = page(Some(next.clone()), AnswerWitness::Recorded);
     let both = db.answers.lock().unwrap().clone();
     assert_eq!(both.len(), 2);
     let (handle, held) = initial.first_key_value().unwrap();
     assert!(Arc::ptr_eq(held, &both[handle]));
-    assert_eq!(page(Some(next.clone()), false).recorded_answers, last.recorded_answers);
+    assert_eq!(page(Some(next.clone()), AnswerWitness::Recorded).recorded_answers, last.recorded_answers);
     assert!(Arc::ptr_eq(&both.0, &db.answers.lock().unwrap().0));
     let restored = MemoryDatabase::from_snapshot_bytes(db.key, &db.export_snapshot_bytes().unwrap()).unwrap();
     for read in [&first, &last] {
@@ -6103,7 +6103,7 @@ fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
     let queries = [Query { shape: Shape::Count, ..text() }, text()];
     let scope = ReaderScope::Unrestricted;
     let omitted = complete(db.read_with_options(
-        &queries, None, &scope, 1 << 20, ReadOptions { omit_recorded_answers: true, ..Default::default() }, Timestamp(3), None,
+        &queries, None, &scope, 1 << 20, ReadOptions { witness: AnswerWitness::Inline, ..Default::default() }, Timestamp(3), None,
     )).unwrap();
     assert!(omitted.recorded_answers.is_empty() && omitted.fuse_records.is_empty());
     assert!(db.answers.lock().unwrap().is_empty());
@@ -6113,6 +6113,38 @@ fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
     assert_eq!(omitted.cut, recorded.cut);
     assert_eq!(omitted.result.answers, recorded.result.answers);
     assert_eq!(omitted.witnesses, recorded.witnesses);
+}
+
+#[test]
+fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "hash".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    def.indexes.push(IndexDef { name: "by_hash".into(), kind: IndexKind::Ordered { columns: vec!["hash".into()] } });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table, mut row } = put(1, "fox", b"fixture/primary") else { unreachable!() };
+    row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![250])));
+    apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+    let read = |query: &Query, witness| complete(db.read_with_options(
+        std::slice::from_ref(query), None, &ReaderScope::Unrestricted, 1 << 20,
+        ReadOptions { witness, ..Default::default() }, Timestamp(3), None,
+    )).unwrap();
+    let initial = db.cut().basis.version();
+    for query in [
+        text(),
+        Query { shape: Shape::Count, ..text() },
+        Query { shape: Shape::CompleteCount, ..text() },
+        Query { shape: Shape::PrimaryRows {
+            project: Projection::All, limit: 1, after: None, resume_empty_window: false, include_system_from: false,
+        }, ..text() },
+        Query { shape: Shape::EmptyRange { index: "by_hash".into(), after: initial, lower: vec![100], upper: vec![200] }, ..text() },
+    ] {
+        let bare = read(&query, AnswerWitness::Unasked);
+        assert_eq!(bare.result.answers, read(&query, AnswerWitness::Inline).result.answers);
+        assert_eq!(bare.witnesses, vec![None]);
+        assert!(bare.recorded_answers.is_empty() && bare.fuse_records.is_empty());
+    }
+    assert!(db.answers.lock().unwrap().is_empty());
 }
 
 #[test]

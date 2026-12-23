@@ -19,6 +19,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     purge::ErasureState,
     query::{Answer, Projection, Query, Shape},
+    read::AnswerWitness,
     submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
@@ -827,7 +828,7 @@ impl Universe {
             .collect();
         let options = ReadOptions {
             max_page_bytes: None,
-            omit_recorded_answers: true,
+            witness: AnswerWitness::Inline,
         };
         let now = Timestamp(db.cut().system_time.0.saturating_add(1));
         let read = complete(db.read_with_options(

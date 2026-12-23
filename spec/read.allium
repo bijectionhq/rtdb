@@ -2932,7 +2932,14 @@ entity ReadWithEpoch {
 -- `record_answers` on `ReadRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
 -- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.
--- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`.
+-- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`, unless the read is `unwitnessed`.
+-- `unwitnessed` on `ReadRequest` says that the caller presents no witness of the read, neither in a guard nor in a watch.
+-- Its page carries none: each footprint says `unwitnessed`, never `place_wide`, and `recorded_answer` and `answer_recipe` are empty.
+-- No query of it is refused because its witness cannot be made.
+-- The field takes away only the proof: erasure, labels, epochs and the history window are checked as in every read.
+-- It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, and is then refused `SealUnavailable` or `CutUnsealable` if the frame cannot be opened.
+-- A read at a named position without the field always carries them.
+-- `unwitnessed` together with `record_answers` or a strict scan is refused `InvalidRequest`, so a count of contributors cannot be redeemed by such a read.
 -- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
 -- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
 -- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.

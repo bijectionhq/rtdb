@@ -3785,6 +3785,33 @@ mod tests {
         let held_after_default = store.list(Some(&held_prefix)).await.unwrap();
         assert_eq!(held_after_default.len(), 1);
 
+        // An unwitnessed read at a named position returns the same rows, holds nothing and carries the seal only when asked.
+        let named = proto::ReadRequest {
+            database: "itemsdb".into(),
+            database_id: Some(to_wire(db_id)),
+            selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position)),
+            queries: vec![wire_query.clone()],
+            ..Default::default()
+        };
+        for (request, sealed) in [
+            (named.clone(), true),
+            (proto::ReadRequest { unwitnessed: true, ..named.clone() }, false),
+            (proto::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named }, true),
+        ] {
+            let reply = client.read(Request::new(request)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+                panic!("expected ReadPage");
+            };
+            let rows = |page: &proto::ReadPage| match &page.answers[0].answer {
+                Some(proto::answer::Answer::Rows(rows)) => rows.arrow_ipc.clone(),
+                other => panic!("expected rows, received {other:?}"),
+            };
+            assert_eq!(rows(&page), rows(&default_page));
+            assert_eq!(page.evidence.is_some(), sealed);
+            assert!(page.answers[0].recorded_answer.is_empty());
+        }
+        assert_eq!(store.list(Some(&held_prefix)).await.unwrap().len(), 1);
+
         // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new held witnesses.
         assert!(direct.health().finish_block().await.unwrap());
         let warm_seed = client.read(Request::new(proto::ReadRequest {

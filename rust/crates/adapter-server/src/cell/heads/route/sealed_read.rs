@@ -69,7 +69,7 @@ impl BoundHeads {
                     }
                 }
             };
-            let mut page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
+            let mut page = typed_read_page(cut, &read, Some(evidence), Some(&[]), &tokens).await?;
             if let Some(cut) = page.cut.as_ref() {
                 let bounds = sealed.fleet_clock_bounds();
                 if !bounds.is_valid() {

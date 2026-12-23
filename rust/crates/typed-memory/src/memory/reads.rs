@@ -139,7 +139,7 @@ impl MemoryDatabase {
         let mut page = SubjectRows::default();
         let now = self.cut().system_time;
         // SubjectPage exposes only a keyset and ceiling for resumption, never an answer token.
-        let options = ReadOptions { omit_recorded_answers: true, ..Default::default() };
+        let options = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
         let malformed = || Anomaly::from_code(
             rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page",
         );
@@ -193,6 +193,10 @@ impl MemoryDatabase {
 
         self.check_fault("read")?;
         let held = count_contributors::redemption(queries, at.is_some())?;
+        let (unwitnessed, recorded) = (options.witness == AnswerWitness::Unasked, options.witness == AnswerWitness::Recorded);
+        if unwitnessed && held.is_some() {
+            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
+        }
         let at = at.unwrap_or(self.head);
         let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
@@ -210,7 +214,7 @@ impl MemoryDatabase {
         };
         let definitions = state.definitions.as_ref();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
-        if options.omit_recorded_answers { source.series_purpose = read::series::Purpose::Page; }
+        if !recorded { source.series_purpose = read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let redemption = if let Some((query, request)) = held {
@@ -247,11 +251,12 @@ impl MemoryDatabase {
             report.observe_cover(family.mask_cover(id)?)?;
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
-                cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if options.omit_recorded_answers { vec![] } else { vec![None] }, fuse_records: BTreeMap::new(),
+                cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
                 custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,
             });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
+            if unwitnessed { return Ok(None); }
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
             let Some(payload) = evidence.encode()? else {
@@ -262,7 +267,7 @@ impl MemoryDatabase {
         // A later page or fused component can fail or be cancelled before the caller gets any handles.
         let mut pending = Vec::new();
         let records = result.record_pages(
-            &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, !options.omit_recorded_answers,
+            &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, recorded,
             |record| self.stage_read_answer(record, &mut pending),
         ).await?;
         let recorded_answers = records.answers;
