@@ -824,6 +824,11 @@ mod tests {
         assert_eq!(total(&again), 1, "the same event ended again, or replayed, settles nothing");
         let other = again.settle_kept_event(&KeptEvent { version: rtdb_index::projection::VersionId { iid: [6; 16], ..event.version }, ..event.clone() }, Timestamp::MIN).unwrap();
         assert_eq!(total(&other), 2, "another event settles");
+        let time = other.head().system_time;
+        assert!(other.compact_below(time).unwrap().kept_event_settled(&event), "a watch at the floor can still ask for it");
+        let passed = other.compact_below(Timestamp(time.0 + 1)).unwrap();
+        assert!(!passed.kept_event_settled(&event));
+        assert_eq!(total(&passed), 2, "the counts stay");
 
         let restored = Erasure::try_decode(&other.erasure().encode().unwrap()).unwrap();
         assert_eq!(restored.settled_events, other.erasure().settled_events, "the ledger is durable");

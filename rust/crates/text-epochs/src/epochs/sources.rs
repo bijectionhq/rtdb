@@ -32,6 +32,15 @@ impl Sources {
         self.0.keys().map(|version| version.iid)
     }
 
+    pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    /// Whether some row version was ever counted under `label` here and is not erased.
+    pub(super) fn holds_label(&self, label: TextLabel) -> bool {
+        self.0.values().any(|source| source.label == label)
+    }
+
+    pub(super) fn labels(&self) -> BTreeSet<TextLabel> { self.0.values().map(|source| source.label).collect() }
+
     pub(super) fn contains(&self, version: VersionId) -> bool {
         self.0.contains_key(&version)
     }

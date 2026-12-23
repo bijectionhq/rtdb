@@ -244,6 +244,7 @@ Only a database that recorded one since `4f567cbba8` is refused.
 * `35daecd105`: new: the index rows. An existing database still opens.
 * `db9b5d302f`: the transaction batch and the owner counters.
 * `bd573bc459`: the instant series.
+* `bd0f128fa6`: the instant series.
 
 === `PATCH` with records of different fields, or two records of one row
 

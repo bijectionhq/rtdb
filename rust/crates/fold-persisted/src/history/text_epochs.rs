@@ -140,7 +140,13 @@ impl TextEpochs {
         self.insert(key, place, set, changed);
     }
 
+    /// Holds `set` as the counts of `place` under `key`.
+    ///
+    /// The address holds the place in clear, so it is not kept once every row version counted there is erased. Without it a
+    /// read at any cut takes exact statistics, an answer that rests on the counts is stale, and the next write counts the rows
+    /// of the place. The empty place names nobody and stays.
     fn insert(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>, changed: impl IntoIterator<Item = [u8; 16]>) {
+        if set.is_emptied() && !place.is_empty() { return self.remove(&key, &place); }
         self.index_sources(&key, &place, Some(&set), changed);
         let locality = (key.table.clone(), place.clone());
         let mut keys = self.by_place.get(&locality).cloned().unwrap_or_default();
@@ -234,11 +240,13 @@ impl TextEpochs {
 
     /// Drops everything held of `key`, at every place.
     ///
-    /// A record that begins to maintain a projection calls this. The same declaration may have been maintained before: an
-    /// index was dropped and declared again, or its stage's lease ended and was taken again. The writes between the two
-    /// folded nothing here, so what is held counts rows that are gone and misses rows that are there, and an overwrite of a
-    /// row written between them would retract a source that was never counted. The next write at each place seeds it from its
-    /// rows, as for a projection never maintained before.
+    /// A record that ends the declaration of a projection calls this, because no later write or erase corrects what is held
+    /// and its addresses name places in clear. A read at an earlier cut takes exact statistics.
+    ///
+    /// A record that begins to maintain a projection calls it too. The lease of a stage may have ended before and be taken
+    /// again. The writes between the two folded nothing here, so what is held counts rows that are gone and misses rows that
+    /// are there, and an overwrite of a row written between them would retract a source that was never counted. The next write
+    /// at each place seeds it from its rows, as for a projection never maintained before.
     pub(crate) fn begin(&mut self, key: &SectionKey) {
         let places: Vec<_> = self.images.range((key.clone(), Vec::new())..).take_while(|((held, _), _)| held == key)
             .map(|((_, place), _)| place.clone()).collect();
@@ -360,7 +368,8 @@ impl DbHead {
             .any(|((_, place), _)| images.contains_key(&(right.clone(), place.clone())))
     }
 
-    /// Forgets the statistics of a text projection that the record at this head begins to maintain ([`TextEpochs::begin`]).
+    /// Forgets the statistics of a text projection that the record at this head begins to maintain or ends
+    /// ([`TextEpochs::begin`]).
     pub fn begin_text_statistics(&mut self, key: &SectionKey) {
         self.index_mut().text_epochs.begin(key);
     }
@@ -875,7 +884,8 @@ mod tests {
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     /// The statistics of an SQL search index are kept through a definition that maintains it before and after, and
-    /// forgotten where the maintenance begins: at the first declaration, after a drop, and after a lease that ended.
+    /// forgotten where its declaration ends and where the maintenance begins: at the first declaration and after a lease that
+    /// ended.
     #[test]
     fn a_search_index_maintained_again_starts_without_the_statistics_of_its_earlier_life() -> Result<()> {
         use crate::{index::sql::{SEARCH_KIND, maintained_targets}, meta::BranchTable, side_index_stage::SideIndexStage};
@@ -908,7 +918,7 @@ mod tests {
             let mut head = DbHead::genesis([1; 16]).advance(at(1))?.define(table.clone(), first.clone(), Timestamp::MIN)?;
             head.install_text_epochs(key.clone(), b"".to_vec(), PlaceEpochs::from_corpus(Version(1), CorpusDelta::default())?);
             let head = head.advance(at(2))?.define(table.clone(), second.clone(), Timestamp::MIN)?;
-            assert!(head.text_epochs(&key, b"").is_some(), "a read at an earlier cut still uses them");
+            assert_eq!(head.text_epochs(&key, b"").is_some(), second != &bare, "a drop leaves nothing under its places");
             let head = head.advance(at(3))?.with_table_definitions(&[(table.clone(), third.clone())], Timestamp::MIN)?;
             assert_eq!(head.text_epochs(&key, b"").is_some(), kept);
             assert_eq!(head.text_checkpoints_at(&table, b"").next().is_some(), kept);
@@ -1235,7 +1245,37 @@ mod tests {
         assert_eq!(stats(Version(10), b"left").documents, 0);
         assert_eq!(stats(Version(11), b"left").length, 5);
         assert_eq!(stats(Version(11), b"other").length, 7);
-        assert_eq!(stats(Version(10), b"right").documents, 0);
+        assert!(reopened.text_epochs(&key, b"right").is_none(), "no row version is left there, so its name is gone");
+        assert!(reopened.text_locations_of(&table, Iid(b.iid)).next().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_name_of_a_place_leaves_the_text_statistics_with_its_last_row_version() -> Result<()> {
+        use rtdb_text_epochs::epochs::SourceErase;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 0, ordinal: 1 };
+        let counted = || (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 2, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        // The empty place is the one of a table that no column places. Its name says nothing.
+        for (place, stays) in [(&b"person"[..], false), (&b""[..], true)] {
+            let mut head = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+            head.install_text_epochs(key.clone(), place.to_vec(), PlaceEpochs::from_sources(cut(10, 100), None,
+                BTreeMap::from([(row(1), counted()), (row(2), counted())]))?);
+            for (at, id, held) in [(11, 1, true), (12, 2, stays)] {
+                let erase = cut(at, 100 + at as i64);
+                let evidence = head.prepare_text_erase(erase, BTreeMap::from([((key.clone(), place.to_vec()), SourceErase {
+                    retired: BTreeSet::from([row(id)]), changes: BTreeMap::new(),
+                })]))?;
+                head = head.advance(erase)?.with_text_erase_corrections(evidence)?;
+                assert_eq!(head.text_epochs(&key, place).is_some(), held);
+                assert_eq!(head.text_checkpoints_at(&key.table, place).next().is_some(), held);
+                assert!(head.text_locations_of(&key.table, Iid(row(id).iid)).next().is_none());
+            }
+        }
         Ok(())
     }
 

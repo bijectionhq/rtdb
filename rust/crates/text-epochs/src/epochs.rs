@@ -458,10 +458,31 @@ impl PlaceEpochs {
     pub fn apply_source_erasure(
         &self, cut: TimedCut, edit: &SourceErase, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
     ) -> Result<Self> {
+        let labels = corrections.keys().copied().collect::<Vec<_>>();
         let sources = self.check_source_erasure(cut.basis.version(), edit, &corrections)?;
         let mut next = self.fold_erasure(cut, corrections, floor)?;
         next.sources = Some(sources);
+        next.drop_emptied_labels(labels);
         Ok(next)
+    }
+
+    /// Whether every row version that this place ever counted is erased. Then only the place's name is left. Counts that do not
+    /// name their rows cannot tell.
+    pub fn is_emptied(&self) -> bool { self.sources.as_ref().is_some_and(Sources::is_empty) }
+
+    /// Drops those of `labels` under which no row version is left. A label can name a person as a place can.
+    ///
+    /// The erase took every contribution out of the samples of such a label, so it counted zero at each cut and a reader finds
+    /// the same numbers without it. What a reader saw of it before the erase is stale ([`Self::first_change`]).
+    fn drop_emptied_labels(&mut self, labels: impl IntoIterator<Item = TextLabel>) {
+        let Some(sources) = &self.sources else { return };
+        for label in labels {
+            let counts = self.images.partitions.get(&label).and_then(|epochs| epochs.live.as_ref())
+                .is_some_and(|live| live.value.documents > 0);
+            if counts || sources.holds_label(label) { continue; }
+            self.images.partitions.remove(&label);
+            self.expiry.remove(&label);
+        }
     }
 
     /// An inherited ledger advance has an ordered decision version and leaves the transaction cut fixed.
@@ -476,10 +497,12 @@ impl PlaceEpochs {
         {
             return Err(invalid());
         }
+        let labels = corrections.keys().copied().collect::<Vec<_>>();
         let sources = self.check_source_erasure(decision, edit, &corrections)?;
         let (mut next, live) = self.correct_erasure_samples(decision, corrections)?;
         next.update_partitions(head.into(), floor, live, PartitionUpdate::InheritedErasure)?;
         next.sources = Some(sources);
+        next.drop_emptied_labels(labels);
         Ok(next)
     }
 
@@ -695,7 +718,12 @@ impl PlaceEpochs {
     pub fn at_restore_cap(&self, cap: Version) -> Option<Self> {
         if cap < self.images.since { return None; }
         if self.through() <= cap { return Some(self.clone()); }
-        let partitions = self.images.partitions.iter().filter_map(|(label, epochs)| {
+        let sources = self.sources.as_ref().map(|sources| sources.rewind(cap));
+        // An erase above the cap took what a label counted below it. Only a later row brought the label back.
+        let counted = sources.as_ref().map(Sources::labels);
+        let partitions = self.images.partitions.iter().filter(|(label, _)| {
+            counted.as_ref().is_none_or(|counted| counted.contains(*label))
+        }).filter_map(|(label, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (*label, Arc::new(epochs)))
         }).collect::<OrdMap<_, _>>();
         let expiry = self.expiry.iter().filter(|(label, _)| partitions.contains_key(*label))
@@ -703,7 +731,6 @@ impl PlaceEpochs {
         let images = LabelEpochImages {
             visibility: self.images.visibility.clone(), since: self.images.since, through: cap, clock: None, partitions,
         };
-        let sources = self.sources.as_ref().map(|sources| sources.rewind(cap));
         Some(Self { images, expiry, sources })
     }
 
@@ -1201,6 +1228,41 @@ mod tests {
             let (_, statistics) = corrected.statistics(at, &[]).unwrap();
             assert_eq!((statistics.documents, statistics.length), (1, 1));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_label_leaves_with_the_erase_of_its_last_row_version() -> Result<()> {
+        use rtdb_index::projection::VersionId;
+
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 0, ordinal: 1 };
+        let (gone, stays) = (Some([1; 32]), Some([2; 32]));
+        let counted = |sign| PartitionDelta {
+            expiries: BTreeMap::from([(900, sign)]),
+            ..delta(CorpusDelta { documents: sign, length: 3 * sign, frequencies: BTreeMap::new() })
+        };
+        let before = PlaceEpochs::from_sources(cut(10, 100), Some("team"), BTreeMap::from([
+            (row(1), (gone, counted(1))), (row(2), (gone, counted(1))), (row(3), (stays, counted(1))),
+        ]))?;
+        // The second row under the label is deleted, not erased, so the label still has a row version.
+        let before = before.apply_sources(cut(11, 110), BTreeMap::from([(row(2), (gone, counted(-1)))]), Version(0))?;
+        let seen = before.select(Version(11), 110, Some([gone]), &[], 1).unwrap().unwrap().epochs;
+        let erase = |held: &PlaceEpochs, at, id| -> Result<PlaceEpochs> {
+            let edit = SourceErase { retired: BTreeSet::from([row(id)]), changes: SourceDeltas::new() };
+            let evidence = held.source_erasure(at, &edit)?.unwrap();
+            held.apply_source_erasure(at, &edit, evidence, Version(0))
+        };
+        let one = erase(&before, cut(12, 120), 1)?;
+        assert!(one.images.partitions.contains_key(&gone) && one.expiry.contains_key(&gone));
+        let none = erase(&one, cut(13, 130), 2)?;
+        assert!(!none.images.partitions.contains_key(&gone) && !none.expiry.contains_key(&gone));
+        none.validate(Version(13))?;
+        assert_eq!(none.first_change(&seen, Version(11), Version(13)), Some(Version(13)), "who saw the label reads again");
+        for at in [Version(10), Version(13)] {
+            assert_eq!(none.select(at, 130, Some([gone, stays]), &[], 2).unwrap().unwrap().statistics.documents, 1);
+        }
+        assert!(!none.is_emptied());
+        assert!(erase(&none, cut(14, 140), 3)?.is_emptied());
         Ok(())
     }
 

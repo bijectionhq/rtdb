@@ -103,6 +103,26 @@ pub fn begun_text_sections(
     begun.into_keys().chain(others).collect()
 }
 
+/// The text projections that `previous` declares and `next`, the definition that replaces it, does not, by every name that a
+/// build gives to them. No later write or erase corrects the statistics held of one
+/// ([`crate::history::DbHead::begin_text_statistics`]). A stage is declared until a definition leaves it out, whatever its lease.
+pub fn ended_text_sections(
+    previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable,
+) -> BTreeSet<SectionKey> {
+    let names = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(i64::MIN)
+        .filter(|declaration| !definition.dropped && declaration.kind == SEARCH_KIND)
+        .flat_map(|declaration| targets(declaration, definition.generation).unwrap_or_default())
+        .flat_map(|target| target.projection.other_identities().into_iter().chain([target.key.identity])
+            .map(|identity| SectionKey { identity, ..target.key.clone() }).collect::<Vec<_>>())
+        .collect::<BTreeSet<_>>();
+    let Some(previous) = previous else { return BTreeSet::new() };
+    let mut ended = names(previous);
+    if !ended.is_empty() {
+        for key in names(next) { ended.remove(&key); }
+    }
+    ended
+}
+
 struct SqlImage<'a> {
     event: &'a StoredEvent,
     cells: &'a rtdb_value::ordered::StructFields<Value>,

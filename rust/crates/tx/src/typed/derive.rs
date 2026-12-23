@@ -170,6 +170,12 @@ pub(crate) fn begun_text_sections(previous: Option<&Defined>, next: &Defined, ge
         .filter(|name| !held.contains(&name.identity)).collect()
 }
 
+/// The names of the text projections that `defined` declares under `generation`, also of a stage whose lease ended.
+fn declared_text_names(defined: &Defined, generation: u64) -> impl Iterator<Item = SectionKey> + '_ {
+    maintained_keys(defined, generation, i64::MIN).filter(|(_, projection, ..)| matches!(projection.kind, Kind::Text { .. }))
+        .flat_map(|(_, projection, _, key)| statistics_names(&key, &projection))
+}
+
 /// The names under which builds hold and record the statistics of one text index, this build's first.
 fn statistics_names(key: &SectionKey, projection: &Projection) -> Vec<SectionKey> {
     std::iter::once(key.identity).chain(projection.other_identities())
@@ -347,14 +353,24 @@ pub(crate) fn index_name(
 }
 
 /// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
-/// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]).
+/// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]), and those of every one that the
+/// registry of `write` no longer declares.
 fn begin_text_statistics(
     write: &StagedWrite, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, time: i64,
-    meta: &mut rtdb_fold_persisted::history::DbHead,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
     let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    for (name, defined) in &previous {
+        let table = name.table_ref();
+        let held = base.meta.table(&table).map_or(0, |definition| definition.generation);
+        let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+        let next = definitions.get(name);
+        if next == Some(defined) && generation == held { continue; }
+        let kept: BTreeSet<_> = next.into_iter().flat_map(|next| declared_text_names(next, generation)).collect();
+        for key in declared_text_names(defined, held).filter(|key| !kept.contains(key)) { meta.begin_text_statistics(&key); }
+    }
     for (name, next) in definitions {
         let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
         for key in begun_text_sections(previous.get(name), next, generation, time) { meta.begin_text_statistics(&key); }
@@ -538,7 +554,7 @@ pub(crate) fn derive_write(
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
-    begin_text_statistics(write, &definitions, histories, time, meta)?;
+    begin_text_statistics(write, &definitions, histories, time, base, meta)?;
     let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };

@@ -500,6 +500,9 @@ The SQL scorer admits its captured places together under one budget and combines
 SQL apply groups signed corpus changes and valid-time boundaries by the row's canonical place key before updating a label checkpoint.
 An owner carries those same keys at handoff.
 SQL erasure drops the affected place's epoch history and the signed corpus supplies exact statistics until publication resumes.
+An address in `TextEpochs` holds the place in clear, so it goes once every row version counted there is erased (`TextEpochs::insert`), and a label's partition goes with the last version under that label (`PlaceEpochs::drop_emptied_labels`).
+A definition that ends a text projection forgets all that is held of it (`ended_text_sections`).
+Without a checkpoint a read at any cut is exact, a witness that rests on one is stale, and the next write counts the rows of the place.
 SQL uses each partition's deadline timeline for tagged valid-slice boundaries and checks those boundaries against its statement valid clock.
 Reconciliation folds the difference between the due partition's new image and its previous live state under the ordinary drift rules.
 Unlabelled rows occupy their own partition.

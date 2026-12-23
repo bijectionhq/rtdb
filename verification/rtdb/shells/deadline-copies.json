@@ -196,7 +196,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*if let Some\\(series\\) = next\\.instant_series\\(\\)\\.compact_below\\(floor\\)\\? \\{ next\\.index_mut\\(\\)\\.instant_series = series; \\}\\s*Ok\\(next\\)"
+        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*next\\.index_mut\\(\\)\\.erasure\\.compact_settlements\\(floor\\);\\s*if let Some\\(series\\) = next\\.instant_series\\(\\)\\.compact_below\\(floor\\)\\? \\{ next\\.index_mut\\(\\)\\.instant_series = series; \\}\\s*Ok\\(next\\)"
       }
     },
     {

@@ -2912,11 +2912,12 @@ class HistoryShellTests(ShellCase):
             body, (body.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),
                    body.replace("definition, floor)?;", "definition, Timestamp::MIN)?;")),
         )
-        begun = "        for key in &begun { self.text_epochs.begin(key); }\n"
-        self.check_rejected_replacements(
-            "fold-meta", "a definition folds into the definitions register at the head's cut and forgets the statistics of each text projection it begins to maintain",
-            begun, ("", begun.replace("&begun", "begun.iter().take(1)")),
-        )
+        for forgotten in ("begun", "ended"):
+            line = f"        for key in &{forgotten} {{ self.text_epochs.begin(key); }}\n"
+            self.check_rejected_replacements(
+                "fold-meta", "a definition folds into the definitions register at the head's cut and forgets the statistics of each text projection it begins to maintain or ends",
+                line, ("", line.replace(f"&{forgotten}", f"{forgotten}.iter().take(1)")),
+            )
         hold = "a hold folds only into retention and returns only the successful checked clone"
         retain = "next.index_mut().retention.apply_scoped(command, observed_at, floor, addresses)?;\n        next.require_limits()?;"
         self.check_rejected_replacements(

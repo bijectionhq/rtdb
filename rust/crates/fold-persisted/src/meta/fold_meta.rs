@@ -396,11 +396,12 @@ impl DbHead {
         self
     }
 
-    /// This head without what no read at or above `floor` needs: carries of folded expiries, replaced census declarations, and
-    /// the edits and erase marks of the instant series.
+    /// This head without what no read at or above `floor` needs: carries of folded expiries, replaced census declarations, the
+    /// events that kept totals settled, and the edits and erase marks of the instant series.
     pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Self> {
         let mut next = self.compact_expiry_carries(floor);
         next.census_mut().forget_below(floor);
+        next.index_mut().erasure.compact_settlements(floor);
         if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }
         Ok(next)
     }

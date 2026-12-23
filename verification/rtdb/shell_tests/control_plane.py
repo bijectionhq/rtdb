@@ -1834,6 +1834,10 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "what compacts below a floor forgets declarations too",
+            "next.index_mut().erasure.compact_settlements(floor);", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "what compacts below a floor forgets declarations too",
             "if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }", ("",),
         )
         self.check_rejected_replacements(
