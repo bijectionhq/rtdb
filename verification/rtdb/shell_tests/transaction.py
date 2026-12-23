@@ -123,7 +123,7 @@ class TransactionShellTests(ShellCase):
             ("selection filters both sealed and fallback images before return, and a damaged object is no absence",
              "Ok(ReplayBase { image, damaged })", "Ok(ReplayBase { image, damaged: None })"),
             ("selection filters both sealed and fallback images before return, and a damaged object is no absence",
-             "held.protected().any(|kept| *kept == root)", "held.supplies(root)"),
+             "is_none_or(|root| held.holds(root))", "is_none_or(|root| held.supplies(root))"),
             ("selection filters both sealed and fallback images before return, and a damaged object is no absence",
              "if damaged.is_some() && held.is_some_and(|held| !kept_below_damage(held, root_key_identity(db, &key))) {", "if false {"),
             ("selection filters both sealed and fallback images before return, and a damaged object is no absence",

@@ -50,7 +50,7 @@ The state is whatever the fold gives. Nothing here depends on what a snapshot li
 | `Made.fold`, field `kept` | None | It names the records below the cut. `root` is a ghost of the model. |
 | `Made.born` | RTDB, forks | The image of an empty database is `init` at position 0. A fork child, a loss successor and an import start from the image that their birth stored, at `origin`. For a filtered fork `init` is the filtered image, so nothing here says what the filter left out. |
 | `Stored` | RTDB, recovery | `DurableWrites.Writes.stored`, from what each write checked at its own instant. `CrashRecovery.Step`: `RootRegister::edited`, `reclaim::removal_step`, `TrimCut`. A root is put with a checkpoint that some fold made, at or below an acknowledged position (`reached`). |
-| `Base` | RTDB, recovery | `newest_replay_base` ranks the listed roots that the register supplies. |
+| `Base` | RTDB, recovery | `newest_replay_base` ranks the listed roots that the register supplies. Where the newest one does not decode it takes an older one, and `HeldRoot.recovered_from_held` is the law. |
 | `image.state` is what the files of the root decode to | RTDB, recovery | `Read.DatedFile`, `Read.FileReach` and Verus `compaction_step` (`fate_step`): a merge gives each read the answer that the files before it gave. |
 | `hot`, `unused`, `ends` | RTDB, commit path and recovery | A writer replays before it appends, up to the end that the seal recorded, which is where its own segment starts. |
 | `kept`, in `FromLog.page` and in `Certified.named` | Operator | A declared loss kept these positions. Without a loss they hold of themselves. |
@@ -432,6 +432,57 @@ theorem covered_below {s : Sys Nat W R X} (inv : Inv s) {T : Nat} (hot : s.head 
   have held := (durable.held inv hot).1
   omega
 
+/-- A new writer stands on the whole history, whichever root `r` it opened. -/
+structure Stands (s : Sys Nat W R X) (origin : Nat) (image : Image S K) (step : S → R → S) (init : S)
+    (d : Disk R K) (r : K) (later : List R) : Prop where
+  /-- It folded exactly the records above the cut. -/
+  replayed : later = span (history s) (origin + image.cut r) later.length
+  /-- It stands on the fold of the history. -/
+  state : later.foldl step (image.state r) =
+    (span (history s) origin (s.frontier - origin)).foldl step init
+  /-- The acknowledged records are the first ones of that history. -/
+  acknowledged : d.acked = (span (history s) origin (s.frontier - origin)).take d.acked.length
+  /-- Each durable record since the birth was folded at its position. -/
+  durable : ∀ p x, origin < p → Durable s p x →
+    (span (history s) origin (s.frontier - origin))[p - origin - 1]? = some x
+
+/-- A root that holds the fold through its cut, and every record above it, give the whole history. -/
+theorem stands_of_faithful (hash : ChainInjective H) {t : Execution W R X} {G : Nat → Ledger Nat R X} {m : Nat}
+    (b : Built H d0 t m G) (P : Type)
+    {origin : Nat} {image : Image S K} {step : S → R → S} {init : S} {d : Disk R K}
+    (acked : d.acked = span (history (inRun t G m)) origin d.acked.length)
+    (covered : 0 < d.acked.length → journalCovered (inRun t G m) (origin + d.acked.length))
+    {T : Nat} (hot : (inRun t G m).head = .hot T)
+    (unused : ∀ g, (inRun t G m).gen T = some g → (inRun t G m).wlen T + 1 = g.base)
+    {r : K} {later : List R} (faithful : Compose.CrashRecovery.Faithful image step init d.acked r)
+    (read : ∀ i x, later[i]? = some x → FromLog D P (inRun t G) m (origin + image.cut r + i + 1) x)
+    (ends : origin + image.cut r + later.length = (inRun t G m).frontier) :
+    Stands (inRun t G m) origin image step init d r later := by
+  have inv := reachable_inv hash (b.reachable (Nat.le_refl m))
+  obtain ⟨low, state⟩ := faithful
+  have replayed : later = span (history (inRun t G m)) (origin + image.cut r) later.length := by
+    apply span_of
+    intro i x there
+    exact (read i x there).held
+  have reached : origin + d.acked.length ≤ (inRun t G m).frontier := by
+    by_cases none : d.acked.length = 0
+    · omega
+    · exact covered_below inv hot unused (covered (by omega))
+  have prefixed : (span (history (inRun t G m)) origin ((inRun t G m).frontier - origin)).take
+      d.acked.length = span (history (inRun t G m)) origin d.acked.length :=
+    span_take (history (inRun t G m)) d.acked.length _ origin (by omega)
+  refine ⟨replayed, ?_, acked.trans prefixed.symm, ?_⟩
+  · have split := span_append (history (inRun t G m)) (image.cut r) origin later.length
+    rw [← replayed, show image.cut r + later.length = (inRun t G m).frontier - origin by omega] at split
+    rw [acked, span_take (history (inRun t G m)) (image.cut r) d.acked.length origin low] at state
+    rw [split, List.foldl_append, ← state]
+  · intro p x above durable
+    have high := covered_below inv hot unused durable.covered
+    have held := span_holds (history (inRun t G m)) ((inRun t G m).frontier - origin) origin (p - origin - 1)
+      (by omega)
+    rw [show origin + (p - origin - 1) + 1 = p by omega, durable.record] at held
+    exact held
+
 /-- **Recovery after any crash.** `d` is what was durable when the writer stopped. The recovery ends at instant
 `m`, on its own segment `T`. -/
 theorem recovered_state (hash : ChainInjective H) {t : Execution W R X} {G : Nat → Ledger Nat R X} {m : Nat}
@@ -447,35 +498,14 @@ theorem recovered_state (hash : ChainInjective H) {t : Execution W R X} {G : Nat
       (∀ i x, later[i]? = some x → FromLog D P (inRun t G) m (origin + image.cut r + i + 1) x) →
       origin + image.cut r + later.length = (inRun t G m).frontier →
       Recovered (inRun t G m) origin image step init d r later := by
-  have inv := reachable_inv hash (b.reachable (Nat.le_refl m))
   obtain ⟨reach, acked, covered⟩ := stored.reach hash roots
   have safe := crash_anywhere first empty reach
   refine ⟨safe.1, ?_⟩
   intro r later base read ends
   obtain ⟨whole, floor, _⟩ := safe.2 r base
-  obtain ⟨low, state⟩ := (reach_inv first empty reach).faithful r base.listed
-  have replayed : later = span (history (inRun t G m)) (origin + image.cut r) later.length := by
-    apply span_of
-    intro i x there
-    exact (read i x there).held
-  have reached : origin + d.acked.length ≤ (inRun t G m).frontier := by
-    by_cases none : d.acked.length = 0
-    · omega
-    · exact covered_below inv hot unused (covered (by omega))
-  have prefixed : (span (history (inRun t G m)) origin ((inRun t G m).frontier - origin)).take
-      d.acked.length = span (history (inRun t G m)) origin d.acked.length :=
-    span_take (history (inRun t G m)) d.acked.length _ origin (by omega)
-  refine ⟨whole, floor, replayed, ?_, acked.trans prefixed.symm, ?_⟩
-  · have split := span_append (history (inRun t G m)) (image.cut r) origin later.length
-    rw [← replayed, show image.cut r + later.length = (inRun t G m).frontier - origin by omega] at split
-    rw [acked, span_take (history (inRun t G m)) (image.cut r) d.acked.length origin low] at state
-    rw [split, List.foldl_append, ← state]
-  · intro p x above durable
-    have high := covered_below inv hot unused durable.covered
-    have held := span_holds (history (inRun t G m)) ((inRun t G m).frontier - origin) origin (p - origin - 1)
-      (by omega)
-    rw [show origin + (p - origin - 1) + 1 = p by omega, durable.record] at held
-    exact held
+  have stands := stands_of_faithful hash b P acked covered hot unused
+    ((reach_inv first empty reach).faithful r base.listed) read ends
+  exact ⟨whole, floor, stands.replayed, stands.state, stands.acknowledged, stands.durable⟩
 
 end
 
@@ -501,6 +531,7 @@ end Control
 #print axioms Certified.named
 #print axioms Stored.reach
 #print axioms from_page
+#print axioms stands_of_faithful
 #print axioms recovered_state
 #print axioms Control.a_short_replay_loses_a_write
 

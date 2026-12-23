@@ -1519,7 +1519,7 @@ impl ReplayBase {
 /// Whether the files of a root below a damaged one are still kept, by the root's name alone. The files of a released root
 /// can be gone, though the register still knows it superseded. `None` names a birth root, which is judged once it opens.
 fn kept_below_damage(held: &RootRegister, named: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>) -> bool {
-    named.is_none_or(|root| held.protected().any(|kept| *kept == root))
+    named.is_none_or(|root| held.holds(root))
 }
 
 /// The listed root keys of `db` at or below `through`, newest position first and at one position the newest publisher's.

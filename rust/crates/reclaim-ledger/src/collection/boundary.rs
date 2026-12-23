@@ -148,7 +148,11 @@ impl RootRegister {
     // released stays listed until its object goes, so once nothing newer is
     // covered it may stand as the newest object with part of its files gone.
     pub closed spec fn supplied(self, root: RegisteredRoot) -> bool {
-        self.withheld(root) || self.lookup(root).is_some() || self.newer(root.0)
+        self.holding(root) || self.newer(root.0)
+    }
+
+    pub closed spec fn holding(self, root: RegisteredRoot) -> bool {
+        self.withheld(root) || self.lookup(root).is_some()
     }
 
     pub(super) open spec fn answer(self, root: RegisteredRoot) -> RegisteredRoot {
@@ -642,11 +646,16 @@ impl RootRegister {
     /// collection deletes file by file and whose object goes after its pages.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.supplied(root)))]
     pub fn supplies(&self, root: RegisteredRoot) -> bool {
+        self.holds(root) || self.winner(root.0, true).is_err()
+    }
+
+    /// Whether this register holds the files of `root`: pending or published. Collection deletes no file of such a root.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holding(root)))]
+    pub fn holds(&self, root: RegisteredRoot) -> bool {
         if self.pending_slot(root).is_some() { return true; }
         #[cfg(verus_keep_ghost)]
         let mut inspected = verus_exec_expr! { Ghost(0nat) };
-        if self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some() { return true; }
-        self.winner(root.0, true).is_err()
+        self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()
     }
 
     /// The newest covered cut. Covered roots ascend, so it is stored last.

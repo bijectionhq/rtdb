@@ -343,6 +343,7 @@
     "proof::register::RootRegister::permits": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::admits_park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::supplies": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::register::RootRegister::holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::winner": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::pending_slot": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register::RootRegister::protect": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
@@ -5107,7 +5108,24 @@
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "function": "supplies",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_drops_published": {
+      "defect": "A published root is not held, so no older one answers for a damaged root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "self.publication(root, #[cfg(verus_keep_ghost)] &mut inspected).is_some()\n",
+          "replace": "false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]
@@ -6724,8 +6742,25 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
-          "find": "if next.epoch != 0 && !next.supplies(root) { return Err(Refused::Released); }",
+          "find": "if next.epoch != 0 && !next.holds(root) { return Err(Refused::Released); }",
           "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "edited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edit_holds_superseded": {
+      "defect": "An open holds again a root that the register released below a later published one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "if next.epoch != 0 && !next.holds(root) { return Err(Refused::Released); }",
+          "replace": "if next.epoch != 0 && !next.supplies(root) { return Err(Refused::Released); }"
         }
       ],
       "expect": [

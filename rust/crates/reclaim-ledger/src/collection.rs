@@ -1269,7 +1269,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     pub async fn registered_root(&self, database: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
-        Ok(self.read_root_register(database).await?.is_some_and(|register| register.protected().any(|held| *held == (through, digest))))
+        Ok(self.read_root_register(database).await?.is_some_and(|register| register.holds((through, digest))))
     }
 
     pub async fn has_published_root(&self, database: Uuid) -> Result<bool> {
@@ -3995,6 +3995,13 @@ mod tests {
         assert_eq!(edit(2, &history, staged, None).await.unwrap_err().code, crate::errors::ROOT_RELEASED);
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), released, "a refused open writes nothing");
         edit(2, &history, published, None).await.unwrap();
+
+        let later = (9, [4; 32]);
+        edit(2, &logged(later), later, None).await.unwrap();
+        let superseded = records.read_root_register(db).await.unwrap().unwrap();
+        assert!(superseded.supplies(published) && !superseded.holds(published), "a later cut is published and the older root is released");
+        assert_eq!(edit(3, &RootHistory::default(), published, None).await.unwrap_err().code, crate::errors::ROOT_RELEASED);
+        assert_eq!(records.read_root_register(db).await.unwrap().unwrap(), superseded);
     }
 
     #[tokio::test]

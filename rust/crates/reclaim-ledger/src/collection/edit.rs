@@ -112,9 +112,10 @@ impl<'a> RootEdit<'a> {
     }
 
     // Holding a root again brings back no file that collection deleted since
-    // its release. Before any writer's edit nothing was staged or released.
+    // its release, also when a later root is published by now. Before any
+    // writer's edit nothing was staged or released.
     pub(super) open spec fn released(self, prior: RootRegister) -> bool {
-        self matches RootEdit::Writer { withheld: Some(root), .. } && prior.epoch != 0 && !prior.supplied(root)
+        self matches RootEdit::Writer { withheld: Some(root), .. } && prior.epoch != 0 && !prior.holding(root)
     }
 }
 
@@ -190,7 +191,7 @@ impl RootRegister {
         let answer = match edit {
             RootEdit::Writer { history, newest, staging, required, withheld } => {
                 if let Some(root) = withheld {
-                    if next.epoch != 0 && !next.supplies(root) { return Err(Refused::Released); }
+                    if next.epoch != 0 && !next.holds(root) { return Err(Refused::Released); }
                 }
                 let (taken, answer) = next.for_writer(epoch, history, newest, staging, required);
                 #[cfg(verus_keep_ghost)]

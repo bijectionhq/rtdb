@@ -748,7 +748,7 @@ fn trim_then_edit(
 }
 
 /// A takeover whose replay carries the logged entries is never refused, when
-/// it opened from a published root or from one the register still supplies.
+/// it opened from a published root or from one the register still holds.
 fn carried_takeover(
     register: register::RootRegister, epoch: u64, history: &coverage::RootHistory,
     newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
@@ -758,7 +758,7 @@ fn carried_takeover(
         register.consistent(), register.epoch <= epoch, coverage::ordered(history.covered@),
         vstd::std_specs::btree::btree_set_inv(required),
         winners::carried(register.covered@, register.epoch == epoch, history.covered@),
-        withheld matches Some(root) ==> register.supplied(root),
+        withheld matches Some(root) ==> register.holding(root),
     ensures out matches Some(edited) && edited.held().consistent(),
 {
     match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required, withheld }) {
@@ -808,7 +808,7 @@ fn replayed_takeover(
         register.consistent(), register.epoch <= epoch, coverage::ordered(history.covered@),
         vstd::std_specs::btree::btree_set_inv(required),
         recorded_from(visited, controls@), logged_before(register.covered@, controls@, applied),
-        withheld matches Some(root) ==> register.supplied(root),
+        withheld matches Some(root) ==> register.holding(root),
     ensures
         out.is_some() == (applied == visited.end() && visited.cut() <= visited.end()
             && visit::reaches(crest(history.covered@), visited.winner())),

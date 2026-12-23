@@ -35,6 +35,7 @@ import RTDB.System.KeptOutcome
 import RTDB.System.OneDecision
 import RTDB.System.OneRun
 import RTDB.System.DurableWrites
+import RTDB.System.HeldRoot
 import RTDB.System.OneRunWitness
 import RTDB.System.OpenedHead
 import RTDB.System.OperationEvents
