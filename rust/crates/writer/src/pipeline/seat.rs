@@ -1053,7 +1053,8 @@ impl SeatLifecycle<'_> {
             self.database.catch_up(through).await?;
             self.database.require_replay_from(opened)?;
         }
-        if masks_current {
+        // A preloaded ledger was read without the head, which may know of an erase that the ledger lost.
+        if masks_current && self.database.erasure().untold_ledger().await?.is_none() {
             self.database.publish_exact_mirror();
         } else {
             self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;

@@ -168,10 +168,10 @@ impl<'a> MaskingMarkRegisters<'a> {
     }
 
     /// The register of `db` where it does not say what its ledger shows, unless it is closed.
-    pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<Retirement>) -> Result<Option<LostMark>> {
+    pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<Retirement>, told: bool) -> Result<Option<LostMark>> {
         let observed = read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?;
         let register = observed.as_ref().map(|mark| mark.value.erase);
-        if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), retired.is_some()) {
+        if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), told || retired.is_some()) {
             return Ok(None);
         }
         Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), positions, retired, numbered: false }))
@@ -220,6 +220,12 @@ impl LostMark {
         let gone = retirement::entries(self.retired);
         if Some(position) <= retirement::through(self.retired) { return gone; }
         gone + self.positions.iter().filter(|&&at| at < position).count() as u64 + 1
+    }
+
+    /// The newest erase of `remembered` that this ledger neither lists nor retired.
+    pub fn unaccounted(&self, remembered: &[u64]) -> Option<u64> {
+        let retired = self.retired();
+        remembered.iter().copied().filter(|&at| Some(at) > retired && !self.positions.contains(&at)).max()
     }
 
     /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]). `None` also where the ledger

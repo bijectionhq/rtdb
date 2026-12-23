@@ -742,6 +742,13 @@ Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
 No step of RTDB deletes a masking mark, so only something outside it loses one: a deleted object, or a store restored to an older state.
 A reader sees the loss as a missing mark under a ledger with entries, or as a mark at no position over two entries or a retired one.
 It refuses with `rtdb.erasure/masking-mark-missing`, because an older answer could show erased rows.
+If the mark and every entry are gone, the ledger alone reads as one that never erased.
+A process that holds the head of the database refuses this too, if the catalog names a told erase of a row (`ErasureView::told_entry`).
+
+Nobody notices the loss of the whole ledger in these cases:
+
+- Every erase of the database closed units and reached no row. The catalog does not name it.
+- A descendant reads the ledger without the head of its ancestor. It is safe again only once a writer of the ancestor has met the loss and the entry is back.
 
 The writer that owns the head repairs it when it next opens, finishes an erase or refreshes its masks (`ErasureView::put_mark_back`).
 It stores the incident at `lineage/<database>/lost-mark` first, publishes the newest erase it folded, and puts the mark back there.
@@ -755,6 +762,7 @@ No mark goes back then. An operator sees:
 - `rtdb_masking_mark_lost_total` rises once for each writer that meets the loss, and the alert `RtdbMaskingMarkLost` stays for a day after the last rise. The log line names the database.
   One writer can stay for longer than a day, and a parked database has none, so the end of the alert does not mean that the loss is repaired. The refusals below go on, and so does `RtdbErasureLedgerShort`, which each collection pass raises.
 - The incident record says how far the log shows that the mark had come (`told_through`), the newest erase that the writer folded (`owed`), the newest entry that is left (`newest_entry`) and how far the ledger retired its entries (`retired`).
+  The log line names the erase whose entry is gone, and where the entry belongs.
   An erase the head names at or below `told_through`, without an entry and above `retired`, is the one whose entry is gone.
 
 What still works, as read in the code and not tried:

@@ -306,6 +306,43 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert_eq!(erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap(), [first, second, third]);
 }
 
+/// The mark and the only entry are gone, so the ledger reads as one that never held an erase. The root covers the erase, and
+/// its catalog still names it.
+#[tokio::test]
+async fn a_ledger_that_lost_its_mark_and_every_entry_is_not_taken_for_one_that_never_erased() {
+    use rtdb_erase_ledger::{errors::MASKING_MARK_MISSING, erase_ledger, masking_mark::MaskingMarkRegisters};
+    use rtdb_lineage::lineage::lost_mark::{LostMark, Outcome};
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
+    writer.apply_transaction(&erase(4, 1)).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    let [only] = entries[..] else { panic!("the erase has its entry: {entries:?}") };
+    assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= only);
+    drop(writer);
+
+    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{only:016x}", DATABASE.simple())).unwrap();
+    let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the erase");
+    let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
+    cell.store.delete(&entry).await.unwrap();
+    rtdb_log::terminal_register::Registers::new(cell.marks_space()).objects().delete(&mark).await.unwrap();
+
+    let refused = cell.logs.writer(DATABASE, 2).await.err().expect("no writer opens over the loss");
+    assert_eq!(refused.code, MASKING_MARK_MISSING);
+    let incident = LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().expect("the loss is on record");
+    assert_eq!((incident.outcome, incident.newest_entry), (Outcome::Undecided, None));
+
+    cell.store.create(&entry, kept).await.unwrap();
+    let writer = cell.writer(DATABASE, 3).await;
+    let marks = writer.options.masking_marks.clone().expect("the cell keeps masking marks");
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(only));
+}
+
 /// The second erase closes the first in the head, whose physical erasure never ran. The first stays the earliest due.
 #[tokio::test]
 async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {

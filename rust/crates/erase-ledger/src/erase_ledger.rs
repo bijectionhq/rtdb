@@ -375,20 +375,22 @@ impl MaskingMarks {
         Ok((positions, prepared))
     }
 
-    /// The legal deadline of `issuer`'s oldest erase through `through` that has not settled: its entry stands and no receipt of
-    /// it is published. `None` where each of them settled.
-    pub async fn oldest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Option<Timestamp>> {
+    /// The earliest legal deadline of `issuer`'s erases through `through` that have not settled: the entry stands and no receipt
+    /// of it is published. `None` where each of them settled. A later erase can be due first, because a deadline runs from the
+    /// request, so each of them is asked.
+    pub async fn earliest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Option<Timestamp>> {
         let known = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&issuer).copied().unwrap_or(0);
         if through.0 <= known { return Ok(None); }
         let archive = self.purge_archive(store);
         let (positions, _) = self.purge_positions(store, issuer).await?;
-        let (mut settled, mut owed) = (known, None);
+        let (mut settled, mut owed) = (known, None::<Timestamp>);
         for position in positions.into_iter().filter(|&at| known < at && at <= through.0) {
             if archive.read(issuer, position).await?.is_none() {
-                owed = Some(entry(store, &self.domain, issuer, position).await?.erase_by);
-                break;
+                let due = entry(store, &self.domain, issuer, position).await?.erase_by;
+                owed = Some(owed.map_or(due, |earlier| earlier.min(due)));
+            } else if owed.is_none() {
+                settled = position;
             }
-            settled = position;
         }
         if owed.is_none() { settled = through.0; }
         let mut held = self.settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -454,11 +456,12 @@ impl MaskingMarks {
     }
 
     /// The mark of `db` where it was lost, or was opened again at no position after that. The entries are opened, because only
-    /// their numbers still show whether one of them was lost with it.
-    pub async fn lost(&self, store: &UnitStore, db: Uuid) -> Result<Option<LostMark>> {
+    /// their numbers still show whether one of them was lost with it. `told` says that the caller knows of an erase that had its
+    /// entry and was told, also where the ledger shows none.
+    pub async fn lost(&self, store: &UnitStore, db: Uuid, told: bool) -> Result<Option<LostMark>> {
         let (retired, positions) = retained_positions(store, &self.domain, db).await?;
         let registers = MaskingMarkRegisters::new(self.registers.objects());
-        let Some(lost) = registers.lost(&self.domain, Db(db), positions, retired).await? else { return Ok(None) };
+        let Some(lost) = registers.lost(&self.domain, Db(db), positions, retired, told).await? else { return Ok(None) };
         let mut numbers = Vec::with_capacity(lost.positions().len());
         for &position in lost.positions() {
             numbers.push(entry(store, &self.domain, db, position).await?.number);
@@ -2017,7 +2020,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn the_oldest_erase_without_a_published_receipt_is_the_one_that_is_owed() {
+    async fn the_erase_without_a_published_receipt_that_is_due_first_is_the_one_that_is_owed() {
         use crate::purge_archive::tests::{entry, receipt};
 
         let store = rtdb_unit_store::memory::writer();
@@ -2033,9 +2036,10 @@ mod tests {
             register.advance_masking_mark("test", Db(issuer), position, after, number).await.unwrap();
             after = Some(position);
         }
-        let owed = async |through| marks.oldest_unsettled(store.as_ref(), issuer, Version(through)).await.unwrap();
+        let owed = async |through| marks.earliest_unsettled(store.as_ref(), issuer, Version(through)).await.unwrap();
         assert_eq!(owed(7).await, None);
-        assert_eq!(owed(9).await, Some(Timestamp(200)));
+        assert_eq!(owed(8).await, Some(Timestamp(200)));
+        assert_eq!(owed(9).await, Some(Timestamp(150)), "the later erase was asked for earlier");
 
         let archive = marks.purge_archive(store.as_ref());
         archive.prepare(issuer, 8, &entry(issuer), receipt(issuer, 8)).await.unwrap();
@@ -2043,7 +2047,10 @@ mod tests {
         archive.publish(issuer, 8, &entry(issuer)).await.unwrap().unwrap();
         assert_eq!(owed(8).await, None);
         assert_eq!(owed(9).await, Some(Timestamp(150)));
-        assert_eq!(owed(12).await, Some(Timestamp(150)), "a later erase does not hide an older one");
+        assert_eq!(owed(12).await, Some(Timestamp(120)));
+        archive.prepare(issuer, 12, &entry(issuer), receipt(issuer, 12)).await.unwrap();
+        archive.publish(issuer, 12, &entry(issuer)).await.unwrap().unwrap();
+        assert_eq!(owed(12).await, Some(Timestamp(150)), "a settled erase does not hide an older one");
     }
 
     #[tokio::test]
@@ -3041,13 +3048,13 @@ mod tests {
         let refused = reader(fork, &marks).refresh(&[fork, root], AncestorMarks::Leased).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
 
-        let lost = marks.lost(store.as_ref(), root).await.unwrap().expect("two entries and no erase told");
+        let lost = marks.lost(store.as_ref(), root, false).await.unwrap().expect("two entries and no erase told");
         let told = crate::masking_mark::decision::told_before(rtdb_value::coord::DatabaseId(root.into_bytes()), 0, Some(6));
         let proved = lost.proved(told, Some(9), &[6]).unwrap();
         assert!(marks.restore(&lost, proved).await.is_err(), "the lost mark may have reached the erase at 9");
         assert!(marks.restore(&lost, proved.finished(9).unwrap()).await.unwrap());
         assert!(!marks.restore(&lost, proved.finished(9).unwrap()).await.unwrap(), "the register changed since");
-        assert!(marks.lost(store.as_ref(), root).await.unwrap().is_none());
+        assert!(marks.lost(store.as_ref(), root, true).await.unwrap().is_none());
         assert!(reader(fork, &marks).refresh(&[fork, root], AncestorMarks::Leased).await.unwrap().closes(&gone));
     }
 
@@ -3157,7 +3164,7 @@ mod tests {
             MaskingMarkRegisters::new(marks.registers.objects()).lose("test", Db(root)).await.unwrap();
             if let Some(missing) = missing { raw.remove(&entry_key("test", root, missing).unwrap()).await; }
 
-            let lost = marks.lost(&store, root).await.unwrap().unwrap();
+            let lost = marks.lost(&store, root, false).await.unwrap().unwrap();
             let told = crate::masking_mark::decision::told_before(rtdb_value::coord::DatabaseId(root.into_bytes()), 8, None);
             let proved = lost.proved(told, None, &[]);
             assert_eq!(proved.is_some(), missing.is_none());

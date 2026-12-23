@@ -421,7 +421,11 @@ rule ImageDigestHidesItsObject {
     -- The writer asks the ledger for the newest erase that was told and every older one that its head still names, open or closed. Each entry carries its number, so a ledger that has the newest one and no gap has every older one (Verus erase_mark).
     -- An erase that closed, or that a full list joined with the next one, is asked for like an open one.
     -- A mark is therefore put back only against proof that no erase of its own database is missing. Without the proof every reader refuses, and nobody shows a row again.
-    -- A ledger that lost its mark and every entry, and that retired none, looks like that of a database that never erased. No reader notices that loss yet.
+    -- A ledger that lost its mark and every entry, and that retired none, looks like that of a database that never erased. The head of the database tells them apart: its catalog names the last erase of each table, and such an erase had an entry.
+    -- So the writer, and each reader that holds the head, refuse where the catalog names an own erase that was told and the ledger knows of none. The writer stores the incident, which stays undecided until the entry is back.
+    -- An own erase lies above the version that the line of the database begins after: the cut or the birth root of a fork, or the certified cut of a regional replacement.
+    -- The catalog does not name an erase that closed units and reached no row, and a descendant does not hold the head of its ancestor. Neither notices that loss.
+    -- The next entry follows the newest erase that the notice, the ledger as last read or the catalog shows, so no erase is entered over a mark that is gone.
     -- One case is ambiguous: an older writer opened its mark, wrote its first entry and stopped before the raise. The state after a loss with one entry looks the same.
 -- A fork starts from such a root, so it takes no cut at or above an erase whose mark is owed. It finishes that mark first, or it is refused.
 -- While a mark is owed the writer still acknowledges other writes. They say nothing of the erase.
@@ -673,7 +677,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- The fold holds up to 1024 open deadline entries in position order.
 -- An entry closes at a later erase once its legal deadline passed and work that was in flight at its commit has ended (EraseInflight::MAX after the commit), whichever is later.
 -- A closed entry says nothing about the physical erasure. The due report of the issuer, and the incident for a segment that a suspended writer keeps, ask the erase ledger for the closed erases.
--- So the oldest closed erase without a published receipt stays due at its own legal deadline until it settles, and an overdue erase never leaves the report because a later erase closed it.
+-- So of the closed erases without a published receipt the earliest legal deadline stays due until that one settles, and an overdue erase never leaves the report because a later erase closed it.
 -- Where the ledger does not answer, the closed erases count as due at once.
 -- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
 -- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.

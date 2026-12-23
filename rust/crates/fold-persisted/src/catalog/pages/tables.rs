@@ -380,6 +380,12 @@ impl BoundedCatalog {
     pub fn flushed(&self, table: &TableRef) -> Option<Version> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
     pub fn last_erase(&self, table: &TableRef) -> Option<Version> { self.tables.get(table)?.scalars.last_erase }
 
+    /// The newest erase above `after` and through `through` that is the last one of a table. An erase steps a table only together
+    /// with its ledger entry, so each of these had one.
+    pub fn newest_erase_within(&self, after: Version, through: Version) -> Option<Version> {
+        self.tables().filter_map(|table| self.last_erase(table)).filter(|&erase| after < erase && erase <= through).max()
+    }
+
     pub fn history_floor(&self, table: &TableRef) -> Option<Version> {
         self.tables.get(table).map(|slot| slot.scalars.floor)
     }
