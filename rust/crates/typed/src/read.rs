@@ -310,15 +310,16 @@ impl TypedAnswer {
     fn attach_memberships(
         &mut self, predicate: &Predicate, places: BTreeSet<Vec<u8>>, memberships: Vec<MembershipRange>,
         expiry: Option<Timestamp>,
-    ) {
+    ) -> Result<()> {
         let footprint = match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => &mut page.footprint,
             Answer::Fused { page, .. } => &mut page.footprint,
-            Answer::Joined { .. } => unreachable!("a spatial join selects no indexed membership"),
+            Answer::Joined { .. } => return Err(invalid_predicate("A spatial join selects no indexed membership")),
             _ => self.section_footprint.get_or_insert_with(|| ReadFootprint::from(predicate)),
         };
         let data = footprint.derived.take().unwrap_or_else(|| DerivedFootprint::rows(places, expiry));
         footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));
+        Ok(())
     }
 }
 
@@ -531,7 +532,7 @@ async fn unit_page<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::UnitRows { project, limit, after } = &query.shape else { unreachable!() };
+    let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let limit = effective_limit(*limit);
     let wanted = limit + 1;
     let mut unread = index::unit_entries(unit);
@@ -992,7 +993,7 @@ async fn evaluate_pages<S: SectionSource>(
                 let defined = definitions.get(table).ok_or_else(|| unknown_table(table))?;
                 component.project.check(&defined.def).map_err(invalid_predicate)?;
             }
-            expanded.extend(query.fuse_queries().expect("fusion has components"));
+            expanded.extend(query.fuse_queries().ok_or_else(crate::query::other_shape)?);
             component_slots.resize(expanded.len(), true);
         } else {
             expanded.push(query.clone());
@@ -1003,7 +1004,7 @@ async fn evaluate_pages<S: SectionSource>(
     // Each fusion component must rank its full component window before RRF; `max_page_bytes`
     // bounds the fused output page and every non-fusion query answer below.
     let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
-        &mut work, |slot| if component_slots[slot] { None } else { max_page_bytes }).await;
+        &mut work, |slot| if component_slots.get(slot) == Some(&true) { None } else { max_page_bytes }).await;
     let mut reports = work.into_iter();
     let mut merged_work = Vec::new();
     for query in queries {
@@ -1021,7 +1022,7 @@ async fn evaluate_pages<S: SectionSource>(
     let mut fuse_inputs = BTreeMap::new();
     for (number, query) in queries.iter().enumerate() {
         let Shape::Fuse { components, .. } = &query.shape else {
-            let answer = individual.next().expect("each ordinary query has one answer");
+            let answer = individual.next().ok_or_else(|| invalid_predicate("An ordinary query has no answer"))?;
             check_materialized_answer_bytes(&answer.answer, max_page_bytes)?;
             answers.push(answer);
             continue;
@@ -1031,7 +1032,8 @@ async fn evaluate_pages<S: SectionSource>(
         for component in components {
             let name = &component.predicate.table;
             let table_generation = captured.generation(&name.table_ref());
-            let key = section_key(&definitions[name].def, component.rank.index(), table_generation)
+            let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+            let key = section_key(&defined.def, component.rank.index(), table_generation)
                 .ok_or_else(|| invalid_predicate("No ranked projection"))?;
             generation.update(table_generation.to_be_bytes());
             generation.update(key.identity);
@@ -1041,9 +1043,9 @@ async fn evaluate_pages<S: SectionSource>(
         let answer = query.fuse_rank_bounded(
             cut, Some(generation.finalize().into()), column,
             inputs.iter().map(|input| &input.answer), max_page_bytes,
-            |table, name| definitions[table].def.column(name).is_some_and(|field| field.nullable), admission,
+            |table, name| definitions.get(table).and_then(|defined| defined.def.column(name)).is_some_and(|field| field.nullable), admission,
         )?;
-        let first = &inputs[0];
+        let first = inputs.first().ok_or_else(|| invalid_predicate("A fusion has no component answer"))?;
         let fused = TypedAnswer {
             def: Arc::clone(&first.def), visibility_column: first.visibility_column.clone(),
             uncovered_fields: first.uncovered_fields.clone(), answer,
@@ -1066,7 +1068,7 @@ async fn join_answer<S: SectionSource>(
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
-    let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { unreachable!() };
+    let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_join(left_def, right_def).map_err(invalid_predicate)?;
@@ -1079,10 +1081,10 @@ async fn join_answer<S: SectionSource>(
     };
     let indexes = (selection(left_def, index)?, selection(right_def, &right.index)?);
     let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
-    bincode::serialize_into(&mut binding, &(
+    binding.value(&(
         (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
         (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
-    )).expect("a typed join has a fixed serialization");
+    ));
     let binding = binding.finish_digest();
     let Some(IndexKind::Spatial { column, .. }) = left_def.index(index).map(|index| &index.kind) else {
         return Err(invalid_predicate("No spatial projection"));
@@ -1103,7 +1105,7 @@ async fn join_answer<S: SectionSource>(
             return Err(error);
         }
     };
-    let mut answer = left.answers.into_iter().next().expect("one left answer");
+    let mut answer = left.answers.into_iter().next().ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
     parts.extend(left.work);
     let Answer::Ranked(mut page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
         return Err(invalid_predicate("A spatial join's left side answers a ranked page"));
@@ -1119,24 +1121,24 @@ async fn join_answer<S: SectionSource>(
             AdapterOrigin::Committed { database, position } => Some((database, position)),
         };
         let mut identity = Vec::with_capacity(64 + row.place.len() + row.id.len());
-        bincode::serialize_into(&mut identity, &(&row.place, &row.id, &row.valid, source, score)).expect("a left fact has a fixed identity");
+        bincode::serialize_into(&mut identity, &(&row.place, &row.id, &row.valid, source, score))
+            .map_err(|_| invalid_predicate("A left fact has no canonical identity"))?;
         admission.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
         identities.push(identity);
     }
-    let generation = |cursor: &JoinCursor| {
+    let generation = |cursor: &JoinCursor| -> Result<[u8; 32]> {
         let mut digest = crate::Sha256Writer::new(binding.clone());
-        bincode::serialize_into(&mut digest, &(&cursor.left, cursor.skip, &cursor.right))
-            .expect("a join position has a fixed serialization");
+        digest.value(&(&cursor.left, cursor.skip, &cursor.right));
         if cursor.skip != 0 || cursor.right.is_some() {
-            digest.update(&identities[cursor.skip as usize]);
+            digest.update(identities.get(cursor.skip as usize).ok_or_else(|| invalid_predicate("A spatial join cursor names a left fact past its page"))?);
         }
-        digest.finalize()
+        Ok(digest.finalize())
     };
     if let Some(cursor) = after {
         if (skip != 0 || cursor.right.is_some()) && skip >= total {
             return Err(invalid_predicate("A spatial join cursor names a left fact past its page"));
         }
-        cursor.check(cut.basis, generation(cursor))?;
+        cursor.check(cut.basis, generation(cursor)?)?;
     }
     let rows = page.rows.split_off(skip);
     let left_after = after.as_ref().and_then(|after| after.left.clone());
@@ -1201,7 +1203,7 @@ async fn join_answer<S: SectionSource>(
         // Every left fact of the page is complete: resume after the left page.
         _ => page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation: [0; 32], left: Some(left), skip: 0, right: None }),
     };
-    if let Some(cursor) = &mut resume { cursor.generation = generation(cursor); }
+    if let Some(cursor) = &mut resume { cursor.generation = generation(cursor)?; }
     page.resume = None;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
@@ -1224,7 +1226,7 @@ async fn nearest_answer<S: SectionSource>(
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
-    let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { unreachable!() };
+    let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
@@ -1235,14 +1237,14 @@ async fn nearest_answer<S: SectionSource>(
     let left_index = query.nearest_left_index().ok_or_else(|| invalid_predicate("No left ranking"))?;
     let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
     let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0");
-    bincode::serialize_into(&mut binding, &(
+    binding.value(&(
         (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
         (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
-    )).expect("a typed nearest join has a fixed serialization");
+    ));
     let binding = binding.finish_digest();
     let generation = |left: &Option<crate::query::RankedCursor>| -> [u8; 32] {
         let mut writer = crate::Sha256Writer::new(binding.clone());
-        bincode::serialize_into(&mut writer, left).expect("a ranked position has a fixed serialization");
+        writer.value(left);
         writer.finalize()
     };
     if let Some(cursor) = after {
@@ -1265,7 +1267,7 @@ async fn nearest_answer<S: SectionSource>(
             return Err(error);
         }
     };
-    let mut answer = read.answers.into_iter().next().expect("one left answer");
+    let mut answer = read.answers.into_iter().next().ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
     parts.extend(read.work);
     let mut page = match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
         Answer::Ranked(page) | Answer::Nearest { page, .. } => page,
@@ -1314,7 +1316,7 @@ async fn nearest_answer<S: SectionSource>(
     });
     // The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
     let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
-        unreachable!("the left ranking was checked")
+        return Err(crate::query::other_shape());
     };
     page.rows = page.rows.into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
@@ -1326,6 +1328,7 @@ async fn nearest_answer<S: SectionSource>(
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
 
+#[allow(clippy::indexing_slicing, reason = "Each number counts `queries`, and every list it indexes has an entry for each query, as `work` has under a clock; `table_vis` has one for each of `names`.")]
 #[allow(clippy::too_many_arguments)]
 async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
@@ -1402,7 +1405,7 @@ async fn answer_at<S: SectionSource>(
             let visibility = cached_vis(&query.predicate.table);
             let access = scope.for_table(visibility.is_some());
             PageOperator::select(query, def, visibility, access, units.get(&number).map(Vec::as_slice))
-        }).collect::<Vec<_>>();
+        }).collect::<Result<Vec<_>>>()?;
         for (query, operator) in queries.iter().zip(&operators) {
             let ordered = matches!(operator, PageOperator::Ordered(_));
             if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
@@ -1780,7 +1783,7 @@ async fn answer_at<S: SectionSource>(
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
                                 Shape::Vector { .. } => vector_page(&source, boundary, defined, query, &places, admission, access,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
-                                _ => unreachable!(),
+                                _ => return Err(crate::query::other_shape()),
                             };
                             (answer, None)
                         }
@@ -1809,7 +1812,7 @@ async fn answer_at<S: SectionSource>(
                             }
                             empty_range::answer(captured, defined, query, index, *after, lower, upper, cut, admission).await?
                         }
-                        _ => unreachable!("only section queries reach section evaluation"),
+                        _ => return Err(crate::query::other_shape()),
                     }
                 })
             }.await;
@@ -2023,7 +2026,7 @@ async fn answer_at<S: SectionSource>(
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
                 .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > cut.system_time))
                 .min());
-            answer.attach_memberships(&query.predicate, places, dependencies, expiry);
+            answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
         }
         answers.push(answer);
     }
@@ -2094,14 +2097,14 @@ enum PageOperator<'a> {
 impl<'a> PageOperator<'a> {
     fn select(
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
-    ) -> Self {
+    ) -> Result<Self> {
         // An expiry projection reads expired rows, which only the primary row plan holds.
         if unit.is_none() && query.staged.is_empty() && !query.reads_expiry()
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
-            return Self::Ordered(ordered);
+            return Ok(Self::Ordered(ordered));
         }
-        match query.shape {
+        Ok(match query.shape {
             Shape::Describe => Self::Describe,
             Shape::InstantSeries { .. } => Self::Section,
             Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
@@ -2112,8 +2115,8 @@ impl<'a> PageOperator<'a> {
                 | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
                 unit.map_or(Self::Scalar, Self::Units),
             Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
-                unreachable!("the evaluator handles these shapes before selecting a page operator"),
-        }
+                return Err(crate::query::other_shape()),
+        })
     }
 
     fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>) -> Option<OrderedQuery<'a>> {
@@ -2229,7 +2232,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
         Answer::Rows { rows, resume: None } => (rows, None),
         Answer::SectionRows { rows, resume: SectionCursor { position: SectionPosition::Rows { suffix, place }, .. } } =>
             (rows, Some(SubjectCandidatePosition { suffix, place })),
-        _ => unreachable!("a funded binding page resumes after its last candidate"),
+        _ => return Err(invalid_predicate("A binding candidate page resumes after its last candidate")),
     };
     Ok(SubjectCandidates { rows, next, examined: work.examined as u32 })
 }
@@ -2371,7 +2374,7 @@ fn aggregate_page(
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
             (Some(AggregateFold::new(group_by, measures)), group_by.as_slice()),
         Shape::Count | Shape::CompleteCount => (None, &[][..]),
-        _ => unreachable!(),
+        _ => return Err(crate::query::other_shape()),
     };
     let mut count = 0u64;
     let mut contributors = rtdb_index::section::ContributorDigest::default();
@@ -2426,7 +2429,7 @@ fn aggregate_page(
                         if !complete && examined == SECTION_PAGE_WORK {
                             resume = Some(SectionCursor {
                                 cut: cut.basis,
-                                context: context.take().expect("aggregate resume context computed at most once")(&key),
+                                context: context.take().ok_or_else(|| invalid_predicate("An aggregate page resumes once"))?(&key),
                                 position: SectionPosition::Aggregate { next: remaining.0.clone().max(prefix.key.to_vec()) },
                             });
                             break;
@@ -2461,7 +2464,7 @@ fn aggregate_page(
                     if batch.is_empty() { break; }
                     let mask = selection.mask(def, &batch, budget)?;
                     for i in mask.set_indices() {
-                        let analytics::Candidate { prefix, range: selected } = &batch[i];
+                        let analytics::Candidate { prefix, range: selected } = batch.get(i).ok_or_else(invalid_count)?;
                         let rows = rows_in(read, selected);
                         let added = u64::try_from(rows).map_err(|_| invalid_count())?;
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
@@ -2544,7 +2547,7 @@ fn aggregate_page(
                     covered: (!plan.predicate_in_ranges).then(covered), count, contributors,
                 })
             }
-            _ => unreachable!("only an aggregate or count uses this section"),
+            _ => return Err(crate::query::other_shape()),
         };
         (answer, DerivedFootprint::summary(key, ranges, summary))
     };
@@ -2641,7 +2644,7 @@ async fn spatial_answer<S: SectionSource>(
     budget: &mut S::Budget, access: RowAccess<'_>,
     additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Spatial { index, .. } = &query.shape else { unreachable!() };
+    let Shape::Spatial { index, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
     let table = defined.def.table.table_ref();
     let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
@@ -2815,8 +2818,9 @@ async fn region_entries<'section, S: SectionSource>(
                     if batch.is_empty() { return Ok(None); }
                     break;
                 }
-                let LeafHead { order, range, entry } = heads.pop().expect("peeked region head");
-                if let Some(next) = entries[range].next() {
+                let Some(LeafHead { order, range, entry }) = heads.pop() else { break };
+                let rest = entries.get_mut(range).ok_or_else(|| invalid_predicate("A spatial range has no entries"))?;
+                if let Some(next) = rest.next() {
                     heads.push(LeafHead { order: probe.leaf_order(next, leaves.first)?, range, entry: next });
                 }
                 // Another cell of a shape met earlier, or a point a cell seek passes, is not read again.
@@ -2832,7 +2836,7 @@ async fn region_entries<'section, S: SectionSource>(
                 // Earlier pieces in this batch may have tightened the boundary.
                 if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, &order.1, &order.2) { return Ok(None); }
                 let Some(pieces) = held_rows.get_mut(&identity.0).and_then(|rows| rows.remove(&identity.1)) else { continue };
-                if probe.sought_cell(&pieces[0].0) != Some(order.0) { continue; }
+                if pieces.first().and_then(|(row, _)| probe.sought_cell(row)) != Some(order.0) { continue; }
                 if last.as_ref() != Some(&order) && !probe.spend() {
                     return Ok(last.map(|(cell, id, place)| probe.region_cut((cell, &id, &place))));
                 }
@@ -2878,7 +2882,7 @@ async fn ordered_answer<S: SectionSource>(
     places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
     mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
+    let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let cut = at.cut;
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
     let mut rows = Vec::new();
@@ -2919,7 +2923,7 @@ async fn ordered_answer<S: SectionSource>(
         if ordered.stops_short(row_work.examined, row_work.limit)
             || row_work.strict && page::stops_at_allowance(row_work.examined, row_work.limit, rows.len(), limit)
         {
-            let stop = last_examined.expect("each page can examine a candidate");
+            let stop = last_examined.ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
             // A continuation also observes that at least one candidate remains after the work cap.
             let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));
             let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
@@ -3003,7 +3007,7 @@ async fn vector_page<S: RankedPageSource>(
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Vector { index: name, near, after, .. } = &query.shape else { unreachable!() };
+    let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
         return ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0);
@@ -3137,7 +3141,9 @@ async fn vector_page<S: RankedPageSource>(
     } else {
         range_footprint(&query.predicate, key, ranges)
     };
-    let Answer::Nearest { page, mut served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else { unreachable!() };
+    let Answer::Nearest { page, mut served } = ranking.finish_bounded(Some(footprint), meta, ranges_bytes)? else {
+        return Err(invalid_predicate("A vector ranking answers a nearest page"));
+    };
     served.route = exact_fallback.map_or(crate::query::VectorRoute::Flat, crate::query::VectorRoute::Fallback);
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
@@ -3154,7 +3160,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     max_page_bytes: Option<u64>, footprint: ReadFootprint, ranges_bytes: u64,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
-    let Shape::Vector { vector, .. } = &query.shape else { unreachable!() };
+    let Shape::Vector { vector, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
@@ -3230,7 +3236,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
             break;
         }
         calibration_remaining -= required as usize;
-        let (id, sections) = &inputs[place];
+        let (id, sections) = inputs.get(place).ok_or_else(|| invalid_predicate("A vector cell names no router"))?;
         let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
@@ -3239,7 +3245,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
     let mut answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
-    let Answer::Nearest { served, .. } = &mut answer else { unreachable!() };
+    let Answer::Nearest { served, .. } = &mut answer else {
+        return Err(invalid_predicate("A vector ranking answers a nearest page"));
+    };
     served.route = crate::query::VectorRoute::Router;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
@@ -3316,12 +3324,12 @@ pub async fn replay_ranked<S: RankedPageSource>(
         Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
         Shape::Fuse { .. } if query.shares_fuse_selection() => {
             let mut answers = Vec::new();
-            for component in query.fuse_queries().expect("fusion has components") {
+            for component in query.fuse_queries().ok_or_else(crate::query::other_shape)? {
                 let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
                 answers.push(match component.shape {
                     Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
                     Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-                    _ => unreachable!("fusion uses text and vector ranks"),
+                    _ => return Err(crate::query::other_shape()),
                 });
             }
             query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
@@ -3365,7 +3373,7 @@ async fn text_page<S: RankedPageSource>(
                 .finish_bounded(None, None, None, 0)?,
         ));
     }
-    let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
+    let Shape::Text { index: name, query: terms, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     if let Some(work) = &mut work {
         let allow_cost = table_allow_cost_alternatives(
             &defined.def,
@@ -3386,7 +3394,9 @@ async fn text_page<S: RankedPageSource>(
         work.path(AccessPath::Text, Some(name));
         work.set_plan(rank_plan.receipt);
     }
-    let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
+    let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else {
+        return Err(invalid_predicate("No text projection"));
+    };
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
     let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
     // A reader that requires rows alive at a later instant than the cut ranks them against the corpus alive then.
@@ -3617,7 +3627,9 @@ async fn total_answer<S: SectionSource>(
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
         .and_then(|name| group_by.iter().position(|field| field == name))
-        .map(|index| match &group[index] {
+        .map(|index| group.get(index).ok_or_else(|| invalid_predicate("The group values do not fit the total projection")))
+        .transpose()?
+        .map(|value| match value {
             TypedValue::Binary(bytes) | TypedValue::Id(bytes) => Some(bytes.as_slice()),
             _ => None,
         });
@@ -3794,7 +3806,7 @@ async fn costed_seek<S: SectionSource>(
             let step = open_candidate(captured, key, places, width, now, budget).await;
             match speculation.end(budget, mark, step)? {
                 Some((Opening::Window(held, ranges), bytes)) => (held, ranges, bytes),
-                Some((Opening::Direct(_), _)) => unreachable!("an admitted alternative is within the prefix allowance"),
+                Some((Opening::Direct(_), _)) => return Err(invalid_predicate("An index alternative exceeds the prefix allowance")),
                 None => break,
             }
         };
@@ -3831,7 +3843,7 @@ async fn costed_seek<S: SectionSource>(
         }
         if matches!(count, None | Some(0)) { break; }
     }
-    let Opened { key, held, ranges, count, .. } = winner.expect("a seek has at least one candidate");
+    let Opened { key, held, ranges, count, .. } = winner.ok_or_else(|| invalid_predicate("An index seek has no candidate"))?;
     let reads = held.reads();
     let temporal = key.valid.map(|valid| (valid.section_window(), now));
     let mut entries = Vec::new();
@@ -3866,6 +3878,7 @@ impl EntryKey {
     fn admits_row(&self, def: &TableDef, row: &Row) -> bool {
         match def.index(&self.name).map(|index| &index.kind) {
             Some(IndexKind::Ordered { columns }) => self.window.admits_row(columns, row),
+            #[allow(clippy::unreachable, reason = "`ordered_seeks` takes every name from an ordered index of this definition.")]
             _ => unreachable!("an ordered seek names a declared index"),
         }
     }
@@ -3993,8 +4006,8 @@ fn select_page<'r, R: Clone + 'r>(
     let first = first.into_sorted_vec();
     let mut rows = Vec::with_capacity(first.len());
     let mut kept_page_bytes: u64 = 0;
-    let mut resume_index: Option<usize> = None;
-    for (idx, entry) in first.iter().enumerate() {
+    let mut resume_key: Option<&Keyset> = None;
+    for entry in &first {
         if let Some(cap) = max_page_bytes {
             let row_bytes = crate::query::checked_projected_hit_bytes(entry.row, project)
                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
@@ -4015,10 +4028,10 @@ fn select_page<'r, R: Clone + 'r>(
         }
         budget.charge((project.held_bytes(entry.row) + std::mem::size_of::<R>()) as u64)?;
         rows.push((project.copy(entry.row), entry.extra.clone()));
-        resume_index = Some(idx);
+        resume_key = Some(&entry.key);
     }
     let resume = if more {
-        resume_index.map(|idx| first[idx].key.clone())
+        resume_key.cloned()
     } else {
         None
     };
@@ -4146,7 +4159,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::StrictScan { .. }
         | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
-            unreachable!(),
+            return Err(crate::query::other_shape()),
     })
 }
 

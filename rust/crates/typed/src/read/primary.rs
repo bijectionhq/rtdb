@@ -311,7 +311,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
     pub fn defined(&self) -> &Defined { self.defined }
     pub fn predicate(&self) -> &Predicate { self.predicate }
     pub fn walk(&self) -> Result<PrimaryWalk<'_>> {
-        PrimaryWalk::new(&self.ranges, NonZeroUsize::new(self.limit).expect("positive page limit"))
+        PrimaryWalk::new(&self.ranges, NonZeroUsize::new(self.limit).ok_or_else(|| unbounded("A row page has a positive limit"))?)
     }
     pub fn limit(&self) -> usize { self.limit }
     pub fn project(&self) -> &Projection { self.project }
@@ -430,8 +430,8 @@ pub struct PrimaryWalk<'a> {
 
 impl<'a> PrimaryWalk<'a> {
     pub(crate) fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
-        for pair in ranges.windows(2) {
-            let (lo, hi) = if pair[0].reverse { (&pair[1], &pair[0]) } else { (&pair[0], &pair[1]) };
+        for (first, second) in ranges.iter().zip(ranges.iter().skip(1)) {
+            let (lo, hi) = if first.reverse { (second, first) } else { (first, second) };
             if lo.reverse != hi.reverse || !key_walk::disjoint(&lo.keys.1, &hi.keys.0) {
                 return Err(unbounded("Primary ranges overlap or are out of order"));
             }
@@ -657,13 +657,13 @@ pub(super) async fn answer<S: SectionSource>(
             }
             (project, *limit, after.as_ref(), Some(order.as_slice()), false)
         }
-        _ => unreachable!("a primary row plan answers row pages"),
+        _ => return Err(crate::query::other_shape()),
     };
     let id_order = order.filter(|order| !primary_order(&query.predicate, order));
     let reverse = order.and_then(|order| order.first()).is_some_and(|key| key.descending);
     let physical_after = after.filter(|_| id_order.is_none()).and_then(|after| primary_cursor(after, temporal));
     let limit = effective_limit(limit);
-    let rows = NonZeroUsize::new(limit).expect("a row page has a positive limit");
+    let rows = NonZeroUsize::new(limit).ok_or_else(|| unbounded("A row page has a positive limit"))?;
     if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
         return Err(unbounded("The primary row window cannot open every selected destination"));
     }
@@ -690,9 +690,9 @@ pub(super) async fn answer<S: SectionSource>(
     let additions = if more_keys {
         let end = walk.frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
         if reverse {
-            &additions[additions.partition_point(|row| !key_walk::settled(reverse, end, &row.key()))..]
+            additions.split_at(additions.partition_point(|row| !key_walk::settled(reverse, end, &row.key()))).1
         } else {
-            &additions[..additions.partition_point(|row| key_walk::settled(reverse, end, &row.key()))]
+            additions.split_at(additions.partition_point(|row| key_walk::settled(reverse, end, &row.key()))).0
         }
     } else {
         additions
@@ -730,7 +730,7 @@ pub(super) async fn answer<S: SectionSource>(
         }
         if !query.predicate.matches(&row) { continue; }
         if page.len() == limit {
-            let progress = PrimaryProgress::Successor(last.expect("a full page has a last row"));
+            let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A full row page has a last row"))?);
             let (answer, erasure) = progress.project(page, erasure);
             return Ok((answer, expiry, erasure));
         }
@@ -749,7 +749,7 @@ pub(super) async fn answer<S: SectionSource>(
                 if page.is_empty() {
                     return Err(crate::errors::read_page_bytes_exceeded(cap));
                 }
-                let progress = PrimaryProgress::Successor(last.expect("a nonempty page has a last row"));
+                let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A nonempty row page has a last row"))?);
                 let (answer, erasure) = progress.project(page, erasure);
                 return Ok((answer, expiry, erasure));
             }

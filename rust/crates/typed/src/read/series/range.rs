@@ -80,13 +80,10 @@ impl Piece {
 
 /// Sorted scan and indexed restriction use the same canonical radix shape.
 /// Pending separators have strictly increasing prefix lengths (at most 64).
+#[derive(Default)]
 pub struct Stream {
-    pieces: [Option<Piece>; 65],
-    len: usize,
-}
-
-impl Default for Stream {
-    fn default() -> Self { Self { pieces: [None; 65], len: 0 } }
+    lower: Vec<Piece>,
+    top: Option<Piece>,
 }
 
 impl Stream {
@@ -94,37 +91,27 @@ impl Stream {
         self.append(Piece::leaf(version, sample));
     }
 
-    fn top(&self) -> Piece { self.pieces[self.len - 1].expect("nonempty radix frontier") }
-
-    fn reduce(&mut self) {
-        let right = self.top();
-        self.len -= 1;
-        self.pieces[self.len - 1] = Some(self.top().branch(right));
-    }
-
     fn append(&mut self, piece: Piece) {
-        if self.len > 0 {
-            let last = self.top().span.hi;
+        if let Some(mut top) = self.top.take() {
+            let last = top.span.hi;
             assert!(last < piece.span.lo, "series starts must be strictly ordered");
             let depth = (last ^ piece.span.lo).leading_zeros();
-            while self.len > 1 {
-                let previous = self.pieces[self.len - 2].expect("previous radix piece");
-                if (previous.span.hi ^ self.top().span.lo).leading_zeros() < depth { break; }
-                self.reduce();
+            while let Some(previous) = self.lower.pop_if(|previous| (previous.span.hi ^ top.span.lo).leading_zeros() >= depth) {
+                top = previous.branch(top);
             }
+            self.lower.push(top);
         }
-        self.pieces[self.len] = Some(piece);
-        self.len += 1;
+        self.top = Some(piece);
     }
 
     /// The authenticated query supplies the outer bounds and all vacant addresses.
     /// A physical key with no visible starts equals an absent physical key.
     pub fn commit(mut self, hash: &mut Sha256, key: &Address) {
-        if self.len == 0 { return; }
-        while self.len > 1 { self.reduce(); }
+        let Some(mut top) = self.top else { return };
+        while let Some(previous) = self.lower.pop() { top = previous.branch(top); }
         field(hash, &key.0);
         field(hash, &key.1);
-        hash.update(self.top().hash);
+        hash.update(top.hash);
     }
 }
 
@@ -171,6 +158,7 @@ impl Node {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "A leaf covers one address, which a window either contains or excludes.")]
     fn remove(self: &Arc<Self>, window: Span) -> Option<Arc<Self>> {
         if window.excludes(self.piece.span) { return Some(self.clone()); }
         if window.contains(self.piece.span) { return None; }
@@ -188,7 +176,9 @@ impl Node {
         {
             return Ok(());
         }
-        let (left, right) = self.children.as_ref().expect("a covered leaf has exact policy and dependencies");
+        let (left, right) = self.children.as_ref().ok_or_else(|| {
+            super::invalid_predicate("A covered series leaf has exact policy and dependencies")
+        })?;
         left.visit(window, gap, time, visit)?;
         right.visit(window, gap, time, visit)
     }

@@ -96,7 +96,7 @@ impl<'a> Selection<'a> {
                     }
                     checked_add_bytes(offsets, payload)?
                 },
-                _ => unreachable!("only supported projected fields"),
+                _ => return Err(invalid_predicate("A column projection holds only supported fields")),
             };
             total = checked_add_bytes(total, data_bytes)?;
         }
@@ -106,7 +106,7 @@ impl<'a> Selection<'a> {
     pub fn mask(&self, def: &TableDef, rows: &[Candidate<'_>], budget: &mut impl Admission) -> Result<BooleanBuffer> {
         let Some(filter) = self.filter else { return Ok(BooleanBuffer::new_set(rows.len())); };
         if rows.len() == 1 || self.columns.is_empty() {
-            return Ok(BooleanBuffer::collect_bool(rows.len(), |i| rows[i].prefix.matches(filter)));
+            return Ok(rows.iter().map(|row| row.prefix.matches(filter)).collect());
         }
         let scratch = self.arrow_scratch_bytes(rows)?;
         with_scratch(budget, scratch, |_| {
@@ -129,13 +129,14 @@ impl<'a> Selection<'a> {
                     ColumnType::Utf8 => project!(StringArray, Value::Utf8(v) => v.as_str()),
                     ColumnType::Binary => project!(BinaryArray, Value::Binary(v) => v.as_slice()),
                     ColumnType::Id => project!(BinaryArray, Value::Id(v) => v.as_slice()),
-                    _ => unreachable!("only supported projected fields"),
+                    _ => return Err(invalid_predicate("A column projection holds only supported fields")),
                 };
                 arrays.push((name, array));
             }
             let batch = RecordBatch::try_from_iter(arrays)
                 .map_err(|error| invalid_predicate(error.to_string()))?;
-            Ok(evaluate_filter_mask(&batch, def, filter).expect("selection checked the residual"))
+            evaluate_filter_mask(&batch, def, filter)
+                .ok_or_else(|| invalid_predicate("A column projection holds only supported filters"))
         })?
     }
 }

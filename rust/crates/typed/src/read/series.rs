@@ -137,7 +137,7 @@ pub fn select<S: Seek>(
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission, purpose: Purpose,
 ) -> Result<Selection> {
-    let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { unreachable!() };
+    let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
     let time = query.predicate.live_instant().map_or(time, |instant| time.max(Timestamp(instant)));
@@ -331,7 +331,7 @@ impl Selection {
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
-        let Shape::InstantSeries { ids, prefix, after, .. } = &query.shape else { unreachable!() };
+        let Shape::InstantSeries { ids, prefix, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
         let binding = ("rtdb.instant.cursor/v2", &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
             cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
         let mut writer = crate::Sha256Writer::new(Sha256::new());

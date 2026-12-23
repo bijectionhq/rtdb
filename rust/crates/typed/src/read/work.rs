@@ -241,6 +241,7 @@ impl QueryWork {
         work
     }
 
+    #[allow(clippy::expect_used, reason = "A fusion has at least two components, and a measured read reports each of them.")]
     pub(super) fn fused(mut components: impl Iterator<Item = Self>) -> Self {
         let mut work = components.next().expect("fusion has a first ranking");
         work.access = AccessPath::Fuse;

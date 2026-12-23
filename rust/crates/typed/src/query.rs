@@ -52,7 +52,7 @@ use ranked::RankOrder;
 /// What a function that serves one shape says of a query of another. Its caller matched the shape before.
 const OTHER_SHAPE: &str = "The query does not have the shape that this read serves";
 
-fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
+pub(crate) fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
 
 use super::{
     filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order},

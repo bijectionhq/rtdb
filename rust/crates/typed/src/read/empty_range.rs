@@ -26,12 +26,13 @@ pub(super) async fn answer<S: SectionSource>(
 ) -> Result<(Answer<AdapterRow>, Option<ReadFootprint>)> {
     let first = after.0.checked_add(1).filter(|first| *first <= cut.basis.position())
         .ok_or_else(|| invalid_predicate("The empty-range interval must start below the answering version"))?;
-    let place = query.predicate.places.first().expect("an admitted empty range has one place");
+    let place = query.predicate.places.first().ok_or_else(|| invalid_predicate("An empty range names one place"))?;
     let table = query.predicate.table.table_ref();
     let key = section_key(&defined.def, index, source.generation(&table))
         .ok_or_else(|| invalid_predicate("The hash index has no ordered section"))?;
-    let bound = |hash: &[u8]| ordered_prefix(place, &[Value::Binary(hash.to_vec())]).expect("binary order key").0;
-    let range = (bound(lower), bound(upper));
+    let bound = |hash: &[u8]| ordered_prefix(place, &[Value::Binary(hash.to_vec())]).map(|(lower, _)| lower)
+        .ok_or_else(|| invalid_predicate("An empty-range bound is not orderable"));
+    let range = (bound(lower)?, bound(upper)?);
     source.admit_empty_range_history(&key, &range, after).await?;
     let sections = source.sections(&key, &range, &[], budget).await?;
     let first_occupied = first_occupied(&sections.read(), &range, first, budget)?;
