@@ -444,12 +444,14 @@ theorem the_newest_router_is_chosen (cut : Nat) : ∀ (routers : List (Option Na
 def takesModel (byUnit lostRow sameGeneration samePlace : Bool) : Bool :=
   byUnit || (lostRow && (!sameGeneration || samePlace))
 
-/-- Whether a model can hold a row that the history no longer keeps. Rust `activation_step::outlives_rows`. -/
-def outlivesRows (staged floor : Nat) (changed : Bool) : Bool := changed && decide (staged < floor)
+/-- Whether a model can hold a row that the history no longer keeps, below the floor that was `raised` or the one that the
+window `reached`. Rust `activation_step::outlives_rows`. -/
+def outlivesRows (staged raised reached : Nat) (changed : Bool) : Bool :=
+  changed && (decide (staged < raised) || decide (staged < reached))
 
-/-- A model staged before the removal of a row is taken once the history floor has reached the removal. -/
-theorem no_model_outlives_a_removed_row {staged removed floor : Nat} (before : staged < removed) (passed : removed ≤ floor) :
-    outlivesRows staged floor true = true := by
+/-- A model staged before the removal of a row is taken once either history floor has reached the removal. -/
+theorem no_model_outlives_a_removed_row {staged removed raised reached : Nat} (before : staged < removed)
+    (passed : removed ≤ raised ∨ removed ≤ reached) : outlivesRows staged raised reached true = true := by
   simp [outlivesRows]
   omega
 

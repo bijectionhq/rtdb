@@ -37,8 +37,8 @@ theorem link_takes_model_spec (byUnit lostRow sameGeneration samePlace : Bool) :
       SectionHistory.takesModel byUnit lostRow sameGeneration samePlace = true := by
   cases byUnit <;> cases lostRow <;> cases sameGeneration <;> cases samePlace <;> simp [takes_model_spec, SectionHistory.takesModel]
 
-theorem link_outlives_rows_spec (staged floor : Nat) (changed : Bool) :
-    outlives_rows_spec staged floor changed ↔ SectionHistory.outlivesRows staged floor changed = true := by
+theorem link_outlives_rows_spec (staged raised reached : Nat) (changed : Bool) :
+    outlives_rows_spec staged raised reached changed ↔ SectionHistory.outlivesRows staged raised reached changed = true := by
   cases changed <;> simp [outlives_rows_spec, SectionHistory.outlivesRows]
 
 theorem link_trains_again_spec (now : Int) (taken : Option Int) (pause : Nat) :

@@ -7,12 +7,12 @@ use std::{
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope, router_section_identity}, projection::VersionId};
-use rtdb_fold_persisted::{HeadState, erasure::masked_router_sections, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation, visit_sections}, persisted::{ReadKey, prefetch}};
+use rtdb_fold_persisted::{HeadState, erasure::masked_router_sections, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation, visit_sections}, persisted::{ReadKey, first_surviving_version_at_or_after, prefetch}};
 use rtdb_catalog::Admission;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
 use rtdb_value::index_key::split_ordered_place;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut}, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, value::Value as StoredValue};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, decode_generation, router_generations_table, router_models_table, router_row_id}};
@@ -448,10 +448,17 @@ pub async fn training_step(
 /// The models that can hold a row which the history no longer keeps, [`MODELS_AT_ONCE`] of them at most.
 ///
 /// The history does not keep the state that such a model was trained at, and its table was written since or is gone. The model
-/// must not outlast the bytes of a row that was deleted or expired. The models of `failed` are left out.
+/// must not outlast the bytes of a row that was deleted or expired. The models of `failed` are left out. The time that the
+/// floor follows the window to is told as the first version from it on, so that a version is compared with versions alone.
 pub async fn outlived_models(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, failed: &BTreeSet<RouterGenerationId>,
 ) -> Result<BTreeSet<RouterGenerationId>> {
+    if !head.snapshot().contains_table(&router_generations_table()) { return Ok(BTreeSet::new()); }
+    let raised = head.meta.floor_version();
+    let floor = head.catalog().fold().read_floor();
+    let reached = if floor == Timestamp::MIN { Version(0) } else {
+        first_surviving_version_at_or_after(head, buffers, floor).await?.unwrap_or(head.cut().basis.version())
+    };
     standing_models(head, buffers, memory, |id| {
         if failed.contains(id) { return false; }
         let (table, staged) = (&id.scope.table, id.staged_at);
@@ -459,7 +466,7 @@ pub async fn outlived_models(
             !definition.dropped && definition.generation == id.scope.table_generation
         });
         let changed = !stands || head.may_have_written_since(table, staged);
-        activation_step::outlives_rows(staged.0, head.meta.floor_version().0, changed)
+        activation_step::outlives_rows(staged.0, raised.0, reached.0, changed)
     }).await
 }
 

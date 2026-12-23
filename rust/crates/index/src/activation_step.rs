@@ -63,7 +63,9 @@ pub open spec fn takes_model_spec(trained_by_closed_unit: bool, table_lost_a_row
 }
 
 // lean-link: section_activation = RTDB.Read.SectionHistory.outlivesRows
-pub open spec fn outlives_rows_spec(staged_at: u64, floor: u64, changed: bool) -> bool { changed && staged_at < floor }
+pub open spec fn outlives_rows_spec(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {
+    changed && (staged_at < raised || staged_at < reached)
+}
 
 // lean-link: section_activation = RTDB.Read.SectionHistory.trainsAgain
 pub open spec fn trains_again_spec(now: i64, taken_at: Option<i64>, pause: u32) -> bool {
@@ -117,11 +119,14 @@ pub fn takes_model(trained_by_closed_unit: bool, table_lost_a_row: bool, same_ge
     trained_by_closed_unit || (table_lost_a_row && (!same_generation || same_place))
 }
 
-/// Whether a model staged at `staged_at` can hold a row whose bytes the history no longer keeps. `floor` is the version below
-/// which it keeps none, and `changed` says that the table was written since, or is gone. A deleted or an expired row leaves
-/// the history once the floor reaches its removal, which is a write after the stage.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == outlives_rows_spec(staged_at, floor, changed)))]
-pub fn outlives_rows(staged_at: u64, floor: u64, changed: bool) -> bool { changed && staged_at < floor }
+/// Whether a model staged at `staged_at` can hold a row whose bytes the history no longer keeps. It keeps none below either of
+/// two versions: `raised`, where an operator raised the floor to, and `reached`, the first version at or after the time that
+/// the floor follows the window to. `changed` says that the table was written since, or is gone. A deleted or an expired row
+/// leaves the history once a floor reaches its removal, which is a write after the stage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == outlives_rows_spec(staged_at, raised, reached, changed)))]
+pub fn outlives_rows(staged_at: u64, raised: u64, reached: u64, changed: bool) -> bool {
+    changed && (staged_at < raised || staged_at < reached)
+}
 
 /// Whether a place is trained at `now`, where an erase took its last model at `taken_at`. A run of erases takes one model and
 /// not one for each erase, because no new model is trained within `pause` microseconds of the first.
@@ -147,7 +152,10 @@ mod tests {
 
     #[test]
     fn a_model_goes_once_the_floor_has_passed_it_and_its_table_changed() {
-        assert!(outlives_rows(7, 8, true) && !outlives_rows(8, 8, true) && !outlives_rows(7, 8, false));
+        for (raised, reached) in [(8, 0), (0, 8), (8, 3), (3, 8)] {
+            assert!(outlives_rows(7, raised, reached, true) && !outlives_rows(8, raised, reached, true));
+            assert!(!outlives_rows(7, raised, reached, false));
+        }
     }
 
     #[test]

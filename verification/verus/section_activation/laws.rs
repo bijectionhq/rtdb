@@ -67,11 +67,11 @@ pub fn an_erase_elsewhere_takes_no_model(generation: bool, place: bool) {
     assert(!out);
 }
 
-/// LAW: once the floor has reached the removal of a row, a model that was staged before the removal is taken.
-pub fn no_model_outlives_a_removed_row(staged: u64, removed: u64, floor: u64)
-    requires staged < removed, removed <= floor,
+/// LAW: once either floor has reached the removal of a row, a model that was staged before the removal is taken.
+pub fn no_model_outlives_a_removed_row(staged: u64, removed: u64, raised: u64, reached: u64)
+    requires staged < removed, removed <= raised || removed <= reached,
 {
-    let out = outlives_rows(staged, floor, true);
+    let out = outlives_rows(staged, raised, reached, true);
     assert(out);
 }
 

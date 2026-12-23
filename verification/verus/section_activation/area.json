@@ -132,12 +132,12 @@
       ]
     },
     "a_model_keeps_what_the_history_lost": {
-      "defect": "A model stays after the history floor has passed it, so it holds rows that were deleted or expired and are gone.",
+      "defect": "Only a floor that an operator raised takes a model, so one stays for good after the window has passed the rows that were deleted or expired.",
       "mutate": [
         {
           "file": "rust/crates/index/src/activation_step.rs",
-          "find": "pub fn outlives_rows(staged_at: u64, floor: u64, changed: bool) -> bool { changed && staged_at < floor }",
-          "replace": "pub fn outlives_rows(staged_at: u64, floor: u64, changed: bool) -> bool { changed && floor < staged_at }"
+          "find": "    changed && (staged_at < raised || staged_at < reached)\n}\n\n/// Whether a place is trained",
+          "replace": "    changed && staged_at < raised\n}\n\n/// Whether a place is trained"
         }
       ],
       "expect": [
