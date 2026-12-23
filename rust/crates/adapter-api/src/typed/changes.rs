@@ -6,7 +6,7 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, HashMap}};
 
 use bytes::Bytes;
 use rtdb_typed::{
-    changes::{ChangeAction, ChangeGroup, ChangeTransition, RowChange},
+    changes::{ChangeAction, ChangeGroup, ChangeTransition, LeftOut, RowChange},
     interest::{ChangeProjection, Selection},
     model::{Defined, Row, TableName, Value},
 };
@@ -305,11 +305,37 @@ impl ImageSlot {
     }
 }
 
-/// Bind every reference to the requested image shape as well as the table and row address.
+/// What the start of `page` leaves out. A page that does not say, and one that names a loss outside its range, is refused.
+pub fn left_out(page: &proto::RowChangePage) -> Result<LeftOut, Status> {
+    use proto::row_change_page::LeftOut as Wire;
+    Ok(match page.left_out.as_ref().ok_or_else(invalid)? {
+        Wire::NothingLeftOut(_) => LeftOut::Nothing,
+        Wire::LossUnrecorded(_) => LeftOut::Unrecorded,
+        Wire::Lost(lost) => {
+            let lost = keyed::lost_history(lost)?;
+            let through = page.through.as_ref().ok_or_else(invalid)?.position;
+            if lost.through.0 < page.after || lost.through.0 > through { return Err(invalid()); }
+            LeftOut::Lost(lost)
+        }
+    })
+}
+
+pub fn left_out_to_wire(left_out: LeftOut) -> proto::row_change_page::LeftOut {
+    use proto::row_change_page::LeftOut as Wire;
+    match left_out {
+        LeftOut::Nothing => Wire::NothingLeftOut(proto::Empty {}),
+        LeftOut::Lost(lost) => Wire::Lost(keyed::lost_history_to_wire(lost)),
+        LeftOut::Unrecorded => Wire::LossUnrecorded(proto::Empty {}),
+    }
+}
+
+/// Bind every reference to the requested image shape as well as the table and row address. A page that does not say what it
+/// leaves out is refused, and [`left_out`] reads what it says.
 pub fn from_wire<'p>(
     page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>,
     projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
 ) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
+    left_out(page)?;
     for group in &page.groups {
         let partial = page.after_event.is_some() && group.at == page.after
             || page.through_event.is_some() && page.through.as_ref().is_none_or(|cut| cut.position == group.at);
@@ -457,11 +483,28 @@ mod tests {
         let group = ChangeGroup { at: Version(9), events: vec![event] };
         let tables = BTreeMap::new();
         let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables, |_| Some(&ChangeProjection::Full)).unwrap();
-        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        let mut wire = proto::RowChangePage { groups, rows, left_out: Some(left_out_to_wire(LeftOut::Nothing)), ..Default::default() };
         assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Ids)).is_err());
         wire.groups[0].events[0].id = Bytes::from_static(&[3]);
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
+    }
+
+    #[test]
+    fn a_page_that_does_not_say_what_it_leaves_out_is_refused() {
+        use rtdb_typed::changes::{LossReason, LostHistory};
+        let read = |page: &proto::RowChangePage| (left_out(page).ok(), from_wire(page, &BTreeMap::new(), |_| None).is_ok());
+        let page = |stated| proto::RowChangePage {
+            after: 3, through: Some(proto::Cut { position: 9, ..Default::default() }), left_out: stated, ..Default::default()
+        };
+        assert_eq!(read(&page(None)), (None, false));
+        let lost = |through| LeftOut::Lost(LostHistory { through: Version(through), reason: LossReason::Inherited });
+        for stated in [LeftOut::Nothing, LeftOut::Unrecorded, lost(4), lost(9)] {
+            assert_eq!(read(&page(Some(left_out_to_wire(stated)))), (Some(stated), true));
+        }
+        for outside in [lost(2), lost(10)] {
+            assert_eq!(read(&page(Some(left_out_to_wire(outside)))), (None, false), "{outside:?}");
+        }
     }
 
     #[test]
@@ -495,7 +538,7 @@ mod tests {
         change.action = ChangeAction::Delete;
         let group = ChangeGroup { at: Version(9), events: vec![event(vec![row(1, "before")], row(1, "after")), delete] };
         let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &tables, |_| Some(&ChangeProjection::Full)).unwrap();
-        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        let mut wire = proto::RowChangePage { groups, rows, left_out: Some(left_out_to_wire(LeftOut::Nothing)), ..Default::default() };
         assert_eq!(wire.groups[0].events[0].before, [0]);
         assert_eq!(wire.groups[0].events[0].event, Some(proto::row_event::Event::Put(1)));
         assert_eq!(wire.groups[0].events[1].before, [2]);
@@ -527,7 +570,7 @@ mod tests {
         };
         let group = ChangeGroup { at: Version(9), events: vec![event] };
         let EncodedChanges { groups, rows } = to_wire([(group.at, group.events.as_slice())], &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
-        let mut wire = proto::RowChangePage { groups, rows, ..Default::default() };
+        let mut wire = proto::RowChangePage { groups, rows, left_out: Some(left_out_to_wire(LeftOut::Nothing)), ..Default::default() };
         assert_eq!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
         for change in [
             (Bytes::from_static(b"place"), Bytes::new(), vec![]),

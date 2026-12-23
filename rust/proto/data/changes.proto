@@ -396,6 +396,23 @@ message RowChangePage {
   // A page with evidence never crosses the birth cut. One that starts below it
   // ends at or below it, and the next one carries this database's own frame.
   ReadCutEvidence inherited = 18;
+  // What the start of the page leaves out of its range. Every page carries one of
+  // the three, on every way that it is served. A page without one did not say, and
+  // a reader refuses it. The statement speaks of interests in a keyed lane, whose
+  // changes are listed by their signed addresses. The rows of every other interest
+  // are read in full.
+  oneof left_out {
+    // The server looked, and the page holds every selected change.
+    Empty nothing_left_out = 19;
+    // Nobody can name the changes through this version. It is never past
+    // through.position, and it is the loss that a firing over the same range has to
+    // state. The page holds the changes after it, so the reader rebuilds its state
+    // through it and goes on with the page.
+    LostHistory lost = 20;
+    // Changes are left out and no version is recorded from which one could name them
+    // all. The reader rebuilds at a cut no earlier than through.position.
+    Empty loss_unrecorded = 21;
+  }
 }
 
 message OwnerCompleteThrough {

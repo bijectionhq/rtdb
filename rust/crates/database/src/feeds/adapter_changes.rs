@@ -18,7 +18,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
-use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead}, sections::{KeyedRowAddress, RowAddresses}};
+use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
@@ -232,16 +232,16 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
 }
 
 /// Ends a lane whose window through `through` holds an erase of a row that no signed address names: the page says nothing
-/// of it, and the reader may have read the row. The lane of the row is unknown, so every lane of the place that has yet to
+/// of it, and the reader may have read the row. `after` is where the reader's state stands: its lane, or the end of the
+/// history that the page gives up. The lane of the row is unknown, so every lane of the place that has yet to
 /// pass the record ends. Where the row's IID does not show its place either, the erase counts for every place of the table.
 #[allow(clippy::too_many_arguments)]
 async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, place: &[u8],
-    lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor, mut scratch: ReadBudget,
+    after: WriterChangeCursor, through: WriterChangeCursor, mut scratch: ReadBudget,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
     let Some((lo, hi)) = place_key_range(place) else { return Ok(()); };
-    let after = lane.retained_after().max(request.stands_at());
     let (table, scope, index) = (&request.table, &request.scope, order.index());
     let row_iids = head.fold().snapshot().row_iids(table)?;
     let erasures = RangeErasures::new(head, order, table);
@@ -388,6 +388,9 @@ pub enum AdapterChanges {
         through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
         markers: Vec<Marker>,
+        /// The line whose signed addresses named the touches: the page leaves out what that line cannot name. None where the
+        /// rows themselves were read, which leaves nothing out.
+        named_by: Option<NamedLine>,
     },
 }
 
@@ -424,12 +427,13 @@ pub async fn read_adapter_changes_from_floor(
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
         seen, through, touches, markers, times, memory: Arc::new(budget),
-        owner_evidence: head.owner_read_evidence(),
+        owner_evidence: head.owner_read_evidence(), named_by: None,
         through_event: frontier.map(|position| position.key),
     })
 }
 
-/// Read a keyed lane on a never-placed history under the ordinary feed's floor and restore bounds.
+/// Read a keyed lane on a never-placed history under the ordinary feed's floor and restore bounds. A lane that stands
+/// before the signed line gets the changes that the line can name, and `named_by` says what is missing before them.
 pub(crate) async fn read_adapter_keyed_changes(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
     place: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
@@ -448,12 +452,10 @@ pub(crate) async fn read_adapter_keyed_changes(
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
     let index = order.index();
-    // No lane stands before the request, so this is the first version the page can answer for.
-    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
-    let coverage = index.address_coverage(first);
-    if coverage == AddressCoverage::Missing {
-        return Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the requested cursor"));
-    }
+    let line = order.named_line();
+    let stands = lane.retained_after().max(request.stands_at());
+    // The reader rebuilds through what the line cannot name, so its state stands there.
+    let stands = line.lost(stands, Version(through)).map_or(stands, |lost| WriterChangeCursor::commit(lost.through));
     let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
     let window = KeyedOwnerWindow {
         after_time,
@@ -468,8 +470,8 @@ pub(crate) async fn read_adapter_keyed_changes(
     };
     let page = async {
         let page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, digest, key, lane, route, &time, order).await?;
-        if coverage != AddressCoverage::Whole {
-            check_unsigned_erases(head, storage, request, place, lane, page.through, budget.projection()?, &time, order).await?;
+        if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {
+            check_unsigned_erases(head, storage, request, place, stands, page.through, budget.projection()?, &time, order).await?;
         }
         Ok::<_, Anomaly>(page)
     }.await;
@@ -483,7 +485,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     Ok(AdapterChanges::Touches {
         seen, through: at, touches: page.touches, markers: page.markers, times,
         owner_evidence: head.owner_read_evidence(),
-        memory: Arc::new(budget), through_event: page.through.receipt(),
+        memory: Arc::new(budget), through_event: page.through.receipt(), named_by: Some(line),
     })
 }
 
@@ -682,7 +684,7 @@ pub async fn read_adapter_owner_changes(
     }
     Ok(AdapterChanges::Touches {
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget),
-        owner_evidence: owner.owner_read_evidence(),
+        owner_evidence: owner.owner_read_evidence(), named_by: None,
         through_event: frontier.map(|position| position.key),
     })
 }
@@ -1512,7 +1514,7 @@ pub(crate) async fn read_adapter_progress(
             markers: Vec::new(),
             times: BTreeMap::from([(through, through_time)]),
             memory: Arc::new(storage.read_budget()?),
-
+            named_by: None,
         }),
     }
 }
@@ -2345,10 +2347,10 @@ mod tests {
     }
 
     /// A commit that signed no address leaves no trace in the index, so a keyed page from before the signed line would look
-    /// complete. The ordinary feed reads the rows themselves instead.
+    /// complete if it did not name what it leaves out. The ordinary feed reads the rows themselves instead.
     #[tokio::test]
-    async fn a_keyed_page_from_before_the_signed_line_is_refused_and_the_ordinary_feed_reads_every_row() {
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+    async fn a_keyed_page_from_before_the_signed_line_names_its_loss_and_the_ordinary_feed_reads_every_row() {
+        use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, lanes::{LaneCount, LaneProgress, Layout}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2364,15 +2366,20 @@ mod tests {
             scope: ReaderScope::Unrestricted,
         };
         let layout = Layout { generation: Version(1), count: LaneCount::ONE };
-        let page = async |after| {
-            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(after))).lane(layout, 0).unwrap();
-            read_adapter_keyed_changes(&head, &storage, &request(after), 0, b"site", &KeySelector::RowId, &lane).await
+        let left_out = async |head: &CapturedHead, after| {
+            let after = WriterChangeCursor::commit(Version(after));
+            let lane = LaneProgress::new(after).lane(layout, 0).unwrap();
+            let page = read_adapter_keyed_changes(head, &storage, &request(after.version().0), 0, b"site", &KeySelector::RowId, &lane).await;
+            let AdapterChanges::Touches { through: 5, named_by: Some(line), .. } = page.unwrap() else { panic!("a page of the lane") };
+            line.left_out(after, Version(5))
         };
-        let refused = page(0).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::CHANGES_UNSIGNED);
-        assert_eq!(refused.kind, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::IncompleteHistory),
-            "the reader starts again: no wait makes the page complete");
-        assert!(matches!(page(5).await.unwrap(), AdapterChanges::Touches { through: 5, .. }));
+        assert_eq!(left_out(&head, 0).await, LeftOut::Lost(LostHistory { through: Version(4), reason: LossReason::Unsigned }));
+        for after in [4, 5] { assert_eq!(left_out(&head, after).await, LeftOut::Nothing, "from {after}"); }
+        let unsigned = CapturedHead::from(base.state().clone().with_meta(Arc::new(base.state().meta.advance(cut(5)).unwrap())));
+        assert_eq!(left_out(&unsigned, 0).await, LeftOut::Unrecorded, "no version is recorded from which the line signs");
+        let AdapterChanges::Touches { named_by, .. } = read_adapter_changes(&head, &storage, &request(0)).await.unwrap()
+            else { panic!("an ordinary page") };
+        assert_eq!(named_by, None, "the ordinary page read the rows");
         for (after, covered) in [(3, false), (4, true)] {
             let budget = storage.read_budget().unwrap();
             assert_eq!(Nomination::signed(&head, &head, &request(after), 5, &budget).unwrap().is_some(), covered, "from {after}");
@@ -2419,7 +2426,8 @@ mod tests {
                 scan_events: None, through: Some(8), scope: ReaderScope::Unrestricted,
             };
             let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, 0).unwrap();
-            check_unsigned_erases(&head, &storage, &request, b"site", &lane, WriterChangeCursor::commit(Version(through)),
+            let stands = lane.retained_after().max(request.stands_at());
+            check_unsigned_erases(&head, &storage, &request, b"site", stands, WriterChangeCursor::commit(Version(through)),
                 storage.read_budget().unwrap(), &|at| async move { Ok(cut(at).system_time) }, meta).await
         };
         assert_eq!(page(&meta, 7, 7, 8).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);

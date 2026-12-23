@@ -101,8 +101,8 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a keyed page is refused from before the first signed version": "if\\s*coverage\\s*==\\s*AddressCoverage::Missing\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::CHANGES_UNSIGNED,",
-        "a keyed page looks for the erases that signed no address": "let page = read_keyed_lane_owner_page\\([^;]*;\\s*if coverage != AddressCoverage::Whole \\{\\s*check_unsigned_erases\\(head, storage, request, place, lane, page\\.through,[^;]*\\.await\\?;"
+        "a keyed page names the line that chose its touches": "let line = order\\.named_line\\(\\);(?s:.*?)through_event: page\\.through\\.receipt\\(\\), named_by: Some\\(line\\),",
+        "a keyed page looks for the erases that signed no address": "let page = read_keyed_lane_owner_page\\([^;]*;\\s*if index\\.address_coverage\\(stands\\.first_version\\(\\)\\) != AddressCoverage::Whole \\{\\s*check_unsigned_erases\\(head, storage, request, place, stands, page\\.through,[^;]*\\.await\\?;"
       }
     },
     {
@@ -111,6 +111,14 @@
       ],
       "require": {
         "a marker is judged under the id of the head that holds it": "let\\s*basis\\s*=\\s*Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\),\\s*commit\\.version\\(\\)\\.0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
+      "require": {
+        "a page says what the lines of its lanes leave out, from the caller's cursor": "named_lines\\.push\\(\\(line, interest\\.lane\\.retained_after\\(\\)\\.max\\(start\\)\\)\\);(?s:.*?)named_lines\\.iter\\(\\)\\.map\\(\\|\\(line, after\\)\\| line\\.left_out\\(\\*after, Version\\(last\\)\\)\\)\\.fold\\(LeftOut::Nothing, LeftOut::with\\),"
       }
     },
     {

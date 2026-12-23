@@ -120,6 +120,7 @@ impl BoundHeads {
                             sealed.head().owner_read_evidence().edep_at(window.through.basis.version()).map_err(|error| refusal(&error))?,
                             edep::Opening::from_placed(sealed.head().state().meta.placed()), window.through.basis.position(),
                         ).map_err(|error| refusal(&error))?,
+                        left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed::changes::LeftOut::Nothing)),
                         ..Default::default()
                     })
                 } else {

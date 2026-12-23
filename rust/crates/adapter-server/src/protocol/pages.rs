@@ -15,7 +15,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, PastRestore, RowChange, group_limit, owed, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, LeftOut, PastRestore, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 
@@ -117,6 +117,7 @@ async fn project_change_window<A>(
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
     let mut owners = Vec::new();
+    let mut named_lines = Vec::new();
     let mut times = BTreeMap::new();
     let mut restored: Option<(PastRestore, Option<rtdb_value::timestamp::Timestamp>)> = None;
     let mut scans = Vec::new();
@@ -170,9 +171,17 @@ async fn project_change_window<A>(
             }
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
+            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, named_by } => {
                 mask_covers.extend(owner_evidence.mask_covers());
                 owners.push(owner_evidence);
+                if let (Some(line), Some((_, interest))) = (named_by, keyed) {
+                    // The page starts at the caller's cursor, also where an internal scan went on from a later one.
+                    let start = after_event.map_or_else(
+                        || WriterChangeCursor::commit(Version(read.after)),
+                        |receipt| WriterChangeCursor::event(Version(read.after), receipt),
+                    );
+                    named_lines.push((line, interest.lane.retained_after().max(start)));
+                }
                 seen = seen.min(table_seen);
                 frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
                 times.extend(table_times);
@@ -371,6 +380,9 @@ async fn project_change_window<A>(
             after_event: read.after_event.cloned(),
             through_event,
             range_completeness,
+            left_out: Some(typed_wire::changes::left_out_to_wire(
+                named_lines.iter().map(|(line, after)| line.left_out(*after, Version(last))).fold(LeftOut::Nothing, LeftOut::with),
+            )),
         };
         if let Some(positioned) = &mut limits {
             source.seal_positioned_page(&mut page).await?;
@@ -878,6 +890,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
                 owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                named_by: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
@@ -956,6 +969,59 @@ mod tests {
         let event = &page.groups[0].events[0];
         assert_eq!(event.interest, 21);
         assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &receipt[..]);
+    }
+
+    /// The rows of an ordinary interest are read in full, so only the lane's scan names a line. The page starts at the caller's
+    /// cursor, and the loss ends at the last version that the line cannot name.
+    #[tokio::test]
+    async fn a_page_names_the_history_that_its_lane_cannot() {
+        use rtdb_fold_persisted::history::DbHead;
+        use rtdb_typed::changes::{KeySelector, LeftOut, lanes::Lane};
+        use rtdb_domain::cell::KeyHashRange;
+
+        struct Unsigned(Recording);
+        #[async_trait::async_trait]
+        impl TypedChangeSource for Unsigned {
+            async fn definition(&self, table: &TableName) -> Outcome<Defined> { self.0.definition(table).await }
+
+            async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> { self.0.touches(request).await }
+
+            async fn keyed_touches(&self, request: AdapterChangesRequest, _: &KeyedInterest) -> Outcome<AdapterChanges> {
+                let mut page = self.0.touches(request).await?;
+                let AdapterChanges::Touches { named_by, .. } = &mut page else { panic!("the fixture answers with touches") };
+                *named_by = Some(DbHead::genesis([1; 16]).named_line());
+                Ok(page)
+            }
+        }
+
+        let marker = rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: [7; 32] },
+            table: TableRef::new("app", "items"),
+        };
+        let source = Unsigned(Recording(Mutex::default(), Vec::new(), vec![marker]));
+        let range = KeyHashRange::new(0, 100).unwrap();
+        for (keyed, stands, expected) in [
+            (false, 0, LeftOut::Nothing), (true, 0, LeftOut::Unrecorded), (true, 2, LeftOut::Nothing),
+        ] {
+            let mut interests = InterestIndex::default();
+            interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+            if keyed {
+                assert!(interests.register_authority(21, Admission::request(ReaderScope::Unrestricted), None));
+                interests.register_target(21, Target::Keyed(KeyedInterest {
+                    rows: typed_wire::changes::keyed::KeyedRows {
+                        selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
+                    },
+                    lane: Lane::uniform(range, WriterChangeCursor::commit(Version(stands)), Version(1)),
+                }), 21, None).unwrap();
+            }
+            let read = TypedChangesRead {
+                interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
+                event_pages: Some(ChangeLimits::default()),
+            };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+                else { panic!("expected a page"); };
+            assert_eq!(typed_wire::changes::left_out(&page).unwrap(), expected, "a lane: {keyed}, from {stands}");
+        }
     }
 
     #[tokio::test]
@@ -1041,6 +1107,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
                 owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                named_by: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
@@ -1319,7 +1386,10 @@ mod tests {
             assert_eq!(count, 1);
             assert_eq!(at, 1);
             assert_eq!(next, Some(proto::ChangeEventPosition { event_key: vec![2; 32].into(), interest: 4 }));
-            let page = proto::RowChangePage { groups: encoded.groups, rows: encoded.rows, ..Default::default() };
+            let page = proto::RowChangePage {
+                groups: encoded.groups, rows: encoded.rows,
+                left_out: Some(typed_wire::changes::left_out_to_wire(LeftOut::Nothing)), ..Default::default()
+            };
             let groups = typed_wire::changes::from_wire(&page, &tables, |_| Some(&ChangeProjection::Full)).unwrap();
             let delivered = &groups[0].events;
             assert_eq!(delivered.len(), 2);
@@ -1527,6 +1597,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
                 owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                named_by: None,
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }

@@ -134,6 +134,31 @@ impl LostHistory {
     }
 }
 
+/// What the start of a feed page leaves out of its range. A page always says one of the three, and a reader never takes
+/// silence for the first.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LeftOut {
+    /// The page holds every change that its interests select.
+    Nothing,
+    /// Nobody can name the changes through this version. The reader rebuilds through it, and the page holds what follows.
+    Lost(LostHistory),
+    /// The page leaves changes out, and no version is recorded from which one could name them all. The page names none.
+    /// The reader rebuilds at a cut of its own that is no earlier than the page's end.
+    Unrecorded,
+}
+
+impl LeftOut {
+    /// The statement of a page that two scans made: it leaves out what either of them does.
+    pub fn with(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unrecorded, _) | (_, Self::Unrecorded) => Self::Unrecorded,
+            (Self::Lost(left), Self::Lost(right)) => Self::Lost(if left.through < right.through { right } else { left }),
+            (Self::Lost(lost), Self::Nothing) | (Self::Nothing, Self::Lost(lost)) => Self::Lost(lost),
+            (Self::Nothing, Self::Nothing) => Self::Nothing,
+        }
+    }
+}
+
 /// A hosted lane's exclusive cursor in the writer's signed receipt order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub struct WriterChangeCursor {
@@ -161,6 +186,11 @@ impl WriterChangeCursor {
             WriterCommitEnd::Receipt(receipt) => Some(receipt),
             WriterCommitEnd::Complete => None,
         }
+    }
+
+    /// The first version that a range after this cursor can hold a change of.
+    pub fn first_version(self) -> Version {
+        Version(self.version.0.saturating_add(u64::from(self.receipt().is_none())))
     }
 
     pub fn unconsumed(self) -> Bound<(Version, [u8; 32])> {

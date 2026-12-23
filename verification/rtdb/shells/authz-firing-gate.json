@@ -128,6 +128,16 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/named_line.rs"
+      ],
+      "require": {
+        "what is lost ends where the writer can name every change": "let from = self\\.signed_from\\.map\\(\\|signed\\| signed\\.max\\(self\\.floor\\)\\);\\s*if first > through \\|\\| from\\.is_some_and\\(\\|from\\| from <= first\\) \\{ return None; \\}\\s*let last = from\\.map_or\\(through, \\|from\\| Version\\(from\\.0 - 1\\)\\.min\\(through\\)\\);",
+        "the reason of a loss is read from the head and is the first that holds": "floor: Version\\(self\\.raised_floor\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\),\\s*inherited: self\\.inherited_through\\(\\),\\s*signed_from: self\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)let reason = if last < self\\.floor \\{\\s*LossReason::BelowFloor\\s*\\} else if last <= self\\.inherited \\{\\s*LossReason::Inherited\\s*\\} else \\{\\s*LossReason::Unsigned\\s*\\};"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
       ],
       "require": {
@@ -140,9 +150,7 @@
         "L15 a series source whose committed sample is erased is masked": "let erased = edits\\(\\)\\.any\\(\\|edit\\| keys\\.change_place\\(&source\\.table, &edit\\.place\\) == \\*place\\s*&& matches!\\(&edit\\.op, Op::Put\\(sample\\) if sample\\.is_erased\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\)\\);\\s*if erased \\{ return Ok\\(SourceEvidence::Masked\\); \\}",
         "the authority judges the labels of series edits too": "\\.chain\\(edits\\(\\)\\.filter_map\\(\\|edit\\| series_label\\(edit, visibility\\)\\)\\)\\s*\\.map\\(<\\[u8\\]>::to_vec\\)\\.collect\\(\\);",
         "L6 a keyed range without a source needs a complete cut over a signed line": "if prefix\\.len\\(\\) == earlier \\{\\s*(?://[^\\n]*\\s*)*if through\\.receipt\\(\\)\\.is_some\\(\\) \\|\\| matches!\\(mutation\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*return Err\\(unbound\\(\\)\\);\\s*\\}\\s*if !all_lost \\{ require_signed\\(&head\\.meta, judged\\)\\?; \\}",
-        "lost history is passed only by the exact statement of its caller": "let lost = Judgeable::of\\(head\\)\\.lost\\(after, through\\);\\s*if lost == stated \\{ return Ok\\(lost\\.map_or\\(after, \\|lost\\| WriterChangeCursor::commit\\(lost\\.through\\)\\)\\); \\}\\s*let Some\\(lost\\) = lost else \\{\\s*return Err\\([^;]*;\\s*\\};\\s*head\\.check_retained_version\\(first_version\\(after\\)\\)\\.map_err\\(\\|refusal\\| lost\\.named_in\\(refusal\\)\\)\\?;\\s*Err\\(lost\\.named_in\\(unsigned\\(\\)\\)\\)",
-        "what is lost ends where the writer can name every change": "let from = self\\.signed_from\\.map\\(\\|signed\\| signed\\.max\\(self\\.floor\\)\\);\\s*if first > through \\|\\| from\\.is_some_and\\(\\|from\\| from <= first\\) \\{ return None; \\}\\s*let last = from\\.map_or\\(through, \\|from\\| Version\\(from\\.0 - 1\\)\\.min\\(through\\)\\);",
-        "the reason of a loss is read from the head and is the first that holds": "floor: Version\\(head\\.raised_floor\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\),\\s*inherited: head\\.inherited_through\\(\\),\\s*signed_from: head\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)let reason = if last < self\\.floor \\{\\s*LossReason::BelowFloor\\s*\\} else if last <= self\\.inherited \\{\\s*LossReason::Inherited\\s*\\} else \\{\\s*LossReason::Unsigned\\s*\\};",
+        "lost history is passed only by the exact statement of its caller": "let lost = head\\.named_line\\(\\)\\.lost\\(after, through\\);\\s*if lost == stated \\{ return Ok\\(lost\\.map_or\\(after, \\|lost\\| WriterChangeCursor::commit\\(lost\\.through\\)\\)\\); \\}\\s*let Some\\(lost\\) = lost else \\{\\s*return Err\\([^;]*;\\s*\\};\\s*head\\.check_retained_version\\(after\\.first_version\\(\\)\\)\\.map_err\\(\\|refusal\\| lost\\.named_in\\(refusal\\)\\)\\?;\\s*Err\\(lost\\.named_in\\(unsigned\\(\\)\\)\\)",
         "both consumes start their judged part after the stated loss": "(?s)let judged = judged_after\\(&head\\.meta, gated\\.lane\\.retained_after\\(\\), through\\.version\\(\\), mutation\\.commit\\.lost\\(\\)\\)\\?;\\s*let all_lost = mutation\\.commit\\.lost\\(\\)\\.is_some_and\\(\\|lost\\| lost\\.through == through\\.version\\(\\)\\);.*?\\(range, after\\.max\\(judged\\)\\.unconsumed\\(\\)\\).*?let after = judged_after\\(&head\\.meta, WriterChangeCursor::commit\\(after\\), through, \\*lost\\)\\?\\.version\\(\\);\\s*if after == through \\{ continue; \\}",
         "a withdrawal that gives nothing up is refused before its append while work is owed": "(?s)OwedWork::Refuse\\.admit\\(!index\\.reaction_slots\\(roots, &enrollment\\)\\.await\\?\\.is_empty\\(\\)\\)\\?;.*?self\\.refuse_owed_withdrawals\\(\\*principal, submit\\)\\.await\\?;\\s*let edits = gated_edits\\(submit\\)\\?;",
         "a loss is stated only where the gate judges it": "any\\(\\|ops\\| states_loss\\(ops\\) && gated_consumes\\(ops\\)\\.is_none\\(\\)\\) \\{\\s*return Err\\(",

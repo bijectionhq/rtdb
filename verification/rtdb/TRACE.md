@@ -2644,7 +2644,7 @@ The record that reflects an ancestor's erase is no commit and signs nothing at a
 | A restore in place | unchanged. The undone addresses are gone, and no commit lies between the cap and the marker |
 | A raised floor | the floor, if that is later |
 
-From an earlier cursor a keyed read is refused `CHANGES_UNSIGNED`, which the wire carries as an incomplete history, so its reader starts again from a new read. `INCOMPLETE` is a busy refusal, and a reader would wait for good. The ordinary feed reads the rows of its ranges instead (`Nomination::signed`, `activity_uncertain`).
+From an earlier cursor a keyed page holds the changes that the line can name, and says what is missing before them (`NamedLine::left_out`, on the wire `RowChangePage.left_out`): the last version that nobody can name, with its reason, or that no start is recorded. The firing gate reads the same rule (`NamedLine::lost`), so the loss on the page is the one that a firing over the same range has to state. The ordinary feed reads the rows of its ranges instead (`Nomination::signed`, `activity_uncertain`).
 A checkpoint without a start, or with one that no step could have set, does not open (`RowAddressHistory::validate`, `HostRegisters::open`).
 
 A replacement keeps each address under the id of the database whose log signed it, and `continued` names the version through which each of them did. No frame of the replacement vouches for such an address: the certified image does, and the birth record names the root that holds it. An address under the replacement's id at a version its source committed is refused, and so is one under the source's id above the cut.

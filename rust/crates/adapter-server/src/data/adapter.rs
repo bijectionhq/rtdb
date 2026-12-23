@@ -1117,6 +1117,8 @@ impl ReadCall {
                     groups: Vec::new(), rows: Vec::new(), sealed: None,
                     after_event: request.after_event.cloned(), through_event: None,
                     range_completeness: Vec::new(),
+                    // It answers no interest in rows, so it leaves none of their changes out.
+                    left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed::changes::LeftOut::Nothing)),
                 }),
             }
         } else {

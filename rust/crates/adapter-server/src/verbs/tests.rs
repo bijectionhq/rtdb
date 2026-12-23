@@ -1357,7 +1357,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             frame: None, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
-            range_completeness: Vec::new(),
+            range_completeness: Vec::new(), inherited: None, left_out: None,
         })), self.witness_advances(read.interests, head), rtdb_auth::AnswerRelease::for_configured_read()))
     }
 
@@ -2193,7 +2193,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         rows: Vec::new(),
         sealed: None,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(), inherited: None,
+        range_completeness: Vec::new(), inherited: None, left_out: None,
     };
     assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     assert!(data::change_page(&page, &open, 3, None, &interests).is_err(), "a page starts at the feed's position");
@@ -3907,7 +3907,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         rows: Vec::new(),
         sealed,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(), inherited: None,
+        range_completeness: Vec::new(), inherited: None, left_out: None,
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
@@ -3938,7 +3938,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
-        range_completeness: Vec::new(), inherited: None,
+        range_completeness: Vec::new(), inherited: None, left_out: None,
     };
     assert!(directory::sealed_change_page(&zero_page, zero_request, &interests()).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };

@@ -67,8 +67,6 @@ pub const UNAVAILABLE: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 
-pub use rtdb_writer::errors::CHANGES_UNSIGNED;
-
 /// A family read could not obtain the current cut of a member.
 pub fn incomplete_family_member(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message)

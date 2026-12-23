@@ -31,7 +31,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
-    changes::{ChangeLimits, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
+    changes::{ChangeLimits, KeySelector, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
     instant::{Edit, Op},
     submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
 };
@@ -373,61 +373,19 @@ fn changed_series(
     Ok(taken)
 }
 
-/// Where the writer can name every change of its line from, and why it cannot below that.
-#[derive(Clone, Copy)]
-struct Judgeable {
-    /// The raised history floor, zero while none is raised.
-    floor: Version,
-    /// The last version taken from a parent, zero for none.
-    inherited: Version,
-    /// The start of the signed line. None names no change at all.
-    signed_from: Option<Version>,
-}
-
-impl Judgeable {
-    fn of(head: &DbHead) -> Self {
-        Self {
-            floor: Version(head.raised_floor().map_or(0, |floor| floor.position)),
-            inherited: head.inherited_through(),
-            signed_from: head.index().addresses_signed_from(),
-        }
-    }
-
-    /// What the range `(after, through]` holds at its start that nobody can name: exactly what its firing gives up.
-    fn lost(self, after: WriterChangeCursor, through: Version) -> Option<LostHistory> {
-        let first = first_version(after);
-        let from = self.signed_from.map(|signed| signed.max(self.floor));
-        if first > through || from.is_some_and(|from| from <= first) { return None; }
-        let last = from.map_or(through, |from| Version(from.0 - 1).min(through));
-        let reason = if last < self.floor {
-            LossReason::BelowFloor
-        } else if last <= self.inherited {
-            LossReason::Inherited
-        } else {
-            LossReason::Unsigned
-        };
-        Some(LostHistory { through: last, reason })
-    }
-}
-
 /// Where the judged part of the range `(after, through]` starts. Only a caller that states exactly what the range lost gets
 /// past it: a loss that nobody states, one stated short, long or for another reason, and one stated where nothing is lost
 /// are refused. The refusal names the loss, so the caller can state it.
 fn judged_after(
     head: &DbHead, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
 ) -> Result<WriterChangeCursor> {
-    let lost = Judgeable::of(head).lost(after, through);
+    let lost = head.named_line().lost(after, through);
     if lost == stated { return Ok(lost.map_or(after, |lost| WriterChangeCursor::commit(lost.through))); }
     let Some(lost) = lost else {
         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing gives up history that is not lost"));
     };
-    head.check_retained_version(first_version(after)).map_err(|refusal| lost.named_in(refusal))?;
+    head.check_retained_version(after.first_version()).map_err(|refusal| lost.named_in(refusal))?;
     Err(lost.named_in(unsigned()))
-}
-
-/// The first version that a range after `after` can hold a change of.
-fn first_version(after: WriterChangeCursor) -> Version {
-    Version(after.version().0.saturating_add(u64::from(after.receipt().is_none())))
 }
 
 /// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
@@ -438,7 +396,7 @@ fn first_version(after: WriterChangeCursor) -> Version {
 /// account ordered it here. Its mask wakes the reactions of the places it takes rows from. The feed of each ends for it, and
 /// this commit is how the reaction goes on after its rebuild.
 fn require_signed(head: &DbHead, after: WriterChangeCursor) -> Result<()> {
-    let first = first_version(after);
+    let first = after.first_version();
     head.check_retained_version(first)?;
     if head.index().address_coverage(first) != AddressCoverage::Missing { return Ok(()); }
     Err(unsigned())
@@ -538,6 +496,7 @@ fn over_budget() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddresses, RowSlot};
+    use rtdb_typed::changes::LossReason;
     use rtdb_value::{coord::{Basis, TimedCut}, error::NotFoundKind, schema::Schema, timestamp::Timestamp};
 
     use super::*;
@@ -591,38 +550,6 @@ mod tests {
     fn at(version: u64) -> WriterChangeCursor { WriterChangeCursor::commit(Version(version)) }
 
     fn lost(through: u64, reason: LossReason) -> Option<LostHistory> { Some(LostHistory { through: Version(through), reason }) }
-
-    #[test]
-    fn a_range_loses_exactly_what_nobody_can_name_and_for_one_reason() {
-        use LossReason::{BelowFloor, Inherited, Unsigned};
-        let line = |floor, inherited, signed_from: Option<u64>| Judgeable {
-            floor: Version(floor), inherited: Version(inherited), signed_from: signed_from.map(Version),
-        };
-        let within = WriterChangeCursor::event(Version(5), [1; 32]);
-        for (line, after, through, expected) in [
-            (line(0, 0, Some(1)), at(0), 9, None),
-            // A raised floor, which the signed line follows.
-            (line(6, 0, Some(6)), at(1), 9, lost(5, BelowFloor)),
-            (line(6, 0, Some(6)), at(1), 4, lost(4, BelowFloor)),
-            (line(6, 0, Some(6)), at(5), 9, None),
-            (line(6, 0, Some(6)), within, 9, lost(5, BelowFloor)),
-            // A fork, signed from the version after its cut.
-            (line(0, 5, Some(6)), at(1), 9, lost(5, Inherited)),
-            (line(0, 5, Some(6)), at(1), 3, lost(3, Inherited)),
-            (line(0, 5, Some(6)), at(5), 9, None),
-            // A line that signed late, or never.
-            (line(0, 0, Some(6)), at(1), 9, lost(5, Unsigned)),
-            (line(0, 0, None), at(1), 9, lost(9, Unsigned)),
-            // The last version given up decides between two reasons.
-            (line(4, 5, Some(6)), at(1), 9, lost(5, Inherited)),
-            (line(4, 5, Some(6)), at(1), 3, lost(3, BelowFloor)),
-            (line(0, 3, Some(6)), at(1), 9, lost(5, Unsigned)),
-            // An empty range loses nothing.
-            (line(6, 0, Some(6)), at(3), 3, None),
-        ] {
-            assert_eq!(line.lost(after, Version(through)), expected, "after {after:?} through {through}");
-        }
-    }
 
     #[test]
     fn only_the_exact_statement_passes_a_loss_and_the_refusal_names_it() {

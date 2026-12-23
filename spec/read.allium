@@ -1295,6 +1295,8 @@ entity SealedSnapshotRead {
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- A live typed Changes page, with the witness invalidations it drains, is released jointly by every live interest's authority after its snapshot, never by the stream opener's.
 -- Sealed reads use the request's authority.
+-- Every Changes page says what its start leaves out: nothing, the changes through a named version with the reason, or a loss whose end nobody recorded. A page that does not say is refused by its reader.
+-- Only a page of a keyed lane leaves changes out, because it lists them by their signed addresses. The named version is the one that the firing gate computes for the same range, and the page holds every selected change after it.
 
 entity NativeChangesPage {
     -- Native Changes finishes source work and releases its catalog hold before handing off any frame.

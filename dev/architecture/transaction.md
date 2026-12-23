@@ -912,7 +912,7 @@ A keyed part ends at a commit cursor, or at an event cursor of a keyed Changes p
 After a part commits, the change it left uncovered is armed under a new event at once, and the next part names that event.
 A range can start with changes that the writer cannot name, and a firing over it is refused, because the gap cannot be told from a range without a change.
 There are three reasons, and a version has the first that holds: it is below the raised history floor, a fork inherits it from its parent, or it was committed before the line signed its row addresses.
-The caller has one way on: it gives those changes up and says so in `lost` of the Advance (`firing_sources::Judgeable::lost`).
+The caller has one way on: it gives those changes up and says so in `lost` of the Advance (`NamedLine::lost`).
 The value holds the last lost version, at most the version of `through`, and the reason of that version.
 The refusal names it. On the wire it is `HistoryLost`; in process it is `rtdb.adapter/cut-retired` with the current floor or `rtdb/changes-unsigned`, and `LostHistory::of_anomaly` reads the value from either.
 A caller therefore sends the firing without a statement first, and states only what RTDB answered.
@@ -920,6 +920,10 @@ Any other statement is refused, also one over history that the writer can name.
 The changes after the loss are judged as always, and only they count against the 4,096. The recorded request keeps the statement.
 Only an Advance beside an effect can state a loss.
 In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed reaction starts at the birth cut and needs none.
+Every Changes page says in `left_out` what its start leaves out, whether it is live, sealed, inherited by a fork or read after a restore.
+A keyed page that starts before the signed line names the last version that nobody can name, holds the changes after it, and so tells the reader how far to rebuild. It is the loss that a firing over the same range states.
+A line that records no start names no version: the page says that the loss is unrecorded.
+Below the raised floor there is no page at all, but an expired cursor with the floor. A page of rows read in full leaves nothing out and says so. A client refuses a page that says neither.
 The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
 An instant series table signs no row address for its edits.
 A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains from the raised history floor on (`firing_sources::changed_series`).

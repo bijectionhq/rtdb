@@ -34,8 +34,8 @@ impl ConfirmedHead {
         crate::feeds::read_definition(self.0.registers(), storage, table).await
     }
 
-    /// Refuses unless the database signs the receipt history that a keyed interest reads. A page also asks from which
-    /// version it does (`read_adapter_keyed_changes`).
+    /// Refuses unless the database signs the receipt history that a keyed interest reads. A page also says from which
+    /// version it does (`AdapterChanges::Touches::named_by`).
     pub(crate) fn require_keyed_history(&self) -> Result<()> {
         let meta = &self.0.registers().fold().meta;
         if meta.placed() || meta.index().addresses_signed_from().is_none() {

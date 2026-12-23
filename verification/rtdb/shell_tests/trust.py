@@ -553,7 +553,7 @@ class TrustShellTests(ShellCase):
             ("what is lost ends where the writer can name every change", "Version(from.0 - 1).min(through)", "Version(from.0).min(through)"),
             ("what is lost ends where the writer can name every change", "signed.max(self.floor)", "signed"),
             ("the reason of a loss is read from the head and is the first that holds", "last <= self.inherited", "true"),
-            ("the reason of a loss is read from the head and is the first that holds", "inherited: head.inherited_through(),", "inherited: Version(0),"),
+            ("the reason of a loss is read from the head and is the first that holds", "inherited: self.inherited_through(),", "inherited: Version(0),"),
             ("both consumes start their judged part after the stated loss", "lost.through == through.version()", "true"),
             ("both consumes start their judged part after the stated loss", "after.max(judged).unconsumed()", "after.unconsumed()"),
             ("both consumes start their judged part after the stated loss", "WriterChangeCursor::commit(after), through, *lost)?", "WriterChangeCursor::commit(after), through, None)?"),
