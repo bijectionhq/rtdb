@@ -1195,7 +1195,9 @@ entity SealedSnapshotRead {
 -- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
--- A positioned change uses its own version's visibility declaration.
+-- A positioned change uses its own version's visibility declaration, for its new image and for every image that it replaces.
+-- So a declaration binds the feed from its commit on: no later event shows an image that the declaration in force at that event hides.
+-- An image that was written before the newest drop of its table replaces nothing, and an erase puts it again in no feed.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
 -- A latest-row interest selects one place family of a table without valid time.
 -- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.

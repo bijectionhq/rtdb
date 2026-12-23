@@ -1034,7 +1034,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     continue;
                 }
                 // The erase clears the key over all valid time, so each slice it still holds is put again.
-                for (slice, event) in erasures.surviving(events, |event| event_at_or_before(event, t_e, position)) {
+                let generation = generation_at(head, table, at);
+                for (slice, event) in erasures.surviving(events, |event| event_at_or_before(event, t_e, position) && of_generation(event, generation)) {
                     let receipt = change_event_key(table, ChangeEventOrder::RangeImage,
                         &[&range, &event.iid.0, &slice.from.to_be_bytes()]);
                     if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
@@ -1164,7 +1165,8 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             });
         }
         let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
-        let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position);
+        let generation = generation_at(head, table, at);
+        let at_cut = |event: &StoredEvent| event_at_or_before(event, time, position) && of_generation(event, generation);
         if !repair || !visible || !request.retains_event(at, image_receipt) || !within_frontier(at, image_receipt) { continue; }
         // The marker clears the key over all valid time, so each slice it still holds is put again. The slices share
         // the one repair receipt the writer signed, so a page delivers them together.
@@ -1209,16 +1211,20 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
         let mut before = Vec::new();
         let mut masked_before = false;
+        // The declaration in force at this commit judges the images that the commit replaces, whatever they were written under.
+        let reads_prior = |previous: &StoredEvent| readable_at(head, table, previous, event.system_from, Some(at), scope);
+        let generation = generation_at(head, table, at);
+        let prior = events.iter().skip(index + 1).take_while(move |previous| of_generation(previous, generation));
         if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {
             let deleting = matches!(change, AdapterChange::Delete);
-            let edits = events.iter().skip(index + 1).map(|previous| {
+            let edits = prior.map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Redacted => disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(_) | StoredOperation::Delete(_)
                         if erasures.hides(previous) || erased_from.covers(previous) =>
                             disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(cells) => {
-                        Some(PriorImage::Readable(readable(head, table, previous, scope).then_some(cells)))
+                        Some(PriorImage::Readable(reads_prior(previous).then_some(cells)))
                     }
                     _ => None,
                 };
@@ -1246,9 +1252,9 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             && erasures.slot(event) == Some(Slot::Tombstone)
         {
             // Only a reader of an image the delete ended needs to learn that it ended.
-            let ended = prior_images(events.iter().skip(index + 1).map(|previous| {
+            let ended = prior_images(prior.map(|previous| {
                 let held = matches!(previous.operation, StoredOperation::Put(_))
-                    && !erasures.hides(previous) && !erased_from.covers(previous) && readable(head, table, previous, scope);
+                    && !erasures.hides(previous) && !erased_from.covers(previous) && reads_prior(previous);
                 (valid_slice(previous.valid_time), held.then_some(()))
             }), valid_slice(event.valid_time));
             if !ended.is_empty() {
@@ -1590,6 +1596,17 @@ async fn may_have_read(
     })
 }
 
+/// The commit of the newest drop of the table at or below `at`, zero without one.
+fn generation_at(head: &CapturedHead, table: &TableRef, at: u64) -> u64 {
+    head.fold().meta.definition_at_version(table, Version(at)).map_or(0, |definition| definition.generation)
+}
+
+/// Whether `event` belongs to the table that began at `generation`. A drop deletes no stored row, so the rows of the
+/// dropped table still stand in the history, and a table defined again never held them.
+fn of_generation(event: &StoredEvent, generation: u64) -> bool {
+    generation == 0 || recorded_position(event).is_some_and(|written| written >= generation)
+}
+
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
     readable_at(head, table, event, event.system_from, recorded_position(event), scope)
 }
@@ -1922,7 +1939,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn projected_place_history_keeps_both_label_definitions_and_private_masks_at_a_clock_tie() -> Result<()> {
+    async fn a_declaration_judges_the_images_that_its_commit_replaces_at_a_clock_tie() -> Result<()> {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_value::{labels::{LabelScope, Visibility}, position::{TransactionKey, TxId}, unit_digest::UnitDigest};
@@ -1973,12 +1990,18 @@ mod tests {
             1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await?;
         let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
         assert_eq!(edit.key, key);
-        assert!(!edit.visible);
+        assert!(!edit.visible && edit.before.is_empty(), "the label that the commit declares judges the image that it replaces");
+        assert!(edit.transition_cut.is_none());
+        request.scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![2]]), ..LabelScope::default() });
+        let mut budget = ReadBudget::new(64 << 10)?;
+        let touches = collect_touches(&head, &storage, &request, &mut budget,
+            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await?;
+        let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
+        assert!(edit.visible, "the new declaration admits the row and the image that it replaces");
         assert_eq!(edit.before.len(), 1);
         assert_eq!(edit.before[0].1.get("score"), Some(&Value::I64(7)));
         assert!(!edit.before[0].1.contains_key("notes"));
         assert!(!edit.before[0].1.contains_key("old_label"));
-        assert!(edit.transition_cut.is_none());
 
         request.scope = ReaderScope::Unrestricted;
         let mut masks = LineageErasures::default();

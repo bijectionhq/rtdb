@@ -1305,7 +1305,8 @@ A page ending within a commit names its last event key and interest id.
 The history reader skips earlier event receipts before materializing their images and leaves the boundary receipt eligible for higher interest ids.
 The client reopens with the same interest identities if it resumes a partial commit across streams.
 Event positions preserve writer order, and a range erase precedes the replacement images that rebuild its range.
-A positioned row change uses the visibility declaration at its version.
+A positioned row change uses the visibility declaration at its version, also for the images that it replaces.
+Rows written before the newest drop of the table are neither replaced images nor survivors of an erase.
 A scoped delete or erase checks for earlier readable puts by version, including puts that share its system time.
 Where a retained address is available after erasure, the row event can carry that address and its original writer receipt with no images.
 Both use the same family admission and recheck it before releasing a page.
