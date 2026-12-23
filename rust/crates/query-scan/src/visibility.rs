@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rtdb_columnar::ArrowCell;
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_typed::model::{EXPIRES, expiry_live_at};
+use rtdb_typed::model::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_value::{
     error::{Anomaly, Result}, id::TableRef, labels::{ReadVisibility, ReaderScope, RowAccess},
     time::{EventOp, TemporalBounds}, timestamp::Timestamp,
@@ -20,10 +20,9 @@ use rtdb_value::{
 /// A statement of an open transaction judges both at the transaction's own time instead, as the writer will, whatever
 /// time its database last committed at.
 pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
-    if scan.includes_expired || !snapshot.may_expire(&scan.table.name.table) { return None; }
-    let last = last_instant(bounds);
     let current = matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All);
-    Some(snapshot.transaction_time().filter(|_| current).map_or(last, |time| time.max(last)))
+    let transaction = snapshot.transaction_time().filter(|_| current).map(|time| time.0);
+    judged_at(scan.includes_expired, snapshot.may_expire(&scan.table.name.table), last_instant(bounds).0, transaction).map(Timestamp)
 }
 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.

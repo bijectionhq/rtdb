@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/query-scan/src/visibility.rs"
+      ],
+      "require": {
+        "a scan judges lifetimes at the instant that the one rule gives": "let transaction = snapshot\\.transaction_time\\(\\)\\.filter\\(\\|_\\| current\\)\\.map\\(\\|time\\| time\\.0\\);\\s*judged_at\\(scan\\.includes_expired, snapshot\\.may_expire\\(&scan\\.table\\.name\\.table\\), last_instant\\(bounds\\)\\.0, transaction\\)\\.map\\(Timestamp\\)",
+        "a scan drops each winner that is not live at that instant": "live_at: expiry_instant\\(snapshot, scan, bounds\\),[\\s\\S]*?match self\\.live_at \\{\\s*Some\\(at\\) => Ok\\(expiry_live_at\\(stored_expiry\\(batch, row\\)\\?, at\\.0\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {

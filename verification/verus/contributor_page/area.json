@@ -4,7 +4,8 @@
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/model.rs"
+    "rust/crates/typed/src/model.rs",
+    "rust/crates/query-scan/src/visibility.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -44,7 +45,8 @@
     "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
     "proof::same_charge": "verification/verus/contributor_page/proof.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
-    "proof::transitive": "verification/verus/contributor_page/proof.rs"
+    "proof::transitive": "verification/verus/contributor_page/proof.rs",
+    "proof::liveness::judged_at": "rust/crates/typed/src/liveness.rs"
   },
   "controls": {
     "expiry_closed": {
@@ -915,6 +917,40 @@
         {
           "file": "rust/crates/typed/src/count_contributors/frame.rs",
           "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_judges_before_its_transaction": {
+      "defect": "A scan of an open transaction judges lifetimes at the cut, although the transaction is later.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "Some(time) if time > last => Some(time),",
+          "replace": "Some(time) if time > last => Some(last),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "function": "judged_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_a_table_with_lifetimes_judges_none": {
+      "defect": "A scan judges no lifetime although rows of the table can expire.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "if asks_expired || !may_expire { return None; }",
+          "replace": "if asks_expired || may_expire { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "function": "judged_at",
           "category": "postcondition not satisfied"
         }
       ]

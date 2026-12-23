@@ -3784,8 +3784,8 @@ This list says in a user's words what RTDB promises, at 23 Dec, from source insp
 It takes its laws from the table of the system guarantees and from Bijection's promises Q1 to Q34 above, and it states no new law.
 Nothing in it was proved, built or run at this revision.
 
-- 39 promises. 17 have a theorem for the whole promise, 15 for a part of it, and 7 have none.
-- 1 is linked to the shipped code, 31 are linked in part, and 7 are not linked.
+- 39 promises. 18 have a theorem for the whole promise, 16 for a part of it, and 5 have none.
+- 1 is linked to the shipped code, 32 are linked in part, and 6 are not linked.
 - "In part" names the Verus areas whose contracts stand on production functions. What joins these functions is in the column of the premises.
 - P1 to P10 are the premises to close first. T1 to T4 are read as well, but each has a test of its own. Both are below.
 - A test in the last column would show the breach that it plays, not every breach. "None" means that no law exists.
@@ -3817,8 +3817,8 @@ Within a group the first row hurts most.
 | U19 | Recorded times never run backwards. | `JournalFacts.Grown.holds` (Q7) | in part: `system_time` | P1; a new writer starts from the time of the newest dated record | `Linearized.receiptsStrictlyIncrease`; `an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowers` |
 | U20 | An upgrade does not change what my data says. | none (Q22) | in part: `fold_encoder`, the refusal of another number alone | P5 | `a_root_of_another_fold_encoder_is_refused_in_every_kind` for the refusal; `n1_frames_keyring_names_and_units_equal_the_qualified_golden` and `typed_erased_and_restored_n1_frames_equal_their_golden` for the bytes of seven small workloads, once their fixtures are captured |
 | U21 | A deadline that I set on a row fires once, after its time. | `Report.a_row_deadline_fires_at_most_once`, a part (Q14) | in part: `due_page`, `erase_deadline` | P1, P6; that it fires at all is stated nowhere | `a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume` |
-| U22 | A row past its lifetime is no longer shown. | none | no | P6, T1 | `a_statement_acts_on_no_expired_row_before_its_sweep`; `a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it` |
-| U23 | A total that RTDB keeps is exact, or RTDB says that it cannot give it. | none (Q34) | in part: `adapter_submit_judge`, one question alone | P6, P10 | `typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed`; `a_forks_kept_totals_equal_its_parents_after_the_parents_erase` |
+| U22 | A row past its lifetime is no longer shown, by the time of the cut that is read. | `ExpiredRows.an_expired_row_stays_away`, `ExpiredRows.a_sweep_changes_no_answer` | in part: `contributor_page` | P6, T1; each read path asks; a database that commits nothing shows the row until its next commit | `a_statement_acts_on_no_expired_row_before_its_sweep`; `a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it` |
+| U23 | A total that RTDB keeps is exact, or RTDB says that it cannot give it. | `KeptTotal.a_kept_total_is_exact`, `KeptTotal.an_answer_is_exact` (Q34); not for a total declared with `Clamp`, which answers a bound without a word | in part: `total_rule`, `kept_ending`, `adapter_submit_judge` | P6, P10; a repeated ending is settled once | `typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed`; `a_forks_kept_totals_equal_its_parents_after_the_parents_erase` |
 | | **Leaks** | | | | |
 | U24 | Nobody sees the data of another database. | `Isolation.foreign_step_preserves_projection`, a part | no | P1; restores, suspensions and failures are not composed | `capability_cell_route_and_archive_feed_hide_another_tenant`; no simulation checks it |
 | U25 | Whoever may see only some labels learns nothing of the other rows. | `Visibility.label_noninterference`, a part | no | T1; that ranks, errors and wake-ups show nothing is only tested | `hidden_label_and_place_rows_do_not_change_wire_observations`; `a_ranked_page_tells_nothing_of_a_hidden_row` |
@@ -3849,7 +3849,7 @@ They are sorted by the number of promises that rest on them, and this order is t
 
 | | Premise | What holds it today | What would close it | Promises |
 | --- | --- | --- | --- | --- |
-| P1 | Each step of a deployed node is a step of the composed model (`Realizes.step`). | Single steps have contracts. The async callers are bound by source patterns. | One caller at a time: a carve after which it only passes on a proved result. The test: a recorded run of `sim_model.rs`, read by the step function of the model. | 21: U1, U2, U3, U4, U5, U7, U8, U10, U11, U12, U13, U14, U17, U18, U19, U21, U24, U30, U31, U32, U37 |
+| P1 | Each step of a deployed node is a step of the composed model (`Realizes.step`). | Single steps have contracts. The async callers are bound by source patterns. | One caller at a time: a carve after which it only passes on a proved result. The test: a recorded run of `sim_model.rs`, read by the step of the model, designed below. | 21: U1, U2, U3, U4, U5, U7, U8, U10, U11, U12, U13, U14, U17, U18, U19, U21, U24, U30, U31, U32, U37 |
 | P2 | Each write to storage had checked, at its own instant, what `DurableWrites.Writes` asks of it. | A root object is put only from two values: `StagedRoot`, which a landed register edit gives, and `CertifiedRoot`, which exists only where the checkpoint names the records that the image folded. A data file and a catalog page have `FileRecords::of`. The source rule `durable-writes` binds the other appends and puts. | The other classes, in the table below. The test: a store that records each put with the evidence that it had. | 10: U1, U4, U5, U6, U8, U9, U12, U29, U33, U35 |
 | P3 | Each step of a keeper is a step of the ideal log (`Execution.next`). | Nothing in RTDB. It is Logkeeper's to show. | Logkeeper: the statement at the pinned revision, and a theorem here that takes it. | 8: U1, U2, U3, U10, U11, U13, U30, U31 |
 | P4 | Each call on the log is one that `LogCalls.Performed` lists. | The source rule `log-calls` binds the list by name. | One private module that makes every call, with the list as its type. | 8: U1, U2, U3, U10, U11, U13, U30, U31 |
@@ -3870,6 +3870,57 @@ P2 closes one class of object at a time. A class is done when its put cannot be 
 | Birth root and its copy (`put_birth_root`) | A check of the parent's register inside the put | The parent's `RegisteredRetainedRoot` as an argument. |
 | Entry of an erase ledger, receipt, evidence pack | No type; `DurableWrites.Writes` does not list them | First a statement of what each put must have checked. |
 | Any of these | The source rule | `Passthrough::write` takes the evidence of its class, so that the rule can go. |
+
+#### P1: a recorded run, read by the model
+
+This is a design. No code of it exists yet.
+
+It extends a path that exists: `sim_model.rs` writes a trace with `recovery_trace.rs`, and the Lean executable `rtdb-tracecheck` replays it.
+Today that trace holds positions alone: append, apply, acknowledgement and reopening.
+It says `readbackMatches` of every acknowledgement without a comparison, and it is not a run of the composed model.
+
+**What is recorded, and where.** One line for each arm of `ProductionSteps.Step`, with node and database, written where the state changes and in that order.
+
+| Arm | Event | Where |
+| --- | --- | --- |
+| `keeper` | A record accepted, a group acknowledged, a fence held | The simulated keepers |
+| `seat` | `Occupy`, `Withdraw`, `Take`, `Reoccupy`, `Ack` | The transitions of `seat/phase.rs` |
+| `cut` | `Begin`, `Advance`, `Handoff`, `Retire` | The caller of the verified step in `cut_action.rs` |
+| `writer` | A claim, its reply, a replay up to a position, a submission with its basis and digest | The writer run |
+| `ledger` | A change of an erase ledger, once the write has settled | The store of the simulation |
+| `object` | A put or a delete, once the store has answered | The store of the simulation |
+| `crash`, `restart` | The node and its boot number | The driver of the simulation |
+
+The store, keepers and driver are test code already.
+Seat, cut and writer need a hook in production code: a macro as `buggify!` in `rtdb-effects`, which is nothing unless a feature turns it on.
+No event is made up for a step that the run cannot see. A gap is a line that says "unseen", and the reader refuses to pass over it for a promise that needs it.
+
+**How the model reads it.** A Lean executable, not a copy of the step in Rust: a copy would be one more thing to link.
+`Moves` is a relation over functions from every node, so it cannot run as it stands.
+`check` works on finite maps and answers the next state or the name of the premise that failed.
+One theorem makes it worth something: `check s e = ok s'` implies `Moves (read s) e (read s')`. By `realizes` the run is then a run of the composed model.
+The arms `seat` and `cut` are functions already. The keeper arm needs the state of Logkeeper's machine, so it comes last.
+
+**What it costs.** Without the feature nothing. With it one line in memory for each event, and no read or wait is added, so a seed keeps its schedule.
+The trace grows with the number of events. The replay visits each event once and looks up a few keys.
+How long that takes has not been measured. The sweep of 20 seeds is the default, and `dev/run-dst-fleet.py` already runs the replay beside it.
+
+**In what order.**
+
+1. `seat`, `crash`, `restart`, and the keeper's acknowledgements as plain positions: U2, and the step to U1, U4 and U37.
+2. `object`, with the edits of the root register: U5, U7 and U8. This replays P2 as well.
+3. `writer` and `ledger`: U3, U10, U11, U13, U19, U31 and U32.
+4. `cut` and the whole keeper arm: the rest of U1.
+
+U12, U14, U17, U18, U21, U24 and U30 also need what a read or a judgement answered, which no arm of `Step` holds. A trace of steps does not reach them.
+
+**What a trace does not show.**
+
+- It speaks of the runs that were played, not of every run. It never discharges P1, it only makes a breach visible.
+- The simulation runs one task at a time. A race inside a step, between threads or in a real network does not occur in it.
+- It is as true as its hooks. A step that nobody records is missed, and a hook at the wrong place orders two events wrongly. Each hook needs a control that removes it and a trace that is then refused.
+- The keepers and the store are those of the simulation. That the real ones behave so is P4 and P9.
+- It checks the step, not its result for the client. The oracles of `history_law.rs` do that, and they stay.
 
 These premises are read too. Each has a test that asserts it for the cases that it plays, so they are not in the queue.
 
