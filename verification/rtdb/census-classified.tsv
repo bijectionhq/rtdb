@@ -1,4 +1,13 @@
 path	item	status	reason
+rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
+rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
+rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
+rust/crates/auth/src/lib.rs	authorize_whole	shell	authorize_scoped and require_unrestricted_read decide; open callees: require_unrestricted_read (this file), authorize_scoped (this file)
+rust/crates/auth/src/lib.rs	client_credentials	shell	require_secret_transport and resolve_client_credentials decide; open callees: require_secret_transport (this file), resolve_client_credentials (this file)
+rust/crates/auth/src/lib.rs	configured_footprint	shell	authorize_whole decides
+rust/crates/auth/src/lib.rs	open	shell	passes the call to open_with without a cell; open callees: open_with (this file)
+rust/crates/auth/src/lib.rs	verify_password	shell	prove_password decides; the account is then configured; open callees: prove_password (this file)
+rust/crates/auth/src/oidc.rs	principal	shell	authenticate_token and admit decide
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
@@ -147,7 +156,6 @@ rust/crates/cell/src/agent.rs	admits_pool_node	shell	admits_data_peer decides; o
 rust/crates/cell/src/agent.rs	enter	shell	passes the utilization on and enters the pool; open callees: utilization (cell/src/agent/admission.rs or cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	member_named	shell	resolve_named_writer decides; open callees: resolve_named_writer (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
-rust/crates/cell/src/agent.rs	report_keeper_floor	shell	takes one witnessed time and passes it to reclaim_expired_receipt_births; open callees: from_witnessed (cell-records/src/timing.rs), reclaim_expired_receipt_births (cell/src/peer/control_client.rs)
 rust/crates/cell/src/agent.rs	sync_role	shell	passes the drain flag and the utilization to the agent; open callees: set_draining (cell/src/analytical_pool.rs)
 rust/crates/cell/src/agent.rs	watch	shell	runs the two watches of the mover side by side; open callees: watch_standing (cell/src/agent/mover.rs), watch_store_admission (cell/src/agent/mover.rs)
 rust/crates/cell/src/agent/key_watch.rs	hand_over_proved	shell	passes the proved seat to hand_over_for as the fence target; open callees: hand_over_for (cell/src/agent/mover.rs)
@@ -305,7 +313,6 @@ rust/crates/cell/src/lifecycle/region_recovery/history.rs	sign_destroyed	shell	p
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	restore_birth	shell	passes the call to open_admitted_birth; a failure leaves an earlier use unknown; open callees: open_admitted_birth (this file)
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	sign_destroyed	shell	passes the call to the history
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	record_destroyed	shell	passes the call to record_region_destruction; open callees: record_region_destruction (lineage/src/lineage_secrets.rs)
-rust/crates/cell/src/lifecycle/region_recovery/partner.rs	round	shell	takes one round of the pool's log under its own policy floor; open callees: scope_round (log/src/time.rs)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits	shell	admits_coordinator decides; open callees: admits_coordinator (this file)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	record	shell	passes the call to record_publication; open callees: record_publication (keys/src/family_head/recovery/witness.rs)
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	confirm_capture	shell	confirm_segment decides; open callees: confirm_segment (this file)
@@ -513,7 +520,6 @@ rust/crates/database/src/writes.rs	tx_status_anchored	shell	passes the call to t
 rust/crates/database/src/writes.rs	tx_status_anchored_via	shell	derives the place through Anchor::place and passes it on; open callees: place (database/src/read_progress.rs), tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_at	shell	passes the call to tx_status_at_via without a route; open callees: tx_status_at_via (this file)
 rust/crates/database/src/writes.rs	tx_status_scoped	shell	takes the answer of the writer's receipt
-rust/crates/deploy/src/config.rs	decode	shell	passes the text to decode_with_environment; open callees: decode_with_environment (this file)
 rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
 rust/crates/deploy/src/providers.rs	read	shell	one file read
@@ -985,8 +991,6 @@ rust/crates/s3/src/blob_store.rs	describe_sdk_error	shell	formats the status, co
 rust/crates/s3/src/blob_store.rs	get_if_changed	shell	passes the known tag to read_conditional; open callees: read_conditional (this file)
 rust/crates/s3/src/blob_store.rs	head	shell	drops the operation from what head_with_operation returns; open callees: head_with_operation (this file)
 rust/crates/s3/src/blob_store.rs	map_write_error	shell	logkeeper_net::s3_conditional_busy decides whether the write is retryable; every other error goes to map_multipart_error; open callees: map_multipart_error (this file)
-rust/crates/s3/src/blob_store.rs	observe_head	shell	passes the call to head in the foreground context
-rust/crates/s3/src/blob_store.rs	observe_read	shell	passes the call to read_observed in the foreground context; open callees: read_observed (this file)
 rust/crates/s3/src/blob_store.rs	open_provider	shell	probes the bucket and hands the store to OpenedProvider::from_probed; open callees: open_probed (this file), from_probed (blob/src/spaces.rs)
 rust/crates/s3/src/blob_store.rs	open_retirement	shell	probes the bucket and hands the store to RetirementHandle::new; open callees: open_probed (this file)
 rust/crates/s3/src/blob_store.rs	read	shell	drops the version from what read_observed returns; open callees: read_observed (this file)
@@ -1151,7 +1155,6 @@ rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the regist
 rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides; open callees: tagged (this file)
 rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open callees: check_family (this file), list (this file)
 rust/crates/store/src/register.rs	or_contended	shell	passes on the outcome of cas_update and turns Contended into its error
-rust/crates/store/src/register.rs	prepare_create	shell	stamps a fresh write id and encodes the envelope after the family check; open callees: check_family (this file), fresh (this file)
 rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open callees: check_family (this file), require_delete (this file)
 rust/crates/store/src/register.rs	read	shell	drops the write id from what read_identified returns; open callees: read_identified (this file)
 rust/crates/store/src/register.rs	read_identified	shell	one tagged read; decode_envelope_with_id decides whether the bytes are a value of the family; open callees: check_family (this file), decode_envelope_with_id (this file)
