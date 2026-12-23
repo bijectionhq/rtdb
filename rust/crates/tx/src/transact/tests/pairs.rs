@@ -134,6 +134,42 @@ impl Pairs {
         Ok(BoundUnit::new_dated(cell, 0, random).expect("a dated unit"))
     }
 
+    /// What `result` holds. An error stops the test and tells the text statistics that `states` held, and those that `record`
+    /// corrects.
+    fn done<T>(
+        &self, step: &str, at: u64, record: Option<&ResolvedTransact>, states: &[(&str, &TransactState)], result: Result<T>,
+    ) -> T {
+        let error = match result { Ok(done) => return done, Err(error) => error };
+        let short = |key: &SectionKey| format!("{:02x?} of generation {}", &key.identity[..4], key.generation);
+        let def = self.batches.with_staged_text();
+        let mut told = Vec::new();
+        for projection in def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[])) {
+            let others: Vec<_> = projection.other_identities().iter().map(|name| format!("{:02x?}", &name[..4])).collect();
+            told.push(format!("an index is {:02x?} here and {others:?} elsewhere", &projection.identity()[..4]));
+        }
+        let evidence = record.and_then(|record| record.appended.as_ref()).and_then(|sections| sections.text_erase.as_ref());
+        if let Some(moved) = record.and_then(|record| record.appended.as_ref()).and_then(|sections| sections.text_writes.as_ref()) {
+            told.extend(moved.projections().iter().map(|(key, places)| format!("the record moves {}: {places:?}", short(key))));
+        }
+        for (name, state) in states {
+            let meta = &state.head().meta;
+            for (key, epochs) in meta.text_checkpoints_at(&Batches::table().table_ref(), PLACE) {
+                let counted = epochs.counted();
+                let versions: Vec<_> = epochs.source_iids().flat_map(move |iid| epochs.source_versions(iid)).collect();
+                told.push(format!("{name} holds {} through {}: {} rows, {} terms, {versions:?}",
+                    short(key), epochs.through().0, counted.rows, counted.terms));
+            }
+            let Some(evidence) = evidence else { continue };
+            let (recorded, sources) = evidence.clone().into_transitions();
+            for (address, edit) in &sources {
+                let held = meta.text_epochs(&address.0, &address.1).map(|epochs| epochs.source_erasure(evidence.cut(), edit));
+                told.push(format!("the record corrects {} by {edit:?}\n  recorded {:?}\n  {name} finds {held:?}",
+                    short(&address.0), recorded.get(address)));
+            }
+        }
+        panic!("{step} fails at {at}: {error:?}\n{}", told.join("\n"));
+    }
+
     /// Decides `ops` with the evidence of the descendant that they name.
     async fn land(&mut self, ops: Vec<Mutation>) -> Result<Option<Vec<Write>>> {
         let evidence = descendant_evidence(&ops);
@@ -144,7 +180,8 @@ impl Pairs {
     /// Decides `request`, and answers the writes of its record where it applied.
     async fn decide(&mut self, request: &GuardedWrite) -> Result<Option<Vec<Write>>> {
         let at = self.position + 1;
-        let append = match resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await? {
+        let resolved = resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await;
+        let append = match self.done("the decision", at, None, &[("author", &self.seats.author)], resolved) {
             Resolved::Decided(append) => append,
             Resolved::Answered(receipt) => {
                 self.answered = receipt.adapter;
@@ -157,7 +194,10 @@ impl Pairs {
         self.follow_other_build(&append, at).await?;
         let TransactionRecord::Tx(tx) = append.record();
         let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().expect("a typed record has its frame"))?;
-        let receipt = self.seats.adopt_and_replay_prepared(append, at).await?;
+        let record = tx.clone();
+        let folded = self.seats.adopt_and_replay_prepared(append, at).await;
+        let states = [("author", &self.seats.author), ("follower", &self.seats.follower)];
+        let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
         let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
             self.answered = receipt.adapter;
@@ -185,10 +225,13 @@ impl Pairs {
         let before = self.other.head().clone();
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let root = before.catalog().with_head_image_with(&before.meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let restored = root.head_image_with(&rtdb_fold_persisted::BaseHead, &inventory)?.expect("the root records its head");
+        let restored = root.head_image_with(&rtdb_fold_persisted::BaseHead, &inventory);
+        let restored = self.done("the root", at, None, &[("other", &self.other)], restored).expect("the root records its head");
         let mut opened = TransactState::new(before.with_meta(Arc::new(restored)), Arc::clone(self.other.memory()));
-        opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await?;
-        let staged = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record)).await?.staged;
+        let from_root = opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await;
+        self.done("the fold over a root", at, Some(&record), &[("opened", &opened)], from_root);
+        let folded = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await;
+        let staged = self.done("the other build's follower", at, Some(&record), &[("other", &self.other)], folded).staged;
         let sections = |state: &TransactState| -> Result<Vec<_>> {
             let root = state.head().meta.snapshots()?;
             Ok(root.sections().iter().map(|section| (section.family().to_owned(), section.bytes().to_vec())).collect())
@@ -348,7 +391,7 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
         &[Batch::BindAdd, Batch::Erase, Batch::Unbind, Batch::Put],
         &[Batch::StageText, Batch::BindAdd, Batch::Erase, Batch::Put, Batch::Unbind],
     ] {
-        let mut pairs = Pairs::opened("a log of another build".into(), on.clone()).await?;
+        let mut pairs = Pairs::opened(format!("a log of another build, {log:?},"), on.clone()).await?;
         for &batch in log { assert!(pairs.run(batch).await?, "{batch:?} applies in {log:?}"); }
         let told = pairs.ranked_by(pairs.other.head());
         assert!(!told.is_empty() && told.iter().all(|names| *names != [true, true]), "one name at most has counts after {log:?}: {told:?}");
