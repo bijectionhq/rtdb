@@ -7,7 +7,7 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, MovedHead, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -63,11 +63,15 @@ impl Seats {
         let log = self.log(db);
         let scoped = log.scoped_heads.is_some();
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
+        let head_position = observed.head.value.recorded();
+        let head_time = observed.cut.time_micros;
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
         let version = if split {
             let folded = reader.applied_frontier().await?;
             if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_position, folded.version.0) {
-                return Err(head_moved(db, "the split parent recorded a decision past the cut of its children"));
+                return Err(Anomaly::head_moved(&MovedHead {
+                    database: *db.0.as_bytes(), position: head_position.0, time_micros: head_time, version: expected_version, held: None,
+                }));
             }
             Version(evidence.cut_position)
         } else if let Some(ColdRoot::Root(root)) = cold {
@@ -86,7 +90,9 @@ impl Seats {
             _ => reader.restore_cap_time(version).await?.map(|time| time.0),
         };
         if !expected_time_holds(evidence.cut_time_micros, recorded) {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s cut time does not match expected time")));
+            return Err(Anomaly::head_moved(&MovedHead {
+                database: *db.0.as_bytes(), position: requested_lsn.0, time_micros: recorded, version: expected_version, held: None,
+            }));
         }
         if !evidence.is_split() {
             let successor = Db(evidence.successor);

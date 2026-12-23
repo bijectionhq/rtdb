@@ -54,7 +54,7 @@ fn says(refused: &Anomaly) -> Says {
     if refused.code == rtdb_cell_records::errors::LOSS_UNCOVERED { return Says::Lasting; }
     // The step stood over a head, a writer or a segment that another step has replaced since.
     if refused.code.is_one_of(&[
-        rtdb_cell_records::standing::errors::MULTI_HEAD_MOVED, rtdb_cell_records::errors::PARKED_SEAL_MOVED,
+        rtdb_cell_records::errors::PARKED_SEAL_MOVED,
         rtdb_cell_records::errors::MOVE_CONFLICT, rtdb_writer::errors::RESTORE_HEAD_MOVED,
         rtdb_log::errors::LOG_CONFLICT, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN,
         rtdb_log::errors::REFUSED_NOT_FOUND,

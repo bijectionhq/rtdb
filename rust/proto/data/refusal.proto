@@ -432,6 +432,9 @@ message Refusal {
       CAUSE_RESTORE_PAST_HEAD = 5;
       // Read at least_position or after it.
       CAUSE_CUT_BEFORE_FLOOR = 6;
+      // The database committed after its legal holds were looked at. Look at them
+      // again, and restore with that decision under a new retry key.
+      CAUSE_HOLD_DECISION_OUTDATED = 7;
     }
     // Set in every remedy, so a client that does not know the cause can act too.
     Repeat repeat = 1;

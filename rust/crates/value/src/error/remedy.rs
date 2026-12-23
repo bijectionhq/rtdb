@@ -21,6 +21,8 @@ pub enum Remedy {
     RestorePastHead { greatest: u64 },
     /// The read asks for a cut before `floor`, which its own session must see.
     CutBeforeFloor { floor: u64 },
+    /// The database committed after the owner of its legal holds looked at them.
+    HoldDecisionOutdated,
 }
 
 /// What of a refused request the caller changes before it asks again.
@@ -34,7 +36,8 @@ impl Remedy {
     pub fn repeat(self) -> Repeat {
         match self {
             Self::PinSettled | Self::CutPastHead { .. } => Repeat::AsItIs,
-            Self::PinEndTooEarly { .. } | Self::PageTokenExpired | Self::RestorePastHead { .. } | Self::CutBeforeFloor { .. } => {
+            Self::PinEndTooEarly { .. } | Self::PageTokenExpired | Self::RestorePastHead { .. } | Self::CutBeforeFloor { .. }
+            | Self::HoldDecisionOutdated => {
                 Repeat::WithOtherValues
             }
         }
@@ -66,7 +69,7 @@ mod tests {
         for remedy in [
             Remedy::PinEndTooEarly { earliest: Timestamp(-7) }, Remedy::PinSettled, Remedy::PageTokenExpired,
             Remedy::CutPastHead { greatest: None }, Remedy::CutPastHead { greatest: Some(u64::MAX) },
-            Remedy::RestorePastHead { greatest: 0 }, Remedy::CutBeforeFloor { floor: 9 },
+            Remedy::RestorePastHead { greatest: 0 }, Remedy::CutBeforeFloor { floor: 9 }, Remedy::HoldDecisionOutdated,
         ] {
             assert_eq!(refusal().with_remedy(remedy).remedy(), Some(remedy));
         }

@@ -1908,6 +1908,8 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- The node compares that seal with the log position of the cut's record, which its own stream maps. The receipt states the cut as a version and no distance, so the check of the reply refuses only the seal of another database and of a batch that begins past the cut.
     -- Terminal evidence preserves the requested physical position of a successor seal, and default-source children match the version read from that checked head.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
+    -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
+    -- One of a suspended database is refused Suspended with the scope and the fence that stand.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.
@@ -2118,6 +2120,7 @@ rule ResumeDatabaseWithCas {
     -- The desk opens the authenticated original receipt before reading fresh head standing.
     -- The request fingerprint binds the suspended writer epoch, physical position and optional recorded time.
     -- Fresh admission compares that scope and cut against one head observation.
+    -- A cut other than the parked one is refused HeadMoved with the head and the suspension that stand, so that the caller can follow a head that an erase or a floor raise moved.
     -- The observed register revision is the internal CAS operand.
     -- A parked erase-only seat carries its verified erase extent and highest retired writer epoch.
     -- BeginResume selects the original keyed order, fence, verified parked extent and successor epoch by exact keeper CAS before seating.

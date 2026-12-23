@@ -38,7 +38,7 @@ impl Seats {
     ) -> Result<SealOutcome> {
         let expected = HeadVersion(expected_version);
         let kind = seat_kind(next_standing);
-        let grant = seat_grant(next_standing, kind)?;
+        let grant = seat_grant(next_standing, kind, &self.pool, &self.cell)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
             let observed = self.observe(db).await?.ok_or_else(no_head)?;
             let named = self.names_tenure(&observed, &held.seat, held.writer_epoch());

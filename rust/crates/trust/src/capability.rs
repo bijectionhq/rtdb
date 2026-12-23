@@ -741,7 +741,7 @@ impl RootSet {
         let stale = || {
             let error = Anomaly::from_code(crate::errors::ROOT_ROTATION_STALE, "The grant root has changed");
             match current {
-                Some(root) => error.with_context("current-root-version", root.version.into()),
+                Some(root) => error.with_current_root_version(root.version),
                 None => error,
             }
         };

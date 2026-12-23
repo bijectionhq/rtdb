@@ -8,7 +8,9 @@ pub use code::Code;
 mod diagnostics;
 pub use diagnostics::Diagnostics;
 mod kind;
+mod facts;
 mod pool_need;
+pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 pub use pool_need::{PoolNeed, PoolWork};
 mod remedy;
 pub use remedy::{Remedy, Repeat};
@@ -501,7 +503,7 @@ impl Anomaly {
     pub fn with_rejected_grant_root(mut self, root: RejectedGrantRoot<'_>) -> Self {
         self = self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into());
         if let Some(version) = root.current_version {
-            self = self.with_context("current-root-version", version.into());
+            self = self.with_current_root_version(version);
         }
         if let Some(pool) = root.pool {
             self = self.with_context("root-pool", pool.into());
@@ -516,7 +518,7 @@ impl Anomaly {
         Some(RejectedGrantRoot {
             id: self.context.get("root-id")?.as_str()?,
             version: self.context.get("root-version")?.as_u64()?,
-            current_version: self.context.get("current-root-version").and_then(Value::as_u64),
+            current_version: self.current_root_version(),
             pool: self.context.get("root-pool").and_then(Value::as_str),
         })
     }
@@ -547,50 +549,6 @@ impl Anomaly {
         }
     }
 
-    /// The database `database` is suspended under `writer_epoch`, fenced at `fence` (position and recorded time) once
-    /// the suspension is decided.
-    pub fn suspended(database: [u8; 16], writer_epoch: u64, fence: Option<(u64, Option<i64>)>) -> Self {
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let suspended = Self::from_code(
-            Code::new(SUSPENDED, Kind::Conflict(ConflictKind::Suspended)),
-            "The database is suspended until a resume",
-        )
-        .with_context("database", hex.into())
-        .with_context("writer-epoch", writer_epoch.into());
-        match fence {
-            Some((position, time)) => suspended
-                .with_context("fence-position", position.into())
-                .with_context("fence-time", time.map_or(Value::Null, Value::from)),
-            None => suspended,
-        }
-    }
-
-    pub fn head_moved(
-        database: [u8; 16], position: u64, time: Option<i64>, head_version: u64,
-        held: Option<(u64, &[u8], &str, &str)>,
-    ) -> Self {
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let moved = Self::from_code(
-            Code::new(HEAD_MOVED, Kind::Conflict(ConflictKind::HeadMoved)),
-            "The database head moved past the expected cut",
-        )
-        .with_context("database", hex.into())
-        .with_context("head-position", position.into())
-        .with_context("head-time", time.map_or(Value::Null, Value::from))
-        .with_context("head-version", head_version.into());
-        match held {
-            Some((writer_epoch, retry_key, pool, cell)) => {
-                let key_hex: String = retry_key.iter().map(|byte| format!("{byte:02x}")).collect();
-                moved
-                    .with_context("writer-epoch", writer_epoch.into())
-                    .with_context("suspension-retry-key", key_hex.into())
-                    .with_context("pool", pool.into())
-                    .with_context("cell", cell.into())
-            }
-            None => moved,
-        }
-    }
-
     pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::undone_by(
             Code::new(CUT_UNDONE, Kind::Conflict(ConflictKind::CutUndone)),
@@ -602,13 +560,7 @@ impl Anomaly {
     /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
     pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         debug_assert!(matches!(code.kind, Kind::Conflict(ConflictKind::CutUndone)), "an undone refusal is of the CutUndone kind");
-        let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
-        let cap_time = (cap > 0).then_some(cap_time).flatten();
-        Self::from_code(code, message)
-        .with_context("database", hex.into())
-        .with_context("restored-marker", marker.into())
-        .with_context("cap-position", cap.into())
-        .with_context("cap-time", cap_time.map_or(Value::Null, Value::from))
+        Self::from_code(code, message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
     }
 
     pub fn is_gone(&self) -> bool {

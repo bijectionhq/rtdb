@@ -48,7 +48,7 @@ use super::{cut_evidence::HomeFrameLookup, writer::{TransactionOrder, Writes, Wr
 pub fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
     match current {
-        Some(epoch) => error.with_context("epoch", epoch.into()),
+        Some(epoch) => error.with_epoch_in_force(epoch),
         None => error,
     }
 }

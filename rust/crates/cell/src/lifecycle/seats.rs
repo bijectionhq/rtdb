@@ -137,7 +137,7 @@ pub fn seat_kind(standing: &Standing) -> SeatKind {
 /// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
 /// transient erase-only seat. A database suspending or resuming retires every epoch through its
 /// `retired_through`.
-pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
+pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
     let (stood, suspension) = match standing {
         Standing::Ended(_) => (Stood::Ended, None),
         Standing::Live { quarantine: Some(_), .. } => (Stood::Quarantined, None),
@@ -151,7 +151,11 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
     match judge_grant(stood, kind == SeatKind::Erasure) {
         Granted::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer")),
         Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
-        Granted::Suspended => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat; only a transient erase-only seat is admitted")),
+        // It holds no idle seat, and only a transient erase-only seat is admitted.
+        Granted::Suspended => Err(suspension.map_or_else(
+            || Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat"),
+            |(identity, fence)| identity.refusal(fence, pool, cell),
+        )),
         Granted::Serving(retired_through) => Ok(SeatGrant::Serving { retired_through }),
         Granted::ErasureOnly(retired_through) => Ok(SeatGrant::ErasureOnly {
             retired_through,
@@ -644,6 +648,10 @@ mod tests {
     use super::*;
     use rtdb_cell_records::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
 
+    fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
+        seat_grant(standing, kind, &Pool::new("pool"), &Cell::new("cell"))
+    }
+
     fn suspended() -> Standing {
         let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
@@ -656,7 +664,7 @@ mod tests {
     #[test]
     fn a_serving_standing_grants_a_serving_seat_above_its_retired_epochs() {
         let standing = Standing::Live { service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None, retired_move: None };
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
+        assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
         assert_eq!(standing_floor(&standing), 7);
     }
 
@@ -665,13 +673,16 @@ mod tests {
         let standing = suspended();
         assert_eq!(seat_kind(&standing), SeatKind::Erasure);
         assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-        assert!(matches!(seat_grant(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
+        let refused = granted(&standing, SeatKind::Serving).unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
+        let scope = refused.held_scope().unwrap();
+        assert_eq!((scope.writer_epoch, scope.pool.as_str(), refused.suspension_fence()), (4, "pool", Some((9, None))));
+        assert!(matches!(granted(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
     }
 
     #[test]
     fn a_suspended_erase_seat_carries_the_suspension_scope_and_fence_its_refusal_answers() {
-        let grant = seat_grant(&suspended(), SeatKind::Erasure).unwrap();
+        let grant = granted(&suspended(), SeatKind::Erasure).unwrap();
         assert_eq!(grant, SeatGrant::ErasureOnly {
             retired_through: 0,
             scope: Some(rtdb_cell_records::records::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
@@ -685,7 +696,7 @@ mod tests {
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
         assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
         assert!(erase_only_refusal(SeatGrant::Serving { retired_through: 0 }, &db).is_none());
-        assert!(erase_only_refusal(seat_grant(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
+        assert!(erase_only_refusal(granted(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
     }
 
     #[test]
@@ -695,10 +706,10 @@ mod tests {
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
             retired_move: None,
         };
-        assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
-        assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(granted(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(granted(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
-        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_records::errors::SEAT_REFUSED);
+        assert_eq!(granted(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_records::errors::SEAT_REFUSED);
         assert_eq!(standing_floor(&ended), u64::MAX);
     }
 
@@ -722,7 +733,7 @@ mod tests {
             quarantine: None,
             retired_move: None,
         };
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
+        assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
         assert_eq!(standing_floor(&standing), 5);
     }
 

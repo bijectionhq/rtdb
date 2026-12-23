@@ -3078,11 +3078,11 @@ class WriterShellTests(ShellCase):
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("                    Err(error) => return Err(error),\n                }\n            }\n"
-                "            seat_grant(&standing, kind)?;")
+                "            seat_grant(&standing, kind, &self.pool, &self.cell)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
             ("let standing = Standing::default();",
-             wake.replace("seat_grant(&standing, kind)?;", "")),
+             wake.replace("seat_grant(&standing, kind, &self.pool, &self.cell)?;", "")),
         )
         for law, answer in (
             ("transaction admission requires erase only operations", "request: &GuardedWrite) -> Result<Admission> {\n"),
@@ -3231,8 +3231,8 @@ class WriterShellTests(ShellCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => {},"),
             ("a terminal seal checks admission after rereading the head",
-             "if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
-             "if false {"),
+             "} = standing {\n        return Err(identity.refusal(cut, pool, cell));",
+             "} = standing {\n        return Ok(());"),
             ("either parked checkpoint retains a local undropped segment",
              "if end != checkpoint.through || chain != checkpoint.chain", "if end != checkpoint.through"),
             ("either parked checkpoint retains a local undropped segment",

@@ -2468,7 +2468,7 @@ mod tests {
             let Standing::Live { service: Service::Suspended { identity, relied_on, .. }, .. } = standing else { panic!("suspended") };
             identity.admit_resume(db, &ResumeTarget {
                 writer_epoch: 0, retry_key: b"k".to_vec(), by: SuspensionParty::caller("owner"),
-            }, *relied_on, 0, &cut).is_ok()
+            }, *relied_on, 0, &cut, &Pool::new("pool"), &Cell::new("cell")).is_ok()
         };
         let refused = heads.read(db).await.unwrap().unwrap();
         assert_eq!(refused.version(), parked.version(), "a refused Drop writes nothing");

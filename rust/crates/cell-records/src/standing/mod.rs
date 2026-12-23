@@ -19,8 +19,8 @@ pub mod errors;
 mod parked_step;
 
 use bytes::Bytes;
-use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -105,7 +105,7 @@ impl SuspensionId {
     /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
     /// caller, an operator or Control began the suspension.
     pub fn admit_resume(
-        &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut,
+        &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut, pool: &Pool, cell: &Cell,
     ) -> Result<()> {
         use crate::records::restore_step::{Named, ResumeRefusal, admit_resume};
 
@@ -113,10 +113,20 @@ impl SuspensionId {
         let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
         admit_resume(held, self.began_by.judged(), relied_on, named, target.by.judged(), retired_through).map_err(|refusal| match refusal {
             ResumeRefusal::Retired => Anomaly::gone("A resume or a restore retired the suspension that this resume names"),
-            ResumeRefusal::OtherOrder => Anomaly::suspended(
-                *self.database_id.as_bytes(), self.writer_epoch, Some((fence.head_position, fence.time_micros)),
-            ),
+            ResumeRefusal::OtherOrder => self.refusal(fence, pool, cell),
         })
+    }
+
+    /// The refusal of a call that this suspension of a database of `pool` in `cell`, fenced at `fence`, does not admit.
+    pub fn refusal(&self, fence: &SuspensionCut, pool: &Pool, cell: &Cell) -> Anomaly {
+        Anomaly::suspended(&self.held_scope(pool, cell), Some((fence.head_position, fence.time_micros)))
+    }
+
+    pub fn held_scope(&self, pool: &Pool, cell: &Cell) -> HeldScope {
+        HeldScope {
+            database: *self.database_id.as_bytes(), writer_epoch: self.writer_epoch,
+            pool: pool.as_str().to_owned(), cell: cell.as_str().to_owned(),
+        }
     }
 }
 
@@ -441,10 +451,10 @@ impl StandingRefusal {
                 .with_context("resume-id", rtdb_value::ordered_hex::hex_bytes(&fingerprint).into())
                 .with_prior_use_unknown(),
             Self::InvalidState { expected } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!("Standing state does not admit this transition (expected {expected})")),
-            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(crate::standing::errors::MULTI_HEAD_MOVED, "The suspended database head moved before this operation")
-            .with_context("current-head", current_head.into())
-            .with_context("current-version", current_version.into())
-            .with_context("suspension-epoch", suspension_identity.writer_epoch.into()),
+            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!(
+                "The head of the database suspended under epoch {} moved to position {current_head}, version {current_version}, before this operation",
+                suspension_identity.writer_epoch,
+            )),
             Self::NonEraseObserved { position } => Anomaly::from_code(crate::standing::errors::STANDING_NON_ERASE_RECORD, format!("Non-erase record observed at position {position} past the suspension fence")),
             Self::EpochRetired { retired_through, attempted } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!(
                 "The Resume selects writer epoch {attempted}, which is retired at or below {retired_through}; select it again"

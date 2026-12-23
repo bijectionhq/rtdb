@@ -33,7 +33,7 @@ pub enum RouteClaim {
 
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{name} is bound to another database"))
-        .with_context("name", name.to_string().into())
+        .with_taken_name(name)
 }
 
 fn move_conflict(name: impl std::fmt::Display) -> Anomaly {

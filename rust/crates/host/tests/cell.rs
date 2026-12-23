@@ -3442,6 +3442,58 @@ async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_records::stan
     (writer_epoch, cut)
 }
 
+// What the caller of a lifecycle order hears when its cut or its suspension is not the one that stands.
+// Actions and assertions:
+// 1. A terminal seal past the head tells the head.
+// 2. A suspension, a resume and a terminal seal that name another suspension than the standing one tell its scope and its fence.
+// 3. A resume at another cut tells the head and the standing suspension, and one at the told head succeeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
+    use rtdb_adapter_api::{data::v1::refusal::Reason, status::reason_for_anomaly};
+    use rtdb_cell_records::standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty};
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("told", &node).await.unwrap();
+    node.put(db, &[(1, "kept")]).await.unwrap();
+    let past = TerminalCut { position: u64::MAX, time_micros: None };
+    let seal = || seal_terminal(&node, db, Db(uuid::Uuid::from_u128(1)), past, 0);
+
+    let Reason::HeadMoved(moved) = reason_for_anomaly(&seal().await.unwrap_err()) else { panic!("the seal is past the head") };
+    assert_eq!(moved.head.map(|head| head.database_id.to_vec()), Some(db.0.as_bytes().to_vec()));
+    assert!(moved.held.is_none());
+
+    let (epoch, cut) = freeze(&node, db, 1).await;
+    let records = node.registers().control_records();
+    let _ = records.receipt_watermarks().create(&records.receipt_watermark_key(&node.pool()).unwrap(), &1).await.unwrap();
+    let target = |retry| ResumeTarget { writer_epoch: epoch, retry_key: vec![retry; 16], by: SuspensionParty::caller("owner") };
+    let order = || ResumeOrder {
+        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
+    };
+    let frozen_at = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    let other = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![2; 16], began_by: SuspensionParty::caller("owner") };
+    for refused in [
+        node.suspend(db, other).await.unwrap_err(),
+        node.acts().resume(db, &target(2), frozen_at, order()).await.unwrap_err(),
+        seal().await.unwrap_err(),
+    ] {
+        let Reason::Suspended(told) = reason_for_anomaly(&refused) else { panic!("{refused:?}") };
+        let scope = told.scope.expect("the suspended scope");
+        assert_eq!((scope.pool.as_str(), scope.r#ref.unwrap().writer_epoch), (node.pool().as_str(), epoch));
+        assert_eq!(told.fence_cut.map(|fence| (fence.position, fence.time_micros)), Some((cut.head_position, cut.time_micros)));
+    }
+
+    let refused = node.acts().resume(db, &target(1), past, order()).await.unwrap_err();
+    let Reason::HeadMoved(moved) = reason_for_anomaly(&refused) else { panic!("{refused:?}") };
+    let held = moved.held.expect("the standing suspension");
+    assert_eq!((held.retry_key.to_vec(), held.scope.unwrap().r#ref.unwrap().writer_epoch), (vec![1; 16], epoch));
+    let head = moved.head.expect("the head that stands");
+    let told = TerminalCut { position: head.position, time_micros: head.time_micros };
+    assert!(matches!(node.acts().resume(db, &target(1), told, order()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    node.kill().await;
+}
+
 // A living fork whose parent is dropped first, as an installation that deletes itself orders it.
 // Actions and assertions:
 // 1. The parent is frozen and dropped by its writer. Its disposal waits while the fork lives.

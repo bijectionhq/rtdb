@@ -162,6 +162,16 @@ An earlier release said `EFFECT_NOT_APPLIED`, also to a caller whose chain expir
 The reason and the status code stay the same.
 A client that reads one of these reasons as "no database was born" has to read the effect, and repeats the same request with a chain that admits it.
 
+=== Lifecycle refusals name the head, the scope and the table
+
+Some refusals lost what the protocol promises in them on the way to the caller.
+
+* `Resume` and `SealTerminal` at a cut that is not the head answer `head_moved` with the head, its version and, for a resume, the suspension that stands. They answered `invalid_request`. The status code changes from `INVALID_ARGUMENT` to that of `head_moved`.
+* `Suspend` over the suspension of another caller, `Resume` of another suspension, `SealTerminal` of a suspended database and a wake of one answer `suspended` with its scope and its fence. Both fields were missing.
+* `unknown_table` names the table also for a dropped table and for a placed row.
+* An order that lost a race for the head answers `busy` with the code `rtdb/head-moved` and `UNAVAILABLE`: it did nothing, so send it again under the same retry key. It answered `invalid_request`.
+* A restore whose hold decision names an older last commit answers `invalid_request` with the remedy `HOLD_DECISION_OUTDATED`.
+
 === A refusal that can be cured is told apart from a malformed request
 
 Some refusals of a well-formed request were sent as a bare `invalid_request`.

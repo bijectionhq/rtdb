@@ -89,7 +89,7 @@ impl LifecycleActs {
         }
         standing.require_not_resuming()?;
         let kind = seat_kind(&standing);
-        seat_grant(&standing, kind)?;
+        seat_grant(&standing, kind, &self.pool, &self.cell)?;
         let op = SealOp::Seat {
             expected_version, permit: Permit::Own, writer_epoch: standing_floor(&standing), next_standing: standing,
         };
@@ -270,7 +270,7 @@ impl LifecycleActs {
                     Err(error) => return Err(error),
                 }
             }
-            seat_grant(&standing, kind)?;
+            seat_grant(&standing, kind, &self.pool, &self.cell)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);
             let seat = SealOp::Seat {

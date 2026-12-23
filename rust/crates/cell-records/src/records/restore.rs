@@ -4,6 +4,7 @@ use super::*;
 use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
 use crate::standing::{Service, Standing, SuspensionParty};
 use rtdb_value::coord::{Lsn, TerminalCut, Version};
+use rtdb_value::error::{HeldScope, Remedy};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,8 +71,6 @@ impl RestoreStatement {
         &self, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
     ) -> Result<AdmittedRestore> {
         let id = current.r#ref.database_id;
-        let placed = |refusal: Anomaly| refusal
-            .with_context("pool", current.pool.as_str().into()).with_context("cell", current.cell.as_str().into());
         let ground = match &self.basis {
             RestoreBasis::NoneStands { writer_epoch, retry_key, fence } => Ground::Suspension {
                 named: Frozen { epoch: *writer_epoch, retry_key, position: fence.position, time_micros: fence.time_micros },
@@ -103,12 +102,13 @@ impl RestoreStatement {
             (Refusal::OtherStanding, Standing::Ended(_)) => Anomaly::ended(),
             (Refusal::OtherStanding, Standing::Live {
                 service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
-            }) => placed(Anomaly::suspended(
-                *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
-            )),
-            (Refusal::OtherStanding, Standing::Live { .. }) => placed(Anomaly::from_code(
+            }) => identity.refusal(cut, &current.pool, &current.cell),
+            (Refusal::OtherStanding, Standing::Live { .. }) => Anomaly::from_code(
                 rtdb_writer::errors::WRITER_EPOCH_STALE, format!("{id} is not in the suspension that the restore names; nothing was undone"),
-            ).with_context("database", id.0.simple().to_string().into()).with_context("writer-epoch", current.r#ref.writer_epoch.into())),
+            ).with_held_scope(&HeldScope {
+                database: *id.0.as_bytes(), writer_epoch: current.r#ref.writer_epoch,
+                pool: current.pool.as_str().to_owned(), cell: current.cell.as_str().to_owned(),
+            }),
         })
     }
 }
@@ -118,6 +118,7 @@ pub fn later_commit(database: Db, last_commit: Version) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!(
         "The last commit of {database} is {last_commit}, and the hold decision names another one; nothing was undone. Look at the holds again",
     )).with_context("database", database.0.simple().to_string().into()).with_context("last-commit", last_commit.0.into())
+        .with_remedy(Remedy::HoldDecisionOutdated)
 }
 
 #[cfg(test)]

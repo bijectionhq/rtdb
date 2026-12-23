@@ -122,8 +122,8 @@ impl LifecycleDesk {
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the suspension")),
             // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) => {
-                let told = |name| error.context.get(name).and_then(serde_json::Value::as_u64);
-                told("writer-epoch").zip(told("fence-position")).ok_or(error)
+                let told = error.held_scope().zip(error.suspension_fence());
+                told.map(|(scope, (position, _))| (scope.writer_epoch, position)).ok_or(error)
             }
             Err(error) => Err(error),
         }

@@ -534,7 +534,7 @@ pub fn check_window(pin: HistoryPinState, witnessed: Option<Timestamp>) -> Resul
     let early = pin.expires <= pin.time;
     if !early && pin.expires.0.saturating_sub(pin.time.0) <= most { return Ok(()); }
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
-        .with_context("latest-until", pin.time.0.saturating_add(most).into());
+        .with_context(LATEST_UNTIL, pin.time.0.saturating_add(most).into());
     Err(if early { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
 }
 
@@ -721,6 +721,13 @@ pub fn expiry_refusal(expires: Timestamp, witnessed: Option<Timestamp>) -> Anoma
 
 fn later_end(refused: Timestamp, witnessed: Option<Timestamp>) -> Remedy {
     Remedy::PinEndTooEarly { earliest: Timestamp(pin_charge::earliest_end(refused.0, witnessed.map(|lo| lo.0))) }
+}
+
+const LATEST_UNTIL: &str = "latest-until";
+
+/// The latest end of a pin that the refusal says can be admitted.
+pub fn latest_until(refusal: &Anomaly) -> Option<Timestamp> {
+    refusal.context.get(LATEST_UNTIL)?.as_i64().map(Timestamp)
 }
 
 /// The earliest end that the refusal of a pin says would be admitted, if it refused the pin for ending too early.

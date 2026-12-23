@@ -961,9 +961,7 @@ pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Sta
             cause: GoneCause::Unspecified.into(), rescope: None,
             current_scope: Some(placed_scope(ScopeRef { writer_epoch: in_force, ..asked }, pool, cell)),
         })),
-        (ScopeAnswer::AnotherSuspension, Some((identity, fence, ..))) => Err(refusal(&Anomaly::suspended(
-            *identity.database_id.as_bytes(), identity.writer_epoch, Some((fence.head_position, fence.time_micros)),
-        ).with_context("pool", pool.as_str().into()).with_context("cell", cell.as_str().into()))),
+        (ScopeAnswer::AnotherSuspension, Some((identity, fence, ..))) => Err(refusal(&identity.refusal(fence, pool, cell))),
         (ScopeAnswer::Receipt, Some((identity, fence, sealed, pool))) => {
             Ok(SuspensionRead::Suspended(render_suspension_receipt(identity, fence, sealed, pool, cell)?))
         }

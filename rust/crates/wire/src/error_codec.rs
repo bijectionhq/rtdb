@@ -354,6 +354,7 @@ fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
         NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
         NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
         NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
+        NativeRemedy::HoldDecisionOutdated => (remedy::Cause::HoldDecisionOutdated, None, None, None),
     };
     let repeat = match remedy.repeat() {
         NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
@@ -376,6 +377,7 @@ fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
         Cause::CutPastHead => NativeRemedy::CutPastHead { greatest: wire.greatest_position },
         Cause::RestorePastHead => NativeRemedy::RestorePastHead { greatest: wire.greatest_position? },
         Cause::CutBeforeFloor => NativeRemedy::CutBeforeFloor { floor: wire.least_position? },
+        Cause::HoldDecisionOutdated => NativeRemedy::HoldDecisionOutdated,
     })
 }
 
@@ -769,7 +771,7 @@ mod tests {
         for remedy in [
             NativeRemedy::PinEndTooEarly { earliest: Timestamp(51) }, NativeRemedy::PinSettled, NativeRemedy::PageTokenExpired,
             NativeRemedy::CutPastHead { greatest: None }, NativeRemedy::CutPastHead { greatest: Some(8) },
-            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 },
+            NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
         ] {
             let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
             assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));

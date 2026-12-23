@@ -365,7 +365,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
     let busy = |kind| Anomaly::from_code(Kind::Busy(kind).code(), "The pool is busy");
     match reason {
         Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
-            .with_context("name", taken.name.clone().into()),
+            .with_taken_name(&taken.name),
         Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for another installation"),
         Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
         Reason::Gone(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_GONE, "The installation, or the database its id names, no longer exists"),

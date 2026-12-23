@@ -741,7 +741,8 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
         .resume(db, &lifts(4, b"k"), TerminalCut { position: 99, time_micros: None }, test_resume_order(1))
         .await
         .unwrap_err();
-    assert_eq!(err.code.name, "rtdb.multi/head-moved");
+    let moved = err.moved_head().expect("the refusal tells the head that stands");
+    assert_eq!((moved.position, moved.version, moved.held.map(|held| held.retry_key)), (10, 5, Some(b"k".to_vec())));
 
     let resumed = acts
         .resume(db, &lifts(4, b"k"), TerminalCut { position: 10, time_micros: None }, test_resume_order(1))
@@ -775,8 +776,9 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     acts.suspend(db, id.clone()).await.unwrap();
     let other = SuspensionId { retry_key: b"another caller".to_vec(), ..id.clone() };
     let refused = acts.suspend(db, other).await.unwrap_err();
-    assert_eq!((refused.code.name, refused.context["writer-epoch"].as_u64()), (rtdb_value::error::SUSPENDED, Some(id.writer_epoch)));
-    assert!(refused.context.contains_key("fence-position"));
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
+    let scope = refused.held_scope().expect("the refusal names the suspended scope");
+    assert_eq!((scope.writer_epoch, scope.pool.as_str(), refused.suspension_fence()), (id.writer_epoch, "p1", Some((10, None))));
     trace.events.lock().clear();
 
     let cut = TerminalCut { position: 10, time_micros: None };

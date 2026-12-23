@@ -1,7 +1,7 @@
 //! Suspends and resumes a database at the selected writer epoch.
 
 use rtdb_cell_membership::outcome::Outcome;
-use rtdb_value::error::{ConflictKind, Kind};
+use rtdb_value::error::{ConflictKind, HeldSuspension, Kind, MovedHead};
 
 use super::*;
 use super::pending_resume::{Left, left};
@@ -46,7 +46,7 @@ impl LifecycleActs {
             if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {
                 self.heads.apply_seal(db, SealOp::CommitStanding { expected_version: version, next_standing }).await?;
             }
-            return Err(Anomaly::suspended(*held.database_id.as_bytes(), held.writer_epoch, Some((fence.head_position, fence.time_micros))));
+            return Err(held.refusal(fence, &self.pool, &self.cell));
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
@@ -113,11 +113,14 @@ impl LifecycleActs {
             Standing::Live { service: service @ Service::Suspended { identity, fence, verified_through, fence_sealed, relied_on, .. }, .. } => {
                 current.require_unquarantined(db)?;
                 let retired_through = service.retired_through();
-                identity.admit_resume(db, suspension, *relied_on, retired_through, fence)?;
+                identity.admit_resume(db, suspension, *relied_on, retired_through, fence, &self.pool, &self.cell)?;
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
-                    return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {
-                        current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
-                    }.into_anomaly());
+                    return Err(Anomaly::head_moved(&MovedHead {
+                        database: *db.0.as_bytes(), position: view.position, time_micros: view.time_micros, version: view.version,
+                        held: Some(HeldSuspension {
+                            scope: identity.held_scope(&self.pool, &self.cell), retry_key: identity.retry_key.clone(),
+                        }),
+                    }));
                 }
                 let due = self.heads.derive(db, Disposition::Serving).await?;
                 let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;

@@ -1040,7 +1040,6 @@
    "rtdb.multi/grant-roots",
    "rtdb.multi/handoff-seal",
    "rtdb.multi/handoff-successor",
-   "rtdb.multi/head-moved",
    "rtdb.multi/history-window",
    "rtdb.multi/index-declaration",
    "rtdb.multi/installation-forbidden",
@@ -17441,6 +17440,12 @@
     "error.code rtdb/fork-conflict"
    ],
    "reason": "the log-pinned fork (WriterHandle::fork_at) is deleted: only tests called it; a fork holds its root by its birth edge, and the lineage owner rtdb EdgeOwner::LogPin goes with it; zero users"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/head-moved"
+   ],
+   "reason": "an order at a head that moved is refused with rtdb/head-moved, whose kind the adapters answer as HeadMoved"
   }
  ]
 }

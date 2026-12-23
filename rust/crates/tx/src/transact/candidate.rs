@@ -783,7 +783,7 @@ impl<'a> Candidate<'a> {
         validate_table(table)?;
         let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped").with_table(table));
         }
         Ok(definition)
     }
@@ -871,7 +871,7 @@ impl<'a> Candidate<'a> {
         let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped && !matches!(change, Declaration::Schema(_)) {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
         match change {
             Declaration::Schema(columns) => {

@@ -265,7 +265,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, \\*relied_on, retired_through, fence\\)\\?;\\s*if expected_cut !="
+        "a resume is admitted by the suspension that stands before anything is selected": "current\\.require_unquarantined\\(db\\)\\?;[\\s\\S]*?identity\\.admit_resume\\(db, suspension, \\*relied_on, retired_through, fence, &self\\.pool, &self\\.cell\\)\\?;\\s*if expected_cut !="
       }
     },
     {
@@ -297,7 +297,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a rebuild that finds a suspension marks it before it learns the fence": "if let Some\\(next_standing\\) = current\\.relied_on_by\\(identity\\.began_by\\.freeze\\(\\), next_version\\)\\? \\{\\s*self\\.heads\\.apply_seal\\(db, SealOp::CommitStanding \\{ expected_version: version, next_standing \\}\\)\\.await\\?;\\s*\\}\\s*return Err\\(Anomaly::suspended\\("
+        "a rebuild that finds a suspension marks it before it learns the fence": "if let Some\\(next_standing\\) = current\\.relied_on_by\\(identity\\.began_by\\.freeze\\(\\), next_version\\)\\? \\{\\s*self\\.heads\\.apply_seal\\(db, SealOp::CommitStanding \\{ expected_version: version, next_standing \\}\\)\\.await\\?;\\s*\\}\\s*return Err\\(held\\.refusal\\(fence, &self\\.pool, &self\\.cell\\)\\);"
       }
     },
     {

@@ -1,8 +1,8 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_history::history_pin::earliest_until;
+use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
     InterruptedKind, Overload, PoolNeed, PoolWork, PublicationMoveCause, Remedy as NativeRemedy, Repeat as NativeRepeat, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
@@ -167,7 +167,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         return Some(Reason::Gone(Gone {
             cause: cause.into(),
             rescope: None,
-            current_scope: serving_scope(error),
+            current_scope: scope_told(error),
         }));
     }
     if error.is(&Kind::Route(RouteRefusal::NotSeat)) {
@@ -195,7 +195,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::KeyConflict) => Reason::KeyConflict(Empty {}),
         Kind::Conflict(ConflictKind::AssertFailed) => Reason::AssertFailed(Default::default()),
         Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
-            epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
+            epoch: error.epoch_in_force(),
             ..Default::default()
         }),
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => Reason::ReactionFiringNotPending(Empty {}),
@@ -208,19 +208,15 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
-            current_lineage: error.context.get("fence-lineage")
-                .and_then(|lineage| serde_json::from_value::<[u8; 28]>(lineage.clone()).ok())
-                .and_then(|lineage| {
-                    let generation = error.context.get("fence-generation")?.as_u64()?;
-                    let store_epoch = error.context.get("fence-store-epoch")?.as_u64()?;
-                    Some(proto::Lineage { generation, lineage: lineage.to_vec().into(), store_epoch })
-                }),
+            current_lineage: error.current_lineage().map(|current| proto::Lineage {
+                generation: current.generation, lineage: current.lineage.to_vec().into(), store_epoch: current.store_epoch,
+            }),
         }),
         Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),
-        Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) }),
+        Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: scope_told(error) }),
         Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
         Kind::Conflict(ConflictKind::NameTaken) => Reason::NameTaken(NameTaken {
-            name: error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned(),
+            name: error.taken_name().unwrap_or_default().to_owned(),
         }),
         Kind::Conflict(ConflictKind::ForkNeverAdmitted) => Reason::ForkNeverAdmitted(Empty {}),
         Kind::Conflict(ConflictKind::ForkAttachSelected) => Reason::ForkAttachSelected(Empty {}),
@@ -289,13 +285,13 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(error.pool_need().map(wire_pool_need).unwrap_or_default()),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {
-            current_root_version: error.context.get("current-root-version").and_then(|version| version.as_u64()),
+            current_root_version: error.current_root_version(),
         }),
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
         Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),
         Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(UnknownTable {
-            table: error.context.get("table").and_then(|table| table.as_str())
+            table: error.table()
                 .and_then(|table| rtdb_typed::model::TableName::try_from(table.to_owned()).ok())
                 .as_ref().map(crate::typed::table_to_wire),
         }),
@@ -317,13 +313,13 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             }),
         Kind::Incorrect(IncorrectKind::PinConflict) => Reason::PinConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
-            latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
+            latest_until_micros: latest_until(error).map(|latest| latest.0),
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::MemoryBudget))
             if error.code.name == rtdb_typed::errors::READ_PAGE_BYTES.name => Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::PageBytes.into(),
-                limit: error.context.get("max-page-bytes").and_then(|value| value.as_u64()),
+                limit: rtdb_typed::errors::max_page_bytes(error),
                 feed_item: None,
             }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
@@ -377,6 +373,7 @@ fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
         NativeRemedy::CutPastHead { greatest } => (remedy::Cause::CutPastHead, None, greatest, None),
         NativeRemedy::RestorePastHead { greatest } => (remedy::Cause::RestorePastHead, None, Some(greatest), None),
         NativeRemedy::CutBeforeFloor { floor } => (remedy::Cause::CutBeforeFloor, None, None, Some(floor)),
+        NativeRemedy::HoldDecisionOutdated => (remedy::Cause::HoldDecisionOutdated, None, None, None),
     };
     let repeat = match remedy.repeat() {
         NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
@@ -388,59 +385,34 @@ fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
     }
 }
 
-fn decode_hex(hex: &str) -> Option<Vec<u8>> {
-    if hex.len() % 2 != 0 { return None; }
-    (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect()
+fn serving_scope(held: &HeldScope) -> ServingScope {
+    let reference = ScopeRef { database_id: held.database.to_vec().into(), writer_epoch: held.writer_epoch };
+    ServingScope::placed(reference, &held.pool, &held.cell)
 }
 
-fn serving_scope(error: &Anomaly) -> Option<ServingScope> {
-    let database = decode_hex(error.context.get("database")?.as_str()?)?;
-    if database.len() != 16 { return None; }
-    let reference = ScopeRef { database_id: database.into(), writer_epoch: error.context.get("writer-epoch")?.as_u64()? };
-    let pool = error.context.get("pool")?.as_str()?;
-    let cell = error.context.get("cell")?.as_str()?;
-    Some(ServingScope::placed(reference, pool, cell))
-}
+fn scope_told(error: &Anomaly) -> Option<ServingScope> { error.held_scope().as_ref().map(serving_scope) }
 
 fn head_moved(error: &Anomaly) -> Option<Reason> {
-    let database = decode_hex(error.context.get("database")?.as_str()?)?;
-    if database.len() != 16 { return None; }
-    let position = error.context.get("head-position")?.as_u64()?;
-    let time_micros = error.context.get("head-time").and_then(|time| time.as_i64());
-    let head_version = error.context.get("head-version").and_then(|version| version.as_u64()).unwrap_or(0);
-    let held = error.context.get("suspension-retry-key").and_then(|key| key.as_str()).and_then(decode_hex)
-        .and_then(|retry_key| Some(SuspensionIdentity { retry_key: retry_key.into(), scope: Some(serving_scope(error)?) }));
+    let head = error.moved_head()?;
     Some(Reason::HeadMoved(HeadMoved {
-        head: Some(Cut { database_id: database.into(), position, time_micros }),
-        head_version,
-        held,
+        head: Some(Cut { database_id: head.database.to_vec().into(), position: head.position, time_micros: head.time_micros }),
+        head_version: head.version,
+        held: head.held.map(|held| SuspensionIdentity { scope: Some(serving_scope(&held.scope)), retry_key: held.retry_key.into() }),
     }))
 }
 
 fn suspended(error: &Anomaly) -> Option<Reason> {
-    let scope = serving_scope(error)?;
-    let reference = scope.r#ref.as_ref()?;
-    let fence_cut = error.context.get("fence-position").and_then(|position| position.as_u64()).map(|position| Cut {
-        database_id: reference.database_id.clone(),
-        position,
-        time_micros: error.context.get("fence-time").and_then(|time| time.as_i64()),
+    let scope = error.held_scope()?;
+    let fence_cut = error.suspension_fence().map(|(position, time_micros)| Cut {
+        database_id: scope.database.to_vec().into(), position, time_micros,
     });
-    Some(Reason::Suspended(Suspended { scope: Some(scope), fence_cut }))
+    Some(Reason::Suspended(Suspended { scope: Some(serving_scope(&scope)), fence_cut }))
 }
 
 fn cut_undone(error: &Anomaly) -> Option<Reason> {
-    let database = decode_hex(error.context.get("database")?.as_str()?)?;
-    if database.len() != 16 { return None; }
-    let restored_marker = error.context.get("restored-marker")?.as_u64()?;
-    let cap = error.context.get("cap-position")?.as_u64()?;
-    let cap_time = (cap > 0)
-        .then(|| error.context.get("cap-time").and_then(|time| time.as_i64()))
-        .flatten();
-    let database_id: bytes::Bytes = database.into();
-    Some(Reason::Undone(Undone {
-        restored_marker: Some(Cut { database_id: database_id.clone(), position: restored_marker, time_micros: cap_time }),
-        cap: Some(Cut { database_id, position: cap, time_micros: cap_time }),
-    }))
+    let undone = error.undone()?;
+    let cut = |position| Cut { database_id: undone.database.to_vec().into(), position, time_micros: undone.cap_time_micros };
+    Some(Reason::Undone(Undone { restored_marker: Some(cut(undone.marker)), cap: Some(cut(undone.cap)) }))
 }
 
 /// The refusal of a missing thing that names no more than its leaf.
@@ -461,7 +433,12 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
         // The same request can succeed later, such as a read whose lease ended. Called invalid, it would never be asked again.
         Kind::Conflict(_) if matches!(error.kind.retry(), rtdb_value::error::Retry::Later) =>
             Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
-        Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Default::default()),
+        // Another seal won the race for the head, or the head moved under the order. The order did nothing and is sent again as
+        // it is. An expected head that was wrong is told with the one that stands.
+        Kind::Conflict(ConflictKind::HeadMoved) if error.code != rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED && error.remedy().is_none() =>
+            Reason::Busy(Busy { code: error.diagnostic_code().to_owned() }),
+        Kind::Conflict(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy) }),
+        Kind::Incorrect(_) => Reason::InvalidRequest(Default::default()),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
         Kind::NotFound(missing) => absent_reason(missing),
         Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone::default()),
@@ -478,7 +455,10 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::{Code, UnsupportedKind};
+    use rtdb_value::error::{Code, HeldSuspension, MovedHead, UnsupportedKind};
+
+    fn held_scope(database: [u8; 16]) -> HeldScope { HeldScope { database, writer_epoch: 9, pool: "p".into(), cell: "c".into() } }
+
     #[test]
     fn a_pool_that_is_still_needed_says_for_which_work() {
         use proto::refusal::{PoolNotEmpty, pool_not_empty::Kind as Work};
@@ -614,8 +594,7 @@ mod tests {
     #[test]
     fn a_suspended_anomaly_names_its_scope_and_its_fence_once_decided() {
         let database = [7; 16];
-        let suspended = |fence| Anomaly::suspended(database, 9, fence)
-            .with_context("pool", "p".into()).with_context("cell", "c".into());
+        let suspended = |fence| Anomaly::suspended(&held_scope(database), fence);
         let decided = suspended(Some((40, Some(4_000))));
         assert_eq!(anomaly_refusal(&decided), Some(Reason::Suspended(Suspended {
             scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
@@ -632,7 +611,10 @@ mod tests {
     #[test]
     fn a_head_moved_anomaly_carries_cut_version_and_suspension_identity() {
         let database = [7; 16];
-        let moved = Anomaly::head_moved(database, 12, Some(1_200), 15, Some((9, &[3; 16], "p", "c")));
+        let moved = Anomaly::head_moved(&MovedHead {
+            database, position: 12, time_micros: Some(1_200), version: 15,
+            held: Some(HeldSuspension { scope: held_scope(database), retry_key: vec![3; 16] }),
+        });
         assert_eq!(anomaly_refusal(&moved), Some(Reason::HeadMoved(HeadMoved {
             head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 12, time_micros: Some(1_200) }),
             head_version: 15,
@@ -641,13 +623,17 @@ mod tests {
                 scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
             }),
         })));
-        let unsuspended = Anomaly::head_moved(database, 0, None, 2, None);
+        let unsuspended = Anomaly::head_moved(&MovedHead { database, position: 0, time_micros: None, version: 2, held: None });
         assert_eq!(anomaly_refusal(&unsuspended), Some(Reason::HeadMoved(HeadMoved {
             head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 0, time_micros: None }),
             head_version: 2,
             held: None,
         })));
-        assert_eq!(anomaly_refusal(&Anomaly::from_code(Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved)), "raw log refusal")), None);
+        let raced = Anomaly::from_code(Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved)), "another seal won");
+        assert_eq!(anomaly_refusal(&raced), None);
+        assert!(matches!(reason_for_anomaly(&raced), Reason::Busy(busy) if busy.code == "rtdb/head-moved"));
+        let outdated = raced.with_remedy(NativeRemedy::HoldDecisionOutdated);
+        assert!(matches!(reason_for_anomaly(&outdated), Reason::InvalidRequest(request) if request.remedy.is_some()));
     }
 
     #[test]
@@ -788,6 +774,7 @@ mod tests {
             (NativeRemedy::CutPastHead { greatest: None }, Repeat::AsItIs, Cause::CutPastHead, None, None),
             (NativeRemedy::CutPastHead { greatest: Some(8) }, Repeat::AsItIs, Cause::CutPastHead, Some(8), None),
             (NativeRemedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
+            (NativeRemedy::HoldDecisionOutdated, Repeat::WithOtherValues, Cause::HoldDecisionOutdated, None, None),
             (NativeRemedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
         ] {
             assert_eq!(told(&refusal.clone().with_remedy(remedy)), Some(proto::refusal::Remedy {
@@ -886,15 +873,11 @@ mod tests {
         ];
         for (kind, reason) in cases {
             let error = Anomaly::from_code(Code::new("rtdb.test/any-text", kind.clone()), "")
-                .with_context("epoch", 3.into())
-                .with_context("name", "orders".into());
+                .with_epoch_in_force(3).with_taken_name("orders");
             assert_eq!(anomaly_refusal(&error), Some(reason), "{kind:?}");
         }
         let stale = Anomaly::from_code(Code::new("rtdb.test/any-text", Kind::Conflict(ConflictKind::WriterEpochStale)), "")
-            .with_context("database", "04040404040404040404040404040404".into())
-            .with_context("writer-epoch", 9.into())
-            .with_context("pool", "p".into())
-            .with_context("cell", "c".into());
+            .with_held_scope(&held_scope(database));
         assert_eq!(anomaly_refusal(&stale), Some(Reason::WriterEpochStale(WriterEpochStale {
             current_scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
         })));

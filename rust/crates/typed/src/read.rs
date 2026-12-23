@@ -2050,7 +2050,7 @@ async fn answer_at<S: SectionSource>(
 
 pub fn unknown_table(table: &TableName) -> Anomaly {
     Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
-        .with_context("table", table.to_string().into())
+        .with_table(table)
 }
 
 /// The first expiry of a table the reader's labels restrict, which is the same whatever the table holds.

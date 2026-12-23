@@ -5,7 +5,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, MovedHead, Result};
 use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
@@ -72,10 +72,13 @@ fn asked_decision(evidence: &TerminalSealEvidenceRecord, evidence_digest: [u8; 3
     }
 }
 
-fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDecision) -> Result<()> {
+/// A terminal seal requires an unsuspended database.
+fn require_terminal_standing(standing: &Standing, decision: &TerminalDecision, pool: &Pool, cell: &Cell) -> Result<()> {
     standing.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
-    if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-        return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; a terminal seal requires an unsuspended database")));
+    if let Standing::Live {
+        service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
+    } = standing {
+        return Err(identity.refusal(cut, pool, cell));
     }
     Ok(())
 }
@@ -192,11 +195,14 @@ impl LifecycleActs {
         evidence.validate_split()?;
         let mut decision = asked_decision(&evidence, evidence_digest, lsn);
         self.retain_completed_resume(db, &current).await?;
-        require_terminal_standing(db, &current, &decision)?;
+        require_terminal_standing(&current, &decision, &self.pool, &self.cell)?;
         // The children of a split fork a version, and the parent's own records can stand after it. Only the parked head
         // tells whether they decided anything, so `prepare_terminal_seal` judges that.
         if !evidence.is_split() && lsn != evidence.cut_position {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
+            let head = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+            return Err(Anomaly::head_moved(&MovedHead {
+                database: *db.0.as_bytes(), position: head.position, time_micros: head.time_micros, version: head.version, held: None,
+            }));
         }
         let predecessor = {
             let tenancy = self.residency.tenancy(db);
@@ -209,7 +215,7 @@ impl LifecycleActs {
                 return self.settle_terminal_seal(db, evidence_digest).await;
             }
             decision = asked_decision(&evidence, evidence_digest, parked_at);
-            require_terminal_standing(db, &parked_standing, &decision)?;
+            require_terminal_standing(&parked_standing, &decision, &self.pool, &self.cell)?;
         }
         evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {

@@ -38,5 +38,10 @@ pub fn read_page_bytes_exceeded(limit: u64) -> Anomaly {
         READ_PAGE_BYTES,
         "The read page exceeds the caller's max_page_bytes ceiling",
     )
-    .with_context("max-page-bytes", limit.into())
+    .with_context(MAX_PAGE_BYTES, limit.into())
 }
+
+const MAX_PAGE_BYTES: &str = "max-page-bytes";
+
+/// The ceiling that [`read_page_bytes_exceeded`] reports.
+pub fn max_page_bytes(refusal: &Anomaly) -> Option<u64> { refusal.context.get(MAX_PAGE_BYTES)?.as_u64() }

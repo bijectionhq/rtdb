@@ -18,6 +18,9 @@
 //! | an acknowledgement of a change cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Acknowledge only a cut that the feed has sent. No position is told. |
 //! | `rtdb.multi/restore-target` | `InvalidRequest`, `RESTORE_PAST_HEAD` | with other values | Restore to `greatest_position` at most, under a new retry key: under a suspension the refused order is given up. |
 //! | `rtdb.multi/restore-cut` | `InvalidRequest` without a remedy | never | The cut names a time that is not its own. Read the cut again. |
+//! | `rtdb/head-moved` from a resume or a terminal seal at another cut | `HeadMoved` | with other values | Go on from `head`, if the move is one the caller accepts, under a new retry key. |
+//! | `rtdb/head-moved` from another seal that won | `Busy` with this code | as it is | The order did nothing. Send it again under the same retry key. |
+//! | `rtdb/head-moved` from an operator's restore | `InvalidRequest`, `HOLD_DECISION_OUTDATED` | with other values | Look at the legal holds again, and restore with that decision. |
 //! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
 //! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
 //! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |

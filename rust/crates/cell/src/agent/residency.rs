@@ -1400,7 +1400,9 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     let now = Instant::now();
     let deadline = now + Duration::from_secs(60);
     let residency = Residency::new(10, 10);
-    let refusal = Anomaly::suspended([1; 16], 1, None);
+    let refusal = Anomaly::suspended(&rtdb_value::error::HeldScope {
+        database: [1; 16], writer_epoch: 1, pool: "pool".into(), cell: "cell".into(),
+    }, None);
     attach_for_test(&residency, db, Arc::new(Seat::new(cell.reader(db.uuid()).await)), Some(refusal), deadline);
     let mut holdings = residency.holdings.lock();
     let refused = holdings.enter(db, false).unwrap().unwrap_err();
