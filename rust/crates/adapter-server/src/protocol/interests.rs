@@ -432,9 +432,11 @@ impl<A> InterestIndex<A> {
         self.witnesses.observed(id, recheck);
     }
 
-    pub fn witness_invalidated(&mut self, id: InterestId) {
-        if let Some(Target::Witnessed(witness)) = self.interests.get(&id).map(|registered| &registered.target) {
-            self.witnesses.remove(id, witness, &mut self.applied_watch);
+    /// Withdraws the witness `id` from judgment. Its rows stay until its invalidation is delivered. Whether it was still judged.
+    pub fn witness_invalidated(&mut self, id: InterestId) -> bool {
+        match self.interests.get(&id).map(|registered| &registered.target) {
+            Some(Target::Witnessed(witness)) => self.witnesses.remove(id, witness, &mut self.applied_watch),
+            _ => false,
         }
     }
 

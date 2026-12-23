@@ -295,40 +295,33 @@ fn acknowledges(cursor: &proto::ChangeCursor, last: &proto::ChangeCursor, delive
     )
 }
 
-/// Passive state of the feed. Only witnesses still owing rows enter this
-/// queue, so delivery readiness is a prefix in observed position order.
+/// Passive state of the feed: the invalidations of the witnesses that still owe rows, in the order in which they were
+/// observed, so that those ready to be delivered are a prefix. A witness leaves the judgment index with its first
+/// invalidation ([`InterestIndex::witness_invalidated`]), so an interest has at most one entry here.
 #[derive(Default)]
-struct PendingInvalidations {
-    by_id: BTreeMap<InterestId, (u64, proto::WitnessInvalidated)>,
-    by_position: BTreeSet<(u64, InterestId)>,
-}
+struct PendingInvalidations(BTreeMap<(u64, InterestId), proto::WitnessInvalidated>);
 
 impl PendingInvalidations {
     fn through(&self) -> Option<u64> {
-        self.by_position.last().map(|&(position, _)| position)
+        self.0.last_key_value().map(|(&(position, _), _)| position)
     }
 
     /// Queues `invalidated`, observed at position `at`.
     fn insert(&mut self, at: u64, invalidated: proto::WitnessInvalidated) {
-        let id = invalidated.id;
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.by_id.entry(id) {
-            self.by_position.insert((at, id));
-            slot.insert((at, invalidated));
-        }
+        self.0.insert((at, invalidated.id), invalidated);
     }
 
-    fn remove(&mut self, id: &InterestId) -> Option<proto::WitnessInvalidated> {
-        let (at, invalidated) = self.by_id.remove(id)?;
-        self.by_position.remove(&(at, *id));
-        Some(invalidated)
+    /// Drops what was queued for an interest that is no longer live, before its id can name another.
+    fn keep(&mut self, live: impl Fn(InterestId) -> bool) {
+        self.0.retain(|&(_, id), _| live(id));
     }
 
     fn drain(&mut self, mut ready: impl FnMut(InterestId, u64) -> bool) -> BTreeMap<InterestId, proto::WitnessInvalidated> {
         let mut delivered = BTreeMap::new();
-        while let Some(&(at, id)) = self.by_position.first() {
+        while let Some(next) = self.0.first_entry() {
+            let &(at, id) = next.key();
             if !ready(id, at) { break; }
-            self.by_position.remove(&(at, id));
-            if let Some((_, invalidated)) = self.by_id.remove(&id) { delivered.insert(id, invalidated); }
+            delivered.insert(id, next.remove());
         }
         delivered
     }
@@ -536,7 +529,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                     Some(Command::Unregister(id)) => {
                         interests.unregister(id);
-                        pending_invalidations.remove(&id);
+                        pending_invalidations.keep(|id| interests.target(id).is_some());
                         yield FeedFrame::Control(reply(Reply::Unregistered(id)));
                     }
                     Some(Command::AcknowledgeCursor(cursor)) => {
@@ -569,8 +562,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                     for handle in interests.lapsed(at) {
                         let reason = proto::refusal::Reason::Unauthorized(Default::default());
                         let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
-                        for id in interests.end_authority(handle) {
-                            pending_invalidations.remove(&id);
+                        let ended_ids = interests.end_authority(handle);
+                        pending_invalidations.keep(|id| interests.target(id).is_some());
+                        for id in ended_ids {
                             yield FeedFrame::Control(reply(ended(id, refusal.clone())));
                         }
                         yield FeedFrame::Control(reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) })));
@@ -625,8 +619,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                         owed = true;
                         for (handle, reason) in lapsed {
                             let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
-                            for id in interests.end_authority(handle) {
-                                pending_invalidations.remove(&id);
+                            let ended_ids = interests.end_authority(handle);
+                            pending_invalidations.keep(|id| interests.target(id).is_some());
+                            for id in ended_ids {
                                 yield FeedFrame::Control(reply(ended(id, refusal.clone())));
                             }
                             yield FeedFrame::Control(reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) })));
@@ -638,11 +633,11 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let mut live = 0;
                         for (id, refusal) in lapsed {
                             if interests.unregister(id) {
-                                pending_invalidations.remove(&id);
                                 live += 1;
                                 yield FeedFrame::Control(reply(ended(id, refusal)));
                             }
                         }
+                        pending_invalidations.keep(|id| interests.target(id).is_some());
                         if live == 0 {
                             Err(internal_status("the change feed's port lapsed no live interest", RefusalEffect::NotApplied))?;
                         }
@@ -692,8 +687,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 Some(Target::Witnessed(witness)) => Ok(witness.interest.drained(position, after_event.is_some(), observed)),
                                 _ => Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied)),
                             }?;
-                            interests.witness_invalidated(id);
-                            if delivered.contains_key(&id) || pending_invalidations.by_id.contains_key(&id) { continue; }
+                            if !interests.witness_invalidated(id) { continue; }
                             if drained {
                                 delivered.insert(id, invalidated);
                             } else {

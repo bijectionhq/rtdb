@@ -1798,16 +1798,15 @@ fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_id_order
     for (id, at) in [(7, 3), (2, 4), (5, 4), (6, 8)] {
         pending.insert(at, reply(id, at));
     }
-    pending.insert(9, reply(7, 9));
     assert_eq!(pending.through(), Some(8));
-    assert_eq!(pending.remove(&6), Some(reply(6, 8)));
+    pending.keep(|id| id != 6);
     assert_eq!(pending.through(), Some(4));
     assert!(pending.drain(|_, at| at < 3).is_empty());
-    assert_eq!(pending.remove(&5), Some(reply(5, 4)));
+    pending.keep(|id| id != 5);
     pending.insert(7, reply(5, 7));
     assert_eq!(pending.drain(|_, at| at <= 4).into_keys().collect::<Vec<_>>(), [2, 7]);
     assert_eq!(pending.through(), Some(7));
-    assert_eq!(pending.remove(&5), Some(reply(5, 7)));
+    assert_eq!(pending.drain(|_, _| true), BTreeMap::from([(5, reply(5, 7))]));
     assert_eq!(pending.through(), None);
 }
 

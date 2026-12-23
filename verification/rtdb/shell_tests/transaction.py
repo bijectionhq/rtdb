@@ -885,6 +885,8 @@ class TransactionShellTests(ShellCase):
              "Some(places) if places.is_empty() => return None,", ("",)),
             ("positioned witnesses drain the observation before invalidation ends their row stream",
              "                            witness.interest.drained(position, after_event.is_some(), observed)", ("                            position >= observed",)),
+            ("positioned witnesses drain the observation before invalidation ends their row stream",
+             "if !interests.witness_invalidated(id) { continue; }", ("let _ = interests.witness_invalidated(id);",)),
             ("partial positioned cursors still owe rows at the invalidating commit",
              "(position == observed && !partial)", ("position == observed",)),
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",

@@ -112,8 +112,9 @@ impl Witnesses {
         }
     }
 
-    pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) {
-        if !self.live.remove(&id) { return; }
+    /// Whether the witness was here to remove.
+    pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) -> bool {
+        if !self.live.remove(&id) { return false; }
         witness.amend_watch(watch, WatchChange::Withdraw);
         self.fresh.remove(&id);
         self.rechecks.remove(id);
@@ -129,6 +130,7 @@ impl Witnesses {
             }
             if watchers.all.is_empty() { self.tables.remove(table); }
         }
+        true
     }
 
     pub(super) fn require_judgment(&mut self) { self.fresh.extend(&self.live); }
