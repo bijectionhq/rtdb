@@ -1,5 +1,6 @@
-use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
 
+use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::AdapterRow;
@@ -125,8 +126,8 @@ impl std::error::Error for ReadRefusal {
 
 impl ReadObservation {
     /// An observation only raises the evidence, and a read that panics in one gives no answer.
-    fn evidence(&self) -> std::sync::MutexGuard<'_, ReadEvidence> {
-        self.evidence.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn evidence(&self) -> parking_lot::MutexGuard<'_, ReadEvidence> {
+        self.evidence.lock()
     }
 }
 
@@ -176,19 +177,19 @@ impl ReadReport {
 
     pub(super) fn record(&self, work: &[QueryWork]) {
         if let Some(recorded) = &self.0.work {
-            *recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = work.to_vec();
+            *recorded.lock() = work.to_vec();
         }
     }
 
     pub fn discard(&self) {
         if let Some(recorded) = &self.0.work {
-            recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            recorded.lock().clear();
         }
     }
 
     pub fn refused(&self) -> Vec<QueryWork> {
         let Some(recorded) = &self.0.work else { return Vec::new(); };
-        let mut work = std::mem::take(&mut *recorded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let mut work = std::mem::take(&mut *recorded.lock());
         for report in &mut work {
             report.choice = None;
             report.plan = None;

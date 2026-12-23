@@ -76,6 +76,23 @@ pub fn judge(held: u64, bytes: u64, ceiling: Option<u64>, limit: u64) -> Charge 
     if over { Charge::OverCeiling } else if next > limit { Charge::Exhausted } else { Charge::Fits }
 }
 
+/// Admits a charge that fits, and refuses another with the cause that it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(over_ceiling, ()), call_requires(exhausted, ()),
+    ensures match charge {
+        Charge::Fits => out is Ok,
+        Charge::OverCeiling => out matches Err(refusal) && call_ensures(over_ceiling, (), refusal),
+        Charge::Exhausted => out matches Err(refusal) && call_ensures(exhausted, (), refusal),
+    },
+))]
+pub fn settled<E>(charge: Charge, over_ceiling: impl FnOnce() -> E, exhausted: impl FnOnce() -> E) -> Result<(), E> {
+    match charge {
+        Charge::Fits => Ok(()),
+        Charge::OverCeiling => Err(over_ceiling()),
+        Charge::Exhausted => Err(exhausted()),
+    }
+}
+
 /// The part of `asked` that `held` has. A release never returns more than is held.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == least(asked, held)))]
 pub fn part(asked: u64, held: u64) -> u64 { if asked < held { asked } else { held } }

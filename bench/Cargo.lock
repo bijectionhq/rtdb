@@ -5104,6 +5104,7 @@ dependencies = [
  "bincode",
  "bytes",
  "imbl",
+ "parking_lot",
  "rtdb-domain",
  "rtdb-geometry",
  "rtdb-history",

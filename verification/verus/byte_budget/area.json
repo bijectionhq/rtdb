@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs",
     "proof::meter::judge": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::settled": "rust/crates/typed/src/workspace/meter.rs",
     "proof::meter::part": "rust/crates/typed/src/workspace/meter.rs",
     "proof::meter::capped": "rust/crates/typed/src/workspace/meter.rs",
     "proof::meter::Meter::new": "rust/crates/typed/src/workspace/meter.rs",
@@ -127,6 +128,23 @@
         {
           "file": "rust/crates/typed/src/maintained/byte_sums.rs",
           "function": "admit_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_account_admits": {
+      "defect": "A charge past the limit is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "        Charge::Exhausted => Err(exhausted()),",
+          "replace": "        Charge::Exhausted => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "settled",
           "category": "postcondition not satisfied"
         }
       ]

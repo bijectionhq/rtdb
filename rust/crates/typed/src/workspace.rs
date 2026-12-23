@@ -8,8 +8,9 @@
 //! Only admitted, disclosed inputs are charged, so neither a refusal nor [`Workspace::peak`] says anything about a row
 //! the reader may not see. The result bound and the logical work are separate quantities with their own refusals.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+use std::{collections::BTreeMap, sync::Arc};
 
+use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::{model::Value, read::Admission};
@@ -26,13 +27,7 @@ fn exhausted() -> Anomaly {
     Anomaly::from_code(kind.code(), "The operators of this request exceed its state budget")
 }
 
-fn admitted(charge: Charge) -> Result<()> {
-    match charge {
-        Charge::Fits => Ok(()),
-        Charge::OverCeiling => Err(crate::optimizer::over_allowance()),
-        Charge::Exhausted => Err(exhausted()),
-    }
-}
+fn admitted(charge: Charge) -> Result<()> { meter::settled(charge, crate::optimizer::over_allowance, exhausted) }
 
 /// An in-memory [`Admission`] for operators that run outside a native read.
 #[derive(Debug)]
@@ -105,7 +100,7 @@ impl AccountNode {
         if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
             return Ok(());
         }
-        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self.state.lock();
         admitted(state.judge(bytes, ceiling))?;
         if let Some(parent) = &self.parent {
             parent.admit_up_to(bytes, None, stop)?;
@@ -122,21 +117,21 @@ impl AccountNode {
         if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
             return;
         }
-        let released = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).release(bytes);
+        let released = self.state.lock().release(bytes);
         if released > 0 && let Some(parent) = &self.parent {
             parent.release_up_to(released, stop);
         }
     }
 
     fn set_limit(&self, limit: u64) {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_limit(limit);
+        self.state.lock().set_limit(limit);
     }
 
     fn excess(&self) -> u64 {
-        let mut over = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).excess();
+        let mut over = self.state.lock().excess();
         let mut ancestor = self.parent.as_deref();
         while let Some(parent) = ancestor {
-            over = over.max(parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).excess());
+            over = over.max(parent.state.lock().excess());
             ancestor = parent.parent.as_deref();
         }
         over
@@ -161,22 +156,22 @@ impl AccountNode {
     }
 
     fn charged(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).held()
+        self.state.lock().held()
     }
 
     fn peak(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).peak()
+        self.state.lock().peak()
     }
 
     fn limit(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).limit()
+        self.state.lock().limit()
     }
 
     fn remaining(&self) -> u64 {
-        let mut room = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).room();
+        let mut room = self.state.lock().room();
         let mut ancestor = self.parent.as_deref();
         while let Some(parent) = ancestor {
-            room = room.min(parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).room());
+            room = room.min(parent.state.lock().room());
             ancestor = parent.parent.as_deref();
         }
         room

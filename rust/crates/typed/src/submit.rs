@@ -16,9 +16,10 @@ pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
 
 use std::borrow::Cow;
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -51,10 +52,10 @@ pub struct SubmitWorkReport {
 }
 
 impl SubmitWork {
-    pub fn report(&self) -> SubmitWorkReport { *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
+    pub fn report(&self) -> SubmitWorkReport { *self.0.lock() }
 
     fn count(&self, field: impl FnOnce(&mut SubmitWorkReport) -> &mut u64) {
-        let mut report = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut report = self.0.lock();
         let count = field(&mut report);
         *count = count.saturating_add(1);
     }

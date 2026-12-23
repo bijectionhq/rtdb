@@ -21,6 +21,7 @@ rtdb-text-epochs.workspace = true
 bincode = "1"
 bytes.workspace = true
 imbl.workspace = true
+parking_lot.workspace = true
 rtdb-text.workspace = true
 rtdb-history.workspace = true
 rtdb-value.workspace = true

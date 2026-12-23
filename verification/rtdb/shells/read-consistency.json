@@ -221,7 +221,7 @@
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {
-        "a refused read carries no returned row count": "pub\\s*fn\\s*refused\\(&self\\)\\s*->\\s*Vec<QueryWork>\\s*\\{\\s*let\\s*Some\\(recorded\\)\\s*=\\s*&self\\.0\\.work\\s*else\\s*\\{\\s*return\\s*Vec::new\\(\\);\\s*\\};\\s*let\\s*mut\\s*work\\s*=\\s*std::mem::take\\(&mut\\s*\\*recorded\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\);\\s*for\\s*report\\s*in\\s*&mut\\s*work\\s*\\{\\s*report\\.choice\\s*=\\s*None;\\s*report\\.plan\\s*=\\s*None;\\s*report\\.join\\s*=\\s*None;\\s*report\\.exact_fallback\\s*=\\s*None;\\s*report\\.index\\s*=\\s*None;\\s*report\\.secondary_index\\s*=\\s*None;\\s*report\\.rows_returned\\s*=\\s*0;\\s*\\}\\s*work"
+        "a refused read carries no returned row count": "pub\\s*fn\\s*refused\\(&self\\)\\s*->\\s*Vec<QueryWork>\\s*\\{\\s*let\\s*Some\\(recorded\\)\\s*=\\s*&self\\.0\\.work\\s*else\\s*\\{\\s*return\\s*Vec::new\\(\\);\\s*\\};\\s*let\\s*mut\\s*work\\s*=\\s*std::mem::take\\(&mut\\s*\\*recorded\\.lock\\(\\)\\);\\s*for\\s*report\\s*in\\s*&mut\\s*work\\s*\\{\\s*report\\.choice\\s*=\\s*None;\\s*report\\.plan\\s*=\\s*None;\\s*report\\.join\\s*=\\s*None;\\s*report\\.exact_fallback\\s*=\\s*None;\\s*report\\.index\\s*=\\s*None;\\s*report\\.secondary_index\\s*=\\s*None;\\s*report\\.rows_returned\\s*=\\s*0;\\s*\\}\\s*work"
       }
     },
     {
