@@ -189,7 +189,7 @@ pub(crate) struct MergeOutput {
     /// The events this output holds, where the merge splits rows over several outputs and carries index sections, so
     /// each entry goes with the output holding the event that wrote it ([`crate::key_tables`]).
     pub(crate) written: Option<crate::key_tables::Written>,
-    pub(crate) pruned_sections: Option<crate::key_tables::PrunedSections>,
+    pub(crate) sections: Option<crate::key_tables::SectionRuns>,
     pub(crate) label_column: Option<String>,
     /// Optional per-run erasure-puncturable salt for `RTDBDIR3` `PageZoneMap` derivation.
     /// Real compaction jobs draw fresh OS-CSPRNG entropy per run; direct normalization tests
@@ -377,11 +377,11 @@ impl SegmentCompactor {
             initial.label_column = label_column.map(str::to_owned);
             initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
             if let Some(projections) = &rebuild {
-                let mut sections = crate::key_tables::PrunedSections::new(&self.memory)?;
+                let mut sections = crate::key_tables::SectionRuns::derived(&self.memory);
                 for &key in &projections.keys {
                     sections.extend(key.clone(), rtdb_index::section::Section::default())?;
                 }
-                initial.pruned_sections = Some(sections);
+                initial.sections = Some(sections);
             }
             if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && job.carries_sections() {
                 initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
@@ -597,8 +597,8 @@ impl SegmentCompactor {
                         if first.written.is_some() {
                             output.written = Some(crate::key_tables::Written::new(&self.memory)?);
                         }
-                        if first.pruned_sections.is_some() {
-                            output.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
+                        if first.sections.is_some() {
+                            output.sections = Some(crate::key_tables::SectionRuns::derived(&self.memory));
                         }
                         output.start_spill(&self.memory, cancellation)?;
                         outputs.push(output);
@@ -710,12 +710,14 @@ impl SegmentCompactor {
             } else {
                 (&events, &histories)
             };
-            let output = outputs.get_mut(index).and_then(|output| output.pruned_sections.as_mut())
+            let output = outputs.get_mut(index).and_then(|output| output.sections.as_mut())
                 .ok_or_else(|| crate::invalid("An indexed merge output has no section admission"))?;
             for &key in &projections.keys {
                 let section = projections.maintained.derivation.derive(key, events, histories)?;
                 output.extend(key.clone(), section)?;
             }
+            let mut held: Vec<_> = outputs.iter_mut().filter_map(|output| output.sections.as_mut()).collect();
+            crate::key_tables::store_past_limit(&mut held, &self.memory, &self.store).await?;
         }
         Ok(())
     }
@@ -755,7 +757,7 @@ impl MergeOutput {
     fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
         Self {
             spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()),
-            leaves: Vec::new(), written: None, pruned_sections: None, label_column: None, unit_salt: None,
+            leaves: Vec::new(), written: None, sections: None, label_column: None, unit_salt: None,
         }
     }
 

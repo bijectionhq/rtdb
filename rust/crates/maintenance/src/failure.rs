@@ -187,6 +187,32 @@ impl std::fmt::Display for RefusedJob {
     }
 }
 
+/// A job of a database that its builder had not the memory for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StarvedJob {
+    pub database: uuid::Uuid,
+    pub job: crate::jobs::JobKind,
+}
+
+/// What an operator reads: the job, what grows while it cannot run, when the writes stop and what to do.
+impl std::fmt::Display for StarvedJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::jobs::JobKind;
+
+        let (what, grows) = match &self.job {
+            JobKind::Compaction { .. } => ("A compaction", "Its files stay live, so the table's files and the cost of its reads grow. Once \
+                the table has as many level-0 files as the node allows, each write to it is refused as a compaction backlog"),
+            JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
+            JobKind::Sections { .. } | JobKind::ColdSections { .. } => ("The build of an index section", "The index is not complete until it is built"),
+            JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
+            JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
+        };
+        write!(formatter, "{what} of table {} was refused, because the node or worker that built it had not the memory: {:?}. {grows}. \
+            Jobs of this kind and table wait a minute and are then built again. Give the node or worker more memory, or less other work",
+            self.job.table().schema_and_table(), self.job)
+    }
+}
+
 /// Whether `error` is of the Parquet writer: a value or type that Parquet cannot hold, or a file that could not be written.
 pub(crate) fn refused_by_cold_form(error: &Anomaly) -> bool { error.code.is(&rtdb_format::errors::INVALID_PARQUET) }
 
@@ -225,13 +251,15 @@ impl std::fmt::Display for RefusedGraduation {
     }
 }
 
-/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, as it is reported.
+/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply or no memory, as it is
+/// reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
     Table(RefusedTable),
     Job(RefusedJob),
     Graduation(RefusedGraduation),
+    Memory(StarvedJob),
 }
 
 impl Refused {
@@ -241,6 +269,7 @@ impl Refused {
             Self::Table(table) => table.database,
             Self::Job(job) => job.database,
             Self::Graduation(run) => run.database,
+            Self::Memory(job) => job.database,
         }
     }
 }
@@ -252,6 +281,7 @@ impl std::fmt::Display for Refused {
             Self::Table(table) => table.fmt(formatter),
             Self::Job(job) => job.fmt(formatter),
             Self::Graduation(run) => run.fmt(formatter),
+            Self::Memory(job) => job.fmt(formatter),
         }
     }
 }
@@ -388,7 +418,8 @@ pub trait CompactionObserver: Send + Sync {
     /// Called when a rewrite refuses a file, and again at an interval for as long as the catalog holds it. Called for a
     /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
     /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job. Called
-    /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it.
+    /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it. Called each time that a
+    /// job is refused for memory.
     fn refused(&self, refused: &Refused);
 
     /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
@@ -441,6 +472,7 @@ impl CompactionObserver for LoggingCompactionObserver {
             Refused::Job(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::UNUSABLE_REPLY.name, "{job}"),
             Refused::Graduation(run) => tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
                 trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
+            Refused::Memory(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_MEMORY.name, "{job}"),
         }
     }
 }

@@ -20,6 +20,10 @@
 //! A job that is no compaction names no file to leave out. When no worker gives a usable reply to it, the job itself waits
 //! [`RETRY`] and is reported as a file is, for as long as a plan still wants it.
 //!
+//! A job that is refused for memory would take the same memory again at the next pass, from the reads of its node. So the
+//! jobs of its kind and table wait [`STARVED`]. A roll-up has another output once a file joined it, so the table is what
+//! names it. The wait is short, because the memory can be free again soon and an erasure can wait for the rewrite.
+//!
 //! A run that the cold form cannot hold accounts for its rows. Only its graduation waits [`RETRY`], and every other job
 //! takes it. It is reported as a refused file is.
 
@@ -29,11 +33,13 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName};
 use uuid::Uuid;
 
-use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable}, job::HeldFiles, jobs::JobKind};
+use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, StarvedJob}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
 pub(super) const RETRY: Duration = Duration::from_secs(3600);
+/// How long the jobs of a kind and table wait after one of them was refused for memory.
+pub(super) const STARVED: Duration = Duration::from_secs(60);
 /// The least time between two reports of one refused file or table.
 pub(super) const REPEAT: Duration = Duration::from_secs(60);
 
@@ -65,6 +71,19 @@ struct Unanswered {
     report_at: Tick,
 }
 
+/// A job that was refused for memory.
+struct Starved {
+    refused: StarvedJob,
+    retry_at: Tick,
+}
+
+impl Starved {
+    fn holds(&self, database: Uuid, job: &JobKind) -> bool {
+        self.refused.database == database && self.refused.job.table() == job.table()
+            && std::mem::discriminant(&self.refused.job) == std::mem::discriminant(job)
+    }
+}
+
 /// A run that the cold form cannot hold.
 struct Warm {
     refused: RefusedGraduation,
@@ -78,6 +97,7 @@ struct Standings {
     unexplained: BTreeMap<(Uuid, TableRef), Unexplained>,
     apart: BTreeMap<(Uuid, TableRef), Apart>,
     jobs: Vec<Unanswered>,
+    starved: Vec<Starved>,
     warm: BTreeMap<(Uuid, ObjectName), Warm>,
 }
 
@@ -105,7 +125,7 @@ impl Refusals {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart, jobs: _, warm: _ } = &mut *standings;
+        let Standings { files: held, unexplained, apart, jobs: _, starved: _, warm: _ } = &mut *standings;
         let mut whole = files.len() > 1 && files.iter().any(|(_, refused)| refused.file.read.is_none());
         if whole && files.iter().any(|(name, _)| held.contains_key(&(database, *name))) {
             files.retain(|(name, _)| held.contains_key(&(database, *name)));
@@ -142,6 +162,15 @@ impl Refusals {
         Refused::Job(refused)
     }
 
+    /// Remembers that `job` of `database` was refused for memory, and gives what to report.
+    pub(super) fn note_starved(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
+        let refused = StarvedJob { database, job: job.clone() };
+        let mut standings = self.standings();
+        standings.starved.retain(|standing| now < standing.retry_at && !standing.holds(database, job));
+        standings.starved.push(Starved { refused: refused.clone(), retry_at: now.saturating_add(STARVED) });
+        Refused::Memory(refused)
+    }
+
     /// Remembers that the run `name` stays warm, and gives what to report. The rewrite read all its rows, so a trial of the
     /// file ends here.
     pub(super) fn note_warm(&self, name: ObjectName, refused: RefusedGraduation, now: Tick) -> Refused {
@@ -157,6 +186,8 @@ impl Refusals {
     /// Whether `job` of `database`, which a plan wants at `now`, still waits, with its report when one is due.
     pub(super) fn waits(&self, database: Uuid, job: &JobKind, now: Tick) -> (bool, Option<Refused>) {
         let mut standings = self.standings();
+        standings.starved.retain(|standing| now < standing.retry_at);
+        if standings.starved.iter().any(|standing| standing.holds(database, job)) { return (true, None); }
         standings.jobs.retain(|standing| now < standing.retry_at);
         let found = standings.jobs.iter_mut().find(|standing| standing.refused.database == database && standing.refused.job == *job);
         let Some(standing) = found else { return (false, None) };
@@ -171,12 +202,14 @@ impl Refusals {
             .map(|(_, standing)| standing.refused.file.file.clone()).collect()
     }
 
-    /// The tables of `database` with a refused file or a run that stays warm, and those apart.
+    /// The tables of `database` with a refused file, a run that stays warm or a job refused for memory, and those apart.
     pub(super) fn tables(&self, database: Uuid) -> BTreeSet<TableRef> {
         let standings = self.standings();
         standings.files.iter().filter(|((owner, _), _)| *owner == database).map(|(_, standing)| standing.refused.table.clone())
             .chain(standings.apart.keys().filter(|(owner, _)| *owner == database).map(|(_, table)| table.clone()))
-            .chain(standings.warm.values().filter(|warm| warm.refused.database == database).map(|warm| warm.refused.table.clone())).collect()
+            .chain(standings.warm.values().filter(|warm| warm.refused.database == database).map(|warm| warm.refused.table.clone()))
+            .chain(standings.starved.iter().filter(|starved| starved.refused.database == database)
+                .map(|starved| starved.refused.job.table().clone())).collect()
     }
 
     /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
@@ -191,6 +224,7 @@ impl Refusals {
             false
         });
         standings.apart.retain(|(owner, table), apart| *owner != database || (now < apart.until && live.contains_key(table)));
+        standings.starved.retain(|starved| now < starved.retry_at);
         standings.warm.retain(|(owner, name), warm| *owner != database
             || (now < warm.retry_at && live.get(&warm.refused.table).is_some_and(|files| files.contains(name))));
         for ((_, name), warm) in standings.warm.iter_mut().filter(|((owner, _), _)| *owner == database) {
@@ -376,6 +410,28 @@ mod tests {
         assert_eq!(refusals.waits(DATABASE, &job, later), (true, Some(reported)));
         assert_eq!(refusals.waits(DATABASE, &job, later), (true, None), "one report in each interval");
         assert_eq!(refusals.waits(DATABASE, &job, now.saturating_add(RETRY)), (false, None), "it is asked for again");
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_job_refused_for_memory_holds_back_its_kind_and_table_for_a_minute() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        let roll_up = |output: &str| JobKind::Compaction { table: table(), output: output.into() };
+        let reported = refusals.note_starved(DATABASE, &roll_up("first"), now);
+        assert_eq!(reported, Refused::Memory(StarvedJob { database: DATABASE, job: roll_up("first") }));
+        assert!(reported.to_string().contains("refused as a compaction backlog"), "{reported}");
+
+        assert_eq!(refusals.waits(DATABASE, &roll_up("second"), now), (true, None), "a new file gives the same roll-up another output");
+        assert_eq!(refusals.waits(DATABASE, &JobKind::ColdOffload { table: table() }, now), (false, None));
+        assert_eq!(refusals.waits(Uuid::from_u128(2), &roll_up("first"), now), (false, None));
+        assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]), "an idle database is planned again");
+
+        let later = now.saturating_add(STARVED);
+        assert_eq!(refusals.waits(DATABASE, &roll_up("first"), later), (false, None));
+        refusals.note_starved(DATABASE, &roll_up("first"), now);
+        refusals.review(DATABASE, &BTreeMap::new(), later);
+        assert!(refusals.tables(DATABASE).is_empty());
     }
 
     /// Unrun.

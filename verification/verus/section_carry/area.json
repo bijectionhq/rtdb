@@ -1,5 +1,5 @@
 {
-  "summary": "Which index sections a merge carries to its output and which of their entries. A mask that closes a unit lets no key with content through, and no carried entry names an erased version. A key is carried only where no input lacks its section.",
+  "summary": "Which index sections a merge carries to its output and which of their entries. A mask that closes a unit lets no key with content through, and no carried entry names an erased version. A key is carried only where no input lacks its section. What a merge or a backfill holds of its sections is stored run by run until it fits in a limit.",
   "caller_sources": [
     "rust/crates/maintenance/src/key_tables.rs"
   ],
@@ -14,7 +14,9 @@
     "proof::laws::a_key_is_left_for_a_reason": "verification/verus/section_carry/laws.rs",
     "proof::laws::a_kept_entry_names_no_erased_version": "verification/verus/section_carry/laws.rs",
     "proof::production::none_lacks": "rust/crates/maintenance/src/carry_step.rs",
-    "proof::laws::one_lacking_input_leaves_the_key": "verification/verus/section_carry/laws.rs"
+    "proof::laws::one_lacking_input_leaves_the_key": "verification/verus/section_carry/laws.rs",
+    "proof::production::run_to_store": "rust/crates/maintenance/src/carry_step.rs",
+    "proof::laws::storing_runs_ends_within_the_limit": "verification/verus/section_carry/laws.rs"
   },
   "controls": {
     "a_closing_mask_carries_every_key": {
@@ -82,6 +84,40 @@
           "file": "rust/crates/maintenance/src/carry_step.rs",
           "function": "none_lacks",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_small_run_is_stored_first": {
+      "defect": "A run that is not the largest is stored, so a section falls into many small runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "        if held[next] > held[largest] { largest = next; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "function": "run_to_store",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "more_than_the_limit_stays_held": {
+      "defect": "A merge goes on while it holds more than its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "    if over { Some(largest) } else { None }",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "function": "run_to_store",
+          "category": "postcondition not satisfied"
         }
       ]
     }

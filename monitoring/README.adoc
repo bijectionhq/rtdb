@@ -337,6 +337,12 @@ What to do: take each named digest that has a purge receipt. If the line says th
 |No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
 |`RtdbJobUnusableReply`
 
+|`rtdb_job_memory_total`
+|A maintenance job was refused because the node or worker that built it had not the memory. Counted at each refusal; the jobs of that kind and table then wait a minute.
+The log line names the database and the job. A table whose compactions are refused so gathers level-0 files, and at the node's limit every write to it is refused as a compaction backlog.
+What to do: give the node or worker more memory, or less other work.
+|None
+
 |`rtdb_cold_run_refused_total`
 |A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.
 |None

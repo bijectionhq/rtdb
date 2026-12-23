@@ -505,6 +505,10 @@ pub struct SectionRows {
     pub(super) _charge: Arc<MemoryReservation>,
 }
 
+/// The most bytes of rows that one group of [`file_row_groups`] holds. The entries that are derived of a group can take
+/// many times that before they are charged: a text index has one for each different word of each row.
+const GROUP_BYTES: usize = 2 << 20;
+
 /// Streams disjoint IID groups of a file and their complete retained histories.
 /// A group that cannot be admitted is split without carrying its allocations into the next attempt.
 pub fn file_row_groups<'a>(
@@ -524,7 +528,7 @@ pub fn file_row_groups<'a>(
             let rows_budget = if lo == hi {
                 Arc::clone(&reader.memory)
             } else {
-                reader.memory.scope_with_limit(8 << 20)
+                reader.memory.scope_with_limit(GROUP_BYTES)
             };
             match file_rows(&reader, table, trie, span, &rows_budget).await {
                 Ok(rows) if rows.events.is_empty() => {}

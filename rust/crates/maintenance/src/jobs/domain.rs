@@ -29,7 +29,7 @@ use rtdb_fold_persisted::persisted::cold_run_trie;
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::key_tables::put_section_object;
+use crate::key_tables::{SectionRuns, put_section_object, store_past_limit};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_keys::StorageDomain;
@@ -171,7 +171,8 @@ fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> b
 
 /// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
 /// or the failure marker of a derivation that can never succeed. `None` where the run already records that failure and
-/// derivation failed again, so nothing new is published.
+/// derivation failed again, so nothing new is published. A run is stored as soon as the held entries pass their limit.
+/// Those of a derivation that then fails are named by nothing, and collection takes them.
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
 async fn section_outcome(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
@@ -179,35 +180,33 @@ async fn section_outcome(
     cancellation: &CancellationToken,
 ) -> Result<Option<publication::index_backfill::Outcome>> {
     use publication::index_backfill::Outcome;
-    let derived: Result<Vec<Section>> = async {
-        let runs = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
-        futures::pin_mut!(runs);
-        let mut sections = Vec::new();
-        while let Some(section) = runs.try_next().await? {
-            if section.is_empty() { continue; }
-            sections.push(section);
+    let mut runs = SectionRuns::derived(repair.memory);
+    runs.extend(key.clone(), Section::default())?;
+    let derived = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
+    futures::pin_mut!(derived);
+    let failed = loop {
+        match derived.try_next().await {
+            Ok(Some(section)) => {
+                runs.extend(key.clone(), section)?;
+                store_past_limit(&mut [&mut runs], repair.memory, store).await?;
+            }
+            Ok(None) if cancellation.is_cancelled() => break Some(crate::closed()),
+            Ok(None) => break None,
+            Err(error) => break Some(error),
         }
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        Ok(sections)
-    }.await;
-    match derived {
-        Ok(sections) => {
-            let mut objects = Vec::new();
-            for section in &sections {
-                objects.push(put_section_object(store, names, section).await?);
-            }
-            if objects.is_empty() {
-                objects.push(put_section_object(store, names, &Section::default()).await?);
-            }
+    };
+    match failed {
+        None => {
+            let objects = runs.finish(store, names).await?.into_iter().filter_map(|run| run.object).collect();
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             Ok(Some(Outcome::Runs(publication::IndexRuns { objects })))
         }
-        Err(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
-        Err(error) => {
+        Some(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
+        Some(error) => {
             tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name,
                 "Building an index section failed");
             if input.index_sections().failure(key).is_some() { return Ok(None); }
-            let marker = put_section_object(store, names, &Section::default()).await?;
+            let marker = put_section_object(store, names, Section::default()).await?;
             Ok(Some(Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })))
         }
     }
@@ -291,12 +290,17 @@ impl DomainJobs {
     pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
 
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
-    /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. Any other error does nothing.
+    /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. After a
+    /// refusal for memory the jobs of the kind and table wait. Any other error does nothing.
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
         if !matches!(request.job, JobKind::Compaction { .. }) && error.code == crate::errors::UNUSABLE_REPLY {
             self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if error.is_memory_exhausted() {
+            self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now()));
             return;
         }
         if crate::RefusedGraduation::refused_by(error) {
@@ -315,7 +319,8 @@ impl DomainJobs {
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
-    /// `requests` without the jobs that wait since no worker gave a usable reply to them. Reports again those that are due.
+    /// `requests` without the jobs that wait, since no worker gave a usable reply to them or one was refused for memory.
+    /// Reports again those that are due.
     pub(super) fn askable(&self, mut requests: Vec<JobRequest>) -> Vec<JobRequest> {
         let now = self.monotonic.now();
         requests.retain(|request| {
@@ -1711,7 +1716,7 @@ mod tests {
 
         // The successor records the key's section on the run's descriptor where it lies; no run returns to the hot catalog.
         let names = store.object_allocator()?;
-        let section = put_section_object(&store, &names, &Section::default()).await?;
+        let section = put_section_object(&store, &names, Section::default()).await?;
         let planned_mark = publication::PlannedMark { ledgers: offloads[0].ledger.0.iter().map(|(issuer, newest)|
             publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect() };
         let backfill = publication::IndexBackfill {

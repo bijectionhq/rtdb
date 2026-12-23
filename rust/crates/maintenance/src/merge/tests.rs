@@ -2678,7 +2678,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     let section = Section::new(vec![occupancy::posting(b"place", version_of(&row), 3, row.valid_time.lower().0, [])]);
     let names = store.object_allocator()?;
     for key in [&unmaintained, &intrinsic] {
-        file.sections.push(crate::key_tables::put_section(&store, &names, key, &section).await?);
+        file.sections.push(crate::key_tables::put_section(&store, &names, key, section.clone()).await?);
     }
 
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;

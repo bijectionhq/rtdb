@@ -768,7 +768,7 @@ class HistoryShellTests(ShellCase):
              'routers.contains(&key.identity), closes, rtdb_index::occupancy::is_occupancy(key),',
              ('routers.contains(&key.identity), false, rtdb_index::occupancy::is_occupancy(key),',)),
             ("a carried section names no erased version",
-             'Some(mask) => unerased(&merged, &key, mask)?,', ('Some(_) => merged,',)),
+             'Some(mask) => unerased(&section, &key, mask)?,', ('Some(_) => section,',)),
             ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
              '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
              ('.scan(catalog, erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),

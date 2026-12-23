@@ -1,4 +1,4 @@
-use crate::production::{carries, keeps_entry, none_lacks};
+use crate::production::{carries, held_sum, keeps_entry, none_lacks, run_to_store};
 use vstd::prelude::*;
 
 verus! {
@@ -36,6 +36,50 @@ pub fn one_lacking_input_leaves_the_key(lacks: &[bool], at: usize)
 {
     let out = none_lacks(lacks);
     assert(!out);
+}
+
+proof fn a_released_run_lowers_the_sum(held: Seq<u64>, place: int)
+    requires 0 <= place < held.len(),
+    ensures held_sum(held.update(place, 0)) == held_sum(held) - held[place],
+    decreases held.len(),
+{
+    let after = held.update(place, 0);
+    if place == held.len() - 1 {
+        assert(after.drop_last() =~= held.drop_last());
+    } else {
+        a_released_run_lowers_the_sum(held.drop_last(), place);
+        assert(after.drop_last() =~= held.drop_last().update(place, 0));
+    }
+}
+
+/// LAW: a merge that stores the run it is told to, and asks again, comes to an end, and then it holds no more than the limit.
+pub fn storing_runs_ends_within_the_limit(held: Vec<u64>, limit: u64) -> (left: Vec<u64>)
+    ensures held_sum(left@) <= limit,
+{
+    let mut held = held;
+    proof { a_sum_is_not_negative(held@); }
+    loop
+        invariant held_sum(held@) >= 0,
+        ensures held_sum(held@) <= limit,
+        decreases held_sum(held@),
+    {
+        match run_to_store(held.as_slice(), limit) {
+            None => { break; }
+            Some(place) => {
+                proof { a_released_run_lowers_the_sum(held@, place as int); }
+                held.set(place, 0);
+                proof { a_sum_is_not_negative(held@); }
+            }
+        }
+    }
+    held
+}
+
+proof fn a_sum_is_not_negative(held: Seq<u64>)
+    ensures held_sum(held) >= 0,
+    decreases held.len(),
+{
+    if held.len() > 0 { a_sum_is_not_negative(held.drop_last()); }
 }
 
 }

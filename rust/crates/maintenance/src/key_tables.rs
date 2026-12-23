@@ -7,14 +7,13 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::parquet::PARQUET_FILE;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_index::section::{Section, Sign, SignedEntry};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
-use rtdb_index::section::IndexDelta;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::{id::{Iid, StatsSeed}, timestamp::Timestamp};
@@ -61,14 +60,14 @@ impl SegmentCompactor {
         let primary = outputs.iter().position(|output| output.recency == primary_recency);
         let mut files = Vec::new();
         let mut written = Vec::new();
-        let mut pruned_sections = Vec::new();
+        let mut sections = Vec::new();
         let names = self.store.object_allocator()?;
         // A graduation has no use but the cold form. Any other job goes on in the warm one, or a value that the cold form
         // cannot hold would stop an erasure too.
         let graduates = job.rank(false) == JobRank::ColdGraduation;
         for mut output in outputs {
             written.push(output.written.take());
-            pruned_sections.push(output.pruned_sections.take());
+            sections.push(output.sections.take());
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
@@ -139,10 +138,8 @@ impl SegmentCompactor {
                 "A rewrite for {:?} keeps {counted} rows, and its files record {recorded:?} for {:?}", self.database, self.store.claims_for(),
             )));
         };
-        for (file, sections) in files.iter_mut().zip(pruned_sections) {
-            for (key, entries) in sections.into_iter().flat_map(|sections| sections.entries) {
-                file.sections.push(put_section(&self.store, &names, &key, &Section::new(entries)).await?);
-            }
+        for (file, sections) in files.iter_mut().zip(sections) {
+            if let Some(sections) = sections { file.sections.extend(sections.finish(&self.store, &names).await?); }
         }
         if let Some(primary) = primary
             && (job.horizon.is_none() || self.projections.is_none())
@@ -185,7 +182,12 @@ impl SegmentCompactor {
         'keys: for key in keys {
             let lacks: Vec<_> = job.inputs.iter().map(|input| matches!(file_section(input.trie(), &key), FileSection::Missing)).collect();
             if !carry_step::none_lacks(&lacks) { continue; }
-            let mut sections = Vec::with_capacity(job.inputs.len());
+            let mut carried = Vec::with_capacity(files.len());
+            for _ in files.iter() {
+                let mut runs = SectionRuns::carried(&self.memory);
+                runs.extend(key.clone(), Section::default())?;
+                carried.push(runs);
+            }
             for input in &job.inputs {
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
                 match file_section(input.trie(), &key) {
@@ -193,22 +195,25 @@ impl SegmentCompactor {
                     FileSection::Advertised(objects) => for object in objects {
                         let Some(section) = read_section(&self.store, object, &key, input.cap(), input.trie().owned.as_deref(), &self.memory).await?
                             else { continue 'keys };
-                        sections.push(section);
+                        let mut opened = Admission::read(&self.memory)?;
+                        opened.charge(section.read_bytes())?;
+                        let section = match job.mask.as_deref() {
+                            Some(mask) => unerased(&section, &key, mask)?,
+                            None => section,
+                        };
+                        let mut parts = vec![Vec::new(); files.len()];
+                        for entry in section.into_entries() {
+                            parts.get_mut(carrier(&entry, written, fallback))
+                                .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry);
+                        }
+                        for (runs, part) in carried.iter_mut().zip(parts) { runs.extend(key.clone(), Section::new(part))?; }
+                        drop(opened);
+                        store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
                     },
                 }
             }
-            let merged = Section::merge(sections, i64::MIN)?;
-            let merged = match job.mask.as_deref() {
-                Some(mask) => unerased(&merged, &key, mask)?,
-                None => merged,
-            };
-            let mut parts = vec![Vec::new(); files.len()];
-            for entry in merged.entries() {
-                parts.get_mut(carrier(entry, written, fallback))
-                    .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry.clone());
-            }
-            for (file, part) in files.iter_mut().zip(parts) {
-                file.sections.push(put_section(&self.store, names, &key, &Section::new(part)).await?);
+            for (file, runs) in files.iter_mut().zip(carried) {
+                file.sections.extend(runs.finish(&self.store, names).await?);
             }
         }
         Ok(())
@@ -229,28 +234,99 @@ fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Resu
     Ok(Section::new(kept))
 }
 
-/// One merge output's canonical entries from the disjoint retained IID tasks.
-pub(crate) struct PrunedSections {
-    entries: IndexDelta,
+/// The most bytes of index sections that one merge or backfill holds before it stores a run of them.
+const HELD_SECTION_BYTES: u64 = 64 << 20;
+
+/// The sections of one key that are not stored yet, and the charge for what they take in memory.
+struct HeldRun {
+    sections: Vec<Section>,
     memory: Admission,
 }
 
-impl PrunedSections {
-    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { entries: IndexDelta::new(), memory: Admission::read(memory)? })
+impl HeldRun {
+    fn empty(memory: &Arc<MemoryBudget>) -> Result<Self> { Ok(Self { sections: Vec::new(), memory: Admission::read(memory)? }) }
+}
+
+/// The index sections of one file as they are built: the runs that are stored, and what is held for the next run of each
+/// key. A reader takes all runs of a key, so where they are cut changes no answer.
+pub(crate) struct SectionRuns {
+    held: BTreeMap<SectionKey, HeldRun>,
+    stored: Vec<publication::IndexSection>,
+    /// Whether the entries come from stored sections. Then a version that one run asserts or retracts twice is a fault.
+    carried: bool,
+    memory: Arc<MemoryBudget>,
+}
+
+impl SectionRuns {
+    pub(crate) fn derived(memory: &Arc<MemoryBudget>) -> Self {
+        Self { held: BTreeMap::new(), stored: Vec::new(), carried: false, memory: Arc::clone(memory) }
     }
 
+    fn carried(memory: &Arc<MemoryBudget>) -> Self { Self { carried: true, ..Self::derived(memory) } }
+
+    /// Holds `section` for `key`. An empty one still gives the file a section of the key.
     pub(crate) fn extend(&mut self, key: SectionKey, section: Section) -> Result<()> {
-        self.memory.charge(section.read_bytes())?;
-        self.entries.entry(key).or_default().extend(section.into_entries());
+        let run = match self.held.entry(key) {
+            std::collections::btree_map::Entry::Occupied(run) => run.into_mut(),
+            std::collections::btree_map::Entry::Vacant(place) => place.insert(HeldRun::empty(&self.memory)?),
+        };
+        if section.is_empty() { return Ok(()); }
+        run.memory.charge(section.read_bytes())?;
+        run.sections.push(section);
         Ok(())
+    }
+
+    /// Stores what is held of `key` as one run. The joined entries and the encoded copy take about as much again, so the
+    /// charge is doubled for the time of the write.
+    async fn store(&mut self, key: &SectionKey, store: &UnitStore, names: &ObjectAllocator) -> Result<()> {
+        let Some(held) = self.held.get_mut(key) else { return Ok(()) };
+        let HeldRun { sections, mut memory } = std::mem::replace(held, HeldRun::empty(&self.memory)?);
+        memory.charge(memory.charged())?;
+        let section = if self.carried { Section::merge(sections, i64::MIN)? } else { joined(sections) };
+        self.stored.push(put_section(store, names, key, section).await?);
+        Ok(())
+    }
+
+    /// Stores the rest and gives every run of the file. A key without an entry has one empty run.
+    pub(crate) async fn finish(mut self, store: &UnitStore, names: &ObjectAllocator) -> Result<Vec<publication::IndexSection>> {
+        let keys: Vec<_> = self.held.iter()
+            .filter(|(key, held)| !held.sections.is_empty() || !self.stored.iter().any(|run| {
+                run.identity.as_deref() == Some(key.identity.as_slice()) && run.generation == Some(key.generation)
+            }))
+            .map(|(key, _)| key.clone()).collect();
+        for key in &keys { self.store(key, store, names).await?; }
+        Ok(self.stored)
+    }
+}
+
+fn joined(sections: Vec<Section>) -> Section {
+    let mut entries = Vec::with_capacity(sections.iter().map(|section| section.entries().len()).sum());
+    for section in sections { entries.extend(section.into_entries()); }
+    Section::new(entries)
+}
+
+/// Stores runs of `files` until what they hold together fits in the limit, or in an eighth of a budget too small for it.
+pub(crate) async fn store_past_limit(files: &mut [&mut SectionRuns], memory: &MemoryBudget, store: &UnitStore) -> Result<()> {
+    store_past(files, HELD_SECTION_BYTES.min(memory.limit_bytes() as u64 / 8), store).await
+}
+
+async fn store_past(files: &mut [&mut SectionRuns], limit: u64, store: &UnitStore) -> Result<()> {
+    loop {
+        let held: Vec<u64> = files.iter().flat_map(|file| file.held.values()).map(|run| run.memory.charged()).collect();
+        let Some(place) = carry_step::run_to_store(&held, limit) else { return Ok(()) };
+        let (index, key) = files.iter().enumerate().flat_map(|(index, file)| file.held.keys().map(move |key| (index, key)))
+            .nth(place).map(|(index, key)| (index, key.clone()))
+            .ok_or_else(|| crate::invalid("A held index run has no place"))?;
+        let names = store.object_allocator()?;
+        let file = files.get_mut(index).ok_or_else(|| crate::invalid("A held index run has no file"))?;
+        file.store(&key, store, &names).await?;
     }
 }
 
 /// Writes `section`, an index section of `key`, under a fresh name through `store`, sealed if the store seals, and
 /// describes it as the publication's index section.
 pub(crate) async fn put_section(
-    store: &UnitStore, names: &ObjectAllocator, key: &SectionKey, section: &Section,
+    store: &UnitStore, names: &ObjectAllocator, key: &SectionKey, section: Section,
 ) -> Result<publication::IndexSection> {
     Ok(publication::IndexSection {
         identity: Some(key.identity.to_vec()),
@@ -259,12 +335,15 @@ pub(crate) async fn put_section(
     })
 }
 
+/// Writes `section` and lets go of its entries before the store seals the encoded copy.
 pub(crate) async fn put_section_object(
-    store: &UnitStore, names: &ObjectAllocator, section: &Section,
+    store: &UnitStore, names: &ObjectAllocator, section: Section,
 ) -> Result<publication::PhysicalObject> {
     let name = names.allocate()?;
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-    let stored = store.put_unit(&unit, &FIXED, Bytes::from(section.encode())).await?;
+    let encoded = Bytes::from(section.encode());
+    drop(section);
+    let stored = store.put_unit(&unit, &FIXED, encoded).await?;
     Ok(publication::PhysicalObject {
         sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(name.history_name().into()),
@@ -355,6 +434,40 @@ mod tests {
             key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
+    }
+
+    #[tokio::test]
+    async fn runs_that_are_stored_early_hold_the_entries_of_the_one_section() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(64 << 20);
+        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let key = |identity: u8| SectionKey { table: table.clone(), identity: [identity; 32], generation: 3 };
+        let parts = [entry(3, 5, 5, Sign::Plus), entry(1, 10, 10, Sign::Plus), entry(2, 7, 7, Sign::Plus)];
+        let mut decoded = Vec::new();
+        for limit in [0, u64::MAX] {
+            let mut runs = SectionRuns::derived(&memory);
+            runs.extend(key(9), Section::default())?;
+            for part in &parts {
+                runs.extend(key(7), Section::new(vec![part.clone()]))?;
+                store_past(&mut [&mut runs], limit, &store).await?;
+                assert_eq!(limit == 0, memory.used_bytes() == 0, "a stored run is no longer held");
+            }
+            let runs = runs.finish(&store, &store.object_allocator()?).await?;
+            let of = |identity: u8| runs.iter().filter(move |run| run.identity.as_deref() == Some([identity; 32].as_slice()));
+            assert_eq!(of(9).count(), 1, "an index without an entry still has its section");
+            assert_eq!(of(7).count(), if limit == 0 { parts.len() } else { 1 });
+            let mut sections = Vec::new();
+            for run in of(7) {
+                let name: rtdb_value::object::ObjectName = run.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
+                let object = ObjectKey::new(rtdb_value::object::published_object_key(name)?)?;
+                sections.push(Section::decode(&store.read_object(&object, rtdb_store::ObjectRead::Whole).await?)?);
+            }
+            decoded.push(Section::merge(sections, i64::MIN)?.into_entries());
+        }
+        assert_eq!(decoded[0], decoded[1]);
+        assert_eq!(decoded[0], Section::new(parts.to_vec()).into_entries());
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
     }
 
     #[test]
