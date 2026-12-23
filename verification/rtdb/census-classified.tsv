@@ -1212,6 +1212,19 @@ rust/crates/reclaim-ledger/src/segment_description.rs	probe_parked	shell	probes 
 rust/crates/reclaim/src/disposal.rs	read	shell	observes the disposal once
 rust/crates/resolve/src/resolver/transaction_writes.rs	append	shell	check_cancelled and check_writer_table decide; then the event is appended; open callees: check_cancelled (resolve/src/resolver.rs), check_writer_table (resolve/src/resolver.rs)
 rust/crates/resolve/src/resolver/transaction_writes.rs	declare_table	shell	check_table decides; then the table is declared; open callees: check_table (resolve/src/resolver.rs)
+rust/crates/row-deadlines/src/ended_copies.rs	list_stored	shell	one listing of the prefix
+rust/crates/row-deadlines/src/enrollments.rs	reaction_enrollment	shell	opens the root and passes it to enrollment_at; open callees: enrollment_at (this file)
+rust/crates/row-deadlines/src/enrollments.rs	stage_reaction_enroll	shell	passes the enrollment to stage_admitted_reaction; open callees: stage_admitted_reaction (this file)
+rust/crates/row-deadlines/src/lanes.rs	reaction_lane_for_firing	shell	require_pending decides over the slot; open callees: reaction_firing_lane (this file)
+rust/crates/row-deadlines/src/lib.rs	get_page	shell	one read; the subkeys open the page; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	names	shell	takes the subkeys of the pages; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	open_root	shell	opens the sealed bytes; RootRef::decode decides what they hold; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	put_root	shell	seals the root and creates its object; open callees: create (this file)
+rust/crates/row-deadlines/src/lib.rs	read	shell	one tagged read
+rust/crates/row-deadlines/src/lib.rs	written_names	shell	takes the written subkeys of the pages
+rust/crates/row-deadlines/src/lib.rs	written_subkeys	shell	passes the call to ensure of the secrets; open callees: secrets (this file)
+rust/crates/row-deadlines/src/reaction_cuts.rs	edit_reaction_rewind	shell	rewinds the registry, the member progress and the lanes, in that order; open callees: edit_reaction_registry (row-deadlines/src/enrollments.rs), edit_reaction_lanes (row-deadlines/src/lanes.rs)
+rust/crates/row-deadlines/src/store.rs	timer_names	shell	takes the subkeys of the pages; open callees: subkeys (row-deadlines/src/lib.rs)
 rust/crates/s3/src/blob_store.rs	completed	shell	decodes the token and passes its facts to verify_owned_upload; open callees: decode_token (this file), verify_owned_upload (this file)
 rust/crates/s3/src/blob_store.rs	describe_sdk_error	shell	formats the status, code and message of an SDK error
 rust/crates/s3/src/blob_store.rs	get_if_changed	shell	passes the known tag to read_conditional; open callees: read_conditional (this file)
