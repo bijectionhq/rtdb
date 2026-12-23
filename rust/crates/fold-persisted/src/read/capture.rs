@@ -534,7 +534,7 @@ mod tests {
             defined.added = [("late".to_owned(), version)].into();
             let key = TransactionKey { tx_id: TxId(version as i64), system_time: at(version).system_time };
             let mut tx = TransactionBuffer::new(snapshot, key, Arc::clone(&memory))?;
-            tx.put(definitions(), StructFields::from([
+            tx.put_byte_key(definitions(), StructFields::from([
                 ("_id".into(), Value::Binary(definition_id(&name))),
                 (DEFINITION_CELL.into(), encode_definition(&defined)?),
                 (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(at(version).basis.to_bytes().to_vec())),
@@ -666,21 +666,18 @@ mod tests {
         }
         let snapshot = state.snapshot().with_system_time_cap(None)?;
         let head = head.with_snapshot(snapshot);
-        let restore = |marker_commit| crate::history::restore::Restore {
-            position: 2, cap: Timestamp(10), marker_commit, at: 4, through: 3,
+        let undone = meta.restored(crate::history::restore::Restore {
+            position: 2, cap: Timestamp(10), marker_commit: Some(Timestamp(30)), at: 4, through: 3,
             root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        };
+        })?;
         let before = head.clone().with_meta(Arc::new(meta.clone())).with_applied_version(Version(3));
-        let restored = |marker_commit| -> Result<HeadState> {
-            Ok(head.clone().with_meta(Arc::new(meta.restored(restore(marker_commit))?)).with_applied_version(Version(4)))
-        };
+        let restored = head.clone().with_meta(Arc::new(undone)).with_applied_version(Version(4));
         for (head, version, recorded, order) in [
             (before.clone(), 1, None, 20),
             (before.clone(), 2, Some(10), 20),
             (before, 3, Some(20), 20),
-            (restored(None)?, 2, Some(10), 20),
-            (restored(None)?, 4, Some(10), 20),
-            (restored(Some(Timestamp(30)))?, 4, Some(10), 30),
+            (restored.clone(), 2, Some(10), 30),
+            (restored, 4, Some(10), 30),
         ] {
             let opened = open_basis(
                 &head, &storage, head.basis_head(), BasisRequest::Exact(Version(version)), Version(0),

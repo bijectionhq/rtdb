@@ -299,11 +299,16 @@ pub(super) mod tests {
             if dated {
                 for event in pages.iter_mut().flatten() { event.recency = Some(Timestamp(event.system_from.0 + 1)); }
             }
+            // Every page of a file declares the columns that its puts have.
+            let columns: StructFields<_> = pages.iter().flatten().filter_map(|event| match &event.operation {
+                StoredOperation::Put(cells) => Some(cells),
+                _ => None,
+            }).flat_map(|cells| cells.iter().map(|(name, value)| (name.clone(), value.logical_type()))).collect();
             let mut metadata = MetadataBuilder::new(dated, false, StatsSeed::from_subkey(&[0; 32]));
             let mut batches = Vec::new();
             let mut leaves = Vec::new();
             for page in &pages {
-                let batch = build_event_batch_with_recency(page, None, None, dated).unwrap();
+                let batch = build_event_batch_with_recency(page, Some(columns.clone()), None, dated).unwrap();
                 let upper = page.iter().filter_map(|event| event.recency).max().unwrap_or(Timestamp::MAX);
                 leaves.push((upper, metadata.write_leaf(&batch).unwrap()));
                 batches.push(batch);
