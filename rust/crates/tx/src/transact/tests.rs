@@ -2528,7 +2528,23 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
     assert!(holds(&first, UNIT));
     seats.adopt_and_replay_prepared(first, 2).await?;
     let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
-    assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
+    let erased = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(3, vec![erase], unrestricted()), 3, None).await?;
+    // An erase by unit stages no event for the versions it ends: the ledger entry it owes hides them. Each head takes the
+    // mask of that entry here, as the writer's head does before it decides again.
+    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+    let TransactionRecord::Tx(tx) = erased.record();
+    let at = tx.receipt.system_time;
+    masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), at);
+    for effect in tx.effects() {
+        let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+        for version in versions { masks.erase_version(table, *iid, *version, (at, 3)); }
+    }
+    assert!(masks.closes(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+    assert_eq!(seats.adopt_and_replay_prepared(erased, 3).await?.outcome, Outcome::Then);
+    let masks = Arc::new(masks);
+    for owner in [&mut seats.author, &mut seats.follower] {
+        *owner = TransactState::new(owner.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(owner.memory()));
+    }
 
     let mut late = BoundedSeats::request(4, vec![named(3)], unrestricted());
     late.adapter.as_mut().unwrap().submit.within = Some(HistoryWindow::Before(Timestamp(1)));
@@ -2538,11 +2554,16 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         let canonical = request.canonical_request()?;
         assert!(canonical.as_bytes().windows(UNIT.len()).any(|window| window == UNIT), "the request itself has the content");
         let append = prepare_typed(&seats.author, &seats.buffers, request, position, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let adapter = &tx.receipt.adapter;
+        assert!(match position {
+            4 => matches!(adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))),
+            _ => matches!(adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })),
+        }, "position {position} answers {adapter:?}");
+        assert!(!tx.receipt_units().contains(UNIT), "the receipt at {position} depends on the closed unit");
         assert!(!holds(&append, UNIT), "the frame at {position} carries content of the closed unit");
         answers.push((request, seats.adopt_and_replay_prepared(append, position).await?));
     }
-    assert!(matches!(&answers[0].1.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))));
-    assert!(matches!(&answers[1].1.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
 
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
