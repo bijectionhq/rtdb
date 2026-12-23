@@ -125,15 +125,25 @@ impl<V: ?Sized> Default for Shard<V> {
 }
 
 impl<V: ?Sized> Shard<V> {
+    #[allow(clippy::indexing_slicing, reason = "Every number comes from the free list, `entries`, `head`, `tail` or a link, and `clear` empties them with the slots.")]
+    fn slot(&mut self, idx: usize) -> &mut Option<Node<V>> {
+        &mut self.nodes[idx]
+    }
+
+    #[allow(clippy::expect_used, reason = "`remove_index` unlinks a node before it empties the slot, so no link or entry names an empty one. A list with a lost node would hide pages from an erasure.")]
+    fn node(&mut self, idx: usize) -> &mut Node<V> {
+        self.slot(idx).as_mut().expect("linked node exists")
+    }
+
     fn link_front(&mut self, idx: usize) {
         let old_head = self.head;
         {
-            let node = self.nodes[idx].as_mut().expect("linked node exists");
+            let node = self.node(idx);
             node.prev = None;
             node.next = old_head;
         }
         if let Some(head_idx) = old_head {
-            self.nodes[head_idx].as_mut().expect("head node exists").prev = Some(idx);
+            self.node(head_idx).prev = Some(idx);
         } else {
             self.tail = Some(idx);
         }
@@ -142,19 +152,19 @@ impl<V: ?Sized> Shard<V> {
 
     fn unlink(&mut self, idx: usize) {
         let (prev, next) = {
-            let node = self.nodes[idx].as_mut().expect("unlinked node exists");
+            let node = self.node(idx);
             let pair = (node.prev, node.next);
             node.prev = None;
             node.next = None;
             pair
         };
         if let Some(prev_idx) = prev {
-            self.nodes[prev_idx].as_mut().expect("prev node exists").next = next;
+            self.node(prev_idx).next = next;
         } else {
             self.head = next;
         }
         if let Some(next_idx) = next {
-            self.nodes[next_idx].as_mut().expect("next node exists").prev = prev;
+            self.node(next_idx).prev = prev;
         } else {
             self.tail = prev;
         }
@@ -171,7 +181,7 @@ impl<V: ?Sized> Shard<V> {
     fn get(&mut self, key: &DecodedCacheKey) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
         let idx = *self.entries.get(key)?;
         self.move_to_front(idx);
-        let node = self.nodes[idx].as_ref().expect("indexed node exists");
+        let node = self.node(idx);
         Some((Arc::clone(&node.value), Arc::clone(&node.reservation)))
     }
 
@@ -195,7 +205,7 @@ impl<V: ?Sized> Shard<V> {
             .or_default()
             .insert(key.clone());
         self.entries.insert(key.clone(), idx);
-        self.nodes[idx] = Some(Node {
+        *self.slot(idx) = Some(Node {
             key,
             value,
             size_bytes,
@@ -218,9 +228,10 @@ impl<V: ?Sized> Shard<V> {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "`unlink` has just read the node in this slot.")]
     fn remove_index(&mut self, idx: usize, detach_unit_index: bool) -> Node<V> {
         self.unlink(idx);
-        let node = self.nodes[idx].take().expect("removed node exists");
+        let node = self.slot(idx).take().expect("removed node exists");
         self.free.push(idx);
         self.entries.remove(&node.key);
         if detach_unit_index {
@@ -357,13 +368,18 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         self.get_if(key, |_| true).map(|(value, _)| value)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Every number is masked to the number of shards, which is a power of two.")]
+    fn shard(&self, idx: usize) -> &PaddedShard<V> {
+        &self.shards[idx & (DECODED_CACHE_SHARDS - 1)]
+    }
+
     pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
         let shard_idx = key.shard_index();
         if self.max_bytes == 0 {
-            self.shards[shard_idx].misses.fetch_add(1, Ordering::Relaxed);
+            self.shard(shard_idx).misses.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        let shard = &self.shards[shard_idx];
+        let shard = self.shard(shard_idx);
         let candidate = shard.inner.lock().get(key);
         let hit = candidate.filter(|(value, _)| accepts(value.as_ref()));
         if hit.is_some() {
@@ -392,7 +408,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         // Fast path: handle replacement, local shard LRU eviction, and insertion under one shard lock.
         let mut dropped_nodes = Vec::new();
         {
-            let mut shard = self.shards[shard_idx].inner.lock();
+            let mut shard = self.shard(shard_idx).inner.lock();
             if let Some(old) = shard.remove_key(&key) {
                 self.account_removed(old.size_bytes, 1);
                 dropped_nodes.push(old);
@@ -428,7 +444,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
             for offset in 0..DECODED_CACHE_SHARDS {
                 let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shards[idx].inner.lock().pop_lru();
+                let evicted = self.shard(idx).inner.lock().pop_lru();
                 if let Some(node) = evicted {
                     evicted_any = true;
                     self.account_removed(node.size_bytes, 1);
@@ -456,7 +472,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
     ) -> Arc<MemoryReservation> {
-        let mut shard = self.shards[shard_idx].inner.lock();
+        let mut shard = self.shard(shard_idx).inner.lock();
         if let Some(old) = shard.remove_key(&key) {
             self.account_removed(old.size_bytes, 1);
             drop(old);
@@ -502,7 +518,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
             for offset in 0..DECODED_CACHE_SHARDS {
                 let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shards[idx].inner.lock().pop_lru();
+                let evicted = self.shard(idx).inner.lock().pop_lru();
                 if let Some(node) = evicted {
                     evicted_any = true;
                     let bytes = node.size_bytes;

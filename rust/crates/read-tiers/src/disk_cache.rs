@@ -412,27 +412,29 @@ impl DiskWriter {
         {
             Self::seal(active);
         }
-        if active.is_none() {
-            let id = {
-                let mut state = shared.state.lock();
-                let id = state.next_region;
-                state.next_region += 1;
-                id
-            };
-            let path = shared.regions_dir.join(format!("r-{id:016x}.bin"));
-            let file = OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&path)
-                .map_err(|error| Error::io(&path, error))?;
-            *active = Some(ActiveRegion {
-                id,
-                path,
-                file,
-                size: 0,
-            });
-        }
-        let region = active.as_mut().expect("an active region was opened");
+        let region = match active {
+            Some(region) => region,
+            None => {
+                let id = {
+                    let mut state = shared.state.lock();
+                    let id = state.next_region;
+                    state.next_region += 1;
+                    id
+                };
+                let path = shared.regions_dir.join(format!("r-{id:016x}.bin"));
+                let file = OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .open(&path)
+                    .map_err(|error| Error::io(&path, error))?;
+                active.insert(ActiveRegion {
+                    id,
+                    path,
+                    file,
+                    size: 0,
+                })
+            }
+        };
         let offset = region.size + header.len() as u64;
         if let Err(error) = region
             .file
@@ -680,6 +682,7 @@ impl DiskCache {
 
     /// Fail exactly the next matching on-disk operation, leaving unrelated traffic untouched.
     #[cfg(feature = "sim")]
+    #[allow(clippy::expect_used, reason = "Only a simulation calls this, and a fault it cannot set must fail its run.")]
     pub fn fail_next_io(&self, key: &ObjectKey, op: CacheIo) {
         let (shared, _) = self.keeping.as_ref().expect("disk cache has storage");
         let mut fault = shared.fault.lock();
@@ -961,7 +964,7 @@ fn write_blocks(
         length -= block;
         let mut crc = crc32fast::Hasher::new();
         while block != 0 {
-            let chunk = &mut buffer[..block.min(COPY_BYTES as u64) as usize];
+            let (chunk, _) = buffer.split_at_mut(block.min(COPY_BYTES as u64) as usize);
             source.read_exact(chunk)?;
             crc.update(chunk);
             file.write_all(chunk)?;
@@ -981,6 +984,7 @@ fn read_verified_record(path: &Path, loc: &StoredLocation, range: Range<u64>) ->
     let offset = loc.offset + first_block * (loc.block_bytes + CHECKSUM_BYTES);
     file.seek(SeekFrom::Start(offset)).ok()?;
     let mut output = vec![0; usize::try_from(range.end - range.start).ok()?];
+    let mut unread = output.as_mut_slice();
     let mut scratch = [0; COPY_BYTES];
     let mut block_start = first_block * loc.block_bytes;
     while block_start < range.end {
@@ -989,7 +993,8 @@ fn read_verified_record(path: &Path, loc: &StoredLocation, range: Range<u64>) ->
         let end = range.end.min(block_end);
         let mut crc = crc32fast::Hasher::new();
         hash_skipped_bytes(&mut file, &mut crc, &mut scratch, start - block_start).ok()?;
-        let slice = &mut output[(start - range.start) as usize..(end - range.start) as usize];
+        let (slice, rest) = unread.split_at_mut_checked((end - start) as usize)?;
+        unread = rest;
         file.read_exact(slice).ok()?;
         crc.update(slice);
         hash_skipped_bytes(&mut file, &mut crc, &mut scratch, block_end - end).ok()?;
@@ -1010,10 +1015,10 @@ fn hash_skipped_bytes(
     mut length: u64,
 ) -> io::Result<()> {
     while length != 0 {
-        let chunk = length.min(scratch.len() as u64) as usize;
-        file.read_exact(&mut scratch[..chunk])?;
-        crc.update(&scratch[..chunk]);
-        length -= chunk as u64;
+        let (chunk, _) = scratch.split_at_mut(length.min(scratch.len() as u64) as usize);
+        file.read_exact(chunk)?;
+        crc.update(chunk);
+        length -= chunk.len() as u64;
     }
     Ok(())
 }
@@ -1047,6 +1052,25 @@ fn append_tombstone(shared: &Shared, key: &ObjectKey, seq: u64) -> Result<()> {
     Ok(())
 }
 
+fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
+    let (head, rest) = bytes.split_first_chunk()?;
+    *bytes = rest;
+    Some(*head)
+}
+
+/// The first tombstone of `bytes`, as its sequence number, its key and the bytes after it. `None` when it is torn.
+fn take_tombstone(bytes: &[u8]) -> Option<(u64, &[u8], &[u8])> {
+    let mut fields = bytes;
+    let seq = u64::from_le_bytes(take(&mut fields)?);
+    let key_len = u32::from_le_bytes(take(&mut fields)?) as usize;
+    if key_len == 0 || key_len > MAX_KEY_BYTES {
+        return None;
+    }
+    let (key, mut rest) = fields.split_at_checked(key_len)?;
+    let crc = u32::from_le_bytes(take(&mut rest)?);
+    (crc32fast::hash(bytes.get(..12 + key_len)?) == crc).then_some((seq, key, rest))
+}
+
 fn read_tombstones(path: &Path) -> Result<HashMap<ObjectKey, u64>> {
     let mut file = match OpenOptions::new().read(true).write(true).open(path) {
         Ok(file) => file,
@@ -1057,32 +1081,18 @@ fn read_tombstones(path: &Path) -> Result<HashMap<ObjectKey, u64>> {
     file.read_to_end(&mut bytes)
         .map_err(|error| Error::io(path, error))?;
     let mut tombstones = HashMap::new();
-    let mut at = 0;
-    while at + 12 <= bytes.len() {
-        let seq = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-        let key_len = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
-        if key_len == 0 || key_len > MAX_KEY_BYTES || at + 12 + key_len + 4 > bytes.len() {
-            break;
-        }
-        let body = &bytes[at..at + 12 + key_len];
-        let crc = u32::from_le_bytes(
-            bytes[at + 12 + key_len..at + 16 + key_len]
-                .try_into()
-                .unwrap(),
-        );
-        if crc32fast::hash(body) != crc {
-            break;
-        }
-        if let Ok(text) = std::str::from_utf8(&bytes[at + 12..at + 12 + key_len])
+    let mut unread = bytes.as_slice();
+    while let Some((seq, key, rest)) = take_tombstone(unread) {
+        if let Ok(text) = std::str::from_utf8(key)
             && let Ok(key) = ObjectKey::new(text)
         {
             let entry = tombstones.entry(key).or_insert(seq);
             *entry = (*entry).max(seq);
         }
-        at += 16 + key_len;
+        unread = rest;
     }
-    if at < bytes.len() {
-        file.set_len(at as u64)
+    if !unread.is_empty() {
+        file.set_len((bytes.len() - unread.len()) as u64)
             .map_err(|error| Error::io(path, error))?;
     }
     Ok(tombstones)
@@ -1115,13 +1125,19 @@ fn recover_regions(dir: &Path, state: &mut IndexState) -> Result<()> {
             file.seek(SeekFrom::Start(at))
                 .and_then(|_| file.read_exact(&mut fixed))
                 .map_err(|error| Error::io(&path, error))?;
-            if &fixed[..4] != RECORD_MAGIC {
+            let mut fields = fixed.as_slice();
+            let (Some(magic), Some(seq), Some(key_len), Some(length), Some(block_bytes)) =
+                (take::<4>(&mut fields), take(&mut fields), take(&mut fields), take(&mut fields), take(&mut fields))
+            else {
+                break;
+            };
+            if magic != *RECORD_MAGIC {
                 break;
             }
-            let seq = u64::from_le_bytes(fixed[4..12].try_into().unwrap());
-            let key_len = u32::from_le_bytes(fixed[12..16].try_into().unwrap()) as usize;
-            let length = u64::from_le_bytes(fixed[16..24].try_into().unwrap());
-            let block_bytes = u32::from_le_bytes(fixed[24..28].try_into().unwrap()) as u64;
+            let seq = u64::from_le_bytes(seq);
+            let key_len = u32::from_le_bytes(key_len) as usize;
+            let length = u64::from_le_bytes(length);
+            let block_bytes = u32::from_le_bytes(block_bytes) as u64;
             if seq == u64::MAX
                 || key_len == 0
                 || key_len > MAX_KEY_BYTES
