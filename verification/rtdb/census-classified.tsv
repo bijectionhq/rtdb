@@ -802,6 +802,7 @@ rust/crates/identity-aws/src/accounts.rs	current	shell	one read; decode_account 
 rust/crates/identity-aws/src/lib.rs	obtain	shell	passes the key to request; open callees: request (this file)
 rust/crates/identity-aws/src/lib.rs	renew	shell	passes the key to request; open callees: request (this file)
 rust/crates/identity-aws/src/lib.rs	verify	shell	Trust::verify decides
+rust/crates/identity-issuer/src/pool_domains.rs	current	shell	one read; decode_domain decides what the bytes hold
 rust/crates/identity/src/certificate.rs	new	shell	parse_certificate decides whether the leaf is a certificate; open callees: parse_certificate (this file), leaf (this file)
 rust/crates/identity/src/issuer_records/accounts.rs	current	shell	one read of the account
 rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity/src/subject.rs)
