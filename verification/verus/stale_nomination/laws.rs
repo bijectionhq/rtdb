@@ -12,7 +12,7 @@ pub struct History {
 
 /// What the evidence of a gap that ends at `end` shows. A release covers everything through its position, and a loss covers
 /// the lost segment.
-pub open spec fn shows(history: History, gap: Gap, end: u64) -> bool {
+spec fn shows(history: History, gap: Gap, end: u64) -> bool {
     match gap {
         Gap::Released(through) => forall|p: u64| p <= through ==> #[trigger] (history.covered)(p),
         Gap::Lost(base) => forall|p: u64| base <= p <= end ==> #[trigger] (history.lost)(p),
@@ -20,7 +20,7 @@ pub open spec fn shows(history: History, gap: Gap, end: u64) -> bool {
 }
 
 /// A position is told released only if a checkpoint covers it, and told lost only if it is one of the lost ones.
-pub fn a_gap_is_told_only_of_what_it_reaches(Ghost(history): Ghost<History>, at: u64, dropped: bool, gap: Gap, end: u64) -> (out: Told)
+fn a_gap_is_told_only_of_what_it_reaches(Ghost(history): Ghost<History>, at: u64, dropped: bool, gap: Gap, end: u64) -> (out: Told)
     requires shows(history, gap, end), at <= end,
     ensures
         out is Released ==> (history.covered)(at),

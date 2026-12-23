@@ -50,6 +50,7 @@ pub enum Ended {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub enum Span { Always, FromCommit }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl OwnTable {
     /// Whose rows the table holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -65,6 +66,7 @@ impl OwnTable {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ended {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is FromCommit <==> self is Block || self is Time))]
     pub fn span(self) -> Span {

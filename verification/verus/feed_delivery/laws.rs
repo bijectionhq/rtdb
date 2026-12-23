@@ -553,7 +553,7 @@ pub fn a_reader_is_told_nothing_of_a_row_that_it_cannot_see(whole: bool) {
 
 /// An image that an erase hides is told exactly once: by the commit that replaced it, or by the marker of an erase that came no
 /// later (Lean `System.Compose.FeedCopy.Awaits`).
-pub fn a_hidden_image_is_ended_once(commit: RowCommit, redacted: bool)
+fn a_hidden_image_is_ended_once(commit: RowCommit, redacted: bool)
     requires commit.discloses,
 {
     let here = commit.replaced_hidden(redacted);
@@ -563,7 +563,7 @@ pub fn a_hidden_image_is_ended_once(commit: RowCommit, redacted: bool)
 /// A put that shows no image over its whole interval, and that knows of none hidden, states nothing while an erase at the
 /// commit or after it can have taken an image. So `Replaced::Nothing` and `Replaced::Shown` hold of what the commit replaced
 /// (Lean `Read.FeedReplaced.nothing_is_said_of_a_new_row`).
-pub fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, erase: u64)
+fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, erase: u64)
     requires
         match commit.newest_erase { Some(newest) => erase <= newest, None => false },
         commit.at <= erase,
@@ -575,7 +575,7 @@ pub fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, eras
 
 /// `at` and `end` are the versions of two points, recorded or not. Times do not fall along the line
 /// (`a_later_batch_is_no_older`).
-pub open spec fn on_one_line(event: LinePoint, at: u64, cut: LinePoint, end: u64) -> bool {
+spec fn on_one_line(event: LinePoint, at: u64, cut: LinePoint, end: u64) -> bool {
     &&& match event.version { Some(version) => version == at, None => true }
     &&& match cut.version { Some(version) => version == end, None => true }
     &&& (at <= end ==> event.time <= cut.time)
@@ -583,7 +583,7 @@ pub open spec fn on_one_line(event: LinePoint, at: u64, cut: LinePoint, end: u64
 }
 
 /// An erase that puts again what a row holds at its cut leaves out no event through the cut, so a follower lacks no slice.
-pub fn no_event_through_the_cut_is_left_out(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
+fn no_event_through_the_cut_is_left_out(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
     requires on_one_line(event, at, cut, end), at <= end,
 {
     let kept = event.is_through(cut);
@@ -591,7 +591,7 @@ pub fn no_event_through_the_cut_is_left_out(event: LinePoint, Ghost(at): Ghost<u
 }
 
 /// An image counts as earlier only if it is, so no reader is told of an erase by a later image that it can read.
-pub fn no_later_image_counts_as_earlier(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
+fn no_later_image_counts_as_earlier(event: LinePoint, Ghost(at): Ghost<u64>, cut: LinePoint, Ghost(end): Ghost<u64>)
     requires on_one_line(event, at, cut, end), end <= at,
 {
     let earlier = event.is_before(cut);

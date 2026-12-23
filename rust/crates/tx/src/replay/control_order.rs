@@ -49,6 +49,7 @@ pub(super) struct RestorePlace {
     pub(super) of_birth: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RestorePlace {
     /// Whether the successor itself wrote the record, directly after the end that it cut, with the cap of its cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

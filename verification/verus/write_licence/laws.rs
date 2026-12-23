@@ -94,7 +94,7 @@ fn an_end_of_the_judge_is_appended(ended: Ended, owner: Owner) {
 /// needed its operation, one from the commit on needed it only where it names a unit, and the end of a posting never passed.
 /// It looked at no put, erase or drop. Beside a removal over all time from a binding table, whose own match is
 /// `check_binding_writes`.
-pub open spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
+spec fn replayed_before(change: Change, named: bool, bare: bool) -> bool {
     match change {
         Change::Put | Change::Erase | Change::Drop => true,
         Change::RemoveFromCommit => bare || named,
