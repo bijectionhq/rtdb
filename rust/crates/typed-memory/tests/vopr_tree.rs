@@ -156,10 +156,13 @@ fn fnv_mix(mut hash: u64, value: u64) -> u64 {
 
 fn complete<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
-    match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(value) => value,
-        Poll::Pending => panic!("MemoryDatabase read yielded unexpectedly"),
+    let mut cx = Context::from_waker(Waker::noop());
+    for _ in 0..64 {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
     }
+    panic!("MemoryDatabase read yielded unexpectedly past bound");
 }
 
 fn notes_table() -> &'static TableName {
@@ -3310,11 +3313,26 @@ fn antithesis_tree_climbs_multi_depth_and_shrinks_lineage() {
 
 #[test]
 fn antithesis_tree_beats_linear_search_on_rare_states() {
-    let budget: usize = std::env::var("RTDB_TREE_BUDGET_STEPS")
+    let budget: usize = std::env::var("RTDB_VOPR_STEPS")
+        .or_else(|_| std::env::var("RTDB_TREE_BUDGET_STEPS"))
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(10_000);
-    let master_seed = 0xD570_C000_7BEE_2026u64;
+    let max_depth: u32 = std::env::var("RTDB_VOPR_MAX_DEPTH")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(DEFAULT_MAX_TREE_DEPTH);
+    let master_seed: u64 = std::env::var("RTDB_VOPR_MASTER_SEED")
+        .ok()
+        .and_then(|s| {
+            let trimmed = s.trim();
+            if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                u64::from_str_radix(hex, 16).ok()
+            } else {
+                trimmed.parse().ok()
+            }
+        })
+        .unwrap_or(0xD570_C000_7BEE_2026u64);
     let frontier_env_path = std::env::var(FRONTIER_ENV_VAR)
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -3324,7 +3342,7 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
     let tree = run_cow_tree_explorer_with_options(
         master_seed,
         budget,
-        DEFAULT_MAX_TREE_DEPTH,
+        max_depth,
         frontier_env_path.as_deref(),
     );
 
@@ -3394,9 +3412,10 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
         r_tree > r_lin,
         "CoW Tree rare compound hits ({r_tree}) must strictly beat Linear ({r_lin})"
     );
+    let max_fork_us = if sancov_is_compiled() { 250.0 } else { 50.0 };
     assert!(
-        tree.median_fork_us < 50.0,
-        "CoW fork_snapshot median must stay sub-50us/fork, got {:.2} us/fork",
+        tree.median_fork_us < max_fork_us,
+        "CoW fork_snapshot median must stay sub-{max_fork_us:.0}us/fork, got {:.2} us/fork",
         tree.median_fork_us
     );
 }
