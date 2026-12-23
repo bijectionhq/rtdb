@@ -1300,6 +1300,10 @@ entity SealedSnapshotRead {
 -- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
 -- A typed feed has one event for each put and each delete that a commit made of a row, in the order of the commit.
 -- A commit that writes one row twice over the same valid time has two events, and the second replaces the image of the first.
+-- So at each instant of valid time the events of a row sum to its change: the rows that they give less the images that they replaced are the row after the commit less the row before it, each counted only while it has not expired at the commit (`RTDB.Read.FeedSum`).
+-- Where the commit changed what an instant shows, the last event that covers the instant gives the row as the commit left it, or a delete.
+-- This holds for a reader of every row with whole images, on a commit that the page gives whole and that does not define or drop the table.
+-- It does not hold where an erase hid an image, which the event or the marker of the erase says, nor over a put that an erase sent again: there a reader forgets the row and takes the puts that follow the marker.
 -- The order within a commit is the ordinal of the stored event, which the event's receipt states before its digest, so the digest never decides between two writes.
 -- From the history floor on, no flush, merge, whole fork, import or offload to cold files leaves out, joins or reorders these events (`RTDB.Read.FeedLog`).
 -- What a selection is told of an event is a function of what a reader of every row is told of it, at the same position, unless the event replaced an expired or an erased image (`RTDB.Read.FeedTold.a_selection_narrows_the_whole_page`).

@@ -2949,6 +2949,7 @@ It is the per-key half of a point read and a row page.
 | `a_row_shows_its_timeline` | Each instant shows the newest version that defines it, and no other. | `visit_row_versions`, `visit_columnar_versions`, `visible_versions`, `asserted`, `prior_images` |
 | `a_settled_window_needs_no_older_version` | Once the versions taken define the window, no older one shows any of it. | `HistoryWindow::take`, `VisibleHistory::settle` |
 | `one_version_shows_an_instant` | No instant has two rows. | `Timeline::take` |
+| `a_write_names_the_images_it_replaced` | A put or a delete names the image that each instant of its valid time showed before it, and no other (`RTDB.Read.FeedSum.Names`). | `prior_images` over `PriorSlices` |
 | `a_closed_run_moves_no_start` | An archived run the reader leaves closed holds no standing version that could move a shown row's start. | `Reader::read_starts`, `matches_time_range_with_cap` |
 | `a_settled_read_keeps_the_newest` | A read that takes versions newest first, passes over those above its cut and stops once the window is settled keeps the newest version of each instant asked for. | `HistoryWindow::take` over `Timeline` |
 | `a_closure_decides_the_window` | The versions that meet the window, with the one that bounds each slice crossing an edge of it, decide every slice the window shows and its whole extent. | `window_closure`, `window_edges` over `window_step` |

@@ -3,6 +3,7 @@
 use super::coverage::held;
 use super::event_order;
 use super::gather::{covers, defined, descends, gathers, page_may_add, spare, wanted, Offer};
+use super::prior_slices::PriorSlices;
 use super::page_statement::{defined_by, keeps_newest, newest};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
@@ -83,6 +84,88 @@ proof fn a_settled_window_needs_no_older_version(edits: Seq<Edit>, count: int, f
         let newer = choose|j: int| 0 <= j < count && (#[trigger] edits[j]).defines(at);
         assert(edits[newer].defines(at));
     }
+}
+
+/// One of the newest `count` versions holds the instant.
+pub open spec fn held_before(versions: Seq<((i64, i64), bool)>, count: int, at: int) -> bool {
+    exists|i: int| 0 <= i < count && window_step::holds((#[trigger] versions[i]).0, at)
+}
+
+/// A newer version that holds `replaced` took the image of the version at `i` from the instant.
+pub open spec fn replaces(versions: Seq<((i64, i64), bool)>, replaced: (i64, i64), i: int, at: int) -> bool {
+    &&& 0 <= i < versions.len() && versions[i].1
+    &&& window_step::holds(replaced, at) && window_step::holds(versions[i].0, at)
+    &&& !held_before(versions, i, at)
+}
+
+/// VISIBLE-SLICES-14: a put or a delete names the image that each instant of its valid time showed before it, and no other.
+/// The versions behind the one that settles the walk were replaced nowhere. `versions` holds the older ones, newest first,
+/// each with whether it has an image.
+fn a_write_names_the_images_it_replaced(versions: &[((i64, i64), bool)], replaced: (i64, i64)) -> (out: Vec<Vec<(i64, i64)>>)
+    ensures
+        out@.len() <= versions@.len(),
+        forall|i: int, at: int| 0 <= i < out@.len() ==> #[trigger] held(out@[i]@, at) == replaces(versions@, replaced, i, at),
+        forall|i: int, at: int| out@.len() <= i < versions@.len() ==> !#[trigger] replaces(versions@, replaced, i, at),
+{
+    let mut prior = PriorSlices::new(replaced);
+    let mut out: Vec<Vec<(i64, i64)>> = Vec::new();
+    let mut i: usize = 0;
+    let mut settled = false;
+    while !settled && i < versions.len()
+        invariant
+            i <= versions@.len(),
+            out@.len() == i,
+            prior.wf(),
+            prior.span() == replaced,
+            forall|at: int| #[trigger] prior.taken(at) == (window_step::holds(replaced, at) && held_before(versions@, i as int, at)),
+            forall|j: int, at: int| 0 <= j < i ==> #[trigger] held(out@[j]@, at) == replaces(versions@, replaced, j, at),
+            settled ==> forall|at: int| window_step::holds(replaced, at) ==> #[trigger] prior.taken(at),
+        decreases versions@.len() - i,
+    {
+        let ghost before = prior;
+        let ghost earlier = out@;
+        let (valid, shows) = versions[i];
+        let slices = prior.take(valid, shows);
+        proof {
+            assert((valid, shows) == versions@[i as int]);
+            assert forall|at: int| #[trigger] held(slices@, at) == replaces(versions@, replaced, i as int, at) by {
+                assert(before.taken(at) == (window_step::holds(replaced, at) && held_before(versions@, i as int, at)));
+            }
+            assert forall|at: int| #[trigger] prior.taken(at)
+                == (window_step::holds(replaced, at) && held_before(versions@, i + 1, at)) by {
+                assert(before.taken(at) == (window_step::holds(replaced, at) && held_before(versions@, i as int, at)));
+                if held_before(versions@, i as int, at) {
+                    let j = choose|j: int| 0 <= j < i && window_step::holds((#[trigger] versions@[j]).0, at);
+                    assert(window_step::holds(versions@[j].0, at));
+                }
+                if window_step::holds(valid, at) { assert(window_step::holds(versions@[i as int].0, at)); }
+            }
+        }
+        out.push(slices);
+        proof {
+            assert forall|j: int, at: int| 0 <= j < i + 1 implies
+                #[trigger] held(out@[j]@, at) == replaces(versions@, replaced, j, at) by {
+                if j < i {
+                    assert(out@[j] == earlier[j]);
+                    assert(held(earlier[j]@, at) == replaces(versions@, replaced, j, at));
+                } else {
+                    assert(out@[j] == slices);
+                }
+            }
+        }
+        i += 1;
+        settled = prior.settled();
+    }
+    proof {
+        assert forall|k: int, at: int| i <= k < versions@.len() implies !#[trigger] replaces(versions@, replaced, k, at) by {
+            if replaces(versions@, replaced, k, at) {
+                assert(prior.taken(at));
+                let j = choose|j: int| 0 <= j < i && window_step::holds((#[trigger] versions@[j]).0, at);
+                assert(window_step::holds(versions@[j].0, at));
+            }
+        }
+    }
+    out
 }
 
 /// VISIBLE-SLICES-3: one version shows an instant.

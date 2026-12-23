@@ -37,6 +37,10 @@
     "proof::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
     "proof::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
     "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
+    "proof::prior_slices::PriorSlices::new": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::take": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::settled": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::laws::a_write_names_the_images_it_replaced": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
     "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_closed_run_moves_no_start": "verification/verus/visible_slices/laws.rs",
@@ -54,6 +58,57 @@
     "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "a_replaced_image_reaches_past_the_write": {
+      "defect": "The replaced image is given past the end of the write, so a reader takes a slice from the row that still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "if self.replaced.1 < valid.1 { self.replaced.1 } else { valid.1 }",
+          "replace": "valid.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_replaces_an_older_image": {
+      "defect": "An older version without an image is given as one that the write replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "Edit { lo, hi, shows, erases: false }",
+          "replace": "Edit { lo, hi, shows: true, erases: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_settles_before_the_write_begins": {
+      "defect": "The walk stops where the versions hold a part of what was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "self.timeline.settled(self.replaced.0, self.replaced.1)",
+          "replace": "self.timeline.settled(self.replaced.1, self.replaced.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_delete_covers_nothing": {
       "defect": "A version that shows nothing leaves its instants to an older version, so a deleted row returns.",
       "mutate": [

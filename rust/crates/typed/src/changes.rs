@@ -15,6 +15,7 @@ pub use hash_range::KeyedSelection;
 mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
 mod after_erase;
+mod prior_slices;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
@@ -36,6 +37,7 @@ mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 mod told;
 pub use told::{EditKeeps, EditSeen, RemovalSeen, edit_keeps, names_series};
+use prior_slices::PriorSlices;
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod feed_hold_step;
@@ -615,19 +617,16 @@ pub fn prior_images<T>(
 where
     T: Clone,
 {
-    let replaced_end = replaced.to.unwrap_or(i64::MAX);
-    let mut timeline = Timeline::new();
+    let mut prior = PriorSlices::new((replaced.from, replaced.to.unwrap_or(i64::MAX)));
     let mut images = Vec::new();
     for (valid, image) in edits {
-        let lo = valid.from.max(replaced.from);
-        let hi = valid.to.unwrap_or(i64::MAX).min(replaced_end);
-        let shown = timeline.take(Edit { lo, hi, shows: image.is_some(), erases: false });
+        let shown = prior.take((valid.from, valid.to.unwrap_or(i64::MAX)), image.is_some());
         if let Some(image) = image {
             images.extend(shown.into_iter().map(|(from, to)| {
                 (ValidTime::stored(from, to), image.clone())
             }));
         }
-        if timeline.settled(replaced.from, replaced_end) { break; }
+        if prior.settled() { break; }
     }
     images
 }
