@@ -943,6 +943,26 @@ async fn update_returning_moves_each_placed_row_from_its_own_iid() {
 }
 
 #[tokio::test]
+async fn a_transaction_deletes_a_placed_row_and_puts_it_again() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for sql in [
+        "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)",
+        "INSERT INTO orders (_id, customer, note) VALUES (1, 10, 'old')",
+        "BEGIN READ WRITE",
+        "DELETE FROM orders WHERE _id = 1",
+        "INSERT INTO orders (_id, customer, note) VALUES (1, 10, 'new')",
+        "COMMIT",
+    ] {
+        assert!(!tags(&client.query(sql).await).contains(&b'E'), "{sql}");
+    }
+    let stored = client.query("SELECT customer, note FROM orders").await;
+    assert_eq!(rows(&stored), [vec![Some(b"10".to_vec()), Some(b"new".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn binary_bind_parameters_and_result_formats_use_declared_oids() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

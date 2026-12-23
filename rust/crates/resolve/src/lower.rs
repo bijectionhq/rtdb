@@ -13,7 +13,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
 };
 
@@ -56,8 +56,7 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
 /// Side-index declarations and drops staged on `staged.index_changes()` lower to [`CatalogEffect::Declare`] effects.
 /// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
 /// (SHARD-v1 §7), names it by `_id` and that value in a [`RowEffect::DeletePlaced`] or a [`RowEffect::ErasePlaced`], so
-/// the writer deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the
-/// writer keys it where the put keyed it.
+/// the writer deletes or erases it at its place. [`put_localities`] holds the values of the rows the same write puts.
 pub(super) fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
 ) -> Result<(Vec<CatalogEffect>, Vec<RowEffect>)> {
@@ -162,6 +161,27 @@ pub(super) fn session_ops(
         }
     }
     Ok((catalog, rows))
+}
+
+/// The locality value of each row `staged` puts in a table placed by a column other than `_id`, by table and iid, where
+/// `placed` is a table's class before the write. A delete or an erase can come before the put at the same iid, so the
+/// writer cannot take its place from that put.
+pub(super) fn put_localities(
+    staged: &StagedWrite, placed: impl Fn(&TableRef) -> PlacementClass,
+) -> Result<BTreeMap<TableRef, BTreeMap<Iid, EntityId>>> {
+    let mut localities = BTreeMap::new();
+    for (table, write) in staged.tables() {
+        let class = if write.placement().is_home() { placed(table) } else { write.placement().clone() };
+        let Some(column) = class.column().filter(|column| *column != "_id") else { continue; };
+        let mut values = BTreeMap::new();
+        for event in table_events(write)? {
+            if let StoredOperation::Put(document) = &event.operation && let Some(value) = document.get(column) {
+                values.insert(event.iid, value.owned_entity_id()?);
+            }
+        }
+        localities.insert(table.clone(), values);
+    }
+    Ok(localities)
 }
 
 fn table_events(write: &TableWrite) -> Result<Vec<StoredEvent>> {

@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 
 use super::{OpenTransaction, SqlResolve};
-use crate::lower::{session_ops, unnamed_entities};
+use crate::lower::{put_localities, session_ops, unnamed_entities};
 use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ReturnedRows};
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -101,7 +101,8 @@ impl ResolutionBatch for WriterBatch {
         let staged = buffer.stage()?;
         let storage = &self.resolve.context.storage;
         let memory = &self.resolve.context.memory;
-        let (mut ids, mut localities) = (BTreeMap::new(), BTreeMap::new());
+        let mut ids = BTreeMap::new();
+        let mut localities = put_localities(&staged, |table| base.snapshot().placement(table).clone())?;
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
             if rtdb_effects::buggify!("resolve::delay_entity_lookup") {
@@ -113,10 +114,8 @@ impl ResolutionBatch for WriterBatch {
                 let entities = rtdb_fold_persisted::persisted::located_entities_ever(
                     base.head(), storage, &table, Some(column.as_str()), &iids, &mut admission,
                 ).await?;
-                let localities_at_cut = entities.into_iter()
-                    .filter_map(|(iid, (_, locality))| locality.map(|locality| (iid, locality)))
-                    .collect();
-                localities.insert(table.clone(), localities_at_cut);
+                localities.entry(table.clone()).or_default().extend(entities.into_iter()
+                    .filter_map(|(iid, (_, locality))| locality.map(|locality| (iid, locality))));
             }
             ids.insert(table, found);
         }

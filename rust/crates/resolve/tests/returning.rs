@@ -111,6 +111,45 @@ async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
     }
 }
 
+/// The row lies at the place of `acme` before the transaction, and the transaction puts it there again. Its removal names
+/// that place although the put comes later.
+#[tokio::test]
+async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
+    use rtdb_tx::{TxOp, transact::{PlacedEntity, RowEffect}};
+    use rtdb_value::id::{EntityId, PlacementClass, TableRef};
+
+    let memory = MemoryBudget::new(1 << 28);
+    let table = TableRef::new("public", "orders");
+    let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let key = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(100) };
+    let mut write = rtdb_fold_persisted::live::TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
+    write.declare_placement(table.clone(), PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
+    write.put(table.clone(), rtdb_value::ordered::StructFields::from([
+        ("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into())),
+    ]), rtdb_value::time::Interval::ALL).unwrap();
+    state.apply(&write.stage().unwrap()).unwrap();
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([0; 16], 1), system_time: Timestamp(100) };
+    let head = over_bare_snapshot(state.value().snapshot()).into_head();
+    let meta = head.meta.advance(cut).unwrap();
+    let base = rtdb_fold_persisted::read::read(&head.with_meta(Arc::new(meta)), None, cut).unwrap();
+    let resolver = Arc::new(SqlResolve::new(ResolveContext {
+        database: "xtdb".into(),
+        storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(), side_indexes: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(), execution_observer: None, tracer: None,
+    }));
+    let removed = [PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }];
+    for removal in ["DELETE FROM orders WHERE _id = 1", "ERASE FROM orders WHERE _id = 1"] {
+        let mut batch = Arc::clone(&resolver).open(base.clone(), Timestamp(200), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
+        for sql in [removal, "INSERT INTO orders (_id, customer) VALUES (1, 'acme')"] {
+            batch.apply(TxOp::sql(sql.into(), None)).await.unwrap();
+        }
+        let resolved = batch.finish().await.unwrap();
+        let [first, RowEffect::Put { .. }] = resolved.row_effects() else { panic!("{removal}: {:?}", resolved.row_effects()) };
+        assert!(matches!(first, RowEffect::DeletePlaced { rows, .. } | RowEffect::ErasePlaced { rows, .. } if rows == &removed), "{removal}: {first:?}");
+    }
+}
+
 fn returned_values(result: &ReturnedRows) -> Vec<Vec<Value>> {
     let mut values = Vec::new();
     for page in result.batches() {
