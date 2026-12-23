@@ -308,20 +308,24 @@ fn collector(cell: &Fixture) -> crate::Collector {
 }
 
 /// A writer that the End cut off stores an upload and a staged payload after its database was swept for the last time. They
-/// are found once it can store no more, also when the family's key went with its last member. A damaged upload keeps the
-/// answer open and holds up no other.
+/// are found once it can store no more, also when the family's key went with its last member. An upload that is damaged, or
+/// that lands later still, opens nowhere, because its claim names the keyring. A keyring that also opens an object that
+/// nobody claims stays, and an operator is told.
 #[tokio::test]
 async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it_can_store_no_more() {
     use rtdb_keys::{keyrings::Leaf, names::LineageId};
     use rtdb_reclaim_ledger::collection::StagedPayloadKey;
     use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
     use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
-    use rtdb_value::coord::WriterEpoch;
+    use rtdb_value::coord::{Version, WriterEpoch};
+    use super::Claimant;
 
     #[derive(PartialEq)]
-    enum After { Nothing, FamilyKeyGone, DamagedUpload }
+    enum After { Nothing, FamilyKeyGone, DamagedUpload, UploadNotLanded, KeyringNotCreated, UnclaimedObject }
 
-    for after in [After::Nothing, After::FamilyKeyGone, After::DamagedUpload] {
+    for after in [After::Nothing, After::FamilyKeyGone, After::DamagedUpload, After::UploadNotLanded, After::KeyringNotCreated,
+        After::UnclaimedObject]
+    {
         let (cell, store) = fixture();
         let records = CollectionRecords::new(&store);
         lineage_secrets::write_birth(&store, CHILD, CHILD).await.unwrap();
@@ -347,6 +351,16 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
             After::Nothing => {}
             After::FamilyKeyGone => cell.erasure.families().destroy_last_member(CHILD, CHILD).await.unwrap(),
             After::DamagedUpload => { cell.raw.overwrite(&damaged, Bytes::from_static(b"no header")).await; }
+            After::UploadNotLanded => cell.erasure.object_retirement().retire(&store, &upload).await.map(drop).unwrap(),
+            After::KeyringNotCreated => {
+                let ring = rtdb_keys::names::KeyringId { lineage: family, keyring: [9; 16] };
+                records.claim(CHILD, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 0 }, Some(ring),
+                    ObjectKey::new(PhysicalObjectName { sequence: 10, ..staged }.to_string()).unwrap()).await.unwrap();
+            }
+            After::UnclaimedObject => {
+                let claims = records.claims(CHILD).await.unwrap().remove(&damaged).unwrap();
+                records.release_claims(CHILD, &claims).await.unwrap();
+            }
         }
 
         let clear = async || {
@@ -359,15 +373,19 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         assert_eq!(records.staged_payload_page(CHILD, None).await.unwrap().0.len(), 1);
 
         cell.world.lock().unwrap().set_time(400_000_000);
-        assert_eq!(clear().await.is_some(), after != After::DamagedUpload);
-        assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), usize::from(after == After::DamagedUpload));
+        assert_eq!(clear().await.is_some(), after != After::UnclaimedObject);
+        assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), usize::from(after == After::UnclaimedObject));
         assert!(records.staged_payload_page(CHILD, None).await.unwrap().0.is_empty());
         let claimed: Vec<_> = records.claims(CHILD).await.unwrap().into_keys().collect();
-        assert_eq!(claimed, if after == After::DamagedUpload { vec![damaged] } else { Vec::new() });
-        for (object, seal) in [(&payload, seals[0]), (&upload, seals[1])] {
+        assert_eq!(claimed, if after == After::UnclaimedObject { vec![payload.clone(), upload.clone()] } else { Vec::new() });
+        for (object, seal, kept) in [(&payload, seals[0], false), (&upload, seals[1], after == After::UnclaimedObject)] {
             let opens = store.keys().fresh(object, seal).await
                 .is_ok_and(|ring| ring.page_key(Leaf { object: u32::from(seal.object), page: 0 }).is_ok());
-            assert!(!opens || after == After::FamilyKeyGone, "{object} still opens");
+            assert!(opens == kept || after == After::FamilyKeyGone, "{object}");
+        }
+        if after == After::KeyringNotCreated {
+            let ring = rtdb_keys::names::KeyringId { lineage: family, keyring: [9; 16] };
+            assert!(store.keys().ensure_keyring(ring).await.is_err(), "the writer that slept creates the keyring it claimed");
         }
     }
 }

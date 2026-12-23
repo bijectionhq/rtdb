@@ -1,21 +1,22 @@
 //! What a cut-off writer stored after the disposal of its database swept its names for the last time.
 
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::UnitSeal};
+use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
 use rtdb_log::{Witnessed, deadline::UnreadHead};
-use rtdb_unit_store::{publication::claims::Claimant, unit_name::is_unit};
+use rtdb_store::ObjectRead;
+use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use super::{Claim, CollectionRecords, DisposalSettled};
+use super::{Claim, CollectionRecords, DisposalSettled, late_key::{Cut, Regions, is_gone}};
 
 /// How far the writes that landed after the last sweep are destroyed.
 #[derive(Debug)]
 pub enum LateWrites {
     /// The last write of the cut-off writer can still land, so a listing now would not be the last one.
     Awaited,
-    /// Nothing says which key opens these objects, or that key is damaged. All others are destroyed.
+    /// The key of these objects is damaged, or it also opens an object that nobody claims. All others are destroyed.
     Damaged(BTreeSet<ObjectKey>),
     /// No key of a late write is left in either region.
     Destroyed(UnreadHead),
@@ -23,9 +24,12 @@ pub enum LateWrites {
 
 impl CollectionRecords<'_> {
     /// Lists the uploads and the staged payloads of `database` once more, after the last write of its cut-off writer, and
-    /// destroys the key of each. The sweep of the disposal released every claim and every custody record, so whatever stands
-    /// here came after it and no root names it. No lease is recorded: only the writer held such a key, and `settled` counts
-    /// its leases. The stored bytes stay, and nothing opens them.
+    /// destroys the key of each. An upload counts from its claim on, so one that lands after this opens nowhere either. The
+    /// sweep of the disposal released every claim and every custody record, so whatever stands here came after it and no root
+    /// names it. No lease is recorded: only the writer held such a key, and `settled` counts its leases. The stored bytes stay,
+    /// and nothing opens them.
+    ///
+    /// The wait before this is likely enough and not certain: a writer that slept can claim an upload later still.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
@@ -42,54 +46,91 @@ impl CollectionRecords<'_> {
             let Some(next) = next else { break };
             after = Some(next);
         }
-        for (object, mut claims) in self.claims(database).await? {
-            // An erase job is no writer of this database, and a relative may read its patch.
-            claims.retain(|claim| !matches!(claim.claimant, Claimant::EraseJob { .. }));
-            match self.destroy_late_upload(&object, &claims).await {
+        let mut rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)> = BTreeMap::new();
+        for claim in self.claims(database).await?.into_values().flatten() {
+            match (claim.claimant, claim.ring) {
+                // An erase job is no writer of this database, and a relative may read its patch.
+                (Claimant::EraseJob { .. }, _) => {}
+                (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), Some(ring)) => {
+                    let (uploads, claims) = rings.entry(ring).or_default();
+                    uploads.insert(claim.object.clone());
+                    claims.push(claim);
+                }
+                // An upload without a keyring holds no row. The log can name a payload that a relative staged, and one of this
+                // writer has its custody record.
+                (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), None) | (Claimant::LogTail { .. }, _) => {
+                    self.release_claims(database, &[claim]).await?;
+                }
+            }
+        }
+        for (ring, (uploads, claims)) in rings {
+            let Some(object) = uploads.first() else { continue };
+            match self.destroy_late_ring(ring, object, &uploads).await {
                 Ok(()) => self.release_claims(database, &claims).await?,
-                Err(error) => sort_failure(object, error, &mut damaged, &mut failed),
+                Err(error) => sort_failure(object.clone(), error, &mut damaged, &mut failed),
             }
         }
         if let Some(error) = failed { return Err(error); }
         Ok(if damaged.is_empty() { LateWrites::Destroyed(unread) } else { LateWrites::Damaged(damaged) })
     }
 
-    /// Destroys the key of the upload that `claims` announce. An object sealed under another keyring than its claim names is
-    /// not that upload, and it stays.
-    async fn destroy_late_upload(&self, object: &ObjectKey, claims: &[Claim]) -> Result<()> {
-        if !is_unit(object) { return Ok(()); }
-        let seal = match self.store.seal_of(object).await {
-            Ok(seal) => seal,
-            Err(StorageError::MissingObject(_)) => return Ok(()),
-            Err(error) => return Err(error.into()),
+    /// Destroys the keyring that the claims of `uploads` name, whether or not an upload landed. A writer claims an upload
+    /// before it creates the keyring and before it sends the bytes, and it can do both long after this. The tombstone refuses
+    /// the keyring then, and no key opens the bytes. `object` is one of `uploads` and names them in an error.
+    ///
+    /// Only this writer sealed under the keyring, so it names nothing else that opens. If it does, that object may be needed:
+    /// nothing is destroyed, and an operator is told.
+    async fn destroy_late_ring(&self, ring: KeyringId, object: &ObjectKey, uploads: &BTreeSet<ObjectKey>) -> Result<()> {
+        let keys = self.store.keys();
+        let inventory = match keys.inventory(ring).await {
+            Ok(Some(inventory)) => inventory,
+            // Both regions hold its tombstone.
+            Ok(None) => return Ok(()),
+            Err(error) => return self.unless_family_gone(ring, object, error).await,
         };
-        let uploaded = claims.iter().any(|claim| match claim.claimant {
-            Claimant::WriterEpoch { .. } | Claimant::Rewrite(_) => claim.ring == Some(seal.ring()),
-            // The log can name a payload that a relative staged. One of this writer has its custody record.
-            Claimant::LogTail { .. } | Claimant::EraseJob { .. } => false,
-        });
-        if uploaded { self.destroy_late_key(object, seal).await } else { Ok(()) }
+        for name in inventory.names().into_iter().flatten() {
+            let name = ObjectKey::new(name)?;
+            if uploads.contains(&name) { continue; }
+            match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
+                Err(StorageError::MissingObject(_) | StorageError::KeyPunctured { .. }) => {}
+                Ok(_) => return Err(StorageError::CorruptUnit {
+                    key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),
+                }.into()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        inventory.retire().await?;
+        if is_gone(Cut::Nothing, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
     }
 
     async fn destroy_late_key(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
         let (keys, ring) = (self.store.keys(), seal.ring());
-        match keys.settle(ring).await? {
-            KeyringRegions::Retired => return Ok(()),
-            KeyringRegions::Live => {}
-            KeyringRegions::Absent | KeyringRegions::Behind => return Err(unsettled(object)),
+        match regions(keys.settle(ring).await?) {
+            found if is_gone(Cut::Nothing, found) => return Ok(()),
+            Regions::Live | Regions::Retired => {}
+            Regions::Absent | Regions::Behind => return Err(unsettled(object)),
         }
-        match self.store.puncture_object(object, seal).await {
-            Ok(()) => match keys.settle(ring).await? {
-                KeyringRegions::Live | KeyringRegions::Retired => Ok(()),
-                KeyringRegions::Absent | KeyringRegions::Behind => Err(unsettled(object)),
-            },
-            // The last member of the family took the lineage key along, and every keyring is wrapped by it.
-            Err(error @ StorageError::KeyPunctured { .. }) => {
-                let gone = keys.lineages().retired(seal.lineage).await.map_err(|error| key_error(object, error))?;
-                if gone { Ok(()) } else { Err(error.into()) }
-            }
-            Err(error) => Err(error.into()),
+        if let Err(error) = self.store.puncture_object(object, seal).await {
+            return self.unless_family_gone(ring, object, error).await;
         }
+        if is_gone(Cut::Object, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
+    }
+
+    /// The last member of a family takes the family's key along, and every keyring is wrapped by it. Then `error`, by which the
+    /// key home refused `ring`, says that nothing opens.
+    async fn unless_family_gone(&self, ring: KeyringId, object: &ObjectKey, error: StorageError) -> Result<()> {
+        if !matches!(error, StorageError::KeyPunctured { .. }) { return Err(error.into()); }
+        let retired = self.store.keys().lineages().retired(ring.lineage).await.map_err(|error| key_error(object, error))?;
+        if retired && is_gone(Cut::Family, Regions::Behind) { Ok(()) } else { Err(error.into()) }
+    }
+}
+
+fn regions(found: KeyringRegions) -> Regions {
+    match found {
+        KeyringRegions::Live => Regions::Live,
+        KeyringRegions::Retired => Regions::Retired,
+        KeyringRegions::Behind => Regions::Behind,
+        KeyringRegions::Absent => Regions::Absent,
     }
 }
 

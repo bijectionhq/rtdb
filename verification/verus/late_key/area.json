@@ -1,0 +1,103 @@
+{
+  "summary": "When the key of something that a cut-off writer stored after the disposal of its database counts as destroyed. Then no region opens the object, and nothing that the writer does later changes that. A name with no keyring never counts, because the writer can still create it.",
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::late_key::gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "proof::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "proof::laws::a_destroyed_key_opens_nothing_again": "verification/verus/late_key/laws.rs",
+    "proof::laws::a_tombstone_always_counts": "verification/verus/late_key/laws.rs",
+    "proof::laws::an_absent_keyring_never_counts": "verification/verus/late_key/laws.rs"
+  },
+  "controls": {
+    "an_absent_keyring_counts": {
+      "defect": "A drop is told as finished while the writer that claimed an upload can still create its keyring and store it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) | (Cut::Nothing, Regions::Live) => false,\n",
+          "replace": "        (Cut::Family, _) | (_, Regions::Retired | Regions::Absent) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind) | (Cut::Nothing, Regions::Live) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lagging_recovery_region_counts": {
+      "defect": "A punctured object still opens from the recovery region.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) | (Cut::Nothing, Regions::Live) => false,\n",
+          "replace": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live | Regions::Behind) => true,\n        (Cut::Nothing | Cut::Object, Regions::Absent) | (Cut::Nothing, Regions::Live | Regions::Behind) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_keyring_counts": {
+      "defect": "An upload counts as destroyed although nothing touched its keyring.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) | (Cut::Nothing, Regions::Live) => false,\n",
+          "replace": "        (Cut::Family, _) | (_, Regions::Retired | Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tombstone_does_not_count": {
+      "defect": "A disposal never finishes, because a retired keyring is asked for again on every pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) | (Cut::Nothing, Regions::Live) => false,\n",
+          "replace": "        (Cut::Family, _) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent | Regions::Retired) | (Cut::Nothing, Regions::Live) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_that_is_gone_does_not_count": {
+      "defect": "A disposal never finishes once the last member took the key of the family along.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "        (Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (Cut::Nothing | Cut::Object, Regions::Behind | Regions::Absent) | (Cut::Nothing, Regions::Live) => false,\n",
+          "replace": "        (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,\n        (_, Regions::Behind | Regions::Absent) | (Cut::Nothing | Cut::Family, Regions::Live) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

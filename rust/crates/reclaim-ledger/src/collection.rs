@@ -868,6 +868,7 @@ pub use ending::StoredEnding;
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
+mod late_key;
 mod late_writes;
 pub use late_writes::LateWrites;
 mod loss_holds;
