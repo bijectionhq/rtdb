@@ -12,6 +12,7 @@ use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType},
+    truth,
     value::Value,
 };
 
@@ -377,6 +378,8 @@ pub fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Opti
     (probe < probe_width && build >= probe_width).then(|| (probe, build - probe_width))
 }
 
+/// Adds the comparisons of `probe` with the rows of `page` to `mark`, the truth of `IN` over the rows read before (Lean
+/// `Relational.fold_within`). With `short_circuit` it stops at a row that settles the answer.
 pub async fn compare_page(
     probe: &BatchRow<'_>,
     page: &ColumnBatch,
@@ -405,14 +408,8 @@ pub async fn compare_page(
                 _ => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
             }
         };
-        match equal {
-            Some(true) => {
-                *mark = Some(true);
-                if short_circuit { break; }
-            }
-            None if *mark != Some(true) => *mark = None,
-            Some(false) | None => (),
-        }
+        *mark = truth::or(*mark, equal);
+        if short_circuit && truth::absorbs(false, *mark) { break; }
     }
     Ok(())
 }
@@ -544,7 +541,7 @@ impl SharedBatchMark {
             match candidates {
                 CandidatePages::Memory(pages, _charge) => for page in pages {
                     compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                    if mark == Some(true) { break; }
+                    if truth::absorbs(false, mark) { break; }
                 },
                 CandidatePages::Spill { width, multiple_pages, .. } => {
                     let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
@@ -555,12 +552,12 @@ impl SharedBatchMark {
                     }
                     if let Some(page) = &first_page {
                         compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                        if mark != Some(true) {
+                        if !truth::absorbs(false, mark) {
                             if *multiple_pages {
                                 drop(first_page.take());
                                 while let Some(page) = read_mark_candidate(reader, *width, replay_frames).await? {
                                     compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                                    if mark == Some(true) { break; }
+                                    if truth::absorbs(false, mark) { break; }
                                 }
                             } else if self.execution.context.cancellation().is_cancelled()
                                 || self.execution.context.owner_cancellation().is_cancelled()

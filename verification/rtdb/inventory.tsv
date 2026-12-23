@@ -17,6 +17,7 @@ rust/crates/lang/src/functions/comparison.rs	key_order	verus	keep	r-w4-query	RTD
 rust/crates/lang/src/functions/comparison.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational byValue/boolOrder/Ordering.then, refl and swap per family (link scalar_order); float_bits::signed_key orders as key (the _float_sort_key caller)	design	active
 rust/crates/lang/src/value_ops.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/query-operators/src/batch_join.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
+rust/crates/query-operators/src/mark.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/resolve/src/resolver/patch_groups.rs	patch_groups	verus	keep	r-w1-core	RTDB.Env groups of a patch: each document lies in one group, in the order it came in [spec/transaction.allium; rtdb-resolve]	design	active
 rust/crates/value/src/extremum.rs	extremum	verus	keep	r-w4-query	RTDB.Query.Aggregates replaces, extremum_none_iff, extremum_mem, extremum_least, extremum_greatest (link extremum)	design	active
 rust/crates/lang/src/functions/arithmetic.rs	extremum	verus	keep	r-w4-query	Caller of extremum replaces (GREATEST, LEAST skip NULL arguments): RTDB.Query.Aggregates scalarExtremum, scalarExtremum_eq, scalarExtremum_none_iff, scalarExtremum_mem, scalarExtremum_least, scalarExtremum_greatest, Controls.nullBeside_breaks_presence (link extremum)	design	active

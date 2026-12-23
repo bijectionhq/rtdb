@@ -640,6 +640,27 @@ theorem within_false (x : Option α) (values : List (Option α)) :
   | nil => simp [within]
   | cons v rest ih => simp [within, disj_false, ih]
 
+/-- `IN` read value by value: each equality joins the truth so far. A reader may therefore take the values page by page
+(Rust `mark::compare_page`). -/
+theorem fold_within (x : Option α) : ∀ (values : List (Option α)) (mark : Truth),
+    values.foldl (fun held v => disj held (compared order .eq x v)) mark = disj mark (within order x values)
+  | [], mark => (by decide : ∀ a : Truth, a = disj a (some false)) mark
+  | v :: rest, mark => by
+    simp only [List.foldl_cons, within]
+    rw [fold_within x rest, disj_assoc]
+
+/-- An empty `IN` is false, so a reader starts from false. -/
+theorem fold_is_within (x : Option α) (values : List (Option α)) :
+    values.foldl (fun held v => disj held (compared order .eq x v)) (some false) = within order x values := by
+  rw [fold_within]
+  exact (by decide : ∀ a : Truth, disj (some false) a = a) _
+
+/-- A true equality settles `IN`, so a reader may stop there. -/
+theorem true_settles (x : Option α) (values : List (Option α)) :
+    values.foldl (fun held v => disj held (compared order .eq x v)) (some true) = some true := by
+  rw [fold_within]
+  exact (by decide : ∀ a : Truth, disj (some true) a = some true) _
+
 /-- `x NOT IN (values)` never admits a row when a value is absent. -/
 theorem not_within_absent (x : Option α) (values : List (Option α)) (absent : none ∈ values) :
     admits (neg (within order x values)) = false := by
