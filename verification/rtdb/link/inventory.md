@@ -233,7 +233,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`catalog_publish`](areas/catalog_publish/Equivalences.lean) | `link_tail_is_adjacent`, `link_erase_is_between`, `link_erase_covers_input`, `link_erase_follows_plan`, `link_erase_position_matches`, `link_erase_position_matches_split`, `link_lower_set_can_close`, `link_life_contains`, `link_held_input` |
 | [`change_posting`](areas/change_posting/Equivalences.lean) | `link_position_spec`, `link_changes_key_spec`, `link_published_spec`, `link_change_of`, `link_every_row_posted`, `link_ordered_spec`, `link_row_key_spec` |
 | [`checkpoint_readback`](areas/checkpoint_readback/Equivalences.lean) | `link_names_publication`, `link_same_image`, `link_covered_head`, `link_admits_masking`, `link_digest_match`, `link_extent`, `link_resumable`, `link_placement`, `link_opening` |
-| [`claim_cut`](areas/claim_cut/Equivalences.lean) | `link_source`, `link_recorded` |
+| [`claim_cut`](areas/claim_cut/Equivalences.lean) | `link_source`, `link_claimed`, `link_recorded` |
 | [`claim_step`](areas/claim_step/Equivalences.lean) | `link_crosses`, `link_boundary`, `link_later` |
 | [`codec`](areas/codec/Equivalences.lean) | `link_supported_codec` |
 | [`cold_image_reference`](areas/cold_image_reference/Equivalences.lean) | `link_reference_agrees` |
@@ -249,7 +249,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`cut_census`](areas/cut_census/Equivalences.lean) | `link_stale`, `link_counted` |
 | [`cut_view`](areas/cut_view/Equivalences.lean) | `link_on_history_spec`, `link_cut_retired_spec`, `link_cut_ahead_spec`, `link_select_cut_spec`, `link_select_epoch_spec` |
 | [`data_format`](areas/data_format/Equivalences.lean) | `link_format_of` |
-| [`dated_file`](areas/dated_file/Equivalences.lean) | `link_last_end`, `link_holds`, `link_meets`, `link_supersedes` |
+| [`dated_file`](areas/dated_file/Equivalences.lean) | `link_kept_of`, `link_last_end`, `link_holds`, `link_meets`, `link_supersedes`, `link_chosen_of` |
 | [`decided_once`](areas/decided_once/Equivalences.lean) | `link_remembers_log`, `link_finds_nothing` |
 | [`decimal_order`](areas/decimal_order/Equivalences.lean) | `link_decimal_order`, `link_numeral_value`, `link_text_value` |
 | [`decision_encoding`](areas/decision_encoding/Equivalences.lean) | `link_local_member_layout`, `link_oidc_member_layout`, `link_key_member_layout`, `link_commit_layout`, `link_ceiling_layout`, `link_restricted_layout`, `link_account_layout`, `link_oidc_layout`, `link_member_layout`, `link_pool_layout`, `link_operator_layout`, `link_kind_layout`, `link_field_layout`, `link_address_layout`, `link_group_layout`, `link_deadline_layout`, `link_cancelled_layout`, `link_applied_layout`, `link_refused_layout`, `link_statement_layout`, `link_message_layout`, `link_count_layout`, `link_framed_layout`, `link_tagged_layout`, `link_option_layout`, `link_joined_layout`, `link_many_layout`, `link_receipt_layout`, `link_lead` |
@@ -276,7 +276,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`frame_address`](areas/frame_address/Equivalences.lean) | `link_located`, `link_names_earlier` |
 | [`grant_step`](areas/grant_step/Equivalences.lean) | `link_granted` |
 | [`head_compaction`](areas/head_compaction/Equivalences.lean) | `link_passing` |
-| [`held_ledger`](areas/held_ledger/Equivalences.lean) | `link_already_holds` |
+| [`held_ledger`](areas/held_ledger/Equivalences.lean) | `link_already_holds`, `link_later` |
 | [`history_policy`](areas/history_policy/Equivalences.lean) | `link_within`, `link_holds` |
 | [`iid_partition`](areas/iid_partition/Equivalences.lean) | `link_valid_path` |
 | [`image_end`](areas/image_end/Equivalences.lean) | `link_continues_spec`, `link_names_spec` |
@@ -286,6 +286,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`join_sides`](areas/join_sides/Equivalences.lean) | `link_marked`, `link_second_match`, `link_extends_probe`, `link_keeps_member`, `link_shares_buckets` |
 | [`junction`](areas/junction/Equivalences.lean) | `link_joins` |
 | [`keeper_advance`](areas/keeper_advance/Equivalences.lean) | `link_merged`, `link_enclosed` |
+| [`kept_arm`](areas/kept_arm/Equivalences.lean) | `link_kind` |
 | [`key_admission`](areas/key_admission/Equivalences.lean) | `link_admission` |
 | [`key_order`](areas/key_order/Equivalences.lean) | `link_by_rank`, `link_by_absence`, `link_directed` |
 | [`key_state`](areas/key_state/Equivalences.lean) | `link_creation_tag`, `link_destruction_tag` |
@@ -329,6 +330,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`register_edit`](areas/register_edit/Equivalences.lean) | `link_cuts_kept` |
 | [`replay_start`](areas/replay_start/Equivalences.lean) | `link_replayed_from` |
 | [`replica_publication`](areas/replica_publication/Equivalences.lean) | `link_answers`, `link_shows`, `link_asks` |
+| [`restore_order`](areas/restore_order/Equivalences.lean) | `link_order` |
 | [`retained_rows`](areas/retained_rows/Equivalences.lean) | `link_removed` |
 | [`retired_floor`](areas/retired_floor/Equivalences.lean) | `link_past`, `link_risen` |
 | [`root_chain`](areas/root_chain/Equivalences.lean) | `link_counted` |
@@ -381,7 +383,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`witness_selection`](areas/witness_selection/Equivalences.lean) | `link_deadline_selected_spec`, `link_premise_selected_spec` |
 | [`witnessed_floor`](areas/witnessed_floor/Equivalences.lean) | `link_combine`, `link_covering` |
 | [`woken_reader`](areas/woken_reader/Equivalences.lean) | `link_first_end` |
-| [`write_rights`](areas/write_rights/Equivalences.lean) | `link_needs` |
+| [`write_rights`](areas/write_rights/Equivalences.lean) | `link_needs`, `link_grown`, `link_joined` |
 | [`write_told`](areas/write_told/Equivalences.lean) | `link_left_open`, `link_told_not_applied` |
 | [`writer_recovery`](areas/writer_recovery/Equivalences.lean) | `link_admits`, `link_serves`, `link_holds` |
 
