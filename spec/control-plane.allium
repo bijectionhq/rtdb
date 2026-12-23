@@ -257,6 +257,7 @@
 -- Each take claims a fresh take number and writes its members under it, and only the take whose claim is still current freezes.
 -- It releases the admission only after the new lineage register exists.
 -- The operator supplies a rebuild identity on the authenticated operator listener, and a retry observes or resumes the same rebuild and answers the same census.
+-- A rebuild that stands open for longer than one call can take is an incident that names its identity, and again after each such time.
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
 -- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the issuance time of the order.
 -- A routed or unrouted member, or an unborn member observed born, is disposed in two calls in the pool that routes it. The first suspends the head as it is then, and the census reports the member frozen with the suspended epoch. The holds are read after that.

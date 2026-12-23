@@ -25,9 +25,63 @@ use crate::head_evidence::member_end;
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
 use super::*;
+use crate::passes::{Due, Job, run_job, ticks};
 
 pub(super) const FENCE_RECOVERY_BUDGET: Duration = Duration::from_secs(30 * 60);
 const RECOVERY_HEAD_READS: usize = 32;
+const OPEN_REBUILDS_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// Tells an operator of each fence rebuild that began and that no call works on any more. Only the operator can go on with
+/// it, by the same rebuild identity, and another process or person may not know that identity.
+struct OpenRebuilds<'a> {
+    plane: &'a ControlPlane,
+    ticks: tokio::time::Interval,
+    since: RebuildsSince,
+}
+
+/// When each open rebuild was first seen, or last reported.
+#[derive(Default)]
+struct RebuildsSince(BTreeMap<Uuid, i64>);
+
+impl RebuildsSince {
+    /// The rebuilds of `open` that stand for longer than one call can take.
+    fn left(&mut self, open: &BTreeSet<Uuid>, now_millis: i64) -> Vec<Uuid> {
+        self.0.retain(|rebuild, _| open.contains(rebuild));
+        let mut left = Vec::new();
+        for rebuild in open {
+            let since = self.0.entry(*rebuild).or_insert(now_millis);
+            if Duration::from_millis(now_millis.saturating_sub(*since).max(0).unsigned_abs()) > FENCE_RECOVERY_BUDGET {
+                *since = now_millis;
+                left.push(*rebuild);
+            }
+        }
+        left
+    }
+}
+
+impl Job for OpenRebuilds<'_> {
+    async fn due(&mut self) -> Due {
+        self.ticks.tick().await;
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let plane = self.plane;
+        let lineages = FenceLineages::new(plane.registers().directory().shared().objects().clone(), plane.desk.cell().clone());
+        let open = match lineages.open_rebuilds().await {
+            Ok(open) => open,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Could not scan for unfinished fence rebuilds");
+                return;
+            }
+        };
+        for rebuild in self.since.left(&open, rtdb_cell_records::timing::wall_millis(plane.wall.as_ref())) {
+            tracing::error!(target: "rtdb::incident", %rebuild,
+                "A fence rebuild began and is not published. The cell refuses every use of its lineage until an operator repeats \
+                 the rebuild under the same identity");
+        }
+    }
+}
 
 /// One operator fence rebuild request, digested into its permit's exact operation.
 #[derive(Serialize)]
@@ -122,6 +176,12 @@ impl ControlPlane {
             Ok::<_, Anomaly>((outcome, page))
         }.await;
         self.release_fence_operator(&permit, answer).await
+    }
+
+    /// Reports the fence rebuilds that their call left. Every control process does this.
+    pub(super) async fn report_open_rebuilds(&self) {
+        let job = OpenRebuilds { plane: self, ticks: ticks(OPEN_REBUILDS_EVERY), since: RebuildsSince::default() };
+        run_job(job, std::future::pending()).await;
     }
 
     /// Reads one page of a rebuild's census and receipts by rebuild identity. It changes nothing.
@@ -603,6 +663,21 @@ mod tests {
     use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, EndCause, HeadVersion, RootBasis, Versioned};
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    #[test]
+    fn an_open_rebuild_is_reported_once_no_call_can_still_work_on_it() {
+        let limit = i64::try_from(FENCE_RECOVERY_BUDGET.as_millis()).unwrap();
+        let rebuild = Uuid::from_u128(7);
+        let open = BTreeSet::from([rebuild]);
+        let mut since = RebuildsSince::default();
+        assert!(since.left(&open, 100).is_empty());
+        assert!(since.left(&open, 100 + limit).is_empty());
+        assert_eq!(since.left(&open, 101 + limit), [rebuild]);
+        assert!(since.left(&open, 102 + limit).is_empty(), "one report for each such time");
+        assert_eq!(since.left(&open, 102 + 2 * limit), [rebuild]);
+        assert!(since.left(&BTreeSet::new(), 103 + 2 * limit).is_empty());
+        assert!(since.left(&open, 104 + 4 * limit).is_empty(), "a rebuild that begins again has its whole time");
+    }
 
     /// During a move the head names the destination and the route still names the source.
     #[test]

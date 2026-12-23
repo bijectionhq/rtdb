@@ -843,6 +843,31 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_rebuild_is_open_until_it_is_published() {
+        let registers = Registers::in_memory();
+        let cell = Cell::new("cell");
+        let lineages = FenceLineages::new(registers.objects().clone(), cell.clone());
+        let census = census::FenceCensus::new(registers.objects().clone(), cell);
+        let identity = census::FenceRebuildIdentity {
+            rebuild: Uuid::from_u128(7),
+            actor: rtdb_typed::fence::FenceActor::new([4; 32]),
+            lineage: rtdb_typed::fence::FenceLineageName::new("orders").unwrap(),
+        };
+        census.bind(&identity).await.unwrap();
+        assert!(lineages.open_rebuilds().await.unwrap().is_empty(), "a census alone refuses no lineage");
+
+        let rebuild::FenceRebuild::Draining(drain) =
+            lineages.begin_rebuild(identity.namespace(), identity.rebuild).await.unwrap() else { panic!() };
+        assert_eq!(lineages.open_rebuilds().await.unwrap(), BTreeSet::from([identity.rebuild]));
+
+        let first = FenceLineage::first(DatabaseId([1; 16]));
+        drain.publish(&LineageStamp::new(
+            FenceIssuer { store_epoch: 1, generation: NonZeroU64::MIN, lineage: first }, BTreeSet::new(), first,
+        ).unwrap()).await.unwrap();
+        assert!(lineages.open_rebuilds().await.unwrap().is_empty());
+    }
+
     #[test]
     fn a_fence_birth_cannot_move_across_cells() {
         let mut floors = FenceRegister::default();

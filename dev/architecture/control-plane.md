@@ -543,6 +543,27 @@ A pool without a node ends nothing until one comes back.
 | An ended database whose disposal waits | none: it is gone by its End | | A legal hold or an unread log can keep its birth record for ever, and that of a lost database always stays. |
 
 A name that nobody ever claimed is `rtdb.multi/unknown-name` for an operator and gone for a reader.
+
+### Who finishes an act whose process died
+
+Each act below writes a durable mark before its effect.
+The table says who finds the mark when the process dies between the two.
+
+| Mark | Who finds it | After how long | What users see until then |
+| --- | --- | --- | --- |
+| The claim of a due item | The node that owns the shard next. A node that drains gives its claims back itself. | When the claim runs out, at most a minute, and the next review of the shard, every 5 seconds. At once after a drain. | The timer is late. |
+| A Resume whose annex says `Resuming` | The next wake or due item of the database, or the caller's repeat | With that wake | `rtdb/resuming` |
+| A Suspend | Nobody has to: one seal parks the database and suspends it. A head that was fenced before the seal is served again by the `Awake` due item or the next wake. | With that wake | The writer changes. The caller repeats the Suspend. |
+| A route that says `Moving` | Every control process (`recover_moves`) | Two scans, every 5 seconds each | `rtdb.multi/move-in-flight` |
+| The balance work of a pool class (`ClassTenure`) | The control process that ranks first for the class takes over the holder and its work. | The next change of the membership | As for a move |
+| A fork whose attach is claimed | Every control process (`recover_attaches`) | Two scans, every 5 seconds each. After an hour an incident. | `rtdb.multi/database-under-way` |
+| A birth or a prepared fork | The `Unbound`, `LateBirth`, `Fork`, `ForkStaging` and `ForkEdge` due items, each armed before the act | The section above | The section above |
+| A Restore | The `Restore` due item, armed before the head is hidden, and every wake | With that item | The database is stopped. |
+| A Drop that ended the head | The `Dispose` due item, armed before the End | With that item | None: the database is gone. |
+| An erase | The `Erasure`, `HeldCopies`, `AfterErase` and `ScopeJob` due items | With that item | None: the rows are already hidden. |
+| A Drop that was judged and did not end the head | Nobody. The caller repeats it, or an operator lifts the suspension. | No bound | The database stays stopped, as [below](#receipts-of-a-suspension). |
+| A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
+| A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
 Both answers are final.
 
 ### Regional import admission

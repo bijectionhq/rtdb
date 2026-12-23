@@ -1,12 +1,19 @@
 //! Durable rebuild admission and publication for fence lineages.
 
+use std::collections::BTreeSet;
+
+use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_typed::fence::{FenceNamespace, LineageStamp};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, register_error, registers_unavailable};
+use super::{
+    FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, parse_namespace, register_error, registers_unavailable,
+};
+
+const REBUILD_PAGE: usize = 128;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +69,31 @@ impl FenceLineages {
         })
     }
 
+    /// The rebuilds of the cell that began and are not published. Every use of their lineages is refused until then.
+    pub async fn open_rebuilds(&self) -> Result<BTreeSet<Uuid>> {
+        let prefix = self.rebuilds.prefix(self.cell.as_str(), &[])?;
+        let mut open = BTreeSet::new();
+        let mut seen_tokens = BTreeSet::new();
+        let mut cursor = None;
+        loop {
+            let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(register_error)?;
+            if page.unreadable != 0 || page.missing_names { return Err(registers_unavailable()); }
+            // The family also keeps the censuses and the cursor of the disposal index, which no lineage names.
+            for key in page.keys.iter().filter(|key| key.as_str().strip_prefix(prefix.as_str()).and_then(parse_namespace).is_some()) {
+                if let Some(Tagged { value: RebuildStatus::Draining { rebuild }, .. }) = self.rebuilds.read(key).await.map_err(register_error)? {
+                    open.insert(rebuild);
+                }
+            }
+            cursor = match page.tail {
+                ChildTail::End => return Ok(open),
+                ChildTail::More(ChildCursor::Provider(token)) if seen_tokens.insert(token.as_str().to_owned()) => {
+                    Some(ChildCursor::Provider(token))
+                }
+                ChildTail::More(cursor @ ChildCursor::Local(_)) => Some(cursor),
+                ChildTail::More(_) | ChildTail::Unknown => return Err(registers_unavailable()),
+            };
+        }
+    }
 
     pub(super) async fn require_available(&self, namespace: FenceNamespace) -> Result<Option<rtdb_blob::Tag>> {
         let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;

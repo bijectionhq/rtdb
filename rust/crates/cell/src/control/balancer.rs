@@ -146,14 +146,15 @@ struct BalanceMove {
 }
 
 impl ControlPlane {
-    /// Active Object driven by published membership and the due time for the recovery of Moves and of fork attaches. They run
-    /// beside each other: a slow recovered Move delays no balance step.
+    /// Active Object driven by published membership and the due times for the recovery of Moves and of fork attaches and for the
+    /// report of open fence rebuilds. They run beside each other: a slow recovered Move delays no balance step.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
         let work = async {
             tokio::select! {
                 () = self.balance_on_membership() => {}
                 () = self.recover_moves() => {}
                 () = self.recover_attaches() => {}
+                () = self.report_open_rebuilds() => {}
             }
         };
         tokio::select! {

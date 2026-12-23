@@ -386,6 +386,11 @@ A node that stops ends the wakes, handoffs and Resumes that it started, for at m
 It claims no due item any more. One that it still works on after 15 seconds goes back to the pool at once.
 Before, such an item stood still until its claim ran out, for up to a minute.
 
+=== An unfinished fence rebuild is reported
+
+A fence rebuild whose control process stopped refused every use of its lineage, and only the operator who had ordered it knew its identity.
+Control reports such a rebuild as an incident after 30 minutes and names the identity, under which any operator can repeat it.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.
