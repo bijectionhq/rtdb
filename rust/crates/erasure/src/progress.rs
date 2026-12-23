@@ -18,7 +18,7 @@ use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::{coord::Version, id::Iid};
-use crate::audits::Audits;
+use crate::audits::{Audits, answers_each};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -94,6 +94,8 @@ pub enum EraseProgress {
     /// `newest` is the position of its newest root at that walk, absent where it had published none. A fork of `db` that
     /// a pass did not walk is judged by this alone.
     /// `knew` names the owed roots that the audit of the walk judged. A root above one it did not know is not proven by position.
+    /// `answers` names the passes whose writes and failed audits the audit of the walk came after. A pass that wrote or
+    /// failed later can have left a covered row in a later root, so the walk proves nothing until an audit has passed again.
     Walked {
         db: [u8; 16],
         newest: Option<u64>,
@@ -101,6 +103,8 @@ pub enum EraseProgress {
         held: BTreeSet<(u64, [u8; 32])>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         knew: BTreeSet<(u64, [u8; 32])>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        answers: BTreeSet<[u8; 16]>,
     },
     /// The root of `db` at `at` can name files written under masks that lack the erase, and no job judged them yet. Its
     /// writer records it before it publishes the root with the job only armed. Until a [`Self::RootsJudged`] names the
@@ -170,7 +174,8 @@ pub struct EraseEvidence {
     pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// When each of those retirements was judged, by the upper bound of the witness that recorded its `lower`.
     pub retired_images_at: BTreeMap<([u8; 16], [u8; 32]), i64>,
-    /// What each walk proved of the roots each database had published and will publish. Each stands alone.
+    /// What each walk proved of the roots each database had published and will publish. Each stands alone. A walk whose
+    /// audit came before a write or a failed audit of the erase is left out.
     pub walks: BTreeMap<Uuid, BTreeSet<Walk>>,
     /// The roots each database published over files that can lack the erase's mask.
     pub owed_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
@@ -187,6 +192,8 @@ pub struct Walk {
     pub held: BTreeSet<(u64, [u8; 32])>,
     /// The owed roots that the audit of the walk judged.
     pub knew: BTreeSet<(u64, [u8; 32])>,
+    /// The passes whose writes and failed audits the audit of the walk came after.
+    pub answers: BTreeSet<[u8; 16]>,
 }
 
 /// The entire set is published as one sealed value. A rebuild never extends an earlier attempt.
@@ -276,10 +283,19 @@ impl EraseEvidence {
             .collect()
     }
 
+    /// Whether `pass` registered a swap or recorded work.
+    pub(crate) fn wrote(&self, pass: [u8; 16]) -> bool { self.writers().contains(&pass) }
+
+    /// The passes that an audit has to come after: those that wrote, and those whose audit failed.
+    pub(crate) fn to_answer(&self) -> BTreeSet<[u8; 16]> {
+        let mut passes = self.writers();
+        passes.extend(self.audits.failures().iter().copied());
+        passes
+    }
+
     /// What an audit answers if it passes in `pass`, which read this evidence before it began.
     pub(crate) fn answered_by(&self, pass: [u8; 16]) -> BTreeSet<[u8; 16]> {
-        let mut answers = self.writers();
-        answers.extend(self.audits.failures().iter().copied());
+        let mut answers = self.to_answer();
         answers.insert(pass);
         answers
     }
@@ -684,8 +700,8 @@ impl<'a> EraseProgressRecords<'a> {
                     out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
                     out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
                 }
-                EraseProgress::Walked { db, newest, held, knew } => {
-                    out.walks.entry(Uuid::from_bytes(db)).or_default().insert(Walk { newest, held, knew });
+                EraseProgress::Walked { db, newest, held, knew, answers } => {
+                    out.walks.entry(Uuid::from_bytes(db)).or_default().insert(Walk { newest, held, knew, answers });
                 }
                 EraseProgress::RootOwed { db, at, root } => {
                     out.owed_roots.entry(Uuid::from_bytes(db)).or_default().insert((at, root));
@@ -696,6 +712,12 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::AuditFailed { pass, .. } => { out.audits.record_failed(pass); }
             }
         }
+        // The records come in the order of their digests, so the walks are judged after the last one.
+        let to_answer: Vec<_> = out.to_answer().into_iter().collect();
+        out.walks.retain(|_, walks| {
+            walks.retain(|walk| answers_each(&to_answer, &walk.answers.iter().copied().collect::<Vec<_>>()));
+            !walks.is_empty()
+        });
         Ok(out)
     }
 
@@ -1181,14 +1203,14 @@ mod tests {
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         for (newest, held) in [(Some(9), (5, [5; 32])), (Some(7), (6, [6; 32]))] {
-            writer.write(issuer, 7, &EraseProgress::Walked { db: *issuer.as_bytes(), newest, held: BTreeSet::from([held]), knew: BTreeSet::new() }).await.unwrap();
+            writer.write(issuer, 7, &EraseProgress::Walked { db: *issuer.as_bytes(), newest, held: BTreeSet::from([held]), knew: BTreeSet::new(), answers: BTreeSet::new() }).await.unwrap();
         }
-        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: Some(4), held: BTreeSet::new(), knew: BTreeSet::new() }).await.unwrap();
-        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: None, held: BTreeSet::new(), knew: BTreeSet::new() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: Some(4), held: BTreeSet::new(), knew: BTreeSet::new(), answers: BTreeSet::new() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: None, held: BTreeSet::new(), knew: BTreeSet::new(), answers: BTreeSet::new() }).await.unwrap();
         keys.publish().await.unwrap();
 
         let walks = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 7).await.unwrap().walks;
-        let walk = |newest, held: (u64, [u8; 32])| Walk { newest: Some(newest), held: BTreeSet::from([held]), knew: BTreeSet::new() };
+        let walk = |newest, held: (u64, [u8; 32])| Walk { newest: Some(newest), held: BTreeSet::from([held]), ..Walk::default() };
         assert_eq!(walks[&issuer], BTreeSet::from([walk(9, (5, [5; 32])), walk(7, (6, [6; 32]))]));
         assert!(walks[&child].contains(&Walk::default()), "a database that had published nothing has no bound");
     }
@@ -1217,6 +1239,35 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Disposed { db: *child.as_bytes(), end: 5 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!reader.evidence(issuer, 7).await.unwrap().owes_a_root());
+    }
+
+    #[tokio::test]
+    async fn a_walk_proves_nothing_once_a_later_pass_wrote_or_failed() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(8);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let (writer, reader) = (EraseProgressRecords::new(sealing.as_ref(), "test"), EraseProgressRecords::new(units.as_ref(), "test"));
+        let [first, failed, stopped, last] = [[1; 16], [2; 16], [3; 16], [4; 16]];
+        let walked = |answers: &[[u8; 16]]| EraseProgress::Walked {
+            db: *issuer.as_bytes(), newest: Some(9), held: BTreeSet::new(), knew: BTreeSet::new(), answers: answers.iter().copied().collect(),
+        };
+        let swept = |pass| EraseProgress::Swept { pass, patched: 1, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false };
+        let failure = EraseProgress::AuditFailed { pass: failed, family_mask_digest: [7; 32] };
+        for (at, (facts, counts)) in [
+            (vec![walked(&[])], true),
+            (vec![swept(first), walked(&[first])], true),
+            (vec![swept(first), walked(&[first]), failure.clone()], false),
+            (vec![swept(first), walked(&[first]), failure.clone(), walked(&[first, failed])], true),
+            (vec![swept(first), walked(&[first]), swept(stopped)], false),
+            (vec![swept(first), swept(stopped), swept(last), failure, walked(&[first, failed, stopped, last])], true),
+        ].into_iter().enumerate() {
+            let position = 7 + at as u64;
+            for fact in &facts { writer.write(issuer, position, fact).await.unwrap(); }
+            keys.publish().await.unwrap();
+            let evidence = reader.evidence(issuer, position).await.unwrap();
+            assert_eq!(evidence.walks.contains_key(&issuer), counts, "{facts:?}");
+            assert!(evidence.walks.values().flatten().all(|walk| evidence.to_answer().is_subset(&walk.answers)));
+        }
     }
 
     #[tokio::test]

@@ -1331,7 +1331,7 @@ impl Collector {
                 // Proved for every later root of each database, so it is kept even where this pass settles nothing.
                 if let Some(audited) = &audited {
                     self.record_judged(&facts, &erased, audited, &outcome.reached, &prior).await?;
-                    self.record_walks(&facts, &erased, &members, audited, &outcome.reached, &prior, &mut walks).await?;
+                    self.record_walks(&facts, &erased, pass, &members, audited, &outcome.reached, &prior, &mut walks).await?;
                 }
                 // The last read of the scope judges births by these records.
                 marks.publish().await?;

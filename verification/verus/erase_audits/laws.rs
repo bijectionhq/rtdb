@@ -1,6 +1,6 @@
 // What a caller may conclude from the audits of one erase. A failure hides each earlier proof until an audit passes in a
 // pass that had read the failure before it began.
-use crate::audits::Audits;
+use crate::audits::{Audits, answers_each};
 use vstd::prelude::*;
 
 verus! {
@@ -84,6 +84,15 @@ pub fn an_unaudited_writer_owes_an_audit(audits: &Audits, writers: &[[u8; 16]], 
 {
     let owed = audits.owed_after(writers);
     assert(owed);
+}
+
+/// A walk proves later roots only under an audit that came after `owed`, the passes that wrote or failed. One that is
+/// missing from its `answers` takes the walk back.
+pub fn a_walk_from_before_a_failure_counts_no_more(owed: &[[u8; 16]], answers: &[[u8; 16]], Ghost(at): Ghost<int>)
+    requires 0 <= at < owed@.len(), !answers@.contains(owed@[at]),
+{
+    let counts = answers_each(owed, answers);
+    assert(!counts);
 }
 
 /// Two erases are settled together only where the audits of both count.

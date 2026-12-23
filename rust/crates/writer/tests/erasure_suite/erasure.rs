@@ -1467,9 +1467,10 @@ impl Bucket for HeldBucket {
 }
 
 /// `CHILD` is born on `DATABASE`'s root from before the erase, or else on its newest, while the pass holds its claim: after
-/// the pass read its scope and before it walks. Answers what the pass did, with the erase's position.
+/// the pass read its scope and before it walks. `found` is what earlier passes recorded. Answers what the pass did, with the
+/// erase's position.
 async fn fork_in_the_middle_of_a_pass(
-    before_the_erase: bool,
+    before_the_erase: bool, found: &[rtdb_erasure::progress::EraseProgress],
 ) -> (Cell, u64, Result<BTreeMap<u64, rtdb_erasure::EraseOutcome>>) {
     let hold = Arc::new(Hold::default());
     let bucket = |name: &str| -> Arc<dyn Bucket> {
@@ -1496,6 +1497,16 @@ async fn fork_in_the_middle_of_a_pass(
     if !before_the_erase { forked(new).await; }
     let (at, root) = if before_the_erase { old } else { new };
 
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    if !found.is_empty() {
+        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
+        let raw: Arc<UnitStore> = cell.store.clone();
+        let sealing = cell.storage.units().sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
+        let records = rtdb_erasure::progress::EraseProgressRecords::new(sealing.as_ref(), "test");
+        for fact in found { records.write(DATABASE, position, fact).await.unwrap(); }
+        keys.publish().await.unwrap();
+    }
+
     let storage = cell.erasure();
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     hold.armed.store(true, Ordering::SeqCst);
@@ -1504,13 +1515,12 @@ async fn fork_in_the_middle_of_a_pass(
         cell.child(DATABASE, at, root).await;
         hold.resume.notify_one();
     });
-    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     (cell, position, outcomes)
 }
 
 #[tokio::test]
 async fn a_fork_born_during_a_pass_on_a_root_from_before_the_erase_leaves_it_to_the_next_pass() {
-    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(true).await;
+    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(true, &[]).await;
     assert_eq!(outcomes.unwrap_err().code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED);
     let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test");
     let evidence = progress.evidence(DATABASE, position).await.unwrap();
@@ -1523,14 +1533,30 @@ async fn a_fork_born_during_a_pass_on_a_root_from_before_the_erase_leaves_it_to_
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
 }
 
+/// An earlier pass walked `DATABASE` while it had published nothing, so the walk names each later root clean. A failed audit
+/// since then says that one of them was not.
+#[tokio::test]
+async fn a_fork_born_after_a_failed_audit_is_not_proved_by_a_walk_from_before_it() {
+    use rtdb_erasure::progress::EraseProgress;
+
+    let walked = EraseProgress::Walked {
+        db: *DATABASE.as_bytes(), newest: None, held: BTreeSet::new(), knew: BTreeSet::new(), answers: BTreeSet::new(),
+    };
+    let failed = EraseProgress::AuditFailed { pass: [2; 16], family_mask_digest: [7; 32] };
+    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(true, &[walked, failed]).await;
+    assert_eq!(outcomes.unwrap_err().code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED);
+    let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+}
+
 #[tokio::test]
 async fn a_fork_born_during_a_pass_on_a_root_past_the_erase_does_not_delay_it() {
-    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(false).await;
+    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(false, &[]).await;
     let outcome = outcomes.unwrap().remove(&position).unwrap();
     assert!(!outcome.reached.contains(&CHILD), "the pass read its scope before the birth: {outcome:?}");
     let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert!(evidence.covered.contains_key(&DATABASE), "the pass settled");
-    assert_eq!(evidence.walks.get(&CHILD), Some(&[rtdb_erasure::progress::Walk::default()].into()), "the fork's own forks need no walk either");
+    assert!(evidence.walks[&CHILD].iter().all(|walk| walk.newest.is_none() && walk.held.is_empty()), "the fork's own forks need no walk either");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
 }
 

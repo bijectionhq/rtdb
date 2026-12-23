@@ -28,6 +28,7 @@
     "proof::laws::an_audit_that_read_every_failure_counts": "verification/verus/erase_audits/laws.rs",
     "proof::laws::the_order_of_the_records_is_irrelevant": "verification/verus/erase_audits/laws.rs",
     "proof::laws::an_unaudited_writer_owes_an_audit": "verification/verus/erase_audits/laws.rs",
+    "proof::laws::a_walk_from_before_a_failure_counts_no_more": "verification/verus/erase_audits/laws.rs",
     "proof::laws::a_joint_time_needs_both_audits": "verification/verus/erase_audits/laws.rs"
   },
   "controls": {

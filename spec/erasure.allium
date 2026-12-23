@@ -931,6 +931,8 @@ invariant ReplacedRegionIsOutstanding {
 -- A pass is due for every database with such a root, whatever it covered, and no receipt goes out before each is judged by name or its database is disposed.
 -- A joined database proven so counts as walked for the forks taken of it. Any other join leaves the erase owed, and the next pass walks it.
 -- Each walk is recorded once its audit passed, so a later pass and the ledger's retirement judge a late join by the same evidence.
+-- A walk also records which passes had written or had failed their audit before its own audit. A pass that wrote or failed later can have left a covered row in a later root, so the walk then proves nothing.
+-- Once an audit passes after them, the databases that it reached are walked again, and the walks of the others are recorded again under what it answers.
 -- A repeat therefore needs an unproven fork one level deeper than the last, and the lineage bound limits the repeats. A family that only forks its live roots delays nothing.
 -- A fork born later starts from a root the pass patched or from one published after it under the mark, and its writer opens under the mark, so it holds nothing the erase covers.
 -- Receipt versions in rtdb$receipts: the same pass by attachment, evidenced as a payload-free tombstone in the original slot, which keeps the key occupied.

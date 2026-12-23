@@ -237,7 +237,7 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
 #[cfg(not(verus_keep_ghost))]
 impl From<Collected> for crate::progress::Walk {
     fn from(walk: Collected) -> Self {
-        Self { newest: walk.newest, held: walk.held.into_iter().collect(), knew: std::collections::BTreeSet::new() }
+        Self { newest: walk.newest, held: walk.held.into_iter().collect(), ..Self::default() }
     }
 }
 
@@ -268,7 +268,7 @@ mod tests {
             ListedRoot { at: 10, digest: [10; 32], ..good },
         ];
         let walk = Walk::from(collect(&opened, &listed).unwrap());
-        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (4, [4; 32])].into(), knew: [].into() });
+        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (4, [4; 32])].into(), ..Walk::default() });
         assert!(collect(&OpenedRoot { resolved: false, ..opened }, &listed).is_none(), "its history can still publish a covered root");
         let unpublished = Walk::from(collect(&OpenedRoot { published: false, ..opened }, &listed).unwrap());
         assert_eq!(unpublished, Walk::default(), "every root of its own is still to come");

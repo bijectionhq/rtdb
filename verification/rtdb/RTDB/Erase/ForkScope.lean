@@ -14,7 +14,9 @@ it, or the root was published after the walk by a writer under the mark. No dead
 `one_scope_read_misses_a_fork` is the history without the second read.
 
 `Walk.later` holds of a root only if no owed root lies at or below it that the walk did not know. The caller asks that first
-(`joins::tells_later`, `RTDB.Erase.PendingRoot.a_published_root_is_clean`).
+(`joins::tells_later`, `RTDB.Erase.PendingRoot.a_published_root_is_clean`). It is a premise about each later writer. A pass
+that wrote and did not pass its audit can break it, so a walk counts only under each such pass that it came after
+(`EraseEvidence::to_answer`, Verus `erase_audits`).
 
 A family can fork without pause, so the pass does not wait for a scope that holds still. `starts_clean_is_sound` proves
 that a join `joins::starts_clean` accepts holds nothing the erase covers, and `late_fork_starts_clean` that it accepts
