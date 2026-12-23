@@ -20,7 +20,7 @@ time of the last batch in that history. Bijection takes both facts for its stora
   `Held::restored_to_its_end`). An in-place restore is such a slot: the log keeps the batches it undoes.
 * `reopened`: recovery and takeover. The head is the image of a prefix, and replay moves it to the time of each batch.
 
-Proved here: `Run.stamped`, `Run.clocked`, `order_time_clocked`, `read_clocked`, and `undone_is_later`, which says that the time of a prefix
+Proved here: `Run.stamped`, `Run.clocked`, `Run.bounds`, `order_time_clocked`, `read_clocked`, and `undone_is_later`, which says that the time of a prefix
 does not bound the batches after it. A restored head answers a read with that earlier time (`trailing`), and the
 successor of a declared loss starts from it.
 
@@ -223,6 +223,33 @@ theorem Run.clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run 
   | none => exact False.elim covered
   | some clock => exact ⟨clock, rfl, covered⟩
 
+private theorem lastTime_bounds : ∀ (h : List (Database.Slot V)) (before : Option Int), Stamped before h →
+    ∀ g ∈ batchFrames h, covers (lastTime before h) (some (frameTime g))
+  | [], _, _, g, member => by simp [batchFrames] at member
+  | none :: rest, before, stamped, g, member => lastTime_bounds rest before stamped g member
+  | some f :: rest, before, stamped, g, member => by
+    by_cases batch : f.stored.entry.isBatch = true
+    · rw [stamped_batch batch] at stamped
+      rw [batchFrames_batch batch] at member
+      rw [lastTime_batch batch]
+      rcases List.mem_cons.mp member with same | later
+      · rw [same]
+        exact stamped_advances rest (some (frameTime f)) stamped.2
+      · exact lastTime_bounds rest (some (frameTime f)) stamped.2 g later
+    · rw [stamped_other batch] at stamped
+      rw [batchFrames_other batch] at member
+      rw [lastTime_other batch]
+      exact lastTime_bounds rest before stamped g member
+
+/-- The time a head holds is no earlier than any batch of its history. -/
+theorem Run.bounds {h : List (Database.Slot V)} {held : Option Int} (run : Run h held) :
+    ∀ g ∈ batchFrames h, ∃ clock, held = some clock ∧ frameTime g ≤ clock := by
+  intro g member
+  have covered := covers_trans run.sound.2 (lastTime_bounds h none run.stamped g member)
+  cases held with
+  | none => exact False.elim covered
+  | some clock => exact ⟨clock, rfl, covered⟩
+
 /-- `DbHead::publication_order_time` is no earlier than `clock::predecessor` over the head's time, the folded witness and the
 last restore, so it bounds the last batch too. A restore does not lower it. -/
 theorem order_time_clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run h held)
@@ -314,6 +341,7 @@ theorem undone_is_later {h : List (Database.Slot V)} {held : Option Int} (run : 
 #print axioms Run.stamped
 #print axioms Run.survives
 #print axioms Run.clocked
+#print axioms Run.bounds
 #print axioms order_time_clocked
 #print axioms read_covers
 #print axioms read_clocked
