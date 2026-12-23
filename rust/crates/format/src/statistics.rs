@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeListArray, Float64Array, Int32Array, Int64Array,
-    ListArray, RecordBatch, RunArray, StringArray, StructArray, UnionArray,
+    ListArray, RecordBatch, RunArray, StringArray, StructArray, TimestampMicrosecondArray, UnionArray,
     types::{Int16Type, Int32Type, Int64Type, RunEndIndexType},
 };
 use arrow_buffer::{
@@ -11,7 +11,7 @@ use arrow_buffer::{
     OffsetBuffer, ScalarBuffer,
 };
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
 use crate::bloom::BloomFilter;
 
@@ -98,6 +98,30 @@ struct ColumnSummary {
     flavours: StructFields<Flavour>,
 }
 
+impl ColumnSummary {
+    /// Whether a reader of this summary finds bounds that enclose `times`, in microseconds.
+    fn encloses(&self, times: &[i64]) -> bool {
+        let (least, most) = match self.flavours.get("date-times") {
+            Some(Flavour::Bounds(least, most)) => (*least, *most),
+            _ => (None, None),
+        };
+        crate::page_instants::enclosed(
+            least.and_then(|seconds| instant_bound(seconds, true)),
+            most.and_then(|seconds| instant_bound(seconds, false)),
+            times,
+        )
+    }
+}
+
+/// The instant that a stored bound of `date-times` stands for, widened outward by more than the rounding of its seconds.
+/// None where the bound is not finite.
+pub(crate) fn instant_bound(seconds: f64, lower: bool) -> Option<Timestamp> {
+    if !seconds.is_finite() { return None; }
+    let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
+    let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
+    Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
+}
+
 /// Which byte-backed columns get a value bloom — every one, or only a root `_iid` — and the seed they hash under.
 #[derive(Clone, Copy)]
 pub(crate) struct Blooms { pub all: bool, pub seed: StatsSeed }
@@ -151,9 +175,15 @@ fn event_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<Ve
         match schema.index_of(name) {
             Ok(index) => {
                 let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?;
+                let summary = output.get_mut((column - base) as usize).ok_or_else(|| invalid("Statistics lost an event column"))?;
+                if matches!(name, "_valid_from" | "_valid_to" | "_system_from") {
+                    let times = downcast::<TimestampMicrosecondArray>(batch.column(index).as_ref())?;
+                    if !summary.encloses(times.values()) {
+                        return Err(invalid(format!("The bounds of {name} do not enclose the times of the page")));
+                    }
+                }
                 if name == "_system_from" && has_redacted {
-                    output.get_mut((column - base) as usize)
-                        .ok_or_else(|| invalid("Statistics lost the system time column"))?.flavours.insert("redacted?".into(), Flavour::Presence);
+                    summary.flavours.insert("redacted?".into(), Flavour::Presence);
                 }
             }
             Err(_) if name == "_recency" => {}
@@ -597,6 +627,21 @@ mod tests {
     use super::*;
     use arrow_array::{Int16Array, cast::AsArray};
     use arrow_schema::UnionFields;
+
+    #[test]
+    fn a_reader_finds_bounds_that_enclose_the_times_at_both_ends_of_time() {
+        for time in [i64::MIN, i64::MIN + 1, -(1 << 53) - 1, -1, 0, 1, 1_700_000_000_123_457, (1 << 62) + 1, i64::MAX - 1, i64::MAX] {
+            let seconds = time as f64 / 1e6;
+            assert!(crate::page_instants::enclosed(instant_bound(seconds, true), instant_bound(seconds, false), &[time]), "{time}");
+        }
+        let summary = |least, most| ColumnSummary {
+            name: "_valid_to".into(), root: true, count: 2,
+            flavours: StructFields::from([("date-times".into(), Flavour::Bounds(Some(least), Some(most)))]),
+        };
+        assert!(summary(1.0, 9.0).encloses(&[1_000_000, 9_000_000]));
+        assert!(!summary(1.0, 8.0).encloses(&[1_000_000, 9_000_000]));
+        assert!(!summary(2.0, 9.0).encloses(&[1_000_000, 9_000_000]));
+    }
 
     #[test]
     fn sliced_runs_keep_logical_counts_and_exact_float_bounds_at_every_width() {

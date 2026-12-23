@@ -1241,6 +1241,7 @@ entity SealedSnapshotRead {
 -- Summary agreement does not prove coverage or grant visibility, and a match still requires the current winner check before ordering and paging.
 -- Visibility labels and places remain opaque bytes in distinct domains, and a page summary never grants row access.
 -- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
+-- A page is written only where its valid-time and system-time bounds, read back as a reader reads them, enclose the times of all its rows.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- A typed read shows no row written before the newest drop of its table at or below its cut (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown).

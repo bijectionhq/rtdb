@@ -306,11 +306,7 @@ impl<'a> ColumnStatistics<'a> {
     }
 
     fn timestamp_bound(self, key: &str, lower: bool) -> Option<Timestamp> {
-        let seconds = self.bound("date-times", key)?;
-        if !seconds.is_finite() { return None; }
-        let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
-        let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
-        Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
+        crate::statistics::instant_bound(self.bound("date-times", key)?, lower)
     }
 
     /// The least and greatest prefix of the column's values on the page; see `statistics::byte_bounds_meet`.
@@ -658,16 +654,16 @@ impl LeafMetadata {
                 .map(|array| array.values().as_ref()).ok_or_else(|| invalid("Event timestamp array type changed"))
         };
         let (valid_from, valid_to, system_from) = (times("_valid_from")?, times("_valid_to")?, times("_system_from")?);
-        let mut temporal = crate::trie::proto::TemporalMetadata::default();
-        for ((&lower, &upper), &system) in valid_from.iter().zip(valid_to).zip(system_from) {
+        for (&lower, &upper) in valid_from.iter().zip(valid_to) {
             Interval::new(Timestamp(lower), Timestamp(upper))?;
-            temporal.min_valid_from = Some(temporal.min_valid_from.unwrap_or(i64::MAX).min(lower));
-            temporal.max_valid_from = Some(temporal.max_valid_from.unwrap_or(i64::MIN).max(lower));
-            temporal.min_valid_to = Some(temporal.min_valid_to.unwrap_or(i64::MAX).min(upper));
-            temporal.max_valid_to = Some(temporal.max_valid_to.unwrap_or(i64::MIN).max(upper));
-            temporal.min_system_from = Some(temporal.min_system_from.unwrap_or(i64::MAX).min(system));
-            temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
         }
+        let extremes = |times: &[i64]| crate::page_instants::extremes(times).unzip();
+        let (min_valid_from, max_valid_from) = extremes(valid_from);
+        let (min_valid_to, max_valid_to) = extremes(valid_to);
+        let (min_system_from, max_system_from) = extremes(system_from);
+        let temporal = crate::trie::proto::TemporalMetadata {
+            min_valid_from, max_valid_from, min_valid_to, max_valid_to, min_system_from, max_system_from,
+        };
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
         let base_offset = usize::try_from(base).map_err(invalid)?;
         Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical), base_offset))), rows: batch.num_rows(), temporal, iids })

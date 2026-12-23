@@ -1,0 +1,68 @@
+{
+  "summary": "The time bounds of a written page enclose the times of its rows. The writer reads its bounds as a reader does and refuses a page that they do not enclose, so a read passes over no page that holds a row it looks for.",
+  "caller_sources": [
+    "rust/crates/format/src/statistics.rs",
+    "rust/crates/format/src/metadata.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
+    "proof::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
+    "proof::laws::a_row_that_is_looked_for_keeps_its_page": "verification/verus/page_instants/laws.rs"
+  },
+  "controls": {
+    "the_greatest_time_is_the_last_one": {
+      "defect": "A page whose greatest time stands before its last row gets a bound below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "if most < time { most = time; }",
+          "replace": "most = time;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "extremes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_upper_bound_is_not_tested": {
+      "defect": "A page whose upper bound rounds below its greatest time is written, and a read passes over the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "Some(most) => last <= most.0, None => true };",
+          "replace": "Some(_) => true, None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "enclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bound_is_tested_against_the_wrong_end": {
+      "defect": "A lower bound above the least time is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "Some(least) => least.0 <= first, None",
+          "replace": "Some(least) => least.0 <= last, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "enclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
