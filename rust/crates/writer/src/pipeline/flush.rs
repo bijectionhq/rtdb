@@ -2308,7 +2308,7 @@ impl FlushWriter<'_> {
             Err(DropCoveredError::Log(rtdb_log::SegmentLogError::Unavailable)) => {
                 return Err(rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Unavailable));
             }
-            Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
+            Err(DropCoveredError::Log(error)) => return Err(self.database.writes().drop_refused(error)),
         }
         resumed?;
         self.database.refresh().await?;

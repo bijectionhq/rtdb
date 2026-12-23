@@ -3078,13 +3078,7 @@ fn binding_incomplete() -> Anomaly {
 fn binding_caller_end(
     within: Option<rtdb_typed::submit::HistoryWindow>, grant: Option<rtdb_typed::submit::SubmitGrant>,
 ) -> Option<Timestamp> {
-    use rtdb_typed::submit::HistoryWindow;
-
-    let before = match within {
-        Some(HistoryWindow::Before(before) | HistoryWindow::Between { before, .. }) => Some(before),
-        Some(HistoryWindow::NotBefore(_)) | None => None,
-    };
-    before.into_iter().chain(grant.map(|grant| grant.expiry)).min()
+    rtdb_value::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
 }
 
 fn binding_park_end(
@@ -3865,12 +3859,9 @@ impl Writes<'_> {
         Ok(Append::undecided(version, at, writer_epoch.epoch, record))
     }
 
-    pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }
-            | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
-        {
-            self.withdraw_writer();
-        }
+    /// A drop that the log refused. A head that moved under it withdraws the writer too.
+    pub(super) fn drop_refused(&mut self, error: SegmentLogError) -> Anomaly {
+        if recovery::ends_writer(&error) || matches!(error, SegmentLogError::Conflict { .. }) { self.withdraw_writer(); }
         super::segment_log_error(error)
     }
 

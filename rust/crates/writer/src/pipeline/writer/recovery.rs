@@ -58,6 +58,13 @@ pub(in crate::pipeline) async fn claim_head(
     Ok(cursor::claimed(epoch, held, fenced))
 }
 
+/// Whether the log's refusal says that this writer may write no more: another one took its place, its rights are gone, or
+/// its database ended.
+pub(super) fn ends_writer(error: &SegmentLogError) -> bool {
+    matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope
+        | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. })
+}
+
 impl AttemptFailureKind {
     fn of(error: &AttemptError) -> Self {
         match error {
@@ -173,13 +180,10 @@ impl Writes<'_> {
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         let failure_kind = AttemptFailureKind::of(&error);
         let anomaly = match error {
-            AttemptError::SegmentLog(
-                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
-            )
-            | AttemptError::MayHold(
-                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
-            ) => self.mutation_failed(error),
-            AttemptError::SegmentLog(error) | AttemptError::MayHold(error) => super::super::segment_log_error(error),
+            AttemptError::SegmentLog(error) | AttemptError::MayHold(error) => {
+                if ends_writer(&error) { self.withdraw_writer(); }
+                super::super::segment_log_error(error)
+            }
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) | AttemptError::Reserving(error) => error,
         };
         let (has_seat, fence_seen, unknown_seen) = self
