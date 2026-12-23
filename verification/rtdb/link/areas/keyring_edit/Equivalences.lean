@@ -1,0 +1,57 @@
+import RTDB.Link.Generated
+import RTDB.Erase.OrdinalAllocation
+import RTDB.Erase.PageSuccessors
+
+/-! `keys/src/keyrings/edit_step.rs` `fresh_ordinal` and `edited`, the contracts of `next_ordinal` and `successor_step` in
+Verus area `keyring_edit`. The fresh ordinal is one that `RTDB.Erase.OrdinalAllocation` lets a reservation take. A successor
+that the leaf does not show is written or refused as `RTDB.Erase.PageSuccessors.swap` says. Rust keeps one that the leaf
+shows, also under a later successor, where Lean refuses it. -/
+
+namespace RTDB.Link.keyring_edit
+
+/-- `greatest` bounds every ordinal that has a name, as the greatest of them does. -/
+theorem link_fresh_ordinal {N : Type} (s : RTDB.Erase.OrdinalAllocation.State N) (greatest : Option Nat) (n : N)
+    (bound : ∀ o m, s.names o = some m → ∃ g, greatest = some g ∧ o ≤ g) :
+    RTDB.Erase.OrdinalAllocation.Step .reserved s
+      { s with names := RTDB.Erase.OrdinalAllocation.setName s.names (fresh_ordinal greatest) n } := by
+  refine RTDB.Erase.OrdinalAllocation.Step.reserve s _ n ?_ rfl
+  cases held : s.names (fresh_ordinal greatest) with
+  | none => rfl
+  | some m =>
+    exfalso
+    obtain ⟨g, same, le⟩ := bound _ m held
+    rw [same] at le
+    simp only [fresh_ordinal] at le
+    omega
+
+open RTDB.Erase.PageSuccessors
+
+/-- The leaf that a step leaves, `none` for one that writes nothing. -/
+def written (current : LeafState) (addition : RTDB.Erase.PageSuccessors.Link) (outside : Bool) :
+    SuccessorStep → Option LeafState
+  | .Write => some ⟨addition :: current.links, current.punctured || !outside⟩
+  | .Keep => none
+  | .Refuse => none
+
+theorem link_edited (current : LeafState) (over : List RTDB.Erase.PageSuccessors.Link)
+    (addition : RTDB.Erase.PageSuccessors.Link) (outside : Bool) (absent : addition ∉ current.links) :
+    written current addition outside
+        (edited (decide (addition ∈ current.links)) (decide (current.links = over))) =
+      RTDB.Erase.PageSuccessors.swap current over addition outside := by
+  have kept : current.links.filter (fun link => decide (link ≠ addition)) = current.links := by
+    apply List.filter_eq_self.mpr
+    intro link member
+    simp only [decide_eq_true_eq]
+    intro same
+    exact absent (same ▸ member)
+  unfold RTDB.Erase.PageSuccessors.swap
+  simp only [kept]
+  by_cases same : current.links = over
+  · subst same
+    simp [edited, written, absent]
+  · simp [edited, written, absent, same]
+
+#print axioms link_fresh_ordinal
+#print axioms link_edited
+
+end RTDB.Link.keyring_edit

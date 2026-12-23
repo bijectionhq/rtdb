@@ -18,6 +18,7 @@ use logkeeper_contract::effects::Entropy;
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
+    edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
     hex,
     page::PageKey,
@@ -209,14 +210,15 @@ impl Keyring {
         if name.is_empty() || name.len() > usize::from(u16::MAX) {
             return Err(Error::Invalid("an object name".into()));
         }
-        match self.names.get(&object) {
-            Some(held) if held != name => {
-                Err(Error::Invalid(format!("object {object} is already {held}")))
-            }
-            Some(_) => Ok(()),
-            None => {
+        let held = self.names.get(&object);
+        match edit_step::name_step(held.map(|held| held == name)) {
+            NameStep::Keep => Ok(()),
+            NameStep::Name => {
                 self.names.insert(object, name.to_owned());
                 Ok(())
+            }
+            NameStep::Refuse => {
+                Err(Error::Invalid(format!("object {object} is already {}", held.map_or("", String::as_str))))
             }
         }
     }

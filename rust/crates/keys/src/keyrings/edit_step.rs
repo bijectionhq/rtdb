@@ -1,0 +1,105 @@
+//! What one edit does to the state of a keyring that it finds.
+//!
+//! A shared keyring gives an object the ordinal after every one that it names, so no two objects are sealed under one
+//! (`next_ordinal`), and it never names an ordinal twice (`name_step`). A successor goes on a leaf only over exactly the
+//! successors that its patch was built from, and an edit that landed is not made again (`successor_step`).
+//!
+//! The Verus area `keyring_edit` proves this file. The link area of the same name binds the fresh ordinal to Lean
+//! `RTDB.Erase.OrdinalAllocation` and the successor to `RTDB.Erase.PageSuccessors`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What the keyring does with a name for an ordinal.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum NameStep {
+    Name,
+    /// The ordinal has this name.
+    Keep,
+    /// The ordinal has another name.
+    Refuse,
+}
+
+/// What the keyring does with a change of a leaf's successors.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: keyring_edit
+pub(super) enum SuccessorStep {
+    /// The leaf shows that the change landed.
+    Keep,
+    Write,
+    /// The leaf is no longer the one that the change was built from.
+    Refuse,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn number(at: Option<u32>) -> Option<nat> {
+    match at { Some(at) => Some(at as nat), None => None }
+}
+
+/// The ordinal after `greatest`, the greatest that has a name.
+// lean-link: keyring_edit = RTDB.Erase.OrdinalAllocation.Step
+pub(super) open spec fn fresh_ordinal(greatest: Option<nat>) -> nat {
+    match greatest { Some(greatest) => greatest + 1, None => 0 }
+}
+
+/// `landed` says that the leaf shows the change, and `same_base` that it holds what the change was built from.
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.swap
+pub(super) open spec fn edited(landed: bool, same_base: bool) -> SuccessorStep {
+    if landed { SuccessorStep::Keep } else if same_base { SuccessorStep::Write } else { SuccessorStep::Refuse }
+}
+
+}
+
+/// The ordinal for an object that the keyring names at `named`, with `greatest` the greatest ordinal that has a name.
+/// `None` past the last ordinal of a unit seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        named matches Some(named) ==> (out is Some <==> named <= u16::MAX) && (out matches Some(out) ==> out == named),
+        named is None ==> (out is Some <==> fresh_ordinal(number(greatest)) <= u16::MAX)
+            && (out matches Some(out) ==> out == fresh_ordinal(number(greatest))),
+))]
+pub(super) fn next_ordinal(named: Option<u32>, greatest: Option<u32>) -> Option<u16> {
+    let ordinal = match (named, greatest) {
+        (Some(named), _) => named,
+        (None, None) => 0,
+        (None, Some(greatest)) => {
+            if greatest >= u16::MAX as u32 {
+                return None;
+            }
+            greatest + 1
+        }
+    };
+    if ordinal > u16::MAX as u32 { None } else { Some(ordinal as u16) }
+}
+
+/// `held` is the name of the ordinal, `None` for one without: whether it is this name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Name <==> held is None,
+        out is Keep <==> held == Some(true),
+))]
+pub(super) fn name_step(held: Option<bool>) -> NameStep {
+    match held {
+        None => NameStep::Name,
+        Some(true) => NameStep::Keep,
+        Some(false) => NameStep::Refuse,
+    }
+}
+
+/// The step for a change of a leaf's successors, as `edited` says.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == edited(landed, same_base)))]
+pub(super) fn successor_step(landed: bool, same_base: bool) -> SuccessorStep {
+    if landed {
+        SuccessorStep::Keep
+    } else if same_base {
+        SuccessorStep::Write
+    } else {
+        SuccessorStep::Refuse
+    }
+}

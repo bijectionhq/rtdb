@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_greatest_ordinal_is_given_again",
+    "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+    "find": "Some(greatest) => greatest + 1, None => 0",
+    "replace": "Some(greatest) => greatest, None => 0",
+    "theorem": "link_fresh_ordinal"
+  },
+  {
+    "name": "a_moved_leaf_is_written",
+    "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+    "find": "else if same_base { SuccessorStep::Write } else { SuccessorStep::Refuse }",
+    "replace": "else { SuccessorStep::Write }",
+    "theorem": "link_edited"
+  }
+]

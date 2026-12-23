@@ -18,6 +18,7 @@ use uuid::Uuid;
 pub use keyhome::{Key32, L_KEY, LeaseClock};
 
 mod custody;
+mod edit_step;
 mod ggm;
 mod keyring;
 mod lease_step;
@@ -30,6 +31,7 @@ pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, RingInventory, Successor};
 pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
+use edit_step::SuccessorStep;
 use keyring::{KeyringName, Keyrings, Mutation, Settled, UpdateOutcome};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
@@ -364,14 +366,15 @@ impl UnitKeyrings {
                             let leaf = Leaf { object, page: *page };
                             // A retry after an unread answer finds this edit already written, perhaps with a later
                             // successor over it. Refusing it as moved would tell the caller that nothing was written.
-                            if keyring.successors(leaf).any(|held| held == successor) {
-                                continue;
+                            let landed = keyring.successors(leaf).any(|held| held == successor);
+                            match edit_step::successor_step(landed, keyring.successors(leaf).eq(over.iter())) {
+                                SuccessorStep::Keep => {}
+                                SuccessorStep::Write => keyring.add_successor(leaf, successor.clone())?,
+                                SuccessorStep::Refuse => {
+                                    moved = Some((edit.object.clone(), *page));
+                                    return Err(keyhome::Error::Conflict);
+                                }
                             }
-                            if !keyring.successors(leaf).eq(over.iter()) {
-                                moved = Some((edit.object.clone(), *page));
-                                return Err(keyhome::Error::Conflict);
-                            }
-                            keyring.add_successor(leaf, successor.clone())?;
                         }
                     }
                     if let Some(puncture) = edit.change.puncture() {
@@ -414,12 +417,15 @@ impl UnitKeyrings {
         let updated = self.keyrings.update(ring.lineage, &keyring_name(ring.keyring), Mutation::Maintenance, |keyring| {
             for fold in folds {
                 let leaf = Leaf { object: u32::from(fold.seal.object), page: fold.page };
-                if keyring.successors(leaf).eq(fold.next.iter()) { continue; }
-                if !keyring.successors(leaf).eq(fold.over.iter()) {
-                    moved = Some((fold.object.clone(), fold.page));
-                    return Err(keyhome::Error::Conflict);
+                let landed = keyring.successors(leaf).eq(fold.next.iter());
+                match edit_step::successor_step(landed, keyring.successors(leaf).eq(fold.over.iter())) {
+                    SuccessorStep::Keep => {}
+                    SuccessorStep::Write => keyring.replace_successors(leaf, &fold.next)?,
+                    SuccessorStep::Refuse => {
+                        moved = Some((fold.object.clone(), fold.page));
+                        return Err(keyhome::Error::Conflict);
+                    }
                 }
-                keyring.replace_successors(leaf, &fold.next)?;
             }
             Ok(())
         }).await;
@@ -559,12 +565,9 @@ impl UnitKeyrings {
         self.keyrings
             .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
                 let named = keyring.objects().find(|(_, held)| *held == name).map(|(ordinal, _)| ordinal);
-                let ordinal = match named {
-                    Some(ordinal) => ordinal,
-                    None => keyring.objects().map(|(ordinal, _)| ordinal).max().map_or(Some(0), |max| max.checked_add(1))
-                        .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?,
-                };
-                let ordinal = u16::try_from(ordinal).map_err(|_| keyhome::Error::Invalid("a keyring ordinal".into()))?;
+                let greatest = keyring.objects().map(|(ordinal, _)| ordinal).max();
+                let ordinal = edit_step::next_ordinal(named, greatest)
+                    .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
                 keyring.name_object(u32::from(ordinal), name)?;
                 reserved = Some(ordinal);
                 Ok(())

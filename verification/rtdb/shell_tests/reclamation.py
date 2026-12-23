@@ -734,12 +734,13 @@ class ReclamationShellTests(ShellCase):
 
     def test_erasure_rejects_stale_or_misdirected_page_edits(self):
         leaf = "Some(patch) => (patch.patch.clone(), patch.page),"
-        compare = "if !keyring.successors(leaf).eq(over.iter()) {"
+        compare = "edit_step::successor_step(landed, keyring.successors(leaf).eq(over.iter()))"
         for law, original, replacements in (
             ("the patch writes only the resolved leaf and reuses an existing edit to that leaf",
              leaf, ("Some(_) => (site.original.clone(), page),",)),
             ("the slot lock cannot refresh the generation and installed successors precede conflict refusal",
-             compare, ("if false {", "if keyring.successors(leaf).eq(over.iter()) {")),
+             compare, ("edit_step::successor_step(landed, true)",
+                       "edit_step::successor_step(landed, !keyring.successors(leaf).eq(over.iter()))")),
             ("the expected leaf links are the primary's and exclude links visible in the selected view",
              "if over.iter().any(|successor| follows.contains(&successor.scope)) {", ("if false {",)),
             ("the collector and audit resolve the primary's view", "read: ChainRead::Primary,",
