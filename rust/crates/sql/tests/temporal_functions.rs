@@ -189,3 +189,16 @@ fn sql_extract_does_not_demand_a_monomorphic_null_sleep_payload() {
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[tokio::test]
+async fn a_time_zone_field_exists_only_in_a_value_with_an_offset() {
+    let zoned = "TIMESTAMP '2020-01-01T00:00:00-03:30'";
+    assert_eq!(query(&format!("SELECT EXTRACT(TIMEZONE_HOUR FROM {zoned}) AS h, EXTRACT(TIMEZONE_MINUTE FROM {zoned}) AS m"),"UTC").await.unwrap(),
+        [vec![V::I32(-3), V::I32(-30)]]);
+    for source in ["TIMESTAMP '2020-01-01T00:00:00'", "DATE '2020-01-01'"] {
+        for field in ["TIMEZONE_HOUR", "TIMEZONE_MINUTE"] {
+            let error = query(&format!("SELECT EXTRACT({field} FROM {source})"),"Asia/Tokyo").await.unwrap_err();
+            assert_eq!(error.code.name, "rtdb.lang/invalid-field", "{field} {source}");
+        }
+    }
+}

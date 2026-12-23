@@ -48,6 +48,7 @@ pub enum ScalarId {
     Abs, Ceil, Floor, Round, Power, Sqrt, Exp, Ln, Log, Log10,
     Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
     Greatest, Least, Double, MetaDouble, RealAsDouble,
+    SqlSqrt, SqlExp, SqlLn, SqlLog10, SqlLog, SqlPower, SqlSin, SqlCos, SqlTan, SqlAsin, SqlAcos,
     // Comparison & predicates
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
     Compare, CompareNullsFirst, CompareNullsLast, SqlCompare, IdEqAny,
@@ -58,7 +59,7 @@ pub enum ScalarId {
     BitAnd, BitOr, BitXor, BitNot, BitShiftLeft, BitShiftRight,
     // String & regex
     Concat, Length, OctetLength, Lower, Upper, Trim, Ltrim, Rtrim,
-    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, Reverse, SplitPart, StringToArray,
+    Substring, Overlay, DefaultOverlayLength, Position, OctetPosition, Replace, SqlReplace, SqlOverlay, Reverse, SplitPart, StringToArray,
     Format, QuoteIdent, ParseIdent, Like, Ilike, LikeRegex, RegexpReplace, Str,
     // Temporal
     CurrentTimestamp, CurrentDate, CurrentTime, CurrentTimezone,
@@ -122,6 +123,9 @@ impl ScalarId {
             S::Sinh => "sinh", S::Cosh => "cosh", S::Tanh => "tanh",
             S::Greatest => "greatest", S::Least => "least", S::Double => "double", S::MetaDouble => "_meta_double",
             S::RealAsDouble => "_real_as_double",
+            S::SqlSqrt => "_sql_sqrt", S::SqlExp => "_sql_exp", S::SqlLn => "_sql_ln", S::SqlLog10 => "_sql_log10",
+            S::SqlLog => "_sql_log", S::SqlPower => "_sql_power", S::SqlSin => "_sql_sin", S::SqlCos => "_sql_cos",
+            S::SqlTan => "_sql_tan", S::SqlAsin => "_sql_asin", S::SqlAcos => "_sql_acos",
             S::Eq => "==", S::NotEq => "<>", S::Lt => "<", S::LtEq => "<=", S::Gt => ">", S::GtEq => ">=",
             S::StrictEq => "===", S::NullEq => "null_eq", S::DistinctFrom => "distinct_from",
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
@@ -136,7 +140,7 @@ impl ScalarId {
             S::Concat => "concat", S::Length => "character_length", S::OctetLength => "octet_length",
             S::Lower => "lower", S::Upper => "upper", S::Trim => "trim", S::Ltrim => "trim_leading", S::Rtrim => "trim_trailing",
             S::Substring => "substring", S::Overlay => "overlay", S::DefaultOverlayLength => "default_overlay_length",
-            S::Position => "position", S::OctetPosition => "octet_position", S::Replace => "replace", S::Reverse => "reverse",
+            S::Position => "position", S::OctetPosition => "octet_position", S::Replace => "replace", S::SqlReplace => "_sql_replace", S::SqlOverlay => "_sql_overlay", S::Reverse => "reverse",
             S::SplitPart => "split_part", S::StringToArray => "string_to_array",
             S::Format => "format", S::QuoteIdent => "quote_ident", S::ParseIdent => "parse_ident",
             S::Like => "like", S::Ilike => "ilike", S::LikeRegex => "like_regex", S::RegexpReplace => "regexp_replace", S::Str => "str",
@@ -546,13 +550,13 @@ impl ComputeDispatch {
         let mut policy = EvaluationPolicy::default();
         policy.order = match scalar {
             S::Round => ArgumentOrder::FiniteFirst,
-            S::Log => ArgumentOrder::PresentSecond,
+            S::Log | S::SqlLog => ArgumentOrder::PresentSecond,
             S::DateBin => ArgumentOrder::IntervalOriginSource,
             S::Age => ArgumentOrder::DeferNonNullCast,
             _ => ArgumentOrder::Eager,
         };
         policy.literal_null = match scalar {
-            S::Compare | S::Power | S::Log | S::Substring | S::Replace | S::StringToArray
+            S::Compare | S::Power | S::SqlPower | S::Log | S::SqlLog | S::Substring | S::Replace | S::SqlReplace | S::StringToArray
             | S::Like | S::Ilike => LiteralNull::SelectBeforeFirst,
             S::FormatType => LiteralNull::SelectBeforePrefix(1),
             S::Mod => LiteralNull::SelectAll,
@@ -788,7 +792,7 @@ fn find_compute_overload<'a>(
                 code,
                 format!(
                     "No matching overload for {} with {} argument(s): {:?}",
-                    def.names.canonical().unwrap_or("<syntax-op>"),
+                    def.names.canonical().unwrap_or_else(|| def.id.canonical_name().trim_start_matches("_sql_")),
                     args.len(),
                     args
                 ),

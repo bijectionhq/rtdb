@@ -73,6 +73,11 @@
 -- The types of the two operands decide it: where one can hold an integer and the other a REAL, every REAL of the two is computed as a DOUBLE.
 -- XTQL arithmetic yields a REAL for a REAL with an integer of at most 32 bits.
 -- EXP, LN, LOG, LOG10, POWER and the trigonometric and hyperbolic functions give the same bits on every platform, so a stored result equals the one that another node computes.
+-- In SQL, SQRT, EXP, LN, LOG, LOG10, POWER, SIN, COS, TAN, ASIN and ACOS refuse an argument outside their domain and a finite argument whose result a DOUBLE does not hold. A NaN or an infinity comes only from one in the arguments.
+-- EXP and POWER also refuse a result other than zero that a DOUBLE holds only as zero. XTQL answers NaN, an infinity or zero in these cases.
+-- SQL REPLACE finds an empty text nowhere, so the text stays as it is. XTQL finds it between all characters.
+-- SQL OVERLAY is the text before the start, the new text, and the old text from start plus length on, so a negative length repeats characters. A start below one is refused.
+-- EXTRACT of TIMEZONE_HOUR and TIMEZONE_MINUTE is refused in SQL for a date and a local timestamp, which have no offset.
 
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- A timestamp cast of a date with an explicit offset resolves midnight in that offset and carries the target timezone.

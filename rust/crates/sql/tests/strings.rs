@@ -150,6 +150,18 @@ async fn stringutil_sql_overlay_position_units_and_binary_functions() {
 }
 
 #[tokio::test]
+async fn overlay_and_replace_keep_the_text_that_nothing_names() {
+    assert_eq!(query("SELECT OVERLAY('abcdef' PLACING 'X' FROM 4 FOR 0) AS a, OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2) AS b, OVERLAY('abc' PLACING 'X' FROM 9) AS c, OVERLAY('abc' PLACING 'X' FROM 1 FOR -5) AS d").await.unwrap(),
+        [vec![text("abcXdef"), text("abcXbcdef"), text("abcX"), text("Xabc")]]);
+    for start in [0, -3] {
+        let error = query(&format!("SELECT OVERLAY('abcdef' PLACING 'X' FROM {start} FOR 1)")).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.lang/negative-substring-length", "{start}");
+    }
+    assert_eq!(query("SELECT REPLACE('abc','','x') AS a, REPLACE('','','x') AS b, REPLACE('abc','b','') AS c, REPLACE('abc','',NULL) AS d").await.unwrap(),
+        [vec![text("abc"), text(""), text("ac"), V::Null]]);
+}
+
+#[tokio::test]
 async fn substring_and_overlay_parse_units_without_changing_character_positions() {
     assert_eq!(query("SELECT SUBSTRING('a😀éz' FROM 2 FOR 2 USING OCTETS) AS sub_octets, SUBSTRING('a😀éz' FROM 2 USING Characters) AS sub_chars").await.unwrap(),
         [vec![text("😀é"), text("😀éz")]]);

@@ -645,6 +645,57 @@ fn eval_sinh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f6
 fn eval_cosh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::cosh) }
 fn eval_tanh(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> { unary_f64(args, libm::tanh) }
 
+fn out_of_domain() -> Anomaly {
+    Anomaly::from_code(OVERFLOW_ERROR, "data exception - the argument is outside the domain of the function")
+}
+
+/// SQL's rule for a function of floating values: a NaN and an infinity come only from one in the arguments.
+/// Any other is an argument outside the domain or a result outside the range, and is refused.
+fn in_range(args: &[Value], answer: Result<Value>) -> Result<Value> {
+    let answer = answer?;
+    let Value::F64(value) = &answer else { return Ok(answer) };
+    let any = |test: fn(f64) -> bool| args.iter().filter_map(number).any(test);
+    if value.is_nan() && !any(f64::is_nan) {
+        return Err(out_of_domain());
+    }
+    if value.is_infinite() && !any(f64::is_infinite) {
+        return Err(overflow());
+    }
+    Ok(answer)
+}
+
+/// `in_range`, and a zero that stands for a smaller number than a double holds is refused too.
+fn in_range_nonzero(args: &[Value], answer: Result<Value>) -> Result<Value> {
+    let answer = in_range(args, answer)?;
+    let finite = args.iter().filter_map(number).all(f64::is_finite);
+    let zero_base = args.first().and_then(number) == Some(0.0);
+    if matches!(answer, Value::F64(value) if value == 0.0) && finite && !zero_base {
+        return Err(overflow());
+    }
+    Ok(answer)
+}
+
+fn eval_sql_power(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if let [base, exponent] = args
+        && number(base) == Some(0.0)
+        && number(exponent).is_some_and(|exponent| exponent < 0.0)
+    {
+        return Err(out_of_domain());
+    }
+    in_range_nonzero(args, eval_power(args, ctx))
+}
+
+fn eval_sql_log(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    for argument in args {
+        let argument = std::slice::from_ref(argument);
+        in_range(argument, eval_ln(argument, ctx))?;
+    }
+    in_range(args, eval_log(args, ctx))
+}
+
 /// `GREATEST` and `LEAST`, as MAX and MIN read their inputs: a NULL argument is skipped, and the present ones are
 /// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the
 /// aggregate's `extremum` over the arguments (`scalarExtremum_eq`): NULL exactly when every argument is NULL
@@ -703,6 +754,24 @@ fn unary_math_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef 
             params: Params::fixed([TypePattern::Numeric]),
             result: f64_rule(),
             kernel,
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
+/// A function under SQL's rule. Only the SQL binder calls it; XTQL keeps the function of the same name without `Sql`.
+fn sql_math_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
+    unary_math_def(id, Nameable::SyntaxOnly, Kernel::Elementwise(kernel))
+}
+
+fn sql_math_pair_def(id: ScalarId, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names: Nameable::SyntaxOnly,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+            result: f64_rule(),
+            kernel: Kernel::Elementwise(kernel),
             volatility: Volatility::Immutable,
         }]),
     }
@@ -879,6 +948,17 @@ pub fn defs() -> Vec<FunctionDef> {
         unary_math_def(ScalarId::Tan, Nameable::named("tan"), Kernel::Elementwise(eval_tan)),
         unary_math_def(ScalarId::Asin, Nameable::named("asin"), Kernel::Elementwise(eval_asin)),
         unary_math_def(ScalarId::Acos, Nameable::named("acos"), Kernel::Elementwise(eval_acos)),
+        sql_math_def(ScalarId::SqlSqrt, |args, ctx| in_range(args, eval_sqrt(args, ctx))),
+        sql_math_def(ScalarId::SqlExp, |args, ctx| in_range_nonzero(args, eval_exp(args, ctx))),
+        sql_math_def(ScalarId::SqlLn, |args, ctx| in_range(args, eval_ln(args, ctx))),
+        sql_math_def(ScalarId::SqlLog10, |args, ctx| in_range(args, eval_log10(args, ctx))),
+        sql_math_def(ScalarId::SqlSin, |args, ctx| in_range(args, eval_sin(args, ctx))),
+        sql_math_def(ScalarId::SqlCos, |args, ctx| in_range(args, eval_cos(args, ctx))),
+        sql_math_def(ScalarId::SqlTan, |args, ctx| in_range(args, eval_tan(args, ctx))),
+        sql_math_def(ScalarId::SqlAsin, |args, ctx| in_range(args, eval_asin(args, ctx))),
+        sql_math_def(ScalarId::SqlAcos, |args, ctx| in_range(args, eval_acos(args, ctx))),
+        sql_math_pair_def(ScalarId::SqlPower, eval_sql_power),
+        sql_math_pair_def(ScalarId::SqlLog, eval_sql_log),
         unary_math_def(ScalarId::Atan, Nameable::named("atan"), Kernel::Elementwise(eval_atan)),
         unary_math_def(ScalarId::Sinh, Nameable::named("sinh"), Kernel::Elementwise(eval_sinh)),
         unary_math_def(ScalarId::Cosh, Nameable::named("cosh"), Kernel::Elementwise(eval_cosh)),

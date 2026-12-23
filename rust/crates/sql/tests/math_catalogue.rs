@@ -65,6 +65,29 @@ async fn sql_registered_math_calls_reach_the_numeric_core() {
     assert!(query("SELECT SINH('invalid')").await.is_err());
 }
 
+#[tokio::test]
+async fn sql_math_refuses_an_argument_outside_the_domain_and_a_result_outside_the_range() {
+    for refused in [
+        "SQRT(-1)", "SQRT('-Infinity'::DOUBLE)", "LN(0)", "LN(-1)", "LOG10(0)", "LOG10(-1)", "LOG(10,0)", "LOG(10,-1)", "LOG(0,5)",
+        "LOG(1,5)", "LOG(1,1)", "POWER(0,-1)", "POWER(0,'-Infinity'::DOUBLE)", "POWER(-1,0.5)", "POWER(10,400)", "POWER(10,-400)",
+        "EXP(1000)", "EXP(-1000)", "ASIN(1.1)", "ACOS(-1.1)", "SIN('Infinity'::DOUBLE)", "COS('-Infinity'::DOUBLE)", "TAN('Infinity'::DOUBLE)",
+    ] {
+        assert_eq!(query(&format!("SELECT {refused}")).await.unwrap_err().code.name, "rtdb.lang/overflow-error", "{refused}");
+        let column = format!("SELECT CASE WHEN v = 1 THEN {refused} ELSE v END FROM (VALUES (2.0), (NULL)) AS t(v)");
+        assert_eq!(query(&column).await.unwrap(), [vec![V::F64(2.0)], vec![V::Null]], "{column}");
+    }
+    for (kept, value) in [
+        ("SQRT('Infinity'::DOUBLE)", f64::INFINITY), ("EXP('Infinity'::DOUBLE)", f64::INFINITY), ("EXP('-Infinity'::DOUBLE)", 0.0),
+        ("LN('Infinity'::DOUBLE)", f64::INFINITY), ("LN(1)", 0.0), ("LOG(10,1)", 0.0), ("SQRT(0)", 0.0), ("EXP(0)", 1.0),
+        ("POWER(0,0)", 1.0), ("POWER(0,2)", 0.0), ("POWER(-2,3)", -8.0), ("POWER(0.5,'Infinity'::DOUBLE)", 0.0), ("SIN(0)", 0.0),
+    ] {
+        assert_eq!(query(&format!("SELECT {kept}")).await.unwrap(), [vec![V::F64(value)]], "{kept}");
+    }
+    let rows = query("SELECT SQRT('NaN'::DOUBLE), LN('NaN'::DOUBLE), POWER('NaN'::DOUBLE,2)").await.unwrap();
+    assert!(rows[0].iter().all(|value| matches!(value, V::F64(value) if value.is_nan())), "{rows:?}");
+    assert_eq!(query("SELECT SQRT(NULL),POWER(NULL,-1),LOG(NULL,0)").await.unwrap(), [vec![V::Null, V::Null, V::Null]]);
+}
+
 #[test]
 fn sql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_demands() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(

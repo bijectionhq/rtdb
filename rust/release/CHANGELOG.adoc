@@ -433,6 +433,15 @@ A row that holds such a value stays readable. A client must declare enough digit
 It was accepted and read as a negative number: a `UINT64` of 18446744073709551615 was stored as `-1`, and `WHERE _id = ?` with it found the row `-1`.
 This holds for the same inputs as the line above: 127 is the largest `UINT8`, and 2147483647 the largest `UINT32`. Send a wider type for a larger number.
 Rows are read as before. Look for negative numbers in columns that were filled from unsigned Arrow columns.
+* `SQRT`, `LN`, `LOG`, `LOG10`, `POWER`, `ASIN`, `ACOS`, `SIN`, `COS` and `TAN` refuse an argument outside their domain with `rtdb.lang/overflow-error`.
+`SQRT(-1)` and `POWER(-1, 0.5)` were NaN, and `LN(0)` was minus infinity.
+`EXP` and `POWER` refuse a result that a `DOUBLE` holds only as an infinity or as zero: `EXP(1000)` was infinity, and `EXP(-1000)` was `0`.
+A NaN or an infinity in the arguments still gives its answer.
+Put a `CASE` around a call whose argument can be outside, and look for NaN and infinities in the columns that a statement filled from one.
+* `REPLACE` with an empty text to look for returns its text: `REPLACE('abc', '', 'x')` is `abc`, and was `xaxbxcx`.
+* `OVERLAY` refuses a start below one with `rtdb.lang/negative-substring-length`, and took it as one.
+A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2)` is `abcXbcdef`, and was `abcXdef`.
+* `EXTRACT(TIMEZONE_HOUR ...)` and `EXTRACT(TIMEZONE_MINUTE ...)` of a date or a local timestamp are refused with the code of an unknown field, and were `0`.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

@@ -6,7 +6,7 @@ use rtdb_plan::{
 };
 use rtdb_sql_syntax::{Lexer, Span, ast};
 use rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     order::PredicateOrder,
     value::Value,
@@ -673,18 +673,24 @@ impl ExpressionBinder<'_, '_> {
                             }
                             call(id, lowered)?
                         }
-                        _ if self.setting_metadata => setting_call(id, bound_args)?,
-                        _ => call(id, bound_args)?,
+                        _ if self.setting_metadata => setting_call(sql_rule(id), bound_args)?,
+                        _ => call(sql_rule(id), bound_args)?,
                     },
                 }
             }
-            ast::ExprKind::Extract { field, expr } => call(
-                B::Extract,
-                vec![
-                    Expr::Literal(Value::Utf8(crate::types::extract_field_name(*field)?.into())),
-                    self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
-                ],
-            )?,
+            ast::ExprKind::Extract { field, expr } => {
+                let name = crate::types::extract_field_name(*field)?;
+                let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+                if matches!(field, ast::DateTimeField::TimezoneHour | ast::DateTimeField::TimezoneMinute)
+                    && source.data_type().legs().iter().any(has_no_offset)
+                {
+                    return Err(Anomaly::from_code(
+                        rtdb_lang::errors::INVALID_FIELD,
+                        format!("EXTRACT {name} requires a timestamp with a time zone"),
+                    ));
+                }
+                call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?
+            }
             ast::ExprKind::Array(elements) => {
                 let element_demand = if matches!(demand, EffectDemand::ArrayShape) { EffectDemand::NullOnly } else { EffectDemand::Scalar };
                 Expr::List(elements.iter().map(|expr| self.expr_with_demand(expr, input, replacements, element_demand)).collect::<Result<_>>()?)
@@ -734,7 +740,7 @@ impl ExpressionBinder<'_, '_> {
                     Some(expr) => self.expr_bound(expr, input, replacements)?,
                     None => call(B::DefaultOverlayLength, vec![repl.clone()])?,
                 };
-                call(B::Overlay, vec![target, repl, start, len])?
+                call(B::SqlOverlay, vec![target, repl, start, len])?
             }
             ast::ExprKind::Trim { side, chars, expr } => {
                 let mut args = vec![self.expr_bound(expr, input, replacements)?];
@@ -1364,6 +1370,32 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// The function that SQL calls by a name whose shared function answers outside its domain or range.
+fn sql_rule(id: B) -> B {
+    match id {
+        B::Sqrt => B::SqlSqrt,
+        B::Exp => B::SqlExp,
+        B::Ln => B::SqlLn,
+        B::Log10 => B::SqlLog10,
+        B::Log => B::SqlLog,
+        B::Power => B::SqlPower,
+        B::Sin => B::SqlSin,
+        B::Cos => B::SqlCos,
+        B::Tan => B::SqlTan,
+        B::Asin => B::SqlAsin,
+        B::Acos => B::SqlAcos,
+        B::Replace => B::SqlReplace,
+        id => id,
+    }
+}
+
+/// Whether a value of this type names no offset from UTC, so that its time zone fields do not exist.
+fn has_no_offset(leg: &LogicalType) -> bool {
+    matches!(leg, LogicalType::Scalar(
+        ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. }
+    ))
 }
 
 fn setting_call(id: B, args: Vec<Expr>) -> Result<Expr> {

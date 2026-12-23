@@ -7005,3 +7005,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   XTQL and typed answers do not change: `sql-syntax` serves SQL alone.
   Ran: nothing but text checks.
   Owed: `cargo test -p rtdb-sql --test group_by --test joins_order --test scalar_trace --test in_lists --test subqueries`, `cargo test -p rtdb-sql-syntax`.
+- **SQL math, REPLACE, OVERLAY and time zone fields refuse or answer as PostgreSQL (query lane, 2026-12-23).** Thirteen functions have a rule of their own for SQL (`ScalarId::Sql..`, chosen by `sql_rule` in `sql/src/expression.rs`); XTQL keeps the shared ones, so its answers and typed answers do not change. EXPLAIN shows the new names, such as `_sql_sqrt`.
+  Open: a finite `+`, `-`, `*` or `/` of floating values, and a `SUM` of them, that leaves the range of a double is still an infinity, where PostgreSQL refuses it.
+  Ran: nothing but text checks.
+  Owed: `cargo test -p rtdb-lang`, `cargo test -p rtdb-sql --test math_catalogue --test strings --test temporal_functions --test scalar_trace --test scalar_continuation`.
