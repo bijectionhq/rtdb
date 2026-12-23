@@ -58,10 +58,6 @@ pub const POINT_PAGE: Code = Code::new(
     "rtdb.query/point-page",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const POINT_PAGE_ROWS: Code = Code::new(
-    "rtdb.query/point-page-rows",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const POINT_ROW: Code = Code::new(
     "rtdb.query/point-row",
     Kind::Incorrect(IncorrectKind::Invalid),

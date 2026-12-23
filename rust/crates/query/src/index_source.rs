@@ -8,7 +8,7 @@ use rtdb_columnar::FundedBatch;
 use {rtdb_columnar::IidView, rtdb_value::id::Iid};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
-use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_fold_persisted::persisted::{DataProjection, PageReader, damaged_file, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
@@ -69,7 +69,7 @@ impl ScanSource for IndexScanSource {
             }), |page, (batch, charge)| {
                 check_cancelled()?;
                 if pages.get(&page).and_then(|(_, rows)| *rows).is_some_and(|rows| rows != batch.len()) {
-                    return Err(Anomaly::from_code(crate::errors::POINT_PAGE_ROWS, "Primary page row count differs from its metadata"));
+                    return Err(damaged_file(file.key(), "Data page differs from its published row count"));
                 }
                 inspected = inspected.saturating_add(batch.len());
                 visit_page(page, &batch, charge)
@@ -101,7 +101,7 @@ impl ScanSource for IndexScanSource {
             let rows = batch.len();
             match preflight_rows {
                 Some(expected) if rows != expected => {
-                    return Err(Anomaly::from_code(crate::errors::POINT_PAGE_ROWS, "Primary page row count differs from its metadata"));
+                    return Err(damaged_file(file.key(), "Data page differs from its published row count"));
                 }
                 Some(_) => {}
                 None => {

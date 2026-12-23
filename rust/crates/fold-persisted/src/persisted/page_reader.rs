@@ -278,7 +278,8 @@ fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
     }
 }
 
-fn damaged_file(key: &ObjectKey, message: impl std::fmt::Display) -> Anomaly {
+/// The refusal of a stored data file `key` that differs from what is recorded of it.
+pub fn damaged_file(key: &ObjectKey, message: impl std::fmt::Display) -> Anomaly {
     crate::errors::CORRUPT_DATA_FILE.because(message).with_context("key", key.to_string().into())
 }
 
@@ -1191,7 +1192,7 @@ enum PointRoute<'a> {
     Nil,
     IidBranch(&'a [Option<usize>]),
     RecencyBranch(&'a [(Timestamp, usize)]),
-    Leaf { page: usize, rows: Option<usize> },
+    Leaf,
 }
 
 impl<'a> From<&'a PointNode> for PointRoute<'a> {
@@ -1200,7 +1201,7 @@ impl<'a> From<&'a PointNode> for PointRoute<'a> {
             PointNode::Nil => Self::Nil,
             PointNode::IidBranch(children) => Self::IidBranch(children),
             PointNode::RecencyBranch(children) => Self::RecencyBranch(children),
-            PointNode::Leaf { page, rows } => Self::Leaf { page: *page, rows: Some(*rows) },
+            PointNode::Leaf { .. } => Self::Leaf,
         }
     }
 }
@@ -1211,7 +1212,7 @@ impl<'a> From<&'a MetadataNode> for PointRoute<'a> {
             MetadataNode::Nil => Self::Nil,
             MetadataNode::IidBranch(children) => Self::IidBranch(children),
             MetadataNode::RecencyBranch(children) => Self::RecencyBranch(children),
-            MetadataNode::Leaf { data_page_index, .. } => Self::Leaf { page: *data_page_index, rows: None },
+            MetadataNode::Leaf { .. } => Self::Leaf,
         }
     }
 }
@@ -1238,6 +1239,24 @@ impl<'a> Topology<'a> {
             Self::Full(nodes) => PointRoute::from(&nodes[node]),
         }
     }
+
+    /// The data page of the leaf `node` with the rows recorded of it. `None` for any other node.
+    fn published_page(&self, node: usize) -> Result<Option<(usize, Option<usize>)>> {
+        Ok(match self {
+            Self::Compact(nodes) => match nodes.get(node) {
+                Some(PointNode::Leaf { page, rows }) => Some((*page, Some(*rows))),
+                _ => None,
+            },
+            Self::Full(nodes) => match nodes.get(node) {
+                Some(MetadataNode::Leaf { data_page_index, columns }) => {
+                    let rows = columns.statistics()?.rows().map(usize::try_from).transpose()
+                        .map_err(|error| rtdb_format::errors::CORRUPT_TRIE_METADATA.because(error))?;
+                    Some((*data_page_index, rows))
+                }
+                _ => None,
+            },
+        })
+    }
 }
 
 /// Both decoders refuse a child that does not come before its parent (`OneParent::adopt`).
@@ -1245,7 +1264,7 @@ impl Nodes for Topology<'_> {
     fn kind(&self, node: usize) -> NodeKind {
         match self.route(node) {
             PointRoute::Nil => NodeKind::Nil,
-            PointRoute::Leaf { .. } => NodeKind::Leaf,
+            PointRoute::Leaf => NodeKind::Leaf,
             PointRoute::IidBranch(_) => NodeKind::Digits,
             PointRoute::RecencyBranch(_) => NodeKind::Dates,
         }
@@ -1253,7 +1272,7 @@ impl Nodes for Topology<'_> {
 
     fn fan(&self, node: usize) -> usize {
         match self.route(node) {
-            PointRoute::Nil | PointRoute::Leaf { .. } => 0,
+            PointRoute::Nil | PointRoute::Leaf => 0,
             PointRoute::IidBranch(children) => children.len(),
             PointRoute::RecencyBranch(children) => children.len(),
         }
@@ -1262,7 +1281,7 @@ impl Nodes for Topology<'_> {
     #[allow(clippy::indexing_slicing, reason = "The walk asks only for slots below `fan`.")]
     fn child(&self, node: usize, slot: usize) -> Option<usize> {
         match self.route(node) {
-            PointRoute::Nil | PointRoute::Leaf { .. } => None,
+            PointRoute::Nil | PointRoute::Leaf => None,
             PointRoute::IidBranch(children) => children[slot],
             PointRoute::RecencyBranch(children) => Some(children[slot].1),
         }
@@ -1495,7 +1514,7 @@ pub async fn route_pages(
         let reached = page_walk::walk(&topology, root, &RouteRead { check: check_cancelled, admits })?;
         branch_depth = reached.depth;
         for (leaf, bounds) in reached.leaves {
-            if let PointRoute::Leaf { page, rows } = topology.route(leaf) { pages.entry(page).or_insert((bounds, rows)); }
+            if let Some((page, rows)) = topology.published_page(leaf)? { pages.entry(page).or_insert((bounds, rows)); }
         }
     }
     let membership = point.and_then(|point| {
@@ -3523,6 +3542,7 @@ pub(in crate::persisted) mod zone_map_tests {
         assert_eq!(visited_iids, vec![Iid([0x10; 16]), Iid([0x50; 16])]);
 
         let routed = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap();
+        assert!(routed.pages.values().all(|(_, rows)| *rows == Some(1)), "the leaves record the rows of their pages");
         let mut routed_iids = Vec::new();
         visit_routed(
             routed,

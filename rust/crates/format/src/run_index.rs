@@ -228,7 +228,7 @@ impl PointDirectory {
                 MetadataNode::Leaf { data_page_index, columns } => {
                     bytes.push(3);
                     put_u32(&mut bytes, *data_page_index)?;
-                    let rows = columns.statistics()?.root_column("_iid").and_then(|iid| iid.count())
+                    let rows = columns.statistics()?.rows()
                         .ok_or_else(|| invalid("Run leaf has no physical IID count"))?;
                     let rows = usize::try_from(rows).map_err(invalid)?;
                     put_u32(&mut bytes, rows)?;

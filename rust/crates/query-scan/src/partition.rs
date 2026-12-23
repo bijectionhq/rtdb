@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, erasure_units_of};
-use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
+use rtdb_fold_persisted::{live::{IndexBatch, LiveTable, LocatedRows}, persisted::damaged_file};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -192,7 +192,7 @@ impl FileDescriptors {
 /// trie's owned-cells mask, if the file is masked: the scan skips every event at a cell outside it (SHARD-v2 R60 P1 §5).
 pub enum PageSource {
     Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> },
-    File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<ForkCap>, owned: Option<Arc<CellMask>> },
+    File { file: usize, page: usize, rows: Option<i64>, trie: Arc<TrieKey>, cap: Option<ForkCap>, owned: Option<Arc<CellMask>> },
 }
 
 /// What a page's events are read under: its file's fork cap and owned-cells mask, none for a live page.
@@ -695,7 +695,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         let content_matches = self.leaf_matches(columns, &predicate_test, visibility, zone_map_matches)?;
                         let temporal = page_temporal(columns);
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
-                            source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
+                            source: PageSource::File { file, page: *data_page_index, rows: columns.rows(), trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
                                 recency: trie_bound.map(|_| visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
                     }
@@ -831,7 +831,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let page = self.pages.page(index);
         let rows = match &page.source {
             PageSource::Live { table, rows } => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
-            PageSource::File { file, page: page_index, .. } => {
+            PageSource::File { file, page: page_index, rows: published, .. } => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let mask_cols = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
@@ -844,6 +844,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let batch = self.files.file(*file).lock().await.decode(RangePageRead {
                     page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
+                if published.is_some_and(|rows| usize::try_from(rows).ok() != Some(batch.arrow().num_rows())) {
+                    return Err(damaged_file(self.files.file(*file).lock().await.key(), "Data page differs from its published row count"));
+                }
                 if self.observation.observes_projection() {
                     let mut delta = ScanCounts::default();
                     delta.record_decoded(batch.arrow());
@@ -1974,6 +1977,27 @@ mod pruning_tests {
             read: places.iter().map(|p| p.to_vec()).collect(),
             write: BTreeSet::new(),
         }))
+    }
+
+    #[tokio::test]
+    async fn a_page_with_another_number_of_rows_than_its_leaf_records_is_a_corrupt_object() {
+        let memory = MemoryBudget::new(8 << 20);
+        let seed = rtdb_keys::memory::stats_seed();
+        let events = [1, 2].map(|tag| put_event(make_iid(0, tag), 10, (0, 100), b"place-a", i64::from(tag), &[]));
+        let key = TrieKey::new(1, None, vec![0], Version(1)).unwrap();
+        let build = |events: &[StoredEvent]| build_single_page_fixture(key.clone(), 10, Some(0), events, false, false, None, false, seed, &memory);
+        let (trie, mut fixture) = build(&events);
+        fixture.batches = build(&events[..1]).1.batches;
+        let bounds = TemporalBounds {
+            valid_time: Interval::from_micros(10, 11).unwrap(), system_time: Interval::from_micros(50, 51).unwrap(),
+        };
+        let (rows, _, _) = run_scan(
+            &TableRef::new("app", "orders"), vec![trie], BTreeMap::from([(key.clone(), fixture)]), None,
+            LineageErasures::default(), scoped_vis(&[b"place-a"]), bounds, vec![], false, true,
+        ).await;
+        let refused = rows.unwrap_err();
+        assert_eq!(refused.kind, rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
+        assert_eq!(refused.context.get("key"), Some(&format!("test/{key}").into()));
     }
 
     #[tokio::test]

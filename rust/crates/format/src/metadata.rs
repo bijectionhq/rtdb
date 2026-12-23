@@ -143,6 +143,9 @@ impl LeafStatistics<'_> {
 
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 
+    /// The rows of the page, by the count of their identifiers, which each row has.
+    pub fn rows(&self) -> Option<i64> { self.root_column("_iid").and_then(|iid| iid.count()) }
+
     fn base_offset(&self) -> usize {
         match &self.0 {
             StatisticsSource::Page { base, .. } | StatisticsSource::Arrow { base, .. } | StatisticsSource::Values { base, .. } => *base,
