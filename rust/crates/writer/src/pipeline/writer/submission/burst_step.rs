@@ -34,11 +34,11 @@ pub(super) enum Ended {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn none_held(ends: Seq<Ended>) -> bool {
+pub(super) open spec fn none_held(ends: Seq<Ended>) -> bool {
     forall|i: int| 0 <= i < ends.len() ==> !((#[trigger] ends[i]) is MayHold)
 }
 
-pub open spec fn every_absent(ends: Seq<Ended>) -> bool {
+pub(super) open spec fn every_absent(ends: Seq<Ended>) -> bool {
     forall|i: int| 0 <= i < ends.len() ==> (#[trigger] ends[i]) is Absent
 }
 

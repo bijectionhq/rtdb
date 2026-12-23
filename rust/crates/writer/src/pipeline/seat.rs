@@ -164,12 +164,14 @@ pub(super) struct SeatOpened {
 }
 
 mod mode;
+mod recovery_cause;
 mod phase;
 mod roll_step;
 mod warm_prefix;
 use roll_step::{AfterFailure, after_failure};
 use warm_prefix::{Branch, Warm, WonLog, reusable};
-pub(super) use mode::{RecoveryCause, ServesNow, WriterMode};
+pub(super) use mode::{ServesNow, WriterMode};
+pub(super) use recovery_cause::RecoveryCause;
 pub(super) use phase::Admits;
 
 /// A writer on the seat it opened, apart from the prefix it appends over ([`phase::Occupant`]).

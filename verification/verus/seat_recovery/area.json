@@ -1,0 +1,137 @@
+{
+  "summary": "How a writer settles a failed write on its seat before it reads its prefix again. It goes on only from a head read after the last step that could change the log, a deadline reservation needs a roll first, a fence ends the writer, and the recovery asks for at most five steps.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::machine::SeatRecoveryMachine::start": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+    "proof::machine::SeatRecoveryMachine::advance": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+    "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+    "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs"
+  },
+  "controls": {
+    "a_reservation_goes_on_without_a_roll": {
+      "defect": "A recovery reads the head while a lost reservation can still land on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "find": "if rolled || !matches!(self.cause, RecoveryCause::Reservation) {",
+          "replace": "if rolled || true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reservation_starts_at_the_head": {
+      "defect": "A recovery for a reservation reads the head without a roll.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "find": "RecoveryCause::Reservation => true,",
+          "replace": "RecoveryCause::Reservation => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_hides_an_unknown_append": {
+      "defect": "A fenced writer withdraws and leaves its unknown append unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "find": "if flags.unknown_seen {\n",
+          "replace": "if flags.unknown_seen && !flags.fence_seen {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recovery_rolls_without_end": {
+      "defect": "A recovery forgets that it rolled and rolls again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "find": "self.rolls = self.rolls || matches!(step, SeatRecoveryStep::RollSegment);",
+          "replace": "self.rolls = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_hold_goes_on": {
+      "defect": "A writer that lost its hold in a roll reads the head and goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "find": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => {\n                    (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)",
+          "replace": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => {\n                    (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_batch_resets_locally": {
+      "defect": "A writer drops a batch while an earlier one is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "!ctx.fence_seen && !ctx.unknown_seen\n    }",
+          "replace": "!ctx.fence_seen\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "resets_locally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reservation_recovers_like_any_failure": {
+      "defect": "A lost reservation recovers under the common cause, so nothing rolls.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "Self::Reserving => RecoveryCause::Reservation,",
+          "replace": "Self::Reserving => RecoveryCause::Other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "recovery_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

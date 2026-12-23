@@ -170,6 +170,9 @@ mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
 mod answer;
 use answer::Answer;
+#[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
+mod recovery_cause;
+use recovery_cause::RecoveryCause;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/failure.rs"]
 mod failure;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
