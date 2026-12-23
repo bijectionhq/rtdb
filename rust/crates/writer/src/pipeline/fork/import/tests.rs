@@ -6,7 +6,7 @@ use futures::StreamExt;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::{
     FamilyAddress, FamilyHeader, HeadIdentity,
-    erase_seal::{AppendGroup, SealMaterial, SealPreparation, SealRefusal, SourceIssuance, TargetClosure, TargetEvidence},
+    erase_seal::{AppendGroup, SealMaterial, SealPreparation, SealRefusal, SourceIssuance, StandingErase, TargetClosure, TargetEvidence},
     recovery::{
         Bucket, CertificateBody, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
         Object, RecoveryAuthority, RecoveryExposure, RecoveryImage as _, RecoveryImageBuilder, RegionalKey, Tenure,
@@ -991,12 +991,14 @@ struct SealAdmission;
 
 #[async_trait::async_trait]
 impl SealMaterial for SealAdmission {
-    async fn open_target(&self, _: &FamilyHeader, _: &AppendGroup) -> std::result::Result<TargetEvidence, SealRefusal> {
+    async fn open_target(
+        &self, _: &FamilyHeader, _: &AppendGroup, _: Option<&StandingErase>,
+    ) -> std::result::Result<TargetEvidence, SealRefusal> {
         Ok(TargetEvidence { retired_through: None, witnessed_lower: Some(Timestamp(10)), closure: TargetClosure::Open })
     }
 
     async fn prepare_sources(
-        &self, _: &FamilyHeader, _: &AppendGroup, _: &std::collections::BTreeSet<SourceIssuance>,
+        &self, _: &FamilyHeader, _: &AppendGroup, _: &std::collections::BTreeSet<SourceIssuance>, _: Option<&StandingErase>,
     ) -> std::result::Result<[u8; 32], SealRefusal> { unreachable!() }
 }
 

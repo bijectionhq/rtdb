@@ -16,20 +16,10 @@ use super::{
     recovery::family_state::{FamilyClosure, FamilyEraseEffect, FamilyHeads, FamilyState},
     retired_floor::{expired, finite},
 };
-use crate::errors::{KEY_HOME, KEY_HOME_FAULT};
+use crate::errors::KEY_HOME;
 
-/// Released at the joint format cut after the qualifications in VERIFY-DEBT.
-///
-/// Two defects must be fixed first. Each lets a repeated erase be refused although it is committed, so its caller never
-/// learns that it is and an acknowledged order can stay open for good.
-///
-/// - [`FamilyHeads::advance`] does not know its own repeat. A caller that stopped, or could not read the outcome, asks again
-///   with the same closures. They no longer continue the committed chain, so the repeat answers a fault, and one without
-///   closures commits a second revision. Find the revision that applied these closures and answer that one.
-/// - [`FamilyHeads::committed_erase`] finds a committed erase by a digest over the whole append group ([`seal_operation`]),
-///   and that holds the group's log positions. A writer that rebuilds the group at other positions is refused
-///   [`SealRefusal::Closed`]. Find the erase by its issuer, position and effect, and say what the seal then binds of the
-///   rebuilt group and of its sources.
+/// Nothing in RTDB can make this value yet, so no family erase seal is prepared or committed. It is released at the joint
+/// format cut after the qualifications in VERIFY-DEBT.
 pub struct EraseActivation(());
 
 impl EraseActivation {
@@ -86,6 +76,15 @@ pub enum TargetClosure {
     Closed,
 }
 
+/// The erase of a rebuilt append group, which an earlier revision of the family already applied.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StandingErase {
+    pub issuer: uuid::Uuid,
+    pub position: Version,
+    /// The revision that applied it.
+    pub applied: HeadIdentity,
+}
+
 pub struct TargetEvidence {
     pub retired_through: Option<Timestamp>,
     pub witnessed_lower: Option<Timestamp>,
@@ -95,12 +94,15 @@ pub struct TargetEvidence {
 /// Opens the complete scoped closure and reachability material committed by
 /// the supplied header. Both calls judge the exact group, after its local
 /// ordered checks and caller authorization.
+///
+/// `standing` names the group's own erase if the head already holds it. A target or a source that is closed by that erase
+/// and by nothing else counts as open, as it did before the erase. Otherwise the group could never be sealed again.
 #[async_trait]
 pub trait SealMaterial: Send + Sync {
     /// Open the exact target scope and retirement floor from this committed
     /// head, and the fresh keeper witness for its registered target tenure.
     /// Check that the existing custody covers this group.
-    async fn open_target(&self, head: &FamilyHeader, group: &AppendGroup)
+    async fn open_target(&self, head: &FamilyHeader, group: &AppendGroup, standing: Option<&StandingErase>)
         -> std::result::Result<TargetEvidence, SealRefusal>;
 
     /// Check every named source's scope and its unreplaced issuance at this
@@ -109,7 +111,7 @@ pub trait SealMaterial: Send + Sync {
     /// return their digest for the successor family state to commit.
     /// These effects become visible only through the witness-selected family state.
     async fn prepare_sources(
-        &self, head: &FamilyHeader, group: &AppendGroup, sources: &BTreeSet<SourceIssuance>,
+        &self, head: &FamilyHeader, group: &AppendGroup, sources: &BTreeSet<SourceIssuance>, standing: Option<&StandingErase>,
     ) -> std::result::Result<[u8; 32], SealRefusal>;
 }
 
@@ -129,7 +131,9 @@ pub struct PreparedEraseSeal {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SealPoint {
+    /// The group was judged at this head, which already holds its erase and its source registrations, if it has any.
     Target { observed: HeadIdentity },
+    /// The revision that applied the group's erase or registered its sources.
     Committed { predecessor: HeadIdentity, committed: HeadIdentity },
 }
 
@@ -151,6 +155,14 @@ impl EraseSeal {
 }
 
 impl FamilyHeads {
+    /// Judges `group` at the family's committed head and prepares the revision that applies its `erase` and registers its
+    /// `sources`.
+    ///
+    /// An exact repeat answers the seal of the revision that did both. A group that was rebuilt, at other log positions for
+    /// example, is found by its erase: if the revision that first reached the erase's position applied exactly this effect,
+    /// the erase is done. The rebuilt group is then judged like any other, and its sources get a revision of their own
+    /// unless the head already holds their registration. Its seal binds the group to the head it was judged at, or to that
+    /// revision, and never to the one that applied the erase.
     pub async fn prepare_erase_seal(
         &self, _active: &EraseActivation, family: &FamilyAddress, material: &dyn SealMaterial, group: AppendGroup,
         sources: BTreeSet<SourceIssuance>, erase: Option<FamilyErase>,
@@ -174,33 +186,32 @@ impl FamilyHeads {
         let operation = seal_operation(&group, &sources, erase.as_ref().map(|(erase, bytes)| (erase.position, bytes.as_slice())));
         let (home, head) = self.founded(family).await.map_err(SealRefusal::AuthorityUnavailable)?;
         let previous = self.committed_state(&head).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        if let Some((erase, bytes)) = &erase
-            && previous.issuer_mark(issuer).position >= erase.position.0
-        {
-            let committed = self.committed_erase(&home, head, issuer, erase.position, operation, bytes).await?;
-            return Ok(SealPreparation::Sealed(committed_seal(&committed, group)?));
-        }
-        let target = material.open_target(&head, &group).await?;
+        let standing = match &erase {
+            Some((erase, bytes)) if previous.issuer_mark(issuer).position >= erase.position.0 => {
+                let applied = self.committed_erase(&home, &head, issuer, erase.position, bytes).await?;
+                if applied.operation() == operation {
+                    return Ok(SealPreparation::Sealed(committed_seal(&applied, group)?));
+                }
+                Some(StandingErase { issuer, position: erase.position, applied: applied.identity() })
+            }
+            _ => None,
+        };
+        let target = material.open_target(&head, &group, standing.as_ref()).await?;
         check_target(group.admit_before, target)?;
-        if sources.is_empty() && erase.is_none() {
-            return Ok(SealPreparation::Sealed(EraseSeal {
-                family: family.clone(),
-                group,
-                point: SealPoint::Target { observed: head.identity() },
-            }));
-        }
+        let owed = erase.filter(|_| standing.is_none());
+        let judged_here = |group| SealPreparation::Sealed(EraseSeal {
+            family: family.clone(), group, point: SealPoint::Target { observed: head.identity() },
+        });
+        if sources.is_empty() && owed.is_none() { return Ok(judged_here(group)); }
 
-        let closures = erase.map(|(erase, _)| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
+        let closures = owed.map(|(erase, _)| FamilyClosure::erase(previous.issuer_mark(issuer), erase.position.0, &erase.effect))
             .transpose().map_err(SealRefusal::AuthorityUnavailable)?.into_iter().collect();
         let mut next = FamilyState::successor(&previous, closures, Vec::new()).map_err(SealRefusal::AuthorityUnavailable)?;
         if !sources.is_empty() {
-            next = next.registering(material.prepare_sources(&head, &group, &sources).await?);
+            next = next.registering(material.prepare_sources(&head, &group, &sources, standing.as_ref()).await?);
         }
-        if next == previous {
-            return Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
-                KEY_HOME_FAULT, "Source registration does not change the family state",
-            )));
-        }
+        // The head is the revision that registered exactly these sources, for this group or for the one it was rebuilt from.
+        if next == previous { return Ok(judged_here(group)); }
         let header = self.prepare_successor(&head, operation, &next).await.map_err(SealRefusal::AuthorityUnavailable)?;
         Ok(SealPreparation::Commit(PreparedEraseSeal { header, group }))
     }
@@ -217,35 +228,13 @@ impl FamilyHeads {
         }
     }
 
-    /// A reconstructed retry finds the first witnessed revision whose issuer mark reaches the
-    /// ledger position. Issuer marks only advance, so unrelated revisions need not be walked.
+    /// The revision that applied the erase of `issuer` at `position` with exactly this `effect`. Another effect there is
+    /// another erase, which closed the position.
     async fn committed_erase(
-        &self, home: &FamilyHead, tip: FamilyHeader, issuer: uuid::Uuid, position: Version, operation: [u8; 32],
-        effect: &[u8],
+        &self, home: &FamilyHead, tip: &FamilyHeader, issuer: uuid::Uuid, position: Version, effect: &[u8],
     ) -> std::result::Result<FamilyHeader, SealRefusal> {
-        let mut candidate = tip;
-        let mut first = 2;
-        while first < candidate.identity().revision {
-            let revision = first + (candidate.identity().revision - first) / 2;
-            let identity = home.witness.committed_at(&home.family, revision).await.map_err(SealRefusal::AuthorityUnavailable)?;
-            if identity.revision != revision {
-                return Err(SealRefusal::AuthorityUnavailable(Anomaly::from_code(
-                    KEY_HOME_FAULT, "Family witness returned a different journal revision",
-                )));
-            }
-            let header = home.open_witnessed(identity).await.map_err(SealRefusal::AuthorityUnavailable)?;
-            let state = self.committed_state(&header).await.map_err(SealRefusal::AuthorityUnavailable)?;
-            if state.issuer_mark(issuer).position < position.0 {
-                first = revision + 1;
-            } else {
-                candidate = header;
-            }
-        }
-        let state = self.committed_state(&candidate).await.map_err(SealRefusal::AuthorityUnavailable)?;
-        if candidate.operation() == operation && state.applied(issuer, position.0, effect) {
-            return Ok(candidate);
-        }
-        Err(SealRefusal::Closed)
+        let (header, state) = self.first_reaching(home, tip, issuer, position.0).await.map_err(SealRefusal::AuthorityUnavailable)?;
+        if state.applied(issuer, position.0, effect) { Ok(header) } else { Err(SealRefusal::Closed) }
     }
 }
 

@@ -34,7 +34,7 @@ use crate::{
     errors::KEY_HOME,
     family_head::{
         AdvanceOutcome, FamilyAddress, FamilyHead, FamilyHeader, FamilyMaterial, FamilyMaterialRead, FamilyWitness,
-        ResolvedPreparation,
+        HeadIdentity, ResolvedPreparation,
     },
 };
 
@@ -210,6 +210,14 @@ impl FamilyState {
         self.closures.iter().any(|closure| {
             closure.link.before.issuer == issuer && closure.link.position == position && closure.effect.as_slice() == effect
         })
+    }
+
+    /// Whether this revision applied exactly `closures` and introduced exactly `retired_effects`, in whatever order they are
+    /// given, and registered no source.
+    fn introduced(&self, closures: &[FamilyClosure], retired_effects: &[[u8; 32]]) -> bool {
+        self.source_registration.is_none()
+            && self.closures.len() == closures.len() && closures.iter().all(|closure| self.closures.contains(closure))
+            && self.retired_effects.iter().collect::<BTreeSet<_>>() == retired_effects.iter().collect::<BTreeSet<_>>()
     }
 
     /// The state a family is founded with: no issuer has closed anything and nothing is retired.
@@ -555,14 +563,64 @@ impl FamilyHeads {
     }
 
     /// Commit the successor that applies `closures` and introduces `retired_effects` over the committed head.
+    ///
+    /// A call that repeats a committed one, in its operation, its closures and its retired effects, answers the revision of
+    /// that one and commits nothing, however many revisions followed. So a caller that never read the outcome asks again.
+    /// Without closures nothing but the operation tells a repeat from a new call: a new one needs an operation of its own.
     pub async fn advance(
         &self, family: &FamilyAddress, operation: [u8; 32], closures: Vec<FamilyClosure>, retired_effects: Vec<[u8; 32]>,
     ) -> Result<AdvanceOutcome> {
         let (head, current) = self.founded(family).await?;
         let previous = self.committed_state(&current).await?;
+        if let Some(applied) = self.repeated(&head, &current, &previous, operation, &closures, &retired_effects).await? {
+            return Ok(AdvanceOutcome::Committed(applied));
+        }
         let next = FamilyState::successor(&previous, closures, retired_effects)?;
         let header = self.prepare_successor(&current, operation, &next).await?;
         head.commit(&header).await
+    }
+
+    /// The committed revision that made exactly this advance. Closures name it by the mark that they reach. Without any, each
+    /// revision is read back from the tip.
+    async fn repeated(
+        &self, home: &FamilyHead, tip: &FamilyHeader, state: &FamilyState, operation: [u8; 32], closures: &[FamilyClosure],
+        retired_effects: &[[u8; 32]],
+    ) -> Result<Option<HeadIdentity>> {
+        if let Some(closure) = closures.first() {
+            let (issuer, position) = (closure.link.before.issuer, closure.link.position);
+            if state.issuer_mark(issuer).position < position { return Ok(None); }
+            let (header, state) = self.first_reaching(home, tip, issuer, position).await?;
+            let same = header.operation() == operation && state.introduced(closures, retired_effects);
+            return Ok(same.then(|| header.identity()));
+        }
+        let mut header = tip.clone();
+        loop {
+            if header.operation() == operation && self.committed_state(&header).await?.introduced(closures, retired_effects) {
+                return Ok(Some(header.identity()));
+            }
+            let Some(before) = header.predecessor() else { return Ok(None) };
+            header = home.open_witnessed(before).await?;
+        }
+    }
+
+    /// The first revision whose mark of `issuer` reaches `position`, which the one at `tip` does. Marks only advance, so
+    /// the revisions between need not all be read.
+    pub(in crate::family_head) async fn first_reaching(
+        &self, home: &FamilyHead, tip: &FamilyHeader, issuer: Uuid, position: u64,
+    ) -> Result<(FamilyHeader, FamilyState)> {
+        let mut reached = (tip.clone(), self.committed_state(tip).await?);
+        let mut first = 2;
+        while first < reached.0.identity().revision {
+            let revision = first + (reached.0.identity().revision - first) / 2;
+            let identity = home.witness.committed_at(&home.family, revision).await?;
+            if identity.revision != revision {
+                return Err(fault("Family witness returned a different journal revision"));
+            }
+            let header = home.open_witnessed(identity).await?;
+            let state = self.committed_state(&header).await?;
+            if state.issuer_mark(issuer).position < position { first = revision + 1; } else { reached = (header, state); }
+        }
+        Ok(reached)
     }
 
     /// Stage the exact successor of the head used for admission, leaving the witness compare to the caller.
