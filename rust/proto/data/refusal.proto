@@ -358,7 +358,8 @@ message Refusal {
   // node. hint names the node holding the database when known so the client
   // can group its entries by route.
   message NotResident { Redirect hint = 1; }
-  // A pin's until is absent or lies beyond the database's history window.
+  // A pin's until is absent or lies more than the maximum history window after
+  // the pinned time. The database's own window does not bound it.
   message OutOfWindow {
     // The latest until the database admits now, when known.
     optional sint64 latest_until_micros = 1;

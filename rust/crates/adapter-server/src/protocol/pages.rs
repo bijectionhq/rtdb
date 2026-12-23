@@ -246,7 +246,7 @@ async fn project_change_window<A>(
             }
             if def.is_none() {
                 // A row that the commit of the drop wrote before it is gone when that commit ends.
-                if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_)) { continue; }
+                if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample) { continue; }
                 touch.before.clear();
             }
             let touch = &touch;
@@ -285,6 +285,7 @@ async fn project_change_window<A>(
                     continue;
                 }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedSample => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
@@ -1537,6 +1538,17 @@ mod tests {
         let original = first.groups[0].events[0].writer_receipt.as_ref().unwrap();
         let admission = original.write_admission.as_ref().expect("the readable event carries its admission");
         assert_eq!(rtdb_wire::admission::open_write_admission(admission, &realm).unwrap(), recorded);
+
+        let sample = Recording(Mutex::default(), vec![touch(1, AdapterChange::ErasedSample, true)], Vec::new());
+        for event_pages in [None, Some(limits)] {
+            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages };
+            let RowChangeResponse::Page(page) = project_typed_changes(&sample, database, read).await.unwrap()
+                else { panic!("expected the page of an erased sample") };
+            let events = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
+            assert!(!events.is_empty());
+            assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))
+                && event.place.is_empty() && event.id.is_empty()));
+        }
 
         let erased = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::ErasedImage, true),

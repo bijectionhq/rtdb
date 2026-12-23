@@ -341,10 +341,13 @@ message RowEvent {
     ByteRange erased_range = 13;
     // An event position whose images were erased. Its address is the table
     // and writer receipt alone: place, id and before are empty.
-    // It stands for an erased put on a page with event positions, and for any
-    // event of which only the signed address is left.
+    // It stands for an erased put on a page with event positions, for any
+    // event of which only the signed address is left, and for an edit of an
+    // instant series over an erased sample. A reader of a series then compares
+    // its copy of the table with a read.
     Empty erased_address = 14;
     // All-time full interests receive every ordered point, span or put, including vacant spans.
+    // An edit that would name the series of an erased sample is an erased_address.
     InstantSeriesEdit instant_series = 16;
   }
 }
@@ -672,7 +675,8 @@ message PinFeedRequest {
   uint64 after = 3;
   // Required. The pin expires once the folded keeper-witnessed lower bound on
   // now reaches this instant, never by a node's clock. An absent until, or one
-  // beyond the database's history window, is refused OutOfWindow.
+  // more than the maximum history window (36,525 days) after the pinned time, is
+  // refused OutOfWindow. A pin may outlast the database's own history window.
   optional sint64 until_micros = 4;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 5;

@@ -27,7 +27,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -745,11 +745,18 @@ struct ErasedAddresses {
 }
 
 impl ErasedAddresses {
-    /// Records the place of each series of `state` that holds a sample under `units`.
-    fn record_series(&mut self, state: &State, units: &BTreeSet<UnitDigest>) {
-        for ((table, place, _), samples) in &state.instant_series {
-            if samples.values().any(|(_, sample)| sample.is_erased(|unit| units.contains(unit))) {
-                self.series.insert((table.clone(), place.clone()));
+    /// Records the place of each series of `entry` that holds a sample under `units`, or an edit that put one. A later edit of
+    /// the same commit can have replaced it, and then no state holds it.
+    fn record_series(&mut self, entry: &Entry, units: &BTreeSet<UnitDigest>) {
+        let closed = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
+        for ((table, place, _), samples) in &entry.state.instant_series {
+            if samples.values().any(|(_, sample)| closed(sample)) { self.series.insert((table.clone(), place.clone())); }
+        }
+        for event in entry.feed.iter() {
+            if let ChangeAction::InstantSeries(edit) = &event.change.action
+                && matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if closed(sample))
+            {
+                self.series.insert((edit.table.clone(), edit.place.clone()));
             }
         }
     }
@@ -1444,6 +1451,44 @@ impl MemoryDatabase {
             .collect()
     }
 
+    /// Whether the change `stored` of the commit `at` is told with its key. Only an edit of a series that shows no sample may
+    /// not be.
+    fn names_series(&self, at: u64, stored: &StoredChange, erased: &BTreeSet<UnitDigest>) -> bool {
+        use rtdb_typed::instant::Op;
+
+        let ChangeAction::InstantSeries(edit) = &stored.change.action else { return true };
+        let closed = |unit: &UnitDigest| erased.contains(unit);
+        let put = match &edit.op {
+            Op::Put(sample) if !sample.is_erased(closed) => return true,
+            Op::Put(_) => true,
+            Op::Point(_) | Op::Span { .. } => false,
+        };
+        let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
+        let before = self.history.range(..at).next_back().and_then(|(_, entry)| entry.state.instant_series.get(&key));
+        let (mut stands, mut reached) = (false, false);
+        if let Some(((first, last), live)) = edit.op.extent().zip(before) {
+            for (_, (_, sample)) in live.range(first..=last) {
+                if sample.is_erased(closed) { reached = true; } else { stands = true; }
+            }
+        }
+        let place = (edit.table.clone(), edit.place.clone());
+        let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&place));
+        reached |= marked;
+        if !stands && !erased.is_empty() {
+            let feed = &self.history[&at].feed;
+            let own = feed.partition_point(|event| event.row() < stored.row());
+            for event in feed.iter().skip(own).take_while(|event| event.row() == stored.row()) {
+                if event.series_ordinal < stored.series_ordinal
+                    && let ChangeAction::InstantSeries(earlier) = &event.change.action
+                    && let Op::Put(sample) = &earlier.op && edit.op.covers(sample.at_micros)
+                {
+                    if sample.is_erased(closed) { reached = true; } else { stands = true; }
+                }
+            }
+        }
+        names_series(RemovalSeen { altered: put || edit.lost_key(marked), erased: reached, stands })
+    }
+
     /// The last version of a page after `cursor` that holds rows of one table alone: the one before the next commit
     /// through `through` that ends the table, unless the page starts at that commit.
     fn before_drop(&self, table: &TableName, cursor: ChangeCursor, through: u64) -> u64 {
@@ -1599,7 +1644,7 @@ impl MemoryDatabase {
             if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
                 return ended();
             }
-            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at))? else {
+            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return ended();
                 }
@@ -2133,9 +2178,10 @@ impl StoredChange {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn select(
         &self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>,
-        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>, commit: (&Entry, u64),
+        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>, commit: (&Entry, u64), named: bool,
     ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
@@ -2152,6 +2198,7 @@ impl StoredChange {
             ChangeAction::Schema => true,
         };
         change.before.retain(|row| admitted(row));
+        if !named { change.action = ChangeAction::ErasedAddress; }
         let origin = if access == RowAccess::All && matches!(change.action, ChangeAction::Put(_)) {
             self.origin(commit, erased)
         } else {

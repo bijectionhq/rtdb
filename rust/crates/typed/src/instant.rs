@@ -104,6 +104,10 @@ impl Edit {
     /// Whether an erase took the series of this edit, which then names its commit and its place alone.
     pub fn names_no_series(&self) -> bool { self.series_id == ERASED_SERIES }
 
+    /// Whether an erase took the key of this edit. A client may give an empty key, so one alone says it only where an erase
+    /// `reached` the place at or after the commit of the edit.
+    pub fn lost_key(&self, reached: bool) -> bool { self.names_no_series() || reached && self.key_payload.is_empty() }
+
     /// Takes the key from an edit whose sample an erase removed. A put becomes the removal that it began with. The series and
     /// the instant stay, because a sample that stands needs them.
     pub fn forget_key(&mut self) {

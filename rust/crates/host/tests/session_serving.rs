@@ -5107,6 +5107,73 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     assert!(matches!(answer, AdapterChanges::Restored { .. }), "{answer:?}");
 }
 
+/// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
+#[tokio::test]
+async fn a_series_feed_names_no_series_of_an_erased_sample() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    let defined = submit_typed!(&writer, epoch, 9, vec![Mutation::Define(def)]).basis.position();
+    let edit = |series: &[u8], op| Mutation::InstantSeries(Edit {
+        table: notes(), place: b"public".to_vec(), series_id: series.to_vec(), key_payload: series.to_vec(),
+        label: b"public".to_vec(), op,
+    });
+    let put = |series: &[u8], unit: &[u8]| edit(series, Op::Put(Sample {
+        at_micros: 10, value: vec![1], label: b"public".to_vec(), units: [unit.to_vec()].into(),
+        expires_micros: None, accepted_micros: None, expires_after_micros: None,
+    }));
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+    });
+    clock.advance_by(10);
+    submit_typed!(&writer, epoch, 1, vec![put(b"both", b"unit/first"), put(b"removed", b"unit/first")]);
+    clock.advance_by(10);
+    let written = submit_typed!(&writer, epoch, 2, vec![put(b"both", b"unit/gone"), put(b"alone", b"unit/gone"),
+        edit(b"removed", Op::Point(10)), edit(b"vacant", Op::Point(10))]).basis.position();
+    let seat = Seat::new(writer);
+    let writer = seat.handle();
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let told = async |after, after_event| {
+        let answer = driver.adapter_changes(AdapterChangesRequest {
+            columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(written), after_event,
+            pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+        }, &cancel).await.unwrap();
+        let AdapterChanges::Touches { touches, .. } = answer else { panic!("the page ends before the erase: {answer:?}") };
+        let named = touches.iter().filter_map(|touch| match &touch.change {
+            AdapterChange::InstantSeries(edit) => Some((edit.series_id.clone(), matches!(edit.op, Op::Put(_)))),
+            _ => None,
+        }).collect::<BTreeSet<_>>();
+        let erased = touches.iter().filter(|touch| touch.change == AdapterChange::ErasedSample).count();
+        (named, erased, touches.iter().map(|touch| (touch.at, touch.event_key)).collect::<Vec<_>>())
+    };
+    let (_, erased, before) = told(defined, None).await;
+    assert_eq!((erased, before.len()), (0, 6));
+    let (_, inside) = before[3];
+    clock.advance_by(10);
+    submit_typed!(writer, epoch, 3, vec![erase(b"unit/gone")]);
+    // The place lost a sample since, so the vacant removal is told as the erased put is.
+    let (named, erased, after) = told(defined, None).await;
+    assert_eq!(after, before, "an erase moves no event, and each keeps its receipt");
+    assert_eq!((named, erased), ([(b"both".to_vec(), true), (b"removed".to_vec(), true), (b"removed".to_vec(), false)].into(), 3));
+    assert_eq!(told(written, Some(inside)).await.2, before[3..], "a cursor inside the commit goes on over the erase");
+
+    clock.advance_by(10);
+    submit_typed!(writer, epoch, 4, vec![erase(b"unit/first")]);
+    let (named, erased, _) = told(defined, None).await;
+    assert_eq!((named, erased), (BTreeSet::new(), 6), "what they replaced and removed is erased too");
+}
+
 #[tokio::test]
 async fn adapter_changes_refuse_below_the_pinned_floor() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor};

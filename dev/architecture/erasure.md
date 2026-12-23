@@ -1160,9 +1160,11 @@ It keeps its series and its extent only where a sample that stands lies in that 
 Otherwise it names its place alone, under a reserved series id, since the id that a client gives a series can spell out the key.
 The units of a removal need no field of their own: a block keeps a removed sample with its units until an erase takes it, so the erase finds the removal through the sample.
 An image is clean only when this rewrite changes nothing in it (`images::resolved`), so no receipt settles over a retained key that an erased sample still leads to.
-The feed has no key to tell such a change with.
+The feed has no key to tell such a change with, and no event stands at the version of the erase.
 `InstantSeriesManifest::erased` marks each place that lost a sample with the version of the newest erase instead.
 A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
+A page that reads such an edit gives an `erased_address` in its place, which has the table and the receipt and no key (`names_series`).
+A removal with its key names its series beside an erase only while the history holds a sample that it removed.
 The marks name places in the clear, as the retained series edits do, and leave with the history floor.
 Under a suspension that floor stops at the fence, so the marks of a later erase stay until the suspension ends or an ordered raise passes them. No deadline covers them.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.

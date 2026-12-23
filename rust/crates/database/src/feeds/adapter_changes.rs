@@ -21,11 +21,13 @@ use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, RemovalSeen, names_series, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
+use rtdb_fold_persisted::persisted::timeseries_store::Displaced;
+use rtdb_typed::instant::Op;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::window_events::oldest_first;
 use {
@@ -36,6 +38,8 @@ use {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChange {
     InstantSeries(rtdb_typed::instant::Edit),
+    /// An edit of a series that an erase leaves without a sample to show. It tells a reader the table alone, on every page.
+    ErasedSample,
     /// A put of the row version stored with these cells over `valid`.
     Put { cells: StructFields<Value>, valid: Interval },
     Delete,
@@ -805,10 +809,11 @@ impl Nomination {
     }
 }
 
-/// The receipt of a series edit. It names the series by its keyed IID, so a reader who keeps the receipt cannot check a
-/// guess of the address.
+/// The receipt of a series edit: its position in the commit, and its place by the keyed IID, so a reader who keeps the receipt
+/// cannot check a guess of the place. It does not name the series, because an erase can take that from the stored edit and a
+/// cursor on the edit has to stay valid.
 fn series_change_key(iids: &TableIids, ordinal: u64, edit: &rtdb_typed::instant::Edit) -> [u8; 32] {
-    let iid = iids.of(&EntityId::Binary(edit.row_key()));
+    let iid = iids.of(&EntityId::Binary(edit.place.clone()));
     change_event_key(iids.table(), ChangeEventOrder::Writer(ordinal), &[b"instant", &iid.0])
 }
 
@@ -980,24 +985,49 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
         let iids = head.fold().snapshot().iids(table);
+        let closed = |unit: &rtdb_value::unit_digest::UnitDigest| masks.closes(&unit.0);
+        let marks: BTreeMap<_, _> = manifest.erased_places(table).collect();
+        let mut displaced = manifest.displaced_samples();
         for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
             if !includes(version.0) { continue; }
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), version.0));
+            // The puts of the commit by series. Only an erase makes them matter.
+            let mut puts = BTreeMap::<_, Vec<_>>::new();
+            if masks.has_closed_units() {
+                for (ordinal, edit) in edits {
+                    let Op::Put(sample) = &edit.op else { continue };
+                    if edit.table.table_ref() == *table { puts.entry((&edit.place, &edit.series_id)).or_default().push((*ordinal, sample)); }
+                }
+            }
             for (ordinal, edit) in edits {
                 if edit.table.table_ref() != *table
                     || !rtdb_typed::changes::admits_series_event(edit, scope, visibility)
                 { continue; }
                 let key = edit.row_key();
-                if !ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)) {
-                    continue;
-                }
+                let selected = if edit.names_no_series() { reaches_place(ranges, &edit.place) } else {
+                    ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end))
+                };
+                if !selected { continue; }
                 let event_key = series_change_key(&iids, *ordinal, edit);
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
-                let mut event = edit.clone();
-                rtdb_typed::changes::purge_series_event(&mut event, |unit| masks.closes(&unit.0));
+                let change = match &edit.op {
+                    Op::Put(sample) if !sample.is_erased(closed) => AdapterChange::InstantSeries(edit.clone()),
+                    Op::Put(_) | Op::Point(_) | Op::Span { .. } => {
+                        let before = displaced.of(version, edit, masks.has_closed_units().then_some(closed), budget)?;
+                        let staged = |erased| puts.get(&(&edit.place, &edit.series_id)).into_iter().flatten()
+                            .any(|(at, sample)| at < ordinal && edit.op.covers(sample.at_micros) && sample.is_erased(closed) == erased);
+                        let marked = marks.get(edit.place.as_slice()).is_some_and(|mark| *mark >= version);
+                        let seen = RemovalSeen {
+                            altered: matches!(edit.op, Op::Put(_)) || edit.lost_key(marked),
+                            erased: marked || before == Displaced::Erased || staged(true),
+                            stands: before == Displaced::Standing || staged(false),
+                        };
+                        if names_series(seen) { AdapterChange::InstantSeries(edit.clone()) } else { AdapterChange::ErasedSample }
+                    }
+                };
                 touches.push(AdapterTouch {
-                    at: version.0, event_key, key, change: AdapterChange::InstantSeries(event),
+                    at: version.0, event_key, key, change,
                     admission: None, before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
                     visible: true, withheld: false, latest_erasure: None,
                 });
@@ -1254,7 +1284,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable(head, table, event, scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => admits_marker(),
-            AdapterChange::InstantSeries(_) | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
+            AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
             AdapterChange::Erase { .. } => {
                 readable_address(head, table, key, event.system_from, recorded_position(event), scope)
@@ -3109,7 +3139,7 @@ mod tests {
     }
 
     #[test]
-    fn a_series_receipt_names_its_series_by_the_lineage_key_alone() {
+    fn a_series_receipt_names_its_place_by_the_lineage_key_and_outlives_the_series() {
         use rtdb_typed::instant::{Edit, Op};
 
         let edit = |place: &[u8]| Edit {
@@ -3122,7 +3152,10 @@ mod tests {
         assert_eq!(receipt, series_change_key(&iids(1), 7, &edit(b"ada")), "a reopened database and a fork give the same receipt");
         assert_ne!(receipt, series_change_key(&iids(1), 7, &edit(b"adb")));
         assert_ne!(receipt, series_change_key(&iids(2), 7, &edit(b"ada")), "another lineage gives another receipt");
-        assert_ne!(receipt, change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", &row_key(b"ada", b"s")]));
+        assert_ne!(receipt, change_event_key(&table, ChangeEventOrder::Writer(7), &[b"instant", b"ada"]));
+        let mut erased = edit(b"ada");
+        erased.forget_series();
+        assert_eq!(receipt, series_change_key(&iids(1), 7, &erased), "a cursor on the edit stays valid over its erase");
         assert!(is_writer_change_key(&receipt));
         assert_eq!(receipt[1..9], 7u64.to_be_bytes());
     }

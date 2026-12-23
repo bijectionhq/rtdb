@@ -661,7 +661,7 @@ impl MemoryDatabase {
         let mut rows = BTreeMap::new();
         let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
         for entry in self.history.values() {
-            erased.record_series(&entry.state, units);
+            erased.record_series(entry, units);
             for (name, table) in &entry.state.tables {
                 let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
                     table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))

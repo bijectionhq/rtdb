@@ -30,6 +30,17 @@ pub enum PutTold {
     Nothing,
 }
 
+/// An edit of a series that shows no sample: a removal, or a put whose sample an erase took.
+#[derive(Clone, Copy)]
+pub struct RemovalSeen {
+    /// An erase took the key of the edit, or takes the sample that it put.
+    pub altered: bool,
+    /// An erase took a sample that the edit removed, or a sample of the place since the edit.
+    pub erased: bool,
+    /// A sample that the edit removed is in the history, and no erase reached it.
+    pub stands: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -65,3 +76,9 @@ pub fn told_of_put(seen: PutSeen) -> PutTold {
 /// ended images would say whether the selection held one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == end_told(visible, ended, whole)))]
 pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }
+
+/// Whether an edit that shows no sample is told with its series. Otherwise the reader is told that something in the table was
+/// erased, and compares his copy with the table. An edit beside an erase is named only where a sample that stands has the same
+/// key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!seen.altered && (seen.stands || !seen.erased))))]
+pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands || !seen.erased) }

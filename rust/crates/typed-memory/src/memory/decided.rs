@@ -320,7 +320,7 @@ impl MemoryDatabase {
             let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
             let mut lost = ErasedAddresses::default();
             if !closed.is_empty() {
-                for entry in self.history.values() { lost.record_series(&entry.state, &closed); }
+                for entry in self.history.values() { lost.record_series(entry, &closed); }
             }
             state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
@@ -338,7 +338,7 @@ impl MemoryDatabase {
             let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
                 .map(|(name, _)| name.clone()).collect();
             for entry in self.history.values() {
-                effects.erased.record_series(&entry.state, &own_closed);
+                effects.erased.record_series(entry, &own_closed);
                 for event in entry.feed.iter() {
                     if let ChangeAction::InstantSeries(edit) = &event.change.action
                         && let rtdb_typed::instant::Op::Put(sample) = &edit.op

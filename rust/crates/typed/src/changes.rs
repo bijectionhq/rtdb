@@ -32,6 +32,7 @@ pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 mod told;
+pub use told::{RemovalSeen, names_series};
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod feed_hold_step;
@@ -383,7 +384,7 @@ pub enum ChangeAction<Image = Row> {
     Touched,
     Delete,
     Erased,
-    /// An event that names no row. Only a wire page gives one. A snapshot stores an action by its place in this list, so it stays.
+    /// An event that names no row. A feed answers it and stores none. A snapshot stores an action by its place in this list, so it stays.
     ErasedAddress,
     Schema,
 }
@@ -401,9 +402,7 @@ pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
 /// A put retracts the previous sample and then appends. Closing the appended
 /// sample removes only its image. The original point and ordinal still apply.
 pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool) {
-    if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) {
-        edit.op = crate::instant::Op::Point(sample.at_micros);
-    }
+    if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
 }
 
 pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_value::labels::ReaderScope,

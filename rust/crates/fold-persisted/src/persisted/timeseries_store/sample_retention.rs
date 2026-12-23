@@ -80,7 +80,57 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
     }
 }
 
+/// What the samples are now that an edit displaced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Displaced {
+    /// One is in the history, and no erase reached it.
+    Standing,
+    /// An erase reached each one that is there.
+    Erased,
+    Nothing,
+}
+
+/// The displaced samples of one manifest. A block is decoded at most once for all the edits of a page.
+pub struct DisplacedSamples<'a> {
+    manifest: &'a InstantSeriesManifest,
+    erased: BTreeMap<(InstantSeriesKey, usize), RoaringBitmap>,
+}
+
+impl DisplacedSamples<'_> {
+    /// What `edit` of the commit `at` displaced. `closed` is absent where no unit is closed, and then no block is decoded.
+    pub fn of(
+        &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&UnitDigest) -> bool>,
+        admission: &mut impl rtdb_typed::read::Admission,
+    ) -> Result<Displaced> {
+        let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
+        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let Some(store) = self.manifest.series_store(&key) else { return Ok(Displaced::Nothing) };
+        let mut found = Displaced::Nothing;
+        for (index, block) in store.blocks().iter().enumerate() {
+            let Some((_, ended)) = block.retractions.deltas().iter().find(|(version, _)| *version == at) else { continue };
+            let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
+            let mut slots = ended.iter()
+                .filter(|slot| extent.starts.get(*slot as usize).is_some_and(|start| first <= *start && *start <= last)).peekable();
+            if slots.peek().is_none() { continue; }
+            let Some(closed) = &closed else { return Ok(Displaced::Standing) };
+            let held = (key.clone(), index);
+            if !self.erased.contains_key(&held) {
+                let samples = block.versioned_samples(|need| admission.charge(extent.decode_bytes.max(need as u64)))?;
+                let erased = samples.iter().zip(0u32..).filter(|((_, sample), _)| sample.is_erased(closed)).map(|(_, slot)| slot).collect();
+                self.erased.insert(held.clone(), erased);
+            }
+            if slots.any(|slot| self.erased.get(&held).is_none_or(|erased| !erased.contains(slot))) {
+                return Ok(Displaced::Standing);
+            }
+            found = Displaced::Erased;
+        }
+        Ok(found)
+    }
+}
+
 impl InstantSeriesManifest {
+    pub fn displaced_samples(&self) -> DisplacedSamples<'_> { DisplacedSamples { manifest: self, erased: BTreeMap::new() } }
+
     /// The caller admits the cut and applies row labels before predecessor or horizon selection.
     /// A page summary never establishes that an individual attachment is closed.
     #[cfg(test)]
@@ -633,6 +683,16 @@ mod tests {
             .map(|(place, at)| (place.to_vec(), at.0)).collect::<Vec<_>>();
         let mark = vec![(key.place.clone(), 3)];
         assert_eq!(marked(&replica), mark);
+        // The put of the erased sample displaced one that stands, until an erase reaches that one too.
+        let replacement = put(2, 4);
+        let displaced = |manifest: &InstantSeriesManifest, unit: Option<u8>| manifest.displaced_samples().of(
+            Version(2), &replacement, unit.map(|unit| move |closed: &UnitDigest| *closed == UnitDigest::of(&[unit; 8])),
+            &mut rtdb_typed::workspace::Workspace::unlimited());
+        assert_eq!(displaced(&replica, None)?, super::Displaced::Standing);
+        assert_eq!(displaced(&replica, Some(3))?, super::Displaced::Standing, "the closed unit is of another sample");
+        assert_eq!(displaced(&replica, Some(2))?, super::Displaced::Erased);
+        let both = replica.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?;
+        assert_eq!(displaced(&both, None)?, super::Displaced::Nothing);
         assert_eq!(replica.erased_by(Version(3)).collect::<Vec<_>>(), [(&key.table, key.place.as_slice())]);
         assert_eq!(replica.erased_by(Version(2)).count(), 0, "only the erase itself reached the place");
         assert_eq!(InstantSeriesManifest::decode_standalone(&replica.encode_standalone()?)?, replica);

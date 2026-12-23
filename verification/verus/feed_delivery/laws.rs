@@ -9,7 +9,7 @@ use crate::line_point::LinePoint;
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
-use crate::told::{PutSeen, PutTold, told_of_end, told_of_put};
+use crate::told::{PutSeen, PutTold, RemovalSeen, names_series, told_of_end, told_of_put};
 use crate::row_commit::RowCommit;
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
@@ -543,6 +543,15 @@ pub fn a_follower_of_an_end_holds_nothing(visible: bool, ended: bool, whole: boo
 {
     let after = held && !told_of_end(visible, ended, whole);
     assert(!after);
+}
+
+/// The key of a series is told beside an erase only where a sample that stands has the same key, and never from an edit that
+/// lost its own.
+pub fn a_removal_beside_an_erase_names_only_what_stands(seen: RemovalSeen)
+    requires seen.altered || (seen.erased && !seen.stands),
+{
+    let named = names_series(seen);
+    assert(!named);
 }
 
 /// A reader that may not see a change, and from whose selection it takes no image, is told nothing.

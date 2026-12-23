@@ -49,6 +49,7 @@ mod block_entry;
 mod catalog;
 #[cfg(any(test, feature = "test-support"))]
 pub use catalog::{InstantSeriesCatalog, InstantSeriesRetractReceipt, InstantSeriesWriteReceipt};
+pub use sample_retention::{Displaced, DisplacedSamples};
 use block_entry::{Passed, Stated, agrees, is_sound, passed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod owed_end;

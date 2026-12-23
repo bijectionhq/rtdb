@@ -11996,6 +11996,69 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     }
 }
 
+/// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
+#[test]
+fn a_series_feed_names_no_series_of_an_erased_sample() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+
+    let mut parent = series_hold_database();
+    let defined = parent.head;
+    let edit = |series: u8, op| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![series], key_payload: vec![series], label: vec![1], op,
+    });
+    let put = |series, unit: &[u8]| edit(series, Op::Put(Sample {
+        at_micros: 10, value: vec![1], label: vec![1], units: [unit.to_vec()].into(),
+        accepted_micros: None, expires_micros: None, expires_after_micros: None,
+    }));
+    apply(&mut parent, 2, vec![put(7, b"unit/first"), put(6, b"unit/first")]);
+    apply(&mut parent, 3, vec![put(7, b"unit/gone"), put(8, b"unit/gone"), edit(6, Op::Point(10)), edit(9, Op::Point(10)),
+        put(5, b"unit/gone"), edit(5, Op::Point(10))]);
+    let written = parent.head;
+    let mut child = parent.fork([2; 16], written, [8; 32], ForkShare::Branch(None)).unwrap();
+    let vacant = |series| (series, false);
+    let page = |db: &MemoryDatabase, cursor| {
+        let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
+            projection: ChangeProjection::Full };
+        let Changes::Page { groups, .. } = db.changes(cursor, Some(written), ChangeLimits::default(), &selection,
+            &ReaderScope::Unrestricted).unwrap() else { panic!("the page ends before the erase") };
+        groups.into_iter().flat_map(|group| group.events).collect::<Vec<_>>()
+    };
+    let told = |db: &MemoryDatabase, cursor| {
+        let (mut named, mut erased) = (BTreeSet::new(), 0);
+        for change in page(db, cursor).iter().map(|event| &event.change) {
+            match &change.action {
+                ChangeAction::InstantSeries(edit) => { named.insert((edit.series_id[0], matches!(edit.op, Op::Put(_)))); }
+                ChangeAction::ErasedAddress => {
+                    assert!(change.place.is_empty() && change.id.is_empty());
+                    erased += 1;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        (named, erased)
+    };
+    let start = ChangeCursor::Commit(Version(defined));
+    assert_eq!(told(&parent, start), ([(5, true), (6, true), (7, true), (8, true), vacant(5), vacant(6), vacant(9)].into(), 0));
+
+    let receipts = |db: &MemoryDatabase, cursor| page(db, cursor).iter().map(|event| event.receipt).collect::<Vec<_>>();
+    let before = receipts(&parent, start);
+    let inside = before[3].cursor();
+    apply(&mut parent, 4, vec![erase_unit(b"unit/gone")]);
+    assert_eq!(receipts(&parent, start), before, "an erase moves no event");
+    assert_eq!(receipts(&parent, inside), before[4..], "a cursor inside the commit goes on over the erase");
+    // The place lost a sample since, so the vacant removal is told as the erased put is.
+    assert_eq!(told(&parent, start), ([(6, true), (7, true), vacant(6)].into(), 5));
+    // The fork hides the samples before it rewrites its history. Until then only the vacant series is named besides.
+    let (mut hidden, erased) = told(&child, start);
+    assert!(hidden.remove(&vacant(9)));
+    assert_eq!((hidden, erased), ([(6, true), (7, true), vacant(6)].into(), 4));
+    child.purge(Timestamp(5)).unwrap();
+    assert_eq!(told(&child, start), told(&parent, start));
+
+    apply(&mut parent, 6, vec![erase_unit(b"unit/first")]);
+    assert_eq!(told(&parent, start), (BTreeSet::new(), 8));
+}
+
 #[test]
 fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     use rtdb_typed::instant::{Edit, Op, Sample};

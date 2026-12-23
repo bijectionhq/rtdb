@@ -796,6 +796,13 @@ A client that applies `erased` needs no change. Require `typed.delete-names-eras
 A put that leaves the selection over an erased image is told in the same way, under `typed.put-names-erased-row`.
 `erased_address` is still sent for an erased put on a page with event positions, and for an event of which only the signed address is left, so a client keeps handling it.
 
+The feed of an instant series gave the put of an erased sample as a removal with its place, its series and its instant.
+It is now an `erased_address` without a key, also for data that is already stored.
+The `event_key` of an edit of a series no longer depends on the series, so it stays the same over an erase.
+A cursor of the earlier build that stands inside a commit on such an edit can get this edit again, and a stream with several interests can miss it for the later ones: start such a stream from the commit before.
+A removal that a client wrote is told in the same way if an erase has taken a sample of its place since, unless the history still holds a sample that it removed.
+A client that gets an `erased_address` for a series compares its copy of the table with a read, because the erased put can have replaced a sample that the client holds.
+
 A delete or a put after an erase no longer reads as one over an erased image.
 A delete of one slice of valid time was sent as an `erased` or an `erased_address` event if an earlier erase had hidden an image of that slice.
 An `erased` event ends every slice of the row, so a client that applied it lost slices that the row still holds, and no later event gave them back.
