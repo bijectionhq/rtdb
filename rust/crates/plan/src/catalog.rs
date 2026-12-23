@@ -367,6 +367,9 @@ pub struct TableBinding {
     /// The columns that show a backfill. A bound scan reads their stored cells, so an encoded one leaves them out.
     #[serde(skip)]
     pub(crate) backfilled: BTreeMap<String, crate::BackfilledColumn>,
+    /// Whether an earlier table of the name was dropped before the definition that the columns follow.
+    #[serde(skip)]
+    pub(crate) follows_drop: bool,
 }
 
 #[derive(Deserialize)]
@@ -385,7 +388,7 @@ impl From<TableBindingData> for TableBinding {
 impl TableBinding {
     pub fn new(name: QualifiedTable, oid: Option<i32>, columns: StructFields<LogicalType>) -> Self {
         let source = TableSource::resolve(&name.table);
-        Self { name, oid, columns, source, backfilled: BTreeMap::new() }
+        Self { name, oid, columns, source, backfilled: BTreeMap::new(), follows_drop: false }
     }
 
     pub fn source(&self) -> TableSource { self.source }
@@ -394,7 +397,7 @@ impl TableBinding {
         let (schema, table) = id.name();
         let table = TableRef::new(schema, table);
         let oid = Some(rtdb_lang::pg_catalog::table_oid(None, &table));
-        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id), backfilled: BTreeMap::new() }
+        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id), backfilled: BTreeMap::new(), follows_drop: false }
     }
 
     /// Resolves the type of a column's stored cells, including system columns absent from document schemas.

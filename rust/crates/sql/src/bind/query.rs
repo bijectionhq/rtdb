@@ -1340,7 +1340,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         element: Box::new(crate::period::instant_type()),
                     }
                 }
-                name if purpose == TablePurpose::Query => binding.shown_column_type(name),
+                name if purpose == TablePurpose::Query => binding.shown_column_type(name, &system_time),
                 name => binding.scan_column_type(name),
             };
             let mut field = self.expressions.ids.field(name.clone(), None, ty)?;

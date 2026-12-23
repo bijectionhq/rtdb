@@ -41,6 +41,7 @@ pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -
 }
 
 /// A local read of a stored file or of its scratch copy failed, and its bytes were not seen.
+pub const NULL_IN_REQUIRED_COLUMN: Code = Code::new("rtdb.format/null-in-required-column", Kind::Fault(FaultKind::Internal));
 pub const READ_FAILED: Code = Code::new("rtdb.format/read-failed", Kind::Fault(FaultKind::Internal));
 
 pub const REGISTER: Code = Code::new(

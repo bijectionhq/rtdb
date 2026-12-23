@@ -574,7 +574,7 @@ The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and 
 Compute again: copies and totals that a statement took from such a column.
 * A typed table has the columns and types of its definition at the cut of the statement, and had those that the rows of the node's head stored.
 So `SELECT *` at one cut always has the same columns, a column that a later define added is unknown there, and a column that no row stores yet is there.
-A nullable column is declared nullable also while every row has a value.
+A nullable column is declared nullable also while every row has a value, and a required one is not, also at a cut before a define that relaxed it.
 * A row whose `_expires` has passed is absent, also before it is swept, and so is a row of a dropped table.
 * A filtered scan could show a row as it was before its last update, or a deleted row, and `UPDATE`, `DELETE` and `INSERT ... SELECT` could write from it.
 * A scan could leave out matching rows where a column holds infinite values, values of several types, or dates and local timestamps in a session outside UTC.
@@ -1063,7 +1063,9 @@ During a release that changes one of them, describe the query again when this ha
 A write between two tickets of a parallel query could add a column to `SELECT *` or change the type of a selected column.
 The endpoints redeemed after that write then answered under another schema than the ones before it.
 Such an endpoint is now refused with `rtdb.flight-sql/columns-changed`, which is worth a retry: describe the query again.
-A node of this build refuses the parallel tickets of an earlier build, and an earlier build does not check the columns of tickets from this one.
+The same holds for a query with one endpoint, whose answer could have other columns than the `FlightInfo` said.
+A batch with a null in a column that the schema declares without nulls is refused with `rtdb.format/null-in-required-column`, and was sent.
+A node of this build refuses the query tickets of an earlier build, and an earlier build refuses those of this one: describe the query again.
 
 === Erases during a rolling release
 

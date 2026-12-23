@@ -375,7 +375,7 @@ impl PreparedQuery {
                 if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
                 return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
             };
-            if current.oid != dependency.oid || current.columns != dependency.columns || current.backfilled() != dependency.backfilled() {
+            if !current.reads_as(dependency) {
                 return Err(invalid(crate::errors::STALE_PLAN, "Prepared table OID or column types changed; prepare against the execution snapshot"));
             }
         }

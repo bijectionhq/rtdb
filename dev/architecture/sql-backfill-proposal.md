@@ -17,6 +17,8 @@ The coordinator of the lanes decided this on 2026-12-23, and the owner can veto 
 
 The definition at the cut gives the columns, their types and whether they can be null (`columns_at` in `query/src/context/snapshot.rs`).
 So `SELECT *` at one cut has the same columns for ever, a column that a later define added is unknown there, and a nullable column is declared nullable also while every row has a value.
+A required column is never nullable at a cut whose definition requires it, although a later definition relaxed it.
+Once an earlier table of the name was dropped, a scan with `FOR SYSTEM_TIME` can reach its rows, so that scan alone declares every column nullable.
 A name that a dropped table stored with another type keeps both types, because the files of both are still read.
 
 ## How a plan shows it
@@ -39,5 +41,7 @@ Other columns keep their page tests.
 
 - The `rtdb.v1` feed gives the stored cells.
   A client that copies a table by SQL and follows it by that feed must apply the backfill itself to an image without the cell, or follow the typed feed.
+- A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it reads the rows of the dropped table under the columns and backfills of the later one.
+  A read at a cut before the drop does not: it takes the definition of that cut.
 - A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.
   An older cut there can show a later column, with null. [Row 27](format-changes-before-first-data.md) says what a repair would store.

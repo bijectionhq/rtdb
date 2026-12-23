@@ -176,6 +176,9 @@
 -- SQL and XTQL show the backfill of a typed column in every version written before the definition that added the column, and the stored cell, null included, in every later one.
 -- The definitions are those at the cut of the statement, so a definition later than the cut fills nothing.
 -- A typed table has the columns, types and nullability of its definition at the cut, whether or not a version stores them, so the columns of an answer at one cut stay the same.
+-- A required column is never declared nullable, also at a cut before the definition that relaxed it. A scan that names a system time can reach the rows of an earlier table of the name that was dropped, and declares every column nullable.
+-- A Flight SQL answer has the names, types and nullability that its ticket was announced with, or it is refused before its first batch.
+-- A batch with a null in a column that the schema declares without nulls is refused and not sent.
 -- A name that an earlier table of the same name stored with another type has both types, and a table without a definition at the cut has the columns of every write that the node has applied.
 -- Filters, joins, aggregates and INSERT ... SELECT read the same value, and a backfilled column that no version stores yet is a column of its table.
 -- A backfilled column that its definition requires has a type without null.

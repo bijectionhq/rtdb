@@ -26,6 +26,9 @@ const DEFINITION_BYTES: u64 = 64 << 20;
 pub struct DefinedColumns {
     /// The type of the stored cells of each column, nullable where a version may hold none.
     pub types: StructFields<LogicalType>,
+    /// Whether an earlier table of the name was dropped. A read of a system time before the drop shows its rows, which can
+    /// lack a cell that this definition requires.
+    pub follows_drop: bool,
     pub backfills: BTreeMap<String, Backfill>,
 }
 
@@ -40,6 +43,7 @@ struct DefinedVersion {
     system_from: Timestamp,
     /// Absent where this version ends the definition.
     definition: Option<StructFields<Value>>,
+    follows_drop: bool,
     columns: OnceLock<Arc<DefinedColumns>>,
 }
 
@@ -82,14 +86,14 @@ impl ReadDefinitions {
             return Ok(Arc::default());
         };
         if let Some(held) = shown.columns.get() { return Ok(Arc::clone(held)); }
-        let decoded = Arc::new(columns(&decode_definition(definition)?)?);
+        let decoded = Arc::new(columns(&decode_definition(definition)?, shown.follows_drop)?);
         Ok(Arc::clone(shown.columns.get_or_init(|| decoded)))
     }
 }
 
 /// A column that a definition after the table's first one added has no cell in the versions before it, and its backfill
 /// stands for that cell.
-fn columns(defined: &Defined) -> Result<DefinedColumns> {
+fn columns(defined: &Defined, follows_drop: bool) -> Result<DefinedColumns> {
     let units = ColumnType::List(Box::new(ColumnType::Binary));
     let mut types = StructFields::from([
         (SystemColumn::Id.name().to_owned(), stored_type(&ColumnType::Binary)),
@@ -101,7 +105,7 @@ fn columns(defined: &Defined) -> Result<DefinedColumns> {
         let absent = column.nullable || defined.added.contains_key(&column.name);
         types.insert(column.name.clone(), if absent { ty.maybe() } else { ty });
     }
-    Ok(DefinedColumns { types, backfills: backfills(defined)? })
+    Ok(DefinedColumns { types, follows_drop, backfills: backfills(defined)? })
 }
 
 fn backfills(defined: &Defined) -> Result<BTreeMap<String, Backfill>> {
@@ -122,18 +126,24 @@ async fn definition_history(head: &HeadState, storage: &Arc<BufferPool>, at: Tim
         let keys = BTreeSet::from([ReadKey::Range { table: registry.clone(), lo: Vec::new(), hi: Vec::new() }]);
         let rows = read_with_limit(head, storage, &keys, at, DEFINITION_BYTES).await?;
         let masks = head.snapshot().lineage_erasures();
+        let drops = lines.drops(at.basis);
         for (_, events) in rows.range(&registry, &[], &[])? {
-            let versions: Vec<_> = events.iter().filter_map(|event| {
+            let mut versions: Vec<_> = events.iter().filter_map(|event| {
                 let event = masked_stored_event(masks, &registry, event.clone())?;
                 Some(DefinedVersion {
                     version: written_basis(&event).map_or_else(|| event.header().version().transaction_version(), |basis| basis.version()),
                     system_from: event.system_from,
                     definition: match event.operation { StoredOperation::Put(cells) => Some(cells), _ => None },
-                    columns: OnceLock::new(),
+                    follows_drop: false, columns: OnceLock::new(),
                 })
             }).collect();
             let Some(named) = versions.iter().find_map(|version| version.definition.as_ref()) else { continue };
-            tables.insert(decode_definition(named)?.def.table.table_ref(), versions);
+            let table = decode_definition(named)?.def.table.table_ref();
+            for version in &mut versions {
+                version.follows_drop = drops.get(&table).into_iter().flatten()
+                    .rfind(|line| line.position <= version.version.0).is_some_and(|line| line.generation > 0);
+            }
+            tables.insert(table, versions);
         }
     }
     let read = Arc::new(DefinitionHistory { through: at.basis.version(), tables });
@@ -179,7 +189,7 @@ mod tests {
 
     fn version(at: u64, defined: Option<Defined>) -> DefinedVersion {
         DefinedVersion {
-            version: Version(at), system_from: Timestamp(at as i64 * 10), columns: OnceLock::new(),
+            version: Version(at), system_from: Timestamp(at as i64 * 10), follows_drop: false, columns: OnceLock::new(),
             definition: defined.map(|defined| StructFields::from([(DEFINITION_CELL.to_owned(), encode_definition(&defined).unwrap())])),
         }
     }
@@ -211,12 +221,12 @@ mod tests {
     fn a_definition_gives_its_columns_and_their_stored_types_alone() {
         let mut narrow = defined(5, true);
         narrow.def.columns.pop();
-        let types = columns(&narrow).unwrap().types;
+        let types = columns(&narrow, false).unwrap().types;
         assert_eq!(types.keys().collect::<Vec<_>>(), ["_id", PLACE, UNITS, "born", "late"]);
         assert!(!types["_id"].nullable());
-        assert!(columns(&defined(5, false)).unwrap().types["late"].nullable(), "a version before the definition has no cell");
+        assert!(columns(&defined(5, false), false).unwrap().types["late"].nullable(), "a version before the definition has no cell");
         narrow.def.expires = true;
-        assert!(columns(&narrow).unwrap().types.contains_key(EXPIRES));
+        assert!(columns(&narrow, false).unwrap().types.contains_key(EXPIRES));
     }
 
     #[test]

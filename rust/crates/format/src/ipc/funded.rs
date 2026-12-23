@@ -297,6 +297,23 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_with_a_null_in_a_column_declared_without_nulls_is_refused() {
+        use arrow_array::Int64Array;
+        use arrow_schema::Field;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = |nullable| Schema::new(vec![Field::new("n", DataType::Int64, nullable)]);
+        let page = |last| RecordBatch::try_new(Arc::new(schema(true)), vec![Arc::new(Int64Array::from(vec![Some(1), last]))]).unwrap();
+        let encode = |last, nullable| {
+            let declared = rtdb_columnar::conform_batch(FundedBatch::admit_raw(page(last), &memory).unwrap(), &schema(nullable), &memory).unwrap();
+            Encoder::new(&schema(nullable), &memory).unwrap().declared_batch(&declared, &memory, |_, _| ()).map(|frames| frames.len())
+        };
+        assert_eq!(encode(Some(2), false).unwrap(), 1);
+        assert_eq!(encode(None, true).unwrap(), 1);
+        assert_eq!(encode(None, false).unwrap_err().code, crate::errors::NULL_IN_REQUIRED_COLUMN);
+    }
+
+    #[test]
     fn replay_ipc_buffers_keep_the_source_allocation_and_its_charge() {
         use arrow_array::Int64Array;
         use arrow_schema::{DataType, Field};
@@ -369,6 +386,11 @@ impl Encoder {
 
     pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
+        let columns = self.schema.fields().iter().zip(batch.batch().columns());
+        if let Some((field, _)) = columns.into_iter().find(|(field, column)| !field.is_nullable() && column.null_count() != 0) {
+            return Err(Anomaly::from_code(crate::errors::NULL_IN_REQUIRED_COLUMN,
+                format!("The answer has a null in column {}, which its schema declares without nulls", field.name())));
+        }
         self.encode_reserved(batch.batch(), reserve_batch(batch.batch(), memory)?, wrap)
     }
 

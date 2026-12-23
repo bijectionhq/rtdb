@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use rtdb_format::{SystemColumn, relation_types::Backfill};
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
-use crate::{BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, UnaryOp};
+use crate::{BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
 /// Where the version begins in a written basis, counted from one: the database id fills the bytes before it.
 const WRITTEN_VERSION: i64 = 17;
@@ -85,11 +85,25 @@ impl TableBinding {
         self
     }
 
+    /// This binding of a table whose name an earlier, dropped table had.
+    pub fn following_drop(mut self, follows_drop: bool) -> Self {
+        self.follows_drop = follows_drop;
+        self
+    }
+
+    /// Whether a plan made for `other` reads this table as it was made to.
+    pub fn reads_as(&self, other: &Self) -> bool {
+        self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.follows_drop == other.follows_drop
+    }
+
     pub fn backfilled(&self) -> &BTreeMap<String, BackfilledColumn> { &self.backfilled }
 
-    /// The type of the column `name` as a query reads it.
-    pub fn shown_column_type(&self, name: &str) -> LogicalType {
-        self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type)
+    /// The type of the column `name` as a scan at `system_time` gives it. A scan that names a system time can reach the rows
+    /// of a table that was dropped, which can lack a cell that this one requires.
+    pub fn shown_column_type(&self, name: &str, system_time: &TemporalFilter) -> LogicalType {
+        let shown = self.backfilled.get(name).map_or_else(|| self.scan_column_type(name), BackfilledColumn::shown_type);
+        let reaches_dropped = self.follows_drop && *system_time != TemporalFilter::Default;
+        if reaches_dropped && SystemColumn::from_name(name).is_none() { shown.maybe() } else { shown }
     }
 
     /// The type of the stored cells of `name`, where it has a backfill.
@@ -141,7 +155,7 @@ mod tests {
     use rtdb_value::{id::TableRef, logical::ScalarType, ordered::StructFields};
 
     use super::*;
-    use crate::{Binder, QualifiedTable, RelationNode, TemporalFilter};
+    use crate::{Binder, QualifiedTable, RelationNode};
 
     const INT: LogicalType = LogicalType::Scalar(ScalarType::I64);
 
@@ -154,7 +168,7 @@ mod tests {
 
     fn shown(table: TableBinding, names: &[&str]) -> Relation {
         let mut binder = Binder::default();
-        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name)).unwrap()).collect();
+        let columns = names.iter().map(|name| binder.field(*name, None, table.shown_column_type(name, &TemporalFilter::Default)).unwrap()).collect();
         Relation::shown_scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, clamp_valid_time: false,
             access: Default::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false,
@@ -187,6 +201,19 @@ mod tests {
             assert_ne!(scan.columns[1].id, expressions[1].field.id);
             assert_eq!(scan.columns[2].name, "_rtdb_written_basis");
             assert!(scan.columns[2].data_type.nullable());
+        }
+    }
+
+    #[test]
+    fn only_a_scan_that_can_reach_a_dropped_table_makes_its_columns_nullable() {
+        for (follows_drop, system_time, nullable) in [
+            (false, TemporalFilter::All, false), (true, TemporalFilter::Default, false), (true, TemporalFilter::All, true),
+        ] {
+            let table = table(true, Some(INT)).following_drop(follows_drop);
+            for name in ["a", "late"] {
+                assert_eq!(table.shown_column_type(name, &system_time).nullable(), nullable, "{name} {follows_drop} {system_time:?}");
+            }
+            assert_eq!(table.shown_column_type("_system_from", &system_time), table.scan_column_type("_system_from"));
         }
     }
 

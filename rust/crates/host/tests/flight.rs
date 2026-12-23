@@ -350,11 +350,42 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
         ] {
             assert_eq!(rows(&client.query(sql).await), expected, "{stage}: {sql}");
         }
+        for (sql, nullable, count) in [
+            ("SELECT late FROM app.notes WHERE n > 100", false, 0),
+            ("SELECT late FROM app.notes UNION ALL SELECT late FROM app.notes", false, 6),
+            ("SELECT late FROM app.notes UNION ALL SELECT soft FROM app.notes", true, 6),
+            ("SELECT b.late FROM app.notes a LEFT JOIN app.notes b ON b.n = a.n + 1", true, 3),
+        ] {
+            let info = client.info(sql, None).await;
+            let announced = info.clone().try_decode_schema().unwrap();
+            assert_eq!(announced.field(0).is_nullable(), nullable, "{stage}: {sql}");
+            let batches = client.redeem(&info).await;
+            assert!(batches.iter().all(|batch| batch.schema().as_ref() == &announced), "{stage}: {sql}");
+            assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), count, "{stage}: {sql}");
+        }
     }
     client.update("INSERT INTO copies (_id, late, soft) SELECT n, late, soft FROM app.notes", None).await;
     assert_eq!(rows(&client.query("SELECT _id, late, soft FROM copies ORDER BY _id").await), filled);
+    let first = seat.maintenance().applied_head().await.unwrap().cut();
+
+    submit(5, vec![define(vec![
+        column("n", true, None), column("late", true, Some(Value::Int64(7))), column("soft", true, Some(Value::Int64(9))),
+    ])]).await;
+    submit(6, vec![put(b"d", &[("n", Value::Null), ("late", Value::Null), ("soft", Value::Null)])]).await;
+    submit(7, vec![Mutation::DropTable { table: table.clone(), permit: [7; 32] }]).await;
+    submit(8, vec![define(vec![column("n", false, None)])]).await;
+    submit(9, vec![put(b"e", &[("n", Value::Int64(5))])]).await;
+    submit(10, vec![define(vec![column("n", false, None), column("late", false, Some(Value::Int64(8)))])]).await;
+    let info = client.info("SELECT n, late FROM app.notes", None).await;
+    assert!(info.clone().try_decode_schema().unwrap().fields().iter().all(|field| !field.is_nullable()));
+    assert_eq!(rows(&client.redeem(&info).await), [[Some(5), Some(8)]], "no row of the dropped table is left");
 
     let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.version().0).parse().unwrap());
+    let info = client.info(all, None).await;
+    let announced = info.clone().try_decode_schema().unwrap();
+    assert_eq!(announced.fields().iter().map(|field| field.is_nullable()).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(rows(&client.redeem(&info).await), filled, "a cut before the drop has the cells and backfills of the first table");
     client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.version().0).parse().unwrap());
     let info = client.info(every, None).await;
     assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
@@ -507,9 +538,12 @@ async fn a_write_that_changes_a_column_of_the_answer_refuses_the_later_endpoints
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
         let changed = client.info(sql, None).await;
         let kept = client.info("SELECT _id FROM docs", None).await;
+        let whole = client.info(&format!("{sql} ORDER BY _id"), None).await;
+        assert_eq!(whole.endpoint.len(), 1);
         let mut ids = endpoint_rows(&mut client, &kept, 0).await;
         endpoint_rows(&mut client, &changed, 0).await;
         client.update(write, None).await;
+        assert_eq!(endpoint_refusal(&mut client, &whole, 0).await, "rtdb.flight-sql/columns-changed", "{sql}");
         for endpoint in 1..4 {
             assert_eq!(endpoint_refusal(&mut client, &changed, endpoint).await, "rtdb.flight-sql/columns-changed", "{sql}");
             ids.extend(endpoint_rows(&mut client, &kept, endpoint).await);

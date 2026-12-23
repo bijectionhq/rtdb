@@ -483,7 +483,7 @@ impl CatalogSnapshot {
         if declarations_only { return Ok(Some(binding)); }
         let defined = self.database(database)?.defined_columns(table)?;
         binding.columns = columns_at(binding.columns, &defined.types);
-        Ok(Some(binding.with_backfills(&defined.backfills)))
+        Ok(Some(binding.with_backfills(&defined.backfills).following_drop(defined.follows_drop)))
     }
 }
 
@@ -501,13 +501,15 @@ impl Catalog for CatalogSnapshot {
 }
 
 /// The columns of a table whose definition at the read's cut gives the types `defined`, where the head has stored `stored`.
+/// A required column is not nullable, also where a later definition let a row leave it out.
 /// A column that only a later definition has is left out, so the answer at a cut stays the same. A name that an earlier
 /// table stored with another type keeps both types. A table without a definition has the columns that were stored.
 fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<LogicalType>) -> StructFields<LogicalType> {
     if defined.is_empty() { return stored; }
     stored.retain(|name, _| defined.contains_key(name) || rtdb_format::SystemColumn::from_name(name).is_some());
     for (name, ty) in defined {
-        let ty = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
+        let held = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
+        let ty = if ty.nullable() { held } else { rtdb_lang::types::coalesce_type([held, ty.clone()]) };
         stored.insert(name.clone(), ty);
     }
     stored.sort_unstable_keys();
@@ -528,7 +530,9 @@ fn a_definition_leaves_out_later_columns_and_fixes_the_types_of_its_own() {
     assert_eq!(shown, named(&[("_rtdb_written_basis", &text), ("n", &int), ("soft", &maybe), ("unwritten", &maybe)]));
     assert_eq!(shown.keys().collect::<Vec<_>>(), ["_rtdb_written_basis", "n", "soft", "unwritten"]);
     assert_eq!(columns_at(stored.clone(), &StructFields::new()), stored);
-    assert_eq!(columns_at(named(&[("n", &text)]), &named(&[("n", &int)]))["n"], int.join(&text));
+    let required = named(&[("n", &int)]);
+    assert_eq!(columns_at(named(&[("n", &text)]), &required)["n"], int.join(&text));
+    assert_eq!(columns_at(named(&[("n", &maybe)]), &required)["n"], int, "a later definition relaxed it");
 }
 
 fn permits_stored_relation(table: &TableRef) -> bool {
