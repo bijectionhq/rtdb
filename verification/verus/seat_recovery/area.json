@@ -13,7 +13,8 @@
     "proof::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",
     "proof::failure::AttemptFailureKind::write_state": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-    "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs"
+    "proof::laws::a_batch_the_log_may_hold_is_never_told_as_refused": "verification/verus/seat_recovery/laws.rs",
+    "proof::failure::AttemptFailureKind::disposition": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs"
   },
   "controls": {
     "a_reservation_goes_on_without_a_roll": {
@@ -148,6 +149,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
           "function": "write_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_hides_a_batch_that_may_be_held": {
+      "defect": "A quarantined writer withdraws and leaves a batch that the log may hold unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "if self.is_definite() && matches!(refusal, RefusalKind::Quarantined) {",
+          "replace": "if matches!(refusal, RefusalKind::Quarantined) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "disposition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_log_is_never_flushed": {
+      "defect": "A log that reached its quota is not reported to the flush, so nothing frees it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "RefusalKind::LogFull => ctx.has_quota,",
+          "replace": "RefusalKind::LogFull => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "disposition",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10,8 +10,8 @@ use logkeeper_contract::{BatchSeal, Unknown, UnknownCause};
 use super::*;
 use super::super::quarantine::WriterEquivocation;
 use super::super::seat::RecoveryCause;
-use failure::{AttemptFailureKind, LocalResetContext};
-use rtdb_value::{ending::WriteState, outcome::OutcomeEffect};
+use failure::{AttemptFailureKind, LocalResetContext, RecoveryDispositionKind, RefusalKind};
+use rtdb_value::outcome::OutcomeEffect;
 use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
 
 /// A durable decision can reserve a slot beyond the last log frame.
@@ -82,52 +82,14 @@ impl AttemptFailureKind {
     }
 }
 
-/// What [`Writes::begin_write_recovery`] should do with the writer after a failed write attempt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RecoveryDispositionKind {
-    WithdrawQuarantined,
-    LocalReset,
-    Recover(RecoveryCause),
-}
-
-/// Pure synchronous classifier for [`Writes::begin_write_recovery`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FailureDisposition {
-    kind: RecoveryDispositionKind,
-    note_flush_pressure: bool,
-    /// How far the batch came: its effect is what the caller is told.
-    write: WriteState,
-}
-
-impl FailureDisposition {
-    fn classify(failure: AttemptFailureKind, anomaly_kind: &Kind, ctx: LocalResetContext) -> Self {
-        let definite = failure.is_definite();
-        if definite && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
-            return Self {
-                kind: RecoveryDispositionKind::WithdrawQuarantined,
-                note_flush_pressure: false,
-                write: failure.write_state(),
-            };
+impl RefusalKind {
+    fn of(kind: &Kind) -> Self {
+        match kind {
+            Kind::Conflict(ConflictKind::Quarantined) => Self::Quarantined,
+            Kind::Busy(BusyKind::FlushPressure) => Self::FlushPressure,
+            Kind::Busy(BusyKind::LogFull) => Self::LogFull,
+            _ => Self::Other,
         }
-        let flush_pressure = anomaly_kind == &Kind::Busy(BusyKind::FlushPressure);
-        let note_flush_pressure =
-            flush_pressure || (ctx.has_quota && anomaly_kind == &Kind::Busy(BusyKind::LogFull));
-        let kind = if failure.resets_locally(ctx) {
-            RecoveryDispositionKind::LocalReset
-        } else {
-            RecoveryDispositionKind::Recover(failure.recovery_cause())
-        };
-        Self {
-            kind,
-            note_flush_pressure,
-            write: failure.write_state(),
-        }
-    }
-
-    /// Why the writer recovers after its local reset was tried, or `None` when it resumed. Only a writer serving at its
-    /// prefix resets, so one that resumed goes on under the token it already serves with, and a reset forms none.
-    fn cause_after_resume(self, failure: AttemptFailureKind, resumed: bool) -> Option<RecoveryCause> {
-        (!resumed).then(|| failure.recovery_cause())
     }
 }
 
@@ -200,7 +162,7 @@ impl Writes<'_> {
             serving_at_prefix,
             has_quota: self.database.db_log.quota_bytes().is_some(),
         };
-        let disposition = FailureDisposition::classify(failure_kind, &anomaly.kind, ctx);
+        let disposition = failure_kind.disposition(RefusalKind::of(&anomaly.kind), ctx);
         if disposition.kind == RecoveryDispositionKind::WithdrawQuarantined {
             self.withdraw_writer();
             return anomaly;
@@ -221,7 +183,7 @@ impl Writes<'_> {
                 writer.next = next_lsn;
                 Some(writer.acknowledged)
             });
-            if let Some(cause) = disposition.cause_after_resume(failure_kind, resumed.is_some()) {
+            if let Some(cause) = failure_kind.cause_after_resume(resumed.is_some()) {
                 self.database.seat.phase.recover(cause);
             }
             if let Some(acknowledged) = resumed && let Some(seat) = self.database.db_log.seat() {
@@ -467,6 +429,7 @@ impl WriteView<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::ending::WriteState;
 
     #[test]
     fn recovery_follows_both_the_log_and_decisions_in_the_aligned_stream() {
@@ -624,7 +587,7 @@ mod tests {
                 has_prefix: true, has_seat: true, fence_seen: true, unknown_seen: false, serving_at_prefix: true, has_quota: true,
             };
             let kind = super::super::super::segment_log_error(refusal.clone()).kind;
-            let disposition = FailureDisposition::classify(held, &kind, ctx);
+            let disposition = held.disposition(RefusalKind::of(&kind), ctx);
             assert_eq!(disposition.write, WriteState::MaybeHeld, "{refusal:?} after a committed group is answered as unknown");
             assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
             assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
@@ -691,7 +654,7 @@ mod tests {
                         serving_at_prefix: (bits & 16) != 0,
                         has_quota: (bits & 32) != 0,
                     };
-                    let d = FailureDisposition::classify(failure, anomaly_kind, ctx);
+                    let d = failure.disposition(RefusalKind::of(anomaly_kind), ctx);
 
                     // Quarantined + definite always withdraws without wrapping or pressure.
                     if failure.is_definite() && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
@@ -729,8 +692,8 @@ mod tests {
                     assert_eq!(d.write, if held { WriteState::MaybeHeld } else { WriteState::NotSent });
 
                     // Mode after resume fallback.
-                    assert_eq!(d.cause_after_resume(failure, true), None);
-                    assert_eq!(d.cause_after_resume(failure, false), Some(failure.recovery_cause()));
+                    assert_eq!(failure.cause_after_resume(true), None);
+                    assert_eq!(failure.cause_after_resume(false), Some(failure.recovery_cause()));
                 }
             }
         }

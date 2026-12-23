@@ -38,6 +38,34 @@ pub(super) struct LocalResetContext {
     pub(super) has_quota: bool,
 }
 
+/// The refusals that decide what becomes of the writer. Every other error is `Other`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum RefusalKind {
+    Quarantined,
+    FlushPressure,
+    LogFull,
+    Other,
+}
+
+/// What becomes of the writer after a failed write attempt.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum RecoveryDispositionKind {
+    WithdrawQuarantined,
+    LocalReset,
+    Recover(RecoveryCause),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct FailureDisposition {
+    pub(super) kind: RecoveryDispositionKind,
+    pub(super) note_flush_pressure: bool,
+    /// How far the batch came: its effect is what the caller is told.
+    pub(super) write: WriteState,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     impl AttemptFailureKind {
@@ -87,5 +115,38 @@ impl AttemptFailureKind {
             Self::Reserving => RecoveryCause::Reservation,
             Self::Unsent | Self::Absent | Self::Indefinite | Self::MayHold => RecoveryCause::Other,
         }
+    }
+
+    /// What becomes of the writer, and whether the flush hears that the log is short of room. A quarantine ends the writer
+    /// only where the log holds none of the batch. A batch that it may hold is settled first.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.kind is WithdrawQuarantined <==> (refusal is Quarantined && !self.may_hold()),
+        out.kind is LocalReset ==> self is Unsent && !ctx.fence_seen && !ctx.unknown_seen,
+        self is Reserving ==> out.kind == RecoveryDispositionKind::Recover(RecoveryCause::Reservation),
+        out.note_flush_pressure == (refusal is FlushPressure || (refusal is LogFull && ctx.has_quota)),
+        out.write is MaybeHeld <==> self.may_hold(),
+        out.write is NotSent <==> !self.may_hold(),
+    ))]
+    pub(super) fn disposition(self, refusal: RefusalKind, ctx: LocalResetContext) -> FailureDisposition {
+        let kind = if self.is_definite() && matches!(refusal, RefusalKind::Quarantined) {
+            RecoveryDispositionKind::WithdrawQuarantined
+        } else if self.resets_locally(ctx) {
+            RecoveryDispositionKind::LocalReset
+        } else {
+            RecoveryDispositionKind::Recover(self.recovery_cause())
+        };
+        let note_flush_pressure = match refusal {
+            RefusalKind::FlushPressure => true,
+            RefusalKind::LogFull => ctx.has_quota,
+            RefusalKind::Quarantined | RefusalKind::Other => false,
+        };
+        FailureDisposition { kind, note_flush_pressure, write: self.write_state() }
+    }
+
+    /// Why the writer recovers after its local reset was tried, or `None` when it resumed. Only a writer serving at its
+    /// prefix resets, so one that resumed goes on under the token it already serves with, and a reset forms none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is None <==> resumed))]
+    pub(super) fn cause_after_resume(self, resumed: bool) -> Option<RecoveryCause> {
+        if resumed { None } else { Some(self.recovery_cause()) }
     }
 }
