@@ -47,6 +47,11 @@ structure Grouping (Row : Type) where
   make : Row × Row → Row
   free : RowOrderFree aggregate
 
+/-- An aggregate of the whole input, which gives one row even over no rows. -/
+structure Total (Row : Type) where
+  aggregate : List Row → Row
+  free : RowOrderFree aggregate
+
 /-- `INTERSECT` and `EXCEPT`, with `ALL` or without. -/
 inductive SetOperator where
   | intersect
@@ -72,6 +77,7 @@ inductive Logical (Row : Type) where
   | set (op : SetOperator) (left right : Logical Row)
   | distinct (input : Logical Row)
   | group (g : Grouping Row) (input : Logical Row)
+  | total (t : Total Row) (input : Logical Row)
   | sort (le : Row → Row → Bool) (input : Logical Row)
   | slice (offset : Nat) (fetch : Option Nat) (input : Logical Row)
 
@@ -87,6 +93,7 @@ def Allows : Logical Row → List Row → Prop
   | .set op l r, out => ∃ x y, Allows l x ∧ Allows r y ∧ out.Perm (op.rows x y)
   | .distinct q, out => ∃ x, Allows q x ∧ out.Perm (Semantics.distinct x)
   | .group g q, out => ∃ x, Allows q x ∧ out.Perm ((groups g.key g.aggregate x).map g.make)
+  | .total t q, out => ∃ x, Allows q x ∧ out = [t.aggregate x]
   | .sort le q, out => ∃ x, Allows q x ∧ out.Perm x ∧ out.Pairwise fun a b => le a b = true
   | .slice offset fetch q, out => ∃ x, Allows q x ∧ out = Semantics.slice offset fetch x
 
@@ -122,6 +129,9 @@ theorem refines_distinct {a b : Logical Row} (h : Refines a b) : Refines (.disti
   fun _ ⟨x, hx, e⟩ => ⟨x, h x hx, e⟩
 
 theorem refines_group (g : Grouping Row) {a b : Logical Row} (h : Refines a b) : Refines (.group g a) (.group g b) :=
+  fun _ ⟨x, hx, e⟩ => ⟨x, h x hx, e⟩
+
+theorem refines_total (t : Total Row) {a b : Logical Row} (h : Refines a b) : Refines (.total t a) (.total t b) :=
   fun _ ⟨x, hx, e⟩ => ⟨x, h x hx, e⟩
 
 theorem refines_sort (le : Row → Row → Bool) {a b : Logical Row} (h : Refines a b) :
@@ -187,7 +197,7 @@ theorem map_reorders {α β : Type} (f : α → β) {out mid : List β} (h : out
 
 /-- Whether a plan promises no order: it allows an answer in every order. -/
 def Unordered : Logical Row → Prop
-  | .rows _ | .expand _ _ | .join _ _ _ | .append _ _ | .set _ _ _ | .distinct _ | .group _ _ => True
+  | .rows _ | .expand _ _ | .join _ _ _ | .append _ _ | .set _ _ _ | .distinct _ | .group _ _ | .total _ _ => True
   | .select _ q | .project _ q => Unordered q
   | .sort _ _ | .slice _ _ _ => False
 
@@ -200,6 +210,7 @@ theorem unordered_allows : ∀ (q : Logical Row), Unordered q → ∀ {out out' 
   | .set _ _ _, _, _, _, perm, ⟨x, y, hx, hy, e⟩ => ⟨x, y, hx, hy, perm.trans e⟩
   | .distinct _, _, _, _, perm, ⟨x, hx, e⟩ => ⟨x, hx, perm.trans e⟩
   | .group _ _, _, _, _, perm, ⟨x, hx, e⟩ => ⟨x, hx, perm.trans e⟩
+  | .total _ _, _, _, _, perm, ⟨x, hx, e⟩ => ⟨x, hx, List.perm_singleton.mp (e ▸ perm)⟩
   | .select p q, free, _, _, perm, ⟨x, hx, e⟩ => by
     subst e
     obtain ⟨y, reordered, same⟩ := select_reorders p perm
@@ -570,6 +581,7 @@ inductive Rewrites : Logical Row → Logical Row → Prop where
       Rewrites (.set op a b) (.set op a' b')
   | distinct {a b : Logical Row} : Rewrites a b → Rewrites (.distinct a) (.distinct b)
   | group (g : Grouping Row) {a b : Logical Row} : Rewrites a b → Rewrites (.group g a) (.group g b)
+  | total (t : Total Row) {a b : Logical Row} : Rewrites a b → Rewrites (.total t a) (.total t b)
   | sort (le : Row → Row → Bool) {a b : Logical Row} : Rewrites a b → Rewrites (.sort le a) (.sort le b)
   | slice (offset : Nat) (fetch : Option Nat) {a b : Logical Row} : Rewrites a b →
       Rewrites (.slice offset fetch a) (.slice offset fetch b)
@@ -588,6 +600,7 @@ theorem rewrites_refine {new old : Logical Row} (h : Rewrites new old) : Refines
   | set op _ _ left right => exact refines_set op left right
   | distinct _ ih => exact refines_distinct ih
   | group g _ ih => exact refines_group g ih
+  | total t _ ih => exact refines_total t ih
   | sort le _ ih => exact refines_sort le ih
   | slice offset fetch _ ih => exact refines_slice offset fetch ih
 
@@ -615,6 +628,8 @@ inductive Physical (Row : Type) where
   | set (op : SetOperator) (storage : Storage Row) (left right : Physical Row)
   | distinct (storage : Storage Row) (input : Physical Row)
   | group (g : Grouping Row) (storage : Storage Row) (input : Physical Row)
+  /-- `cut` is how pages and threads divide the input. The one state meets the rows in any order. -/
+  | total (t : Total Row) (cut : List Row → List (List Row)) (input : Physical Row)
   | sort (le : Row → Row → Bool) (input : Physical Row)
   | slice (offset : Nat) (fetch : Option Nat) (input : Physical Row)
 
@@ -630,6 +645,7 @@ def Physical.logical : Physical Row → Logical Row
   | .set op _ l r => .set op l.logical r.logical
   | .distinct _ q => .distinct q.logical
   | .group g _ q => .group g q.logical
+  | .total t _ q => .total t q.logical
   | .sort le q => .sort le q.logical
   | .slice offset fetch q => .slice offset fetch q.logical
 
@@ -659,6 +675,7 @@ def Physical.run : Physical Row → List Row
   | .distinct storage q => storage.run (fun l _ => Semantics.distinct l) q.run q.run
   | .group g storage q => (storage.run (fun l _ => (RTDB.Query.Operators.groupBy (fun a b => decide (a = b)) g.key l).map
       fun group => (group.1, g.aggregate group.2)) q.run q.run).map g.make
+  | .total t cut q => [t.aggregate (cut q.run).flatten]
   | .sort le q => q.run.mergeSort le
   | .slice offset fetch q => Semantics.slice offset fetch q.run
 
@@ -695,6 +712,8 @@ def Physical.Sound : Physical Row → Prop
       match storage with
       | .whole => True
       | .cut left _ _ => ∃ hash : Row → Nat, left = fun a => hash (g.key a)
+  /- The pieces hold each row once, in any order. -/
+  | .total _ cut q => q.Sound ∧ ∀ rows, (cut rows).flatten.Perm rows
   | .sort le q => q.Sound ∧ (∀ a b c, le a b = true → le b c = true → le a c = true) ∧
       ∀ a b, (le a b || le b a) = true
 
@@ -777,6 +796,7 @@ theorem run_is_allowed : ∀ q : Physical Row, q.Sound → Allows q.logical q.ru
       subst e
       refine List.Perm.trans ?_ (Splits.groups_divide g.key g.aggregate hash parts holds.1 q.run holds.2.1)
       exact Splits.flatMap_perm parts fun p _ => folded _
+  | .total t _ q, ⟨hq, whole⟩ => ⟨q.run, run_is_allowed q hq, congrArg (fun row => [row]) (t.free _ _ (whole q.run))⟩
   | .sort le q, ⟨hq, trans, total⟩ =>
     ⟨q.run, run_is_allowed q hq, List.mergeSort_perm _ le, List.pairwise_mergeSort trans total _⟩
   | .slice _ _ q, h => ⟨q.run, run_is_allowed q h, rfl⟩

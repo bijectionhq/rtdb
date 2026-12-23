@@ -18,6 +18,10 @@ Rust `rtdb_plan::rules` holds one function for each, and only that module can co
 Two rules cover a whole pass without one law: `without_unused_columns` and `decorrelated`.
 In Lean, `the_executed_plan_answers_the_query` says that the rows of a sound physical plan are an allowed answer of the query, wherever and however often those rewrites were made.
 `Physical.Sound` is what the planner and the executor owe: a scan that names every row the predicate can admit, and parts that keep matching rows together.
+Lean `RTDB.Query.Exec` makes that meaning executable for a small language of nested queries: joins, `EXISTS`, `IN` and `NOT IN`, grouping, whole-input aggregates, set operations, `DISTINCT` and ordered pages over nullable integers.
+`the_answer` proves that the answer it computes is the only one allowed, in its order where the query has one.
+`lake exe rtdb-oracle --emit query_meaning` writes 400 generated queries with their SQL text and answers, and `rust/crates/sql/tests/meaning.rs` runs each through the parser, the planner and the executor: in whole pages, one row at a time, and spilled.
+That test is what covers the Rust that no proof reads, so an operator that SQL gains belongs in `Exec` too.
 Lean `RTDB.Query.Splits` states once when an operator may run part by part (`Divides`) and proves it for hash joins, `GROUP BY`, `DISTINCT` and the set operations.
 Rust `hash_split::Split::deal` is the one step that hands rows to parts, for spilled joins, groupings and set operations, and Verus proves that it puts each row in the part of its hash and in no other.
 Inner, left and full joins carry all three, the tested side of a semi, anti or mark join matters only through its members, and grouping needs the bag.

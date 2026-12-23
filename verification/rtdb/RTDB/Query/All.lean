@@ -6,6 +6,7 @@ import RTDB.Query.Controls
 import RTDB.Query.Decorrelate
 import RTDB.Query.DelegatedScan
 import RTDB.Query.EncodedText
+import RTDB.Query.Exec
 import RTDB.Query.ExplicitSession
 import RTDB.Query.IndexBounds
 import RTDB.Query.KeyHash
