@@ -1240,6 +1240,9 @@ rust/crates/s3/src/key_bucket.rs	context	shell	copies the encryption context int
 rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider
 rust/crates/s3/src/lib.rs	open_retirement	shell	passes the call to blob_store::open_retirement
 rust/crates/s3/src/witness_registers.rs	get	shell	one consistent GetItem; decode_item decides what the item holds; open callees: decode_item (this file)
+rust/crates/scratch/src/lib.rs	open	shell	opens the file; check_extent decides; open callees: path (this file), check_extent (this file)
+rust/crates/scratch/src/lib.rs	peak_bytes	shell	one atomic load
+rust/crates/scratch/src/lib.rs	retained_bytes	shell	one atomic load
 rust/crates/seal/src/frames.rs	frame_page_count	shell	parse_counts decides what the prefix holds; open callees: parse_counts (this file)
 rust/crates/seal/src/record.rs	open	shell	passes the bytes to open_bytes, which decides
 rust/crates/session/src/analytical.rs	encode_next_batch	shell	passes the next batch, if there is one, to the caller's encoder; open callees: next_batch (this file)
