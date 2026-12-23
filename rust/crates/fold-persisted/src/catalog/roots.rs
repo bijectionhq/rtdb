@@ -483,7 +483,8 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 ///
 /// Page numbers go on from the last published root, so an attempt that died or was given up can hold a number that this image
 /// takes for another page. The image then moves past every number that was ever taken, as it does past a retired one.
-/// A damaged register or exhausted open revision is a hard failure.
+/// A name whose admission register is damaged or has no revision left refuses like a taken one, so the image passes it as well.
+/// The search fails only when no page number is left.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
