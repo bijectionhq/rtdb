@@ -7,6 +7,9 @@ use rtdb_typed::instant::Sample;
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod settled_run;
+use settled_run::{Load, Place};
+
 /// One block of decode scratch per read, even for interleaved valid-time ranges.
 pub(super) struct Cursor<'a> {
     store: &'a super::PersistedTimeSeriesStore,
@@ -1137,7 +1140,7 @@ impl super::PersistedTimeSeriesStore {
         }
         let mut output = Self { retained_floor: floor.0, ..Default::default() };
         let mut run = BTreeMap::new();
-        let mut bytes = 0u64;
+        let mut held = Load::none();
         let mut upper = floor;
         for (index, block) in self.blocks.iter().enumerate() {
             if block.created_at > floor {
@@ -1145,12 +1148,14 @@ impl super::PersistedTimeSeriesStore {
                 output.append_entry(block.clone())?;
                 continue;
             }
-            let extent = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-            if run.len() + block.row_count > 16384 || bytes.saturating_add(extent) > 8 * 1024 * 1024 {
+            let bytes = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+            let load = Load { rows: block.row_count, bytes };
+            let place = held.place(load);
+            if !matches!(place, Place::Joins) {
                 output.append_run(upper, &mut run)?;
-                bytes = 0;
+                held = Load::none();
             }
-            if extent > 8 * 1024 * 1024 || block.row_count > 16384 {
+            if matches!(place, Place::Alone) {
                 let mut retained = block.clone();
                 retained.compact_through(floor);
                 output.append_entry(retained)?;
@@ -1159,10 +1164,10 @@ impl super::PersistedTimeSeriesStore {
             let slots = block.transaction_slots()?;
             if slots.iter().any(|(_, row, _)| run.contains_key(&row.at_micros)) {
                 output.append_run(upper, &mut run)?;
-                bytes = 0;
+                held = Load::none();
             }
             upper = block.created_at;
-            bytes += extent;
+            held = held.with(load);
             for slot in slots {
                 if run.insert(slot.1.at_micros, slot).is_some() {
                     return Err(invalid("Repeated start in settled transaction run"));

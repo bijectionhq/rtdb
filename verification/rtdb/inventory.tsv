@@ -4032,6 +4032,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/area.json	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/area.json	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/laws.rs	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/laws.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/proof.rs	-	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
+verification/verus/settled_run/proof.rs	settled_run	verus	keep	r-w1-core	which settled blocks of an instant series are packed into one	design	active
 rust/crates/typed/src/filter/unmet.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	-	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 verification/verus/unmet_condition/area.json	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active

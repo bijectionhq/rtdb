@@ -1,0 +1,69 @@
+{
+  "summary": "Which settled blocks of an instant series are packed into one. A packed block is within the limits of rows and bytes, or it is one block that is larger by itself, and a run ends only before a block that it could not hold.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::settled_run::Load::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Load::place": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Load::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::laws::a_packed_block_is_within_the_limits_or_one_block": "verification/verus/settled_run/laws.rs",
+    "proof::laws::a_run_ends_only_at_a_limit": "verification/verus/settled_run/laws.rs"
+  },
+  "controls": {
+    "the_bytes_of_the_run_are_not_counted": {
+      "defect": "A packed block takes more memory to decode than a read allows for one block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "|| self.bytes > MOST_BYTES - block.bytes {",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "Load::place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_block_opens_a_run": {
+      "defect": "A block that is larger than a packed block may be is packed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "block.rows > MOST_ROWS || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "Load::place",
+          "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "the_rows_of_a_block_are_not_added": {
+      "defect": "The rows of a run are not counted, so its packed block has no limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "find": "rows: self.rows.saturating_add(block.rows)",
+          "replace": "rows: self.rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "function": "Load::with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
