@@ -19,5 +19,12 @@
     "find": "spec fn serves_spec(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => at <= cut,",
     "replace": "spec fn serves_spec(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => true,",
     "theorem": "link_serves_spec"
+  },
+  {
+    "name": "an_older_router_takes_over",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "            Some(at) => old < at,\n",
+    "replace": "            Some(at) => true,\n",
+    "theorem": "link_takes_over_spec"
   }
 ]

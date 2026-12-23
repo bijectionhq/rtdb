@@ -1,5 +1,5 @@
 {
-  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation.",
+  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation. A read takes the newest router that serves at its cut.",
   "caller_sources": [
     "rust/crates/index/src/lifecycle.rs",
     "rust/crates/index/src/router.rs"
@@ -13,7 +13,10 @@
     "proof::production::serves": "rust/crates/index/src/activation_step.rs",
     "proof::laws::an_uncovered_index_stays_inactive": "verification/verus/section_activation/laws.rs",
     "proof::laws::a_populated_index_needs_a_stage": "verification/verus/section_activation/laws.rs",
-    "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs"
+    "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs",
+    "proof::production::takes_over": "rust/crates/index/src/activation_step.rs",
+    "proof::laws::the_newer_router_is_chosen_in_either_order": "verification/verus/section_activation/laws.rs",
+    "proof::laws::a_later_router_hides_none": "verification/verus/section_activation/laws.rs"
   },
   "controls": {
     "an_unanswered_coverage_is_complete": {
@@ -63,6 +66,23 @@
         {
           "file": "rust/crates/index/src/activation_step.rs",
           "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_router_takes_over": {
+      "defect": "An older router takes the place of a newer one, so a read uses a retired model.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "        (Some(old), Some(at)) => old < at,",
+          "replace": "        (Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "takes_over",
           "category": "postcondition not satisfied"
         }
       ]

@@ -3031,13 +3031,12 @@ async fn vector_page<S: RankedPageSource>(
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
             if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
-                || !places.contains(&scope.place) || router.activation().is_none_or(|at| at > boundary.cut().basis.version())
+                || !places.contains(&scope.place)
+                || !router.takes_over(active.get(&scope.place), boundary.cut().basis.version())
             {
                 continue;
             }
-            if active.get(&scope.place).is_none_or(|old| router.activation() > old.activation()) {
-                active.insert(scope.place.clone(), router);
-            }
+            active.insert(scope.place.clone(), router);
         }
     }
     let allow_cost = table_allow_cost_alternatives(

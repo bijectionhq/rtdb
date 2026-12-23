@@ -63,12 +63,13 @@ impl IndexReader for VectorReader {
         };
 
         let calibrated = |place: &[u8]| {
+            let cut = partition.partition.cut().basis.version();
             routers.iter().filter(|router| {
                 let scope = &router.generation.id().scope;
                 scope.table == target.key.table && scope.projection == target.key.identity
                     && scope.table_generation == target.key.generation && scope.place.as_slice() == place
-                    && router.serves_at(partition.partition.cut().basis.version())
-            }).max_by_key(|router| router.activation()).filter(|router| router.calibration.is_some())
+            }).fold(None, |held, router| if router.takes_over(held, cut) { Some(router) } else { held })
+                .filter(|router| router.calibration.is_some())
         };
         let all = (Vec::new(), Vec::new());
         let home_exceptions = prefix_range(vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS));

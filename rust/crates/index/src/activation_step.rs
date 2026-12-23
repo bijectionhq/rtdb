@@ -44,6 +44,17 @@ pub open spec fn serves_spec(activated_at: Option<u64>, cut: u64) -> bool {
     }
 }
 
+// lean-link: section_activation = RTDB.Read.SectionHistory.takesOver
+pub open spec fn takes_over_spec(held: Option<u64>, offered: Option<u64>, cut: u64) -> bool {
+    serves_spec(offered, cut) && match held {
+        Some(old) => match offered {
+            Some(at) => old < at,
+            None => false,
+        },
+        None => true,
+    }
+}
+
 }
 
 /// Whether every owner answered and none misses a section. An answer of no owner covers nothing.
@@ -69,6 +80,17 @@ pub fn serves(activated_at: Option<u64>, cut: u64) -> bool {
     }
 }
 
+/// Whether a router of one place takes the place of the router `held` so far, for a read at `cut`. The newest that serves
+/// is chosen. Of two with one activation the first offered stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == takes_over_spec(held, offered, cut)))]
+pub fn takes_over(held: Option<u64>, offered: Option<u64>, cut: u64) -> bool {
+    serves(offered, cut) && match (held, offered) {
+        (Some(old), Some(at)) => old < at,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -77,5 +99,12 @@ mod tests {
     fn a_router_serves_from_its_activation_on() {
         assert!(!serves(Some(8), 7) && serves(Some(8), 8) && serves(Some(8), 9));
         assert!(!serves(None, u64::MAX));
+    }
+
+    #[test]
+    fn the_newest_router_at_the_cut_is_chosen_and_a_tie_keeps_the_first() {
+        assert!(takes_over(None, Some(5), 8) && takes_over(Some(5), Some(8), 8));
+        assert!(!takes_over(Some(8), Some(5), 8) && !takes_over(Some(5), Some(5), 8));
+        assert!(!takes_over(None, Some(9), 8) && !takes_over(Some(5), Some(9), 8) && !takes_over(None, None, 8));
     }
 }

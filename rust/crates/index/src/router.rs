@@ -455,6 +455,12 @@ impl CommittedRouter {
     pub fn serves_at(&self, cut: Version) -> bool {
         crate::activation_step::serves(self.activation().map(|at| at.0), cut.0)
     }
+
+    /// Whether a read at `cut` takes this router and not `held`, another one of the same place.
+    pub fn takes_over(&self, held: Option<&Self>, cut: Version) -> bool {
+        let at = |router: &Self| router.activation().map(|at| at.0);
+        crate::activation_step::takes_over(held.and_then(at), at(self), cut.0)
+    }
 }
 
 pub fn invalid_record() -> Anomaly {

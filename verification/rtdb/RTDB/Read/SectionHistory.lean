@@ -26,6 +26,8 @@ has the entry of each event that it owns. This file shows that each step that ma
   (`a_carried_section_names_no_erased_version`, `a_carry_keeps_each_count`).
 * Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
   activation asks for this (`an_activated_index_is_served`), but a wrong answer to it costs a repair and never a row.
+* A read takes the newest router of a place that was activated at or below its cut (`the_newest_router_is_chosen`,
+  `the_chosen_serves`).
 
 A table that is defined again has a new generation, so the rows of the older one derive no entry, which is the premise
 `earlier`. An index that is defined again with the same projection has the same key, and its older sections still hold
@@ -329,6 +331,71 @@ def serves (activated : Option Nat) (cut : Nat) : Bool :=
   | some at_ => decide (at_ ≤ cut)
   | none => false
 
+/-- Whether a router of one place takes the place of the one held so far. Rust `activation_step::takes_over`, by link area
+`section_activation`. -/
+def takesOver (held offered : Option Nat) (cut : Nat) : Bool :=
+  serves offered cut && match held with
+    | some old => match offered with
+      | some at_ => decide (old < at_)
+      | none => false
+    | none => true
+
+/-- The activation that a walk over the routers of one place ends with. -/
+def chosen (cut : Nat) : Option Nat → List (Option Nat) → Option Nat
+  | held, [] => held
+  | held, offered :: rest => chosen cut (if takesOver held offered cut then offered else held) rest
+
+theorem the_chosen_serves (cut : Nat) : ∀ (routers : List (Option Nat)) (held : Option Nat),
+    (∀ at_, held = some at_ → at_ ≤ cut) → ∀ at_, chosen cut held routers = some at_ → at_ ≤ cut
+  | [], _, start => start
+  | offered :: rest, held, start => by
+    apply the_chosen_serves cut rest
+    intro at_ is
+    cases takes : takesOver held offered cut with
+    | false => simp only [takes] at is; exact start at_ is
+    | true =>
+      simp only [takes, if_true] at is
+      subst is
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp takes).1
+
+theorem the_chosen_never_goes_back (cut : Nat) : ∀ (routers : List (Option Nat)) (old : Nat),
+    ∃ at_, chosen cut (some old) routers = some at_ ∧ old ≤ at_
+  | [], old => ⟨old, rfl, Nat.le_refl old⟩
+  | offered :: rest, old => by
+    unfold chosen
+    cases takes : takesOver (some old) offered cut with
+    | false => exact the_chosen_never_goes_back cut rest old
+    | true =>
+      cases offered with
+      | none => simp [takesOver, serves] at takes
+      | some at_ =>
+        have newer : old < at_ := by
+          have both := Bool.and_eq_true_iff.mp takes
+          exact of_decide_eq_true both.2
+        obtain ⟨last, is, above⟩ := the_chosen_never_goes_back cut rest at_
+        exact ⟨last, by simpa using is, Nat.le_trans (Nat.le_of_lt newer) above⟩
+
+/-- A read at a cut is served by the newest router of the place that was activated at or below it. -/
+theorem the_newest_router_is_chosen (cut : Nat) : ∀ (routers : List (Option Nat)) (held : Option Nat) (at_ : Nat),
+    some at_ ∈ routers → at_ ≤ cut → ∃ last, chosen cut held routers = some last ∧ at_ ≤ last
+  | [], _, _, among, _ => nomatch among
+  | offered :: rest, held, at_, among, below => by
+    rcases List.mem_cons.mp among with here | later
+    · subst here
+      unfold chosen
+      cases held with
+      | none =>
+        have takes : takesOver none (some at_) cut = true := by simp [takesOver, serves, below]
+        simpa [takes] using the_chosen_never_goes_back cut rest at_
+      | some old =>
+        cases takes : takesOver (some old) (some at_) cut with
+        | true => simpa using the_chosen_never_goes_back cut rest at_
+        | false =>
+          have kept : at_ ≤ old := by simpa [takesOver, serves, below] using takes
+          obtain ⟨last, is, above⟩ := the_chosen_never_goes_back cut rest old
+          exact ⟨last, by simpa using is, Nat.le_trans kept above⟩
+    · exact the_newest_router_is_chosen cut rest _ at_ later below
+
 /-- How many runs lack the section. -/
 def lacking (generation : Nat) : List (Run Version) → Nat
   | [] => 0
@@ -384,5 +451,7 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 #print axioms an_activated_index_is_served
+#print axioms the_chosen_serves
+#print axioms the_newest_router_is_chosen
 
 end RTDB.Read.SectionHistory
