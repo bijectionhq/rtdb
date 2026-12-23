@@ -7,6 +7,7 @@ Nothing was compiled or proved for it, and many of the proofs written this week 
 The coverage number counts functions.
 A function counts when it carries a proved contract itself, or when it only passes values between functions that count.
 On 22 December that was 5,098 of 37,674 functions, or 13.5% (`verification/rtdb/census-units.tsv`).
+The rule for "only passes values" became stricter on 23 December, so this share and a newer one can't be compared.
 **In our samples, about a quarter of the remaining deciding functions could be proved without another design.**
 So 100% as counted today isn't a matter of more of the same work.
 
