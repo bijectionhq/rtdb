@@ -1903,6 +1903,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- inherited lineage and exact closure set, then rechecks family authority before releasing its byte digest.
 -- The evidence reader also reopens the newest eligible publication for that database and writer epoch after validating the regional copy.
 -- A newer selection forces another opening, and an ambiguous selection supplies no coverage.
+-- Only a keeper round past the bucket expiry rules out the newest publication, and a round that straddles the expiry leaves the selection ambiguous.
 -- Definitively missing material for the selected committed publication yields an integrity refusal.
 -- Restore alone uses the exact family exposure registration.
 -- The effect consumer checks the outstanding challenge and consults independent live generation evidence before using certified coverage.

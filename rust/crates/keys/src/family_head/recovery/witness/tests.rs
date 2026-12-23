@@ -295,7 +295,14 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
     serving.record_publication(&family(), &cut(1, 20)).await.unwrap();
     assert!(serving.record_publication(&family(), &cut(1, 10)).await.is_err());
     clock.set(1_100);
-    assert!(serving.newest_eligible(&family(), Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap().is_none());
+    let newest = async |now| serving.newest_eligible(&family(), Uuid::from_u128(1), NonZeroU64::new(4).unwrap(), now).await;
+    let expiry = bucket(1).expires_at.0;
+    assert!(newest(round_at(expiry - 1)).await.unwrap().is_some(), "a host clock past the expiry rules out no publication");
+    assert!(newest(round_at(expiry)).await.unwrap().is_none());
+    let straddling = logkeeper_contract::quorum_online_bounds(
+        &[expiry], 0, 0, logkeeper_contract::ClockBounds { max_behind_us: 10, max_ahead_us: 10, max_rate_ppm: 0 },
+    ).unwrap();
+    assert!(matches!(newest(straddling).await, Err(CertificateReadRefusal::Unavailable(_))));
     assert!(matches!(serving.live_bucket(CELL, &bucket(1)).await,
         Err(error) if error.is(&Kind::NotFound(NotFoundKind::KeyExpired))));
 

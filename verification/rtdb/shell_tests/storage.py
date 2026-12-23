@@ -136,6 +136,9 @@ class StorageShellTests(ShellCase):
             ("a recovery bucket is destroyed and closed only on a keeper round past its expiry",
              "DeadlineVerdict::NotYet | DeadlineVerdict::Undetermined => None,",
              ("DeadlineVerdict::Undetermined => Some(Self(live.bucket.clone())),\n            DeadlineVerdict::NotYet => None,",)),
+            ("only a keeper round past the bucket expiry rules out the newest recovery publication",
+             "DeadlineVerdict::Past => Ok(None),",
+             ("DeadlineVerdict::Past | DeadlineVerdict::Undetermined => Ok(None),",)),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, mutants)
 

@@ -16,7 +16,8 @@
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
 //! ([`super::cell::WriterFence::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
 //! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
-//! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]).
+//! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]),
+//! and only such a round rules out the newest publication of a database.
 //! One host clock that runs fast still raises the record's witness time for every later reader, so coverage is refused until
 //! true time has caught up.
 
@@ -24,7 +25,7 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds, effects::WallClock};
 use rtdb_value::{
     algebra::join::reaches,
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
@@ -1057,7 +1058,7 @@ impl CellRecoveryRead for RecoveryWitness {
 #[async_trait]
 impl CertificatePublications for RecoveryWitness {
     async fn newest_eligible(
-        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: OnlineBounds,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
         let stored = self.registers.get(&WitnessKey::publication(family, database, writer)).await
             .map_err(CertificateReadRefusal::Unavailable)?;
@@ -1067,10 +1068,14 @@ impl CertificatePublications for RecoveryWitness {
             return Err(CertificateReadRefusal::Integrity(fault("The publication journal names another database or writer")));
         }
         require_bucket_family(family, &newest.cut.bucket).map_err(CertificateReadRefusal::Integrity)?;
-        if self.time.after_read(Timestamp::MIN) >= newest.cut.bucket.expires_at {
-            return Ok(None);
+        match IrreversibleDeadline::at(newest.cut.bucket.expires_at.0).judge(now.into_bounded_interval()) {
+            DeadlineVerdict::Past => Ok(None),
+            DeadlineVerdict::NotYet => Ok(Some(CommittedCertificatePublication { revision: newest.revision, cut: newest.cut })),
+            DeadlineVerdict::Undetermined => Err(CertificateReadRefusal::Unavailable(Anomaly::from_code(
+                crate::errors::ROUND_UNDETERMINED,
+                "The keeper round straddles the expiry of the newest recovery publication; a fresh round decides",
+            ))),
         }
-        Ok(Some(CommittedCertificatePublication { revision: newest.revision, cut: newest.cut }))
     }
 }
 

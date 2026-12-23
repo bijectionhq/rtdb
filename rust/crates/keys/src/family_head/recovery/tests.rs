@@ -421,7 +421,7 @@ async fn check_read_of_shipped_certificate(
     #[async_trait]
     impl CertificatePublications for Publications {
         async fn newest_eligible(
-            &self, _: &FamilyAddress, _: Uuid, _: NonZeroU64,
+            &self, _: &FamilyAddress, _: Uuid, _: NonZeroU64, _: OnlineBounds,
         ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
             self.0.lock().pop_front().expect("scripted publication-journal read")
         }
@@ -453,6 +453,7 @@ async fn check_read_of_shipped_certificate(
     let publication = CommittedCertificatePublication { revision: NonZeroU64::MIN, cut };
     let same_selection = || Ok(Some(publication.clone()));
     let publications = Publications(Mutex::new(VecDeque::from([same_selection(), same_selection()])));
+    let clock = cell::keeper_rounds::KeeperSteps { next: std::sync::atomic::AtomicI64::new(1), step: 1 };
 
     let regional = Arc::new(Region {
         header, reads_with_quorum: AtomicUsize::new(2),
@@ -460,7 +461,7 @@ async fn check_read_of_shipped_certificate(
     });
     let regional_family = RegionalFamilyRead::new(family, regional.clone(), regional.clone());
     let checked = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
     assert_eq!(checked.cut(), image.0);
     assert_eq!(checked.covered_log_position(), Lsn(7));
     assert_eq!(checked.certificate(), signed.as_slice());
@@ -472,7 +473,7 @@ async fn check_read_of_shipped_certificate(
     *publications.0.lock() = VecDeque::from([same_selection(), Ok(Some(newer.clone())), Ok(Some(newer))]);
     regional.reads_with_quorum.store(4, Ordering::SeqCst);
     let checked = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
     assert_eq!(checked.cut(), image.0);
     assert_eq!(regional.reads_with_quorum.load(Ordering::SeqCst), 0);
 
@@ -481,27 +482,27 @@ async fn check_read_of_shipped_certificate(
     *publications.0.lock() = VecDeque::from([same_selection(), Ok(Some(different))]);
     regional.reads_with_quorum.store(2, Ordering::SeqCst);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(_))));
 
     let unresolved = Err(CertificateReadRefusal::Unavailable(Anomaly::from_code(KEY_HOME, "Newer publication outcome is unknown")));
     *publications.0.lock() = VecDeque::from([same_selection(), unresolved]);
     regional.reads_with_quorum.store(2, Ordering::SeqCst);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Unavailable(_))));
 
     *publications.0.lock() = VecDeque::from([same_selection(), same_selection()]);
     regional.reads_with_quorum.store(1, Ordering::SeqCst);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Unavailable(error)) if error.code == KEY_HOME));
 
     *publications.0.lock() = VecDeque::from([same_selection(), same_selection()]);
     regional.reads_with_quorum.store(2, Ordering::SeqCst);
     let registered = std::mem::take(&mut *regional.registration.lock());
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(_))));
     *regional.registration.lock() = registered;
 
@@ -509,12 +510,12 @@ async fn check_read_of_shipped_certificate(
     regional.reads_with_quorum.store(2, Ordering::SeqCst);
     objects.0.remove(PUBLISHED_BASE);
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(error)) if error.kind == Kind::NotFound(NotFoundKind::MissingObject)));
 
     *publications.0.lock() = VecDeque::from([Ok(None)]);
     let absence = regional_family.read_certificate(active, database, NonZeroU64::MIN,
-        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await.unwrap();
+        CertificateReadPorts { publications: &publications, clock: &clock, reader: &objects, authority, builder: &image }).await.unwrap();
     assert!(absence.is_none());
 }
 

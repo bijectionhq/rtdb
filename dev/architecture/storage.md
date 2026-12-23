@@ -490,7 +490,8 @@ The partner's designated node registers it in the lost Cell's recovery-region re
 
 Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`, and never below the newest time committed into the item it read.
 No reader is admitted on witness time: the partner reader is judged on keeper rounds, as above.
-Witness time's bucket-liveness checks (`check_live_bucket`, `reusable`, `rotation_due`, `newest_eligible`) only refuse: a certificate opens only under generations the destruction journal still holds, so no read follows a bucket's tombstone whatever the clock reads.
+Witness time's bucket-liveness checks (`check_live_bucket`, `reusable`, `rotation_due`) only refuse: a certificate opens only under generations the destruction journal still holds, so no read follows a bucket's tombstone whatever the clock reads.
+That no publication is eligible is an affirmative answer, so `newest_eligible` judges the expiry on a fresh keeper round, and a round that straddles it answers unavailable.
 Witness time destroys nothing: a bucket's generations are tombstoned only on an online keeper round that lies wholly at or past its expiry (`rtdb_keys` `family_head::recovery::buckets::ExpiredBucket`), and the witness closes only a bucket that was destroyed so (`DestroyedBucket`).
 A host clock that runs past its bound still refuses coverage: each change stores its reading, and every later reading of that item is at least as late until true time catches up.
 The barrier reservation's witness time is an ordering token that only grows (it is raised to the newest committed time it read), not a deadline judgement.

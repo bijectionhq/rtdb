@@ -843,20 +843,31 @@ pub enum CertificateReadRefusal {
 /// A read of the existing publication journal at a quorum-confirmed ReadIndex.
 #[async_trait]
 pub trait CertificatePublications: Send + Sync {
-    /// Select the newest eligible publication for this exact scope and writer.
-    /// Return `None` only if authoritative evidence rules out every candidate.
+    /// Select the newest eligible publication for this exact scope and writer, judging its expiry on `now`, a fresh keeper round.
+    /// Return `None` only if authoritative evidence rules out every candidate, because the caller takes it for the proof that
+    /// no certificate covers anything. A host clock is no such evidence.
     /// An unresolved newer publication or unavailable eligibility evidence yields Unavailable.
     async fn newest_eligible(
-        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: OnlineBounds,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal>;
 }
 
 pub struct CertificateReadPorts<'a, B> {
     pub publications: &'a dyn CertificatePublications,
+    pub clock: &'a dyn cell::KeeperClock,
     /// Exact reads within this family's admitted regional custody and publication prefix.
     pub reader: &'a dyn RecoveryRead,
     pub authority: &'a dyn RecoveryAuthority,
     pub builder: &'a B,
+}
+
+impl<B> CertificateReadPorts<'_, B> {
+    async fn newest(
+        &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64,
+    ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
+        let now = self.clock.round().await.map_err(CertificateReadRefusal::Unavailable)?;
+        self.publications.newest_eligible(family, database, writer, now).await
+    }
 }
 
 impl RegionalFamilyRead {
@@ -885,7 +896,7 @@ impl RegionalFamilyRead {
     pub async fn read_certificate<B: RecoveryImageBuilder>(
         &self, active: &RecoveryActivation, database: Uuid, expected_writer: NonZeroU64, ports: CertificateReadPorts<'_, B>,
     ) -> std::result::Result<Option<VerifiedCertificateRead>, CertificateReadRefusal> {
-        let Some(mut selected) = ports.publications.newest_eligible(&self.family, database, expected_writer).await? else {
+        let Some(mut selected) = ports.newest(&self.family, database, expected_writer).await? else {
             return Ok(None);
         };
         for _ in 0..16 {
@@ -894,7 +905,7 @@ impl RegionalFamilyRead {
                 return Err(CertificateReadRefusal::Integrity(fault("Recovery publication names a different database or writer")));
             }
             let checked = verify_certificate_read(active, self, cut, ports.reader, ports.authority, ports.builder).await;
-            let Some(current) = ports.publications.newest_eligible(&self.family, database, expected_writer).await? else {
+            let Some(current) = ports.newest(&self.family, database, expected_writer).await? else {
                 return Ok(None);
             };
             if current == selected {
