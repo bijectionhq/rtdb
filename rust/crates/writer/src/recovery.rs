@@ -121,7 +121,7 @@ pub async fn walk_through(
 /// publication authority. A filtered birth retains its own parent
 /// evidence even after the parent's files have left storage.
 pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<()> {
-    let invalid = || Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay base lacks valid checkpoint evidence");
+    let invalid = || Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The replay base lacks valid checkpoint evidence"));
     match &image.basis {
         RootBasis::Checkpoint(cp) | RootBasis::Lost { durable: DurablePoint::Checkpoint(cp), .. } => {
             if !cp.db.same_database(&log.db) { return Err(invalid()); }
@@ -141,7 +141,7 @@ fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis)
     if !genesis.db.same_database(&log.db) || !genesis.well_formed_with_replication(verifier.replication())
         || !genesis.verify_writer_binding(verifier)
     {
-        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The replay anchor failed verification"));
+        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The replay anchor failed verification")));
     }
     Ok(())
 }
@@ -153,7 +153,7 @@ fn check_predecessor(log: &DatabaseLog, segment: &SegmentRef, older: &SegmentRef
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The predecessor disagrees with its genesis"));
     }
     let fenced = segment.genesis.continuation_of(&older.genesis, None, Some(log.verifier.as_ref())).map_err(|reason| {
-        Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
+        Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The segment's recorded predecessor evidence failed verification"))
             .with_context("reason", format!("{reason:?}").into())
     })?;
     Ok(fenced.last)
@@ -300,7 +300,7 @@ async fn walk_from(
             if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
                 || cp.verify_evidence(verifier).is_err()
             {
-                return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
+                return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The wake checkpoint failed verification")));
             }
         }
         check_replay_base(log, image)?;

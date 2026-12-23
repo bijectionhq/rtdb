@@ -823,6 +823,7 @@ rule RetainedEvidenceOutlivesItsCa {
     -- A process refuses to start when a retired CA shares its key with a trust anchor, or when a retirement is in the future.
     -- The stated time is the signer's own, so a holder of a leaked CA key can still forge evidence of an earlier time.
     -- Evidence that no configured CA certifies is refused, and the process log names its CA once.
+    -- The refusal says that a missing former CA can be the cause and where to add it, because damage gives the same refusal.
     when: EvidenceJudged(evidence, deployment)
     requires: evidence.signature.verifies
 

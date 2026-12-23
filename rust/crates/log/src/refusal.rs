@@ -85,8 +85,19 @@ pub fn register_denial(error: &Anomaly, operation: ObjectOperation) -> Option<Re
 const OBJECT_OPERATIONS: [ObjectOperation; 5] =
     [ObjectOperation::Get, ObjectOperation::Put, ObjectOperation::Delete, ObjectOperation::List, ObjectOperation::Versioning];
 
+/// The message of evidence that did not verify. A CA that the deployment no longer names has the same effect as damage,
+/// and an operator can undo it, so the message says how to tell and what to do.
+pub fn unverified(what: &str) -> String {
+    format!(
+        "{what}. The data need not be damaged: if the cell's CA was changed, its former CA may be missing here. The log of \
+         this process then names that CA as the issuer. Add it to deployment.cloud.retiredTrust and restart the process"
+    )
+}
+
 pub fn fence_refused() -> Anomaly {
-    Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
+    Anomaly::from_code(
+        crate::errors::FENCE_CERTIFICATE, unverified("The evidence of a head does not admit the end and chain that it records"),
+    )
 }
 
 /// A definite refusal: the call changed nothing it was asked to change.
@@ -118,7 +129,10 @@ pub fn log_error(error: Refusal) -> Anomaly {
         }
         Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
-        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
+        Refusal::Corrupted => {
+            return Anomaly::from_code(REFUSED_FAULT, unverified("Corrupted: a record of the log or its evidence did not verify"));
+        }
+        Refusal::FormatUnsupported | Refusal::ChainMismatch { .. }
         | Refusal::ForkParent | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Exhausted => crate::errors::LOG_EXHAUSTED,
         // The end of the claim's segment is gone from the installed history. Nobody can say whether the append was admitted.
@@ -176,7 +190,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::ChainMismatch { .. } => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
         Refusal::WallAhead { .. } | Refusal::PastEnd { .. } => crate::log_error(error),
         Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
-        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A fence certificate or root basis does not admit the recorded end and chain"),
+        Refusal::InvalidFence | Refusal::InvalidBasis => fence_refused(),
         Refusal::ForkParent => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
         Refusal::RootAbsent => crate::log_error(error),
         Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
@@ -194,7 +208,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
         Refusal::Equivocated { .. } => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
         Refusal::Exhausted => crate::segment_log::log_exhausted(),
-        Refusal::Corrupted => Anomaly::from_code(crate::errors::LOG_FORMAT, "The log served a value this build cannot read"),
+        Refusal::Corrupted => Anomaly::from_code(crate::errors::LOG_FORMAT, unverified("The log served a value that this build cannot read or verify")),
         // Logkeeper answers this for a keeper's `QuietTooLong` as well, and gives no reason.
         Refusal::FormatUnsupported => Anomaly::from_code(crate::errors::LOG_FORMAT,
             "A build does not support the log's format, or this node's keepers.quietMs is above the keepers' quiet_ms. \
@@ -278,6 +292,15 @@ mod tests {
         let refusal = loss.into_refusal();
         assert_eq!(log_error(refusal.clone()).code, crate::errors::HISTORY_LOST);
         assert_eq!(log_anomaly(refusal).code, crate::errors::HISTORY_LOST);
+    }
+
+    #[test]
+    fn evidence_that_does_not_verify_says_how_to_bring_back_a_former_ca() {
+        for refusal in [Refusal::Corrupted, Refusal::InvalidBasis, Refusal::InvalidFence] {
+            for error in [log_error(refusal.clone()), log_anomaly(refusal)] {
+                assert!(error.message.unwrap().contains("deployment.cloud.retiredTrust"));
+            }
+        }
     }
 
     #[test]
