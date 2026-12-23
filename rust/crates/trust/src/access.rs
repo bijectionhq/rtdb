@@ -71,7 +71,7 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
-/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32.
+/// Access bits: Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, DecideLossHolds 64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Access(u8);
 
@@ -85,7 +85,10 @@ impl Access {
     pub const RECOVER: Self = Self(access_step::RECOVER);
     pub const ERASE: Self = Self(0x10);
     pub const EXPORT: Self = Self(0x20);
-    const KNOWN_BITS: u8 = 0x3f;
+    /// Decides about the legal holds on what is left of one lost database, and asks how that stands. It gives no right on any
+    /// row, and no other bit gives this.
+    pub const DECIDE_LOSS_HOLDS: Self = Self(access_step::DECIDE_LOSS_HOLDS);
+    const KNOWN_BITS: u8 = 0x7f;
 
     /// The access whose bits are `bits`, nonempty and within the known vocabulary.
     pub const fn from_bits(bits: u8) -> Option<Self> {
@@ -175,7 +178,8 @@ mod tests {
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {
         assert_eq!(Access::from_bits(0), None);
-        assert_eq!(Access::from_bits(0x40), None);
+        assert_eq!(Access::from_bits(0x80), None);
+        assert_eq!(Access::from_bits(0x40), Some(Access::DECIDE_LOSS_HOLDS));
         assert_eq!(Access::from_bits(0x20), Some(Access::EXPORT));
         assert_eq!(Access::from_bits(0x10), Some(Access::ERASE));
         assert_eq!(Access::from_bits(15).map(Access::bits), Some(15));
@@ -195,6 +199,23 @@ mod tests {
         }
         assert!(Access::READ.union(Access::WRITE).contains(Access::READ));
         assert!(!Access::READ.contains(Access::READ.union(Access::WRITE)));
+    }
+
+    #[test]
+    fn only_its_own_bit_over_one_database_decides_about_a_loss() {
+        let decide = AccessVerb::DecideLossHolds;
+        for bits in 1..=Access::KNOWN_BITS {
+            let access = Access::from_bits(bits).unwrap();
+            assert_eq!(access.admits_lifecycle(Reach::Database, decide), access.contains(Access::DECIDE_LOSS_HOLDS), "{bits:#x}");
+            for wider in [Reach::Cell, Reach::Range] { assert!(!access.admits_lifecycle(wider, decide), "{bits:#x}"); }
+        }
+        for verb in [AccessVerb::Read, AccessVerb::Write, AccessVerb::Feed, AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore,
+            AccessVerb::Drop, AccessVerb::Split, AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+            assert!(!Access::DECIDE_LOSS_HOLDS.admits(verb), "{verb:?}");
+        }
+        let every_right: RightSet = Right::ALL.into_iter().collect();
+        assert!(Access::DECIDE_LOSS_HOLDS.database_rights(every_right).is_empty());
+        assert!(Access::DECIDE_LOSS_HOLDS.feed_rights(every_right).is_empty());
     }
 
     #[test]

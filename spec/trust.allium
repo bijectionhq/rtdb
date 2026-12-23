@@ -354,11 +354,15 @@ rule OidcConfersOnlyConfiguredAccess {
 }
 
 enum Access {
-    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8.
+    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8, erase 16, export 32, decide_loss_holds 64.
+    -- decide_loss_holds admits the decision about the legal holds on what is left of one lost database and the question how it stands, only in a leaf over exactly that database. No other bit implies it, and it implies none.
     read
     write
     shape
     recover
+    erase
+    export
+    decide_loss_holds
 }
 
 value CapabilityLink {
@@ -457,7 +461,8 @@ rule AccessAdmitsItsVerbs {
     -- Suspend, ReadSuspension and Resume serve the Restore and the Drop of a database, so each needs Recover too: a caller that may only read, write or shape never stops a database, learns that it is stopped, or wakes it.
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
-    -- Hosted database lifecycle verbs need a current assignment leaf. One covering the cell admits every verb of its access.
+    -- Hosted database lifecycle verbs need a current assignment leaf. One covering the cell admits every verb of its access, except the decision about a loss.
+    -- The decision about the legal holds on what is left of a lost database, and the question how it stands, need decide_loss_holds in a leaf covering exactly that database. The question needs it too, because its answer can say that a hold was released.
     -- One covering a single database, compared by its id and birth key and never by a name, admits with Recover only Suspend, ReadSuspension, Resume, Restore and Drop of it, Fork, DiscardFork and Attach of its children, and its own Create, where the leaf names the id and the birth key that the database will have. With Shape it admits the split of it. The subject chooses neither the id nor the birth key.
     -- A name that it binds, in a Create, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a leaf covering the cell binds other names.
     -- Read, Shape and Export without Recover over one database admit the Copy of it: preparation, discard and fresh Attach. Recover over the source would also end it.
@@ -480,6 +485,7 @@ rule AccessAdmitsItsVerbs {
             or ((verb == "create" or verb == "restore" or verb == "drop"
                 or verb == "suspend" or verb == "read_suspension" or verb == "resume") and leaf.access.contains(recover))
         ))
+        or ((verb == "decide_loss_holds" or verb == "read_loss_holds") and leaf.coverage == "database" and leaf.access.contains(decide_loss_holds))
 
     ensures:
         leaf.admitted = true

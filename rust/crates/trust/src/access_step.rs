@@ -2,7 +2,8 @@
 //!
 //! A suspension serves the acts that end or rewind a database, so Suspend, ReadSuspension and Resume need Recover, as Drop
 //! and Restore do. The Verus area `lifecycle_access` proves that no other bit admits any of them, and that a chain over one
-//! database gets only the acts on that database: its birth, those that order something of it, and its split. A name that such a chain binds begins with the id
+//! database gets only the acts on that database: its birth, those that order something of it, its split and the decision about
+//! the holds on what is left of it. That decision has a bit of its own, which gives nothing else and counts over one database only. A name that such a chain binds begins with the id
 //! of its database, so two chains over different databases never want one name.
 
 #![allow(unexpected_cfgs)]
@@ -18,6 +19,8 @@ pub(crate) const WRITE: u8 = 2;
 pub(crate) const SHAPE: u8 = 4;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const RECOVER: u8 = 8;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const DECIDE_LOSS_HOLDS: u8 = 64;
 /// The byte `.`, which ends the owner in a name. No database id holds it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DOT: u8 = 0x2e;
@@ -48,6 +51,8 @@ pub enum AccessVerb {
     ReadSuspension,
     /// The end of a suspension that the caller's own order began.
     Resume,
+    /// The decision about the legal holds on what is left of a lost database, and the question how it stands.
+    DecideLossHolds,
 }
 
 /// What the coverage of an assigned chain's leaf reaches.
@@ -75,6 +80,7 @@ pub open spec fn needed(verb: AccessVerb) -> (u8, u8) {
         AccessVerb::Fork => (4, 8),
         AccessVerb::Create | AccessVerb::Restore | AccessVerb::Drop
         | AccessVerb::Suspend | AccessVerb::ReadSuspension | AccessVerb::Resume => (8, 8),
+        AccessVerb::DecideLossHolds => (64, 64),
     }
 }
 
@@ -88,11 +94,13 @@ pub open spec fn recovers_one_database(verb: AccessVerb) -> bool {
 }
 
 /// A chain over one database needs Recover for each of them, and Shape to split that database. Shape alone forks it only
-/// with the Export right, which is another check.
+/// with the Export right, which is another check. No chain over the cell decides about a loss: the bit counts only for the one
+/// database that the chain names.
 pub open spec fn lifecycle_admitted(reach: Reach, bits: u8, verb: AccessVerb) -> bool {
     match reach {
-        Reach::Cell => admitted(bits, verb),
-        Reach::Database => (bits & 8 != 0 && recovers_one_database(verb)) || (bits & 4 != 0 && verb is Split),
+        Reach::Cell => admitted(bits, verb) && !(verb is DecideLossHolds),
+        Reach::Database => (bits & 8 != 0 && recovers_one_database(verb)) || (bits & 4 != 0 && verb is Split)
+            || (bits & 64 != 0 && verb is DecideLossHolds),
         Reach::Range => false,
     }
 }
@@ -119,6 +127,7 @@ pub const fn admits(bits: u8, verb: AccessVerb) -> bool {
         AccessVerb::Suspend => bits & RECOVER != 0,
         AccessVerb::ReadSuspension => bits & RECOVER != 0,
         AccessVerb::Resume => bits & RECOVER != 0,
+        AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,
     }
 }
 
@@ -126,10 +135,14 @@ pub const fn admits(bits: u8, verb: AccessVerb) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, bits, verb)))]
 pub const fn lifecycle_admits(reach: Reach, bits: u8, verb: AccessVerb) -> bool {
     match reach {
-        Reach::Cell => admits(bits, verb),
+        Reach::Cell => match verb {
+            AccessVerb::DecideLossHolds => false,
+            _ => admits(bits, verb),
+        },
         Reach::Database => match verb {
             AccessVerb::Create | AccessVerb::Fork | AccessVerb::Restore | AccessVerb::Drop | AccessVerb::Suspend
             | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0,
+            AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,
             AccessVerb::Split => bits & SHAPE != 0,
             AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed => false,
         },

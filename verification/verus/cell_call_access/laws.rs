@@ -47,7 +47,7 @@ pub fn a_served_verb_has_its_access(verb: Verb, reach: Reach, bits: u8) {
 /// Read and Write together order nothing of a database.
 pub fn a_reader_and_writer_orders_nothing(verb: Verb, reach: Reach) {
     if let Some(access) = needed(verb) {
-        assert(3u8 & 4u8 == 0 && 3u8 & 8u8 == 0) by (bit_vector);
+        assert(3u8 & 4u8 == 0 && 3u8 & 8u8 == 0 && 3u8 & 64u8 == 0) by (bit_vector);
         let covers = lifecycle_admits(reach, 3, access);
         let holds = admits(3, access);
         let out = gate(verb, covers, holds);
@@ -70,6 +70,18 @@ pub fn who_drops_a_database_lists_its_forks(reach: Reach, bits: u8) {
     }
 }
 
+/// Everything else that a grant can hold, over the cell or over the database, neither decides about a loss nor learns of it.
+pub fn no_other_access_decides_about_a_loss(reach: Reach, bits: u8)
+    requires bits & 64 == 0,
+{
+    if let Some(access) = needed(Verb::LossHolds) {
+        let covers = lifecycle_admits(reach, bits, access);
+        let holds = admits(bits, access);
+        let out = gate(Verb::LossHolds, covers, holds);
+        assert(out is Refused);
+    }
+}
+
 /// Nobody seals a database for good without naming the children that take its rows.
 pub fn nobody_seals_a_terminal_without_children() {
     let access = needed(Verb::SealTerminal);
@@ -82,7 +94,7 @@ pub fn without_recover_only_a_copy_an_attach_or_a_split_is_ordered(verb: Verb, r
     requires !copies(verb), !(verb is Attach), !(verb is Split),
 {
     if let Some(access) = needed(verb) {
-        assert(7u8 & 8u8 == 0) by (bit_vector);
+        assert(7u8 & 8u8 == 0 && 7u8 & 64u8 == 0) by (bit_vector);
         let out = lifecycle_admits(reach, 7, access);
         assert(!out);
     }

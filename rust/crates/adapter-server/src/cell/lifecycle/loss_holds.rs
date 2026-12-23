@@ -9,7 +9,7 @@ use rtdb_cell_records::records::{Cell, Db};
 use tonic::Status;
 use uuid::Uuid;
 
-use super::{BoundLifecycle, BoundLifecycleReads, Reply};
+use super::{BoundLifecycle, BoundLifecycleReads, Reply, Verb, admit, reach_step::Wants, reads::reaches_born};
 use crate::protocol::{WriteOutcome, lifecycle::refusal, status::WriteRefused, proto::{self, Empty, loss_holds_reply::Answer, refusal::Reason}};
 
 type Decoded<T> = std::result::Result<T, Status>;
@@ -132,17 +132,27 @@ impl TryFrom<&proto::DecideLossHoldsRequest> for LossHoldsOrder {
     }
 }
 
-/// Who may ask or decide about the holds on a lost database. Both calls take their right here and nowhere else.
-///
-/// Nobody may yet. The decision destroys what a legal hold can cover, so it needs an access bit of its own, which only a
-/// grant over exactly the lost database carries, and the access field of a grant has none. No other bit stands in for it,
-/// and the configured operator is refused too. Until the bit exists no decision is recorded, and the remains stay.
-fn admit_loss_holds(_lost: Db) -> Reply<()> { Err(Reason::Forbidden(Empty {})) }
-
 impl BoundLifecycleReads {
+    /// Who may ask or decide about the holds on a lost database. Both calls take their right here and nowhere else.
+    ///
+    /// The decision destroys what a legal hold can cover, so it needs an access bit of its own over exactly the lost database,
+    /// and a caller in the audience of that database. No other bit stands in for it, and neither does the configured operator,
+    /// who presents no grant. The call names the database by its id. Its birth key and its audience come from the birth
+    /// record, which stays for ever.
+    async fn admit_loss_holds(&self, lost: Db) -> Reply<()> {
+        if self.capability.is_none() { return Err(Reason::Forbidden(Empty {})); }
+        admit(Verb::LossHolds, self.capability.as_ref(), self.wall.as_ref())?;
+        let desk = &self.reads.desk;
+        let binding = desk.records().ended_binding(desk.cell(), lost).await.map_err(|error| refusal(&error))?;
+        if !reaches_born(self.capability.as_ref(), Some(&self.creator), lost, binding.as_ref(), Wants::Order) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        Ok(())
+    }
+
     /// Any node of the pool answers: the record lies in the storage domain, and no writer holds it.
     pub(crate) async fn read_loss_holds(&self, asked: LossHoldsQuestion) -> Reply<Answer> {
-        admit_loss_holds(asked.database)?;
+        self.admit_loss_holds(asked.database).await?;
         let desk = &self.reads.desk;
         if asked.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         let holds = desk.loss_holds(&self.caller, &self.reads.pool, asked.database).await.map_err(|error| refusal(&error))?;
@@ -152,7 +162,7 @@ impl BoundLifecycleReads {
 
 impl BoundLifecycle {
     pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> WriteOutcome<Answer> {
-        admit_loss_holds(Db(order.loss.database)).map_err(WriteRefused::settled)?;
+        self.reads().admit_loss_holds(Db(order.loss.database)).await.map_err(WriteRefused::settled)?;
         let desk = self.api.desk();
         if order.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         desk.decide_loss_holds(&self.caller, self.api.pool(), order.loss, order.decision).await

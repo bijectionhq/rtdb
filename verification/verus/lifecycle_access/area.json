@@ -1,5 +1,5 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets only the acts on that database: with Recover its Create and those that order something of it, and with Shape its Split. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets only the acts on that database: with Recover its Create and those that order something of it, and with Shape its Split. The decision about the legal holds on what is left of a lost database has a bit of its own, which gives nothing else and counts only over that one database. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets none.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
@@ -18,7 +18,9 @@
     "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs",
     "proof::laws::a_narrower_chain_gets_no_more": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::a_chain_over_one_database_creates_with_recover_and_splits_with_shape": "verification/verus/lifecycle_access/laws.rs"
+    "proof::laws::a_chain_over_one_database_creates_with_recover_and_splits_with_shape": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::only_its_own_bit_decides_about_a_loss": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::the_right_to_decide_about_a_loss_gives_nothing_else": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
     "a_name_that_only_ends_like_the_owner": {
@@ -158,6 +160,40 @@
         {
           "file": "rust/crates/trust/src/access_step.rs",
           "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recover_decides_about_a_loss": {
+      "defect": "A chain that may drop a database also decides that no legal hold covers what is left of a lost one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "            AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0,\n            AccessVerb::Split",
+          "replace": "            AccessVerb::DecideLossHolds => bits & DECIDE_LOSS_HOLDS != 0 || bits & RECOVER != 0,\n            AccessVerb::Split"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_over_the_cell_decides_about_every_loss": {
+      "defect": "A chain over the whole cell decides about the loss of any database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "            AccessVerb::DecideLossHolds => false,\n            _ => admits(bits, verb),",
+          "replace": "            _ => admits(bits, verb),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
           "category": "postcondition not satisfied"
         }
       ]

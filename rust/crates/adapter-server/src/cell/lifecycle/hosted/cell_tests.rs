@@ -28,6 +28,8 @@ struct RecordingDispatcher {
     forks: Mutex<std::collections::BTreeMap<Option<Db>, rtdb_cell::lifecycle::desk::ForksView>>,
     /// What the pool answers to the replay of a fork.
     fork: Mutex<Option<LifecycleReadAnswer>>,
+    /// The loss that the pool holds a record of.
+    loss: Mutex<Option<rtdb_cell::lifecycle::desk::LossHolds>>,
     /// The pool bears nothing and has fenced every id.
     fenced: std::sync::atomic::AtomicBool,
 }
@@ -86,6 +88,16 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleAct::DiscardFork { child, .. } => Ok(LifecycleOutcome::ForkDiscarded {
                 child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(b"fence".to_vec()),
             }),
+            LifecycleAct::DecideLossHolds { loss, decision } => {
+                use rtdb_cell::lifecycle::desk::LossHoldsAnswer;
+
+                let mut held = self.loss.lock();
+                let standing = held.expect("the test records the loss");
+                Ok(LifecycleOutcome::LossHolds(match standing.decide(loss, decision, 7) {
+                    Ok(next) => { *held = Some(next); LossHoldsAnswer::Holds(next) }
+                    Err(refusal) => LossHoldsAnswer::Refused(refusal),
+                }))
+            }
             other => panic!("unexpected act in hosted lifecycle test: {other:?}"),
         }
     }
@@ -114,6 +126,7 @@ impl ActDispatcher for RecordingDispatcher {
             },
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
+            LifecycleRead::LossHolds { .. } => Ok(LifecycleReadAnswer::LossHolds(*self.loss.lock())),
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
         }
     }
@@ -493,6 +506,70 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     assert!(matches!(reason_of(owner.drop_database(drop(own, 2)).await), Err(Reason::KeyExpired(_))));
     assert!(matches!(reason_of(owner.restore(restore(own, proto::LifecycleMode::Order)).await), Err(Reason::KeyExpired(_))));
     assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn a_loss_is_decided_once_and_only_by_its_own_access_bit_over_the_lost_database() {
+    use super::super::{LossHoldsOrder, LossHoldsQuestion};
+    use crate::protocol::{proto::{loss_hold_decision::{Decision, NoInstallation, Released}, loss_holds_reply::Answer}, status::WriteRefused};
+    use rtdb_cell::lifecycle::desk::{AboveEnd, LossHoldState, LossHolds, LossNamed};
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let lost = Uuid::from_u128(1);
+    let over = |id: Uuid, birth_key| Coverage::Database { id: id.into_bytes(), birth_key, labels: LabelCoverage::All };
+    let bound = |seed, access, coverage| assigned(&api, seed, RightSet::only(Right::Read), access, coverage);
+    let custodian = bound(8, Access::DECIDE_LOSS_HOLDS, over(lost, vec![9]));
+    // The birth key differs from the id, as that of a database born in a feed does. No request names it.
+    records.create_named(&Cell::new("cell-1"), Db(lost), &NamedRecord {
+        feed_key: vec![9],
+        birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(custodian.creator.clone(), None).unwrap(), Default::default())),
+        ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    let loss = LossNamed { database: lost, successor: Uuid::from_u128(2), end: 9 };
+    *dispatcher.loss.lock() = Some(LossHolds { loss, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } });
+
+    let question = |database: Uuid| LossHoldsQuestion::try_from(&proto::ReadLossHoldsRequest {
+        cell: "cell-1".into(), lost_database_id: Bytes::copy_from_slice(database.as_bytes()),
+    }).unwrap();
+    let order = |database: Uuid, decision| LossHoldsOrder::try_from(&proto::DecideLossHoldsRequest {
+        loss: Some(proto::LossNamed {
+            cell: "cell-1".into(), lost_database_id: Bytes::copy_from_slice(database.as_bytes()),
+            successor_database_id: Bytes::copy_from_slice(loss.successor.as_bytes()), end: Some(loss.end),
+        }),
+        decision: Some(proto::LossHoldDecision { decision: Some(decision) }),
+    }).unwrap();
+    let released = || Decision::Released(Released { statement_digest: vec![7; 32].into() });
+
+    let every_other = Access::from_bits(0x3f).unwrap();
+    let mut operator = bound(8, every_other, Coverage::Cell);
+    operator.capability = None;
+    for (why, caller, database) in [
+        ("every other bit", bound(8, every_other, over(lost, vec![9])), lost),
+        ("the whole cell", bound(8, every_other.union(Access::DECIDE_LOSS_HOLDS), Coverage::Cell), lost),
+        ("another birth of the id", bound(8, Access::DECIDE_LOSS_HOLDS, over(lost, vec![8])), lost),
+        ("another database", bound(8, Access::DECIDE_LOSS_HOLDS, over(Uuid::from_u128(3), vec![9])), lost),
+        ("an unknown database", bound(8, Access::DECIDE_LOSS_HOLDS, over(Uuid::from_u128(3), vec![9])), Uuid::from_u128(3)),
+        ("another audience", bound(9, Access::DECIDE_LOSS_HOLDS, over(lost, vec![9])), lost),
+        ("the configured operator", operator, lost),
+    ] {
+        let forbidden = Reason::Forbidden(Empty {});
+        assert_eq!(caller.reads().read_loss_holds(question(database)).await, Err(forbidden.clone()), "{why}");
+        let refused = caller.decide_loss_holds(order(database, released())).await.map_err(WriteRefused::into_reason);
+        assert_eq!(refused, Err(forbidden), "{why}");
+    }
+    assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
+
+    let decide = async |decision| custodian.decide_loss_holds(order(lost, decision)).await.map_err(WriteRefused::into_reason).unwrap();
+    let Answer::Holds(first) = decide(released()).await else { panic!("the first decision is recorded") };
+    assert!(matches!(first.state.as_ref().unwrap().state, Some(proto::loss_hold_state::State::Decided(_))));
+    assert_eq!(decide(released()).await, Answer::Holds(first.clone()), "an exact repeat gets the first answer");
+    let Answer::Refused(refused) = decide(Decision::NoInstallation(NoInstallation {})).await else { panic!("another decision is refused") };
+    assert_eq!(refused.reason(), proto::loss_holds_refused::Reason::AlreadyDecided);
+    assert_eq!(custodian.reads().read_loss_holds(question(lost)).await, Ok(Answer::Holds(first)));
 }
 
 #[tokio::test]

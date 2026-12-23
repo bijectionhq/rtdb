@@ -252,7 +252,10 @@ Commits after the surviving point exist nowhere else, and a hold may cover them.
 `Cell/ReadLossHolds` answers how that stands, and `Cell/DecideLossHolds` records the decision: no hold stands, a signed statement released them, or the database belonged to no installation. The decision of the installation's own `Drop` does not count for a database that it lost earlier.
 After a decision the keys are destroyed (`retire_lost_log`). A copy of the bucket or of a keeper's disk made before is ciphertext and cannot be read after that.
 Kept means not destroyed. No RTDB command reads those commits back, so a person who needs them must save them as readable data before the declaration.
-Both calls need a grant for this act alone that covers exactly the lost database, and a caller in its audience. The access field of a grant has no bit for this act yet, so `BoundLifecycle::admit_loss_holds` refuses every caller. Until it has one, no decision can be recorded, and what is left of a lost log stays.
+Both calls need the access bit DecideLossHolds (64) in a grant that covers exactly the lost database, and a caller in its audience (`BoundLifecycleReads::admit_loss_holds`).
+The bit gives nothing else and no other bit gives it. A grant over the whole cell and the configured operator are refused.
+The question needs the same bit, because its answer can say that a hold was released, and that concerns only who decides about holds.
+The calls name the lost database by its id. Its birth key and its audience come from its birth record, so a database born in a feed needs no more, but its grant names that birth key.
 RTDB never deletes the birth record of a lost database, so that comparison stays possible, and it never deletes the record of the loss.
 The segment before the lost one can be lost too, before any checkpoint covers its end.
 RTDB first tries to recover the boundary from the keepers of that segment, so a member that answers with the records keeps them, whatever the operator named.

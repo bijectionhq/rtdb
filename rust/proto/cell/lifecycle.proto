@@ -901,9 +901,10 @@ message ResumeReply {
 // ReadLossHolds and DecideLossHolds. What is left of a lost database waits for a decision about legal holds. The first
 // answers how that stands. The second records what the owner of the holds decided about exactly one loss, and what is left
 // can be destroyed at any moment after that. An exact repeat answers the same, any other second decision is refused.
-// Both need a grant for this act alone that covers exactly the lost database, by its id and its birth key, and a caller in
-// that database's audience. Coverage of the whole cell is refused. A database that this cell does not know is refused
-// Forbidden, as one without the right is.
+// Both need the access bit 64 (DecideLossHolds), which no other bit implies, in a grant that covers exactly the lost
+// database, by its id and its birth key, and a caller in that database's audience. The request names only the id: the birth
+// key comes from the birth record. Coverage of the whole cell and the configured operator are refused. A database that this
+// cell does not know is refused Forbidden, as one without the right is.
 
 // One loss. A database is lost at most once.
 message LossNamed {

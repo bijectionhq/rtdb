@@ -23,7 +23,8 @@
     "proof::laws::only_a_copy_or_an_attach_asks_for_a_fork": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_drops_a_database_lists_its_forks": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::without_recover_only_a_copy_an_attach_or_a_split_is_ordered": "verification/verus/cell_call_access/laws.rs"
+    "proof::laws::without_recover_only_a_copy_an_attach_or_a_split_is_ordered": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::no_other_access_decides_about_a_loss": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
     "a_capability_reads_a_restore_chain": {
@@ -223,6 +224,23 @@
           "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
           "function": "open_to",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "who_drops_a_database_decides_about_its_loss": {
+      "defect": "The decision about a loss asks for the access of a Drop, which many grants hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "Verb::LossHolds => Some(AccessVerb::DecideLossHolds),",
+          "replace": "Verb::LossHolds => Some(AccessVerb::Drop),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "no_other_access_decides_about_a_loss",
+          "category": "assertion failed"
         }
       ]
     }

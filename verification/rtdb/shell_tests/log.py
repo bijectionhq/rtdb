@@ -485,8 +485,12 @@ class LogShellTests(ShellCase):
              "walked, &BTreeSet::new(), remains)?;", "walked, &BTreeSet::new(), LossRemains::Free)?;"),
             ("a final retirement keeps what only an undecided loss can name",
              "        recorded.retain(|key| !claims.get(key).is_some_and(|claims| remains.keeps(claims)));\n", ""),
-            ("nobody may ask or decide about a loss before that act has an access bit of its own",
-             "{ Err(Reason::Forbidden(Empty {})) }", "{ Ok(()) }"),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "admit(Verb::LossHolds, ", "admit(Verb::Drop, "),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "        if self.capability.is_none() { return Err(Reason::Forbidden(Empty {})); }\n", ""),
+            ("only an access bit of its own over exactly the lost database, held in its audience, asks or decides about a loss",
+             "lost, binding.as_ref(), Wants::Order)", "lost, binding.as_ref(), Wants::Source)"),
             ("a segment that holds commits above the start of the successor waits for the decision about holds",
              ".filter(|segment| segment.end().0 <= named.end)", ""),
             ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
@@ -494,7 +498,7 @@ class LogShellTests(ShellCase):
             ("a loss leaves nothing only once no keeper of either segment that it gave up holds any of it",
              "[Some(last), replaced]", "[Some(last)]"),
             ("both calls about a loss take their right first",
-             "        admit_loss_holds(Db(order.loss.database)).map_err(WriteRefused::settled)?;\n", ""),
+             "        self.reads().admit_loss_holds(Db(order.loss.database)).await.map_err(WriteRefused::settled)?;\n", ""),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
         self.check_rejected_replacements("reclaim-wiring", "orphan collection deletes only on the kernel Delete",

@@ -792,6 +792,9 @@ fn an_assigned_chain_carries_access_on_every_link_never_wider_than_its_parent() 
 
     let wider = assigned_chain(&root_signer, &process, Some(Access::READ), range(&[12], &[14]), Some(read_write));
     assert!(wider.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(20)).is_err());
+    let every_other = Access::from_bits(0x3f).unwrap();
+    let gained = assigned_chain(&root_signer, &process, Some(every_other), range(&[12], &[14]), Some(Access::DECIDE_LOSS_HOLDS));
+    assert!(gained.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(20)).is_err(), "a link that cannot decide about a loss passes no such right on");
     let leaf_without = assigned_chain(&root_signer, &process, Some(Access::READ), range(&[12], &[14]), None);
     assert!(leaf_without.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(20)).is_err());
     let delegation_without = assigned_chain(&root_signer, &process, None, range(&[12], &[14]), Some(Access::READ));

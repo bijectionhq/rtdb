@@ -145,10 +145,10 @@ These stay outside, because they take an id and answer no caller by themselves:
 | `Attach` | A grant to fork that covers the parent | The caller's own reservation | **Marked,** for the name as above. A child that the caller's reservation did not fork is refused as one that does not exist, whatever the grant covers |
 | `ListForks` | A grant to fork | Reach of the parent | **Marked.** Forks that the caller does not reach are counted and not named |
 | `SealTerminal` | The configured operator. A split also proves its source | The account | Nothing |
-| `ReadLossHolds`, `DecideLossHolds` | Nobody yet | No grant has a bit for them | The same `Forbidden` always |
+| `ReadLossHolds`, `DecideLossHolds` | A grant with DecideLossHolds over exactly the lost database | Audience and coverage, by the birth record, which stays after the loss | The same `Forbidden` for a foreign, uncovered or unknown database. The configured operator hears it too |
 
 A database that ended is told as ended only after the same proof.
-The configured operator of the control plane reaches every database.
+The configured operator of the control plane reaches every database, but decides about no loss.
 
 ### Administration
 

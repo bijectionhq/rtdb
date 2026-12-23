@@ -2040,7 +2040,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- A receipt that cannot be read refuses every act on its restore before a keeper is asked, whether it names a rewind or a stamp.
     -- What was written after the surviving point is not in the successor, also when a legal hold covers it. The operator states what they found about holds. RTDB records the answer with the principal and the time, and it releases nothing. Collection waits for a decision.
     -- Once the successor is rooted or has ended, nothing else needs the lost database, and the owner of the legal holds has decided about exactly this loss, collection destroys the segment keys of the lost log. Without a decision they stay.
-    -- The decision comes through DecideLossHolds, and ReadLossHolds answers how it stands. Both need a grant for this act alone that covers exactly the lost database. The access field of a grant has no bit for it yet, so both refuse every caller, and until then what is left stays. The birth record and the record of the loss stay for ever.
+    -- The decision comes through DecideLossHolds, and ReadLossHolds answers how it stands. Both need the access DecideLossHolds, which gives nothing else, in a grant that covers exactly the lost database, and a caller in its audience. No other access gives it, and the configured operator is refused. Until somebody decides, what is left stays. The birth record and the record of the loss stay for ever.
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- Kept is not readable: no RTDB command reads the kept commits back. Whoever needs them saves them as readable data before the declaration.
     when: LossDeclared(db)

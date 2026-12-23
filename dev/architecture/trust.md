@@ -247,8 +247,9 @@ The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique poo
 A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.
 Root rotation signs `[1, pool_ceiling, coverage, rights]` under `root-rotation/v4`.
 The cell's `assignment` root's maximum scope is the cell (`Coverage::Cell`).
-Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as its tenth CBOR element, never wider than its parent's.
+Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8, Erase 16, Export 32, DecideLossHolds 64), appended to the signed link as its tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop, and the Suspend, ReadSuspension and Resume that serve the last two.
+DecideLossHolds admits only the decision about the legal holds on what is left of one lost database, and the question how it stands. It counts only in a leaf over that database.
 `access_step::admits` decides it, and the Verus area `lifecycle_access` proves that no other bit admits a verb that stops, wakes, rewinds or ends a database.
 The hosted cell checks the serving pool's admitted capability for freshness and requires coverage of the cell or of the one database that the order names, compared by its id and birth key.
 Copy can instead use a leaf confined to the source birth with all labels, Read, ReadProtected and Export.
