@@ -80,7 +80,7 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use iid_block::{intersects as intersects_iids, intervals_meet, selection_meets};
+pub use iid_block::{SelectionWalk, intersects as intersects_iids, intervals_meet, selection_meets};
 pub use iid_bounds::{IID_PREFIX_BYTES, IidPrefixRange};
 pub use iid_prefix::matching_iid_rows;
 pub mod log_record;

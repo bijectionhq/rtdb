@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::bloom::BloomFilter;
+use rtdb_format::{SelectionWalk, bloom::BloomFilter, selection_meets};
 use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
@@ -18,6 +18,7 @@ struct IidEntries {
 }
 
 struct ExactIids {
+    /// In ascending order, as the set of [`IidEntries`] gives them.
     values: Box<[Iid]>,
     _reservation: Option<Arc<MemoryReservation>>,
 }
@@ -197,18 +198,6 @@ pub struct JoinIidEvidence {
     pub admitted: u64,
 }
 
-/// Borrows a task's candidate set for probes in nondecreasing IID order.
-pub struct SortedIidProbe<'a>(&'a [Iid]);
-
-impl SortedIidProbe<'_> {
-    pub fn matches(&mut self, iid: Iid) -> bool {
-        while let Some((&candidate, remaining)) = self.0.split_first() && candidate < iid {
-            self.0 = remaining;
-        }
-        self.0.first() == Some(&iid)
-    }
-}
-
 impl Pushdowns {
     pub fn merge(inherited: Option<&Arc<Self>>, own: Option<Arc<Self>>, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<Self>>> {
         let Some(own) = own else { return Ok(inherited.cloned()); };
@@ -244,16 +233,14 @@ impl Pushdowns {
             .is_some_and(|entries| !entries.is_empty())
     }
     pub fn iid_matches(&self, schema: &[Field], iid: Iid, canonical_entity_iids: bool) -> bool {
-        self.iid_candidates(schema, canonical_entity_iids).is_none_or(|iids| iids.binary_search(&iid).is_ok())
+        self.iid_candidates(schema, canonical_entity_iids).is_none_or(|iids| selection_meets(iids, &iid, &iid))
     }
     pub fn path_matches(&self, schema: &[Field], lower: Iid, upper: Iid, canonical_entity_iids: bool) -> bool {
-        self.iid_candidates(schema, canonical_entity_iids).is_none_or(|iids| {
-            iids.get(iids.partition_point(|iid| *iid < lower)).is_some_and(|iid| *iid <= upper)
-        })
+        self.iid_candidates(schema, canonical_entity_iids).is_none_or(|iids| selection_meets(iids, &lower, &upper))
     }
-    pub fn sorted_iid_probe(&self, schema: &[Field], canonical_entity_iids: bool, lower: Iid) -> Option<SortedIidProbe<'_>> {
-        let iids = self.iid_candidates(schema, canonical_entity_iids)?;
-        iids.get(iids.partition_point(|iid| *iid < lower)..).map(SortedIidProbe)
+    /// The candidates beside a task's rows, whose IIDs start at `lower` and never descend.
+    pub fn sorted_iid_probe(&self, schema: &[Field], canonical_entity_iids: bool, lower: Iid) -> Option<SelectionWalk<'_>> {
+        self.iid_candidates(schema, canonical_entity_iids).map(|iids| SelectionWalk::from(iids, &lower))
     }
     fn iid_candidates(&self, schema: &[Field], canonical_entity_iids: bool) -> Option<&[Iid]> {
         self.iid_filter(schema, canonical_entity_iids).filter(|iids| !iids.is_empty())
@@ -519,7 +506,7 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::PUSHDOWN_
 mod tests {
     use super::{BatchWork, BloomFilter, ColumnBatch, ColumnFilter, ColumnId, Expr, Field, Iid, IidCandidates, IidEntries, JoinProbe, Key,
         LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, Relation, ScalarType, Schema, SeededBloom,
-        SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
+        SelectionWalk, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_columnar::gather::{GatherCustody, gather_rows};
     use rtdb_value::{id::{EntityId, TableIids}, ordered::StructFields};
@@ -563,9 +550,9 @@ mod tests {
         let exact = entries.finish().unwrap();
         assert_eq!(exact.values.as_ref(), &[iid(2), iid(5), iid(7)]);
         assert_eq!(memory.used_bytes(), 3 * size_of::<Iid>());
-        let mut probe = SortedIidProbe(&exact.values);
+        let mut probe = SelectionWalk::from(&exact.values, &Iid::MIN);
         for (byte, matches) in [(1, false), (2, true), (2, true), (4, false), (5, true), (7, true), (8, false)] {
-            assert_eq!(probe.matches(iid(byte)), matches);
+            assert_eq!(probe.holds(&iid(byte)), matches);
         }
         drop(exact);
         assert_eq!(memory.used_bytes(), 0);

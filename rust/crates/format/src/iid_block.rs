@@ -6,7 +6,7 @@
 //! [`intersects`] answer exactly for a block that [`in_order`] accepts. The Verus area `iid_block` proves it.
 //!
 //! A read also skips a file, a branch of its page tree or a row by the ids between which it lies. [`selection_meets`] and
-//! [`intervals_meet`] answer that for the ids a read wants.
+//! [`intervals_meet`] answer that for the ids a read wants, and [`SelectionWalk`] answers it for each row in turn.
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
@@ -16,6 +16,12 @@ use crate::iid_native;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A selection, walked beside rows whose ids never descend. Each row passes over the selected ids below its own.
+pub struct SelectionWalk<'a> {
+    probes: &'a [Iid],
+    at: usize,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -36,6 +42,17 @@ pub open spec fn disjoint(spans: Seq<(Iid, Iid)>) -> bool {
 
 pub open spec fn holds(keys: Seq<[u8; 16]>, key: Seq<u8>) -> bool {
     exists|i: int| 0 <= i < keys.len() && #[trigger] keys[i]@ == key
+}
+
+impl SelectionWalk<'_> {
+    pub closed spec fn selection(self) -> Seq<Iid> { self.probes@ }
+
+    /// The walk has passed over no selected id that a row from `id` on could have.
+    pub closed spec fn reaches(self, id: Seq<u8>) -> bool {
+        &&& selected(self.probes@)
+        &&& self.at <= self.probes@.len()
+        &&& forall|i: int| 0 <= i < self.at ==> lex::before(#[trigger] self.probes@[i].0@, id)
+    }
 }
 
 /// `a <= b <= c`.
@@ -309,6 +326,57 @@ pub fn selection_meets(probes: &[Iid], first: &Iid, last: &Iid) -> bool {
     found
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> SelectionWalk<'a> {
+    /// The walk for rows from `lower` on.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires selected(probes@),
+        ensures out.selection() == probes@, out.reaches(lower.0@),
+    ))]
+    pub fn from(probes: &'a [Iid], lower: &Iid) -> Self {
+        let at = seek_probe(probes, 0, &lower.0);
+        Self { probes, at }
+    }
+
+    /// Whether the selection holds `id`. No later question names a lower id.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).reaches(id.0@),
+        ensures
+            out == exists|i: int| 0 <= i < old(self).selection().len() && (#[trigger] old(self).selection()[i]).0@ == id.0@,
+            final(self).selection() == old(self).selection(),
+            forall|later: Seq<u8>| !lex::before(later, id.0@) ==> #[trigger] final(self).reaches(later),
+    ))]
+    pub fn holds(&mut self, id: &Iid) -> bool {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                self.probes@ == old(self).probes@, selected(self.probes@), self.at <= self.probes@.len(),
+                forall|i: int| 0 <= i < self.at ==> lex::before(#[trigger] self.probes@[i].0@, id.0@),
+            decreases self.probes@.len() - self.at,
+        ))]
+        while self.at < self.probes.len() && less(&self.probes[self.at].0, &id.0) { self.at += 1; }
+        let found = self.at < self.probes.len() && !less(&id.0, &self.probes[self.at].0);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = self.at as int;
+            if found {
+                lex::order(self.probes@[at].0@, id.0@);
+                assert(old(self).selection()[at].0@ == id.0@);
+            } else {
+                assert forall|i: int| 0 <= i < self.probes@.len() implies (#[trigger] self.probes@[i]).0@ != id.0@ by {
+                    if i < at { lex::order(self.probes@[i].0@, id.0@); } else { leads(id.0@, self.probes@[at].0@, self.probes@[i].0@); }
+                }
+            }
+            assert forall|later: Seq<u8>| !lex::before(later, id.0@) implies #[trigger] self.reaches(later) by {
+                assert forall|i: int| 0 <= i < self.at implies lex::before(#[trigger] self.probes@[i].0@, later) by {
+                    leads(self.probes@[i].0@, id.0@, later);
+                }
+            }
+        }
+        found
+    }
+}
+
 /// Whether one of the intervals `spans` holds an id between `first` and `last`, both included.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -395,6 +463,10 @@ mod tests {
             }
             let intervals: Vec<_> = spans.iter().map(|&(lo, hi)| (id(lo), id(hi))).collect();
             for first in 0..18 {
+                let mut walk = SelectionWalk::from(&probes, &id(first));
+                for row in first..18 {
+                    for _ in 0..2 { assert_eq!(walk.holds(&id(row)), held.contains(&row), "{held:?} {first} {row}"); }
+                }
                 for last in first..18 {
                     assert_eq!(selection_meets(&probes, &id(first), &id(last)),
                         held.iter().any(|n| (first..=last).contains(n)), "{held:?} {first} {last}");

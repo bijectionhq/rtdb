@@ -241,10 +241,10 @@ impl BatchCursor for ScanCursor {
 
 #[derive(Clone)]
 pub(crate) struct PushdownFilters(pub(crate) Arc<rtdb_query_operators::join_filters::Pushdowns>);
-struct SortedProbe<'a>(rtdb_query_operators::join_filters::SortedIidProbe<'a>);
+struct SortedProbe<'a>(rtdb_format::SelectionWalk<'a>);
 
 impl IidProbe for SortedProbe<'_> {
-    fn matches(&mut self, iid: Iid) -> bool { self.0.matches(iid) }
+    fn matches(&mut self, iid: Iid) -> bool { self.0.holds(&iid) }
 }
 
 impl PartitionNarrowing for PushdownFilters {
