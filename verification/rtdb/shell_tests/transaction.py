@@ -943,18 +943,13 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
-            "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });",
-            ("if false {", "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: through });",
-             "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: conflict });"),
+            "if conflict.is_some() { return Ok(judge(None, false, None)); }", ("",),
         )
         caused = "a live invalidation names the earliest commit that caused it, and the judged cut only for the clock"
         for original, mutants in (
-            ("return Ok(super::LiveWitness::Invalidated { at: Version(position) });",
-             ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
-            ("return Ok(super::LiveWitness::Invalidated { at: first_change.unwrap_or(through) });",
-             ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
-            ("(Some(at), _) => super::LiveWitness::Invalidated { at },",
-             ("(Some(_), _) => super::LiveWitness::Invalidated { at: through },",)),
+            ("let change = recheck.or(first_change);", ("let change = recheck;", "let change = first_change;")),
+            (".or(first_change), false, None))", (", false, None))",)),
+            ("let lapsed = change.is_none() && clock.advance(now, &mut matcher) == Matched::Recheck;", ("let lapsed = false;",)),
         ):
             self.check_rejected_replacements(shell, caused, original, mutants)
         self.check_rejected_replacements(
@@ -1127,8 +1122,8 @@ class TransactionShellTests(ShellCase):
             ("if (erasures.has_inherited_unit_masks()", "if meta.admits_text_statistics(&section.table, erasures)\n            || (erasures.has_inherited_unit_masks()"),
         )
         self.check_rejected_replacements(
-            "text-statistics-epoch", epoch, "if first_change.is_some() || expiry.is_some_and",
-            ("if expiry.is_some_and",),
+            "text-statistics-epoch", epoch, "let change = recheck.or(first_change);",
+            ("let change = recheck;",),
         )
 
         self.check_rejected_replacements(

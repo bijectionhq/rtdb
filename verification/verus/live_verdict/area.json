@@ -1,0 +1,84 @@
+{
+  "summary": "The verdict on a live witness: a conflict invalidates it at the earlier of its version and the judged cut, then the first change at its own version, then an expiry or the clock at the judged cut, and otherwise it stays stable until the sooner of the next expiry and the next move of the clock (judged). No invalidation names a cut past the judged one, and a stable witness is judged again only after now.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::live_verdict::judged": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+    "proof::laws::an_invalidation_names_no_later_cut": "verification/verus/live_verdict/laws.rs",
+    "proof::laws::a_stable_witness_saw_no_change": "verification/verus/live_verdict/laws.rs"
+  },
+  "controls": {
+    "a_conflict_past_the_cut_names_itself": {
+      "defect": "A stale definition that an owner saw past the judged cut names that later version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "return Verdict::Invalidated(if at <= through { at } else { through });",
+          "replace": "return Verdict::Invalidated(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_stamped_with_the_judged_cut": {
+      "defect": "A change names the judged cut and not the commit that caused it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "if let Some(at) = seen.change { return Verdict::Invalidated(at); }",
+          "replace": "if seen.change.is_some() { return Verdict::Invalidated(through); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_expires_a_moment_late": {
+      "defect": "A row that expires now still counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(at) => at <= now,",
+          "replace": "Some(at) => at < now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_clock_is_forgotten": {
+      "defect": "A stable witness waits for the expiry although the clock moves a total first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(if expiry <= due { expiry } else { due })",
+          "replace": "Some(expiry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,7 @@
 //! Projects and judges witness evidence at the transaction cut.
 
 use super::*;
+use super::live_verdict::{self, Observed, Verdict};
 use rtdb_index_witness::witness::KeptCount as KeptSummaryCount;
 
 /// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
@@ -850,33 +851,29 @@ pub fn judge_witness_parts(
 ) -> Result<super::LiveWitness> {
     require_witness_through(&parts, witness, through)?;
     let WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
-    // A stale definition seen past the judged cut invalidates at that cut.
-    if let Some(conflict) = conflict {
-        return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });
-    }
+    let judge = |change: Option<Version>, lapsed: bool, due: Option<Timestamp>| {
+        let seen = Observed {
+            conflict: conflict.map(|at| at.0), change: change.map(|at| at.0), lapsed,
+            expiry: expiry.map(|at| at.0), due: due.map(|at| at.0),
+        };
+        match live_verdict::judged(seen, now.0, through.0) {
+            Verdict::Invalidated(at) => super::LiveWitness::Invalidated { at: Version(at) },
+            Verdict::Stable(expiry) => super::LiveWitness::Stable { expiry: expiry.map(Timestamp) },
+        }
+    };
+    if conflict.is_some() { return Ok(judge(None, false, None)); }
     if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices, summary_kept) {
         let mut matcher = witness.footprint().matcher(Use::Live);
-        for (position, (writes, new_member)) in merged {
-            if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
-                && (new_member || clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)
-            {
-                return Ok(super::LiveWitness::Invalidated { at: Version(position) });
-            }
-        }
-        // A router or epoch change invalidates at its own version; only the clock invalidates at the judged cut.
-        if first_change.is_some() || expiry.is_some_and(|expiry| expiry <= now)
-            || clock.advance(now, &mut matcher) == Matched::Recheck
-        {
-            return Ok(super::LiveWitness::Invalidated { at: first_change.unwrap_or(through) });
-        }
-        return Ok(super::LiveWitness::Stable { expiry: clock.next().into_iter().chain(expiry).min() });
+        let recheck = merged.into_iter().find_map(|(position, (writes, new_member))| {
+            let time = Timestamp(writes.values().flatten().next()?.time);
+            (new_member || clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)
+                .then_some(Version(position))
+        });
+        let change = recheck.or(first_change);
+        let lapsed = change.is_none() && clock.advance(now, &mut matcher) == Matched::Recheck;
+        return Ok(judge(change, lapsed, clock.next()));
     }
-    let first = first_recheck(witness, Use::Live, merged).or(first_change);
-    Ok(match (first, expiry) {
-        (Some(at), _) => super::LiveWitness::Invalidated { at },
-        (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated { at: through },
-        (None, expiry) => super::LiveWitness::Stable { expiry },
-    })
+    Ok(judge(first_recheck(witness, Use::Live, merged).or(first_change), false, None))
 }
 
 /// Evaluate an already redeemed live witness at one held head, using the
