@@ -5167,3 +5167,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `fix(cell)!` lets the caller that reserved a birth continue it under a later retry key, and keeps the unbound timer from ending such a birth.
   The timer names a born database and leaves an unborn one. `DatabaseIdTaken` tells a caller that reaches the database that another birth holds the id.
   Nothing was compiled or run. Owed: a build, `cargo test --locked` for `rtdb-cell`, `rtdb-cell-records`, `rtdb-adapter-server`, `rtdb-adapter-api`, `rtdb-wire`, `rtdb-value` and `rtdb-pgwire`, the shells `route-journal` and `founder-authority` with their mutants, the generated wire bindings, `persisted-names.json` and the census.
+- `refactor(typed)` judges the units of every put, removal, sample and bound row in `typed/src/erase/open_units.rs` (Verus and link area `open_units`, 2 laws, 2 controls, 1 link control), and Lean `RTDB.Erase.ClosedUnits` proves that nothing lands under a closed unit.
+  The answers are the same.
+  Owes a build, `cargo test --locked -p rtdb-typed open_units`, `-p rtdb-tx erased_units`, `-p rtdb-tx adapter`, the area with its controls, the Lean build with the link and its control, clippy and the census. The index tables are owed.

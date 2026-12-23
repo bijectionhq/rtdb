@@ -115,7 +115,7 @@
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
-        "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "for\\s+unit\\s+in\\s+units\\s*\\{\\s*if\\s+ledger\\.is_erased\\(unit\\)\\?\\s*\\{\\s*return\\s+Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)",
+        "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "open_units::open_units\\(&units, \\|_\\| false, \\|unit\\| ledger\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*open_units::Barred::Closed\\(unit\\) => Anomaly::erased\\(unit\\.to_vec\\(\\)\\),\\s*open_units::Barred::Unread\\(error\\) => error,",
         "a unit marker lives in the reserved xt schema": "pub\\s+fn\\s+marker_table\\(\\)\\s*->\\s*TableRef\\s*\\{\\s*TableRef::new\\(\\\"xt\\\",\\s*\\\"erased_units\\\"\\)\\s*\\}"
       }
     },
@@ -190,7 +190,7 @@
       "require": {
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included": "for\\s*\\(mutation,\\s*write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{[\\s\\S]*?\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\.map_err\\(\\|cause\\|\\s*\\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;(?:\\s*//[^\\n]*)*\\s*cancellations\\.removes\\(view,\\s*0,\\s*&write\\)\\?;[\\s\\S]*?append\\(",
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*append\\(",
-        "a put whose units meet the batch's own erases is refused whatever the order": "if\\s+let\\s+Some\\(unit\\)\\s*=\\s*units\\.intersection\\(closing\\)\\.next\\(\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Erased\\s*\\{\\s*mutation,\\s*unit:\\s*unit\\.clone\\(\\)\\s*\\}\\);"
+        "a put whose units meet the batch's own erases is refused whatever the order": "open_units\\(&units, \\|unit\\| closing\\.contains\\(\\*unit\\), \\|unit\\| view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*Barred::Closed\\(unit\\) => Refusal::Erased \\{ mutation, unit: unit\\.to_vec\\(\\) \\},"
       }
     },
     {

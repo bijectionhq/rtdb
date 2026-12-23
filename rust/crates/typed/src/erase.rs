@@ -9,6 +9,8 @@ use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row
 
 pub mod binding;
 pub mod dated_work;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod open_units;
 pub mod parts;
 
 const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
@@ -80,12 +82,11 @@ pub trait ErasedUnits {
 
 /// Refuses `Erased{unit}` for the first of `units` that `ledger` names closed; a port failure passes through.
 pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIterator<Item = &'u [u8]>) -> Result<()> {
-    for unit in units {
-        if ledger.is_erased(unit)? {
-            return Err(Anomaly::erased(unit.to_vec()));
-        }
-    }
-    Ok(())
+    let units: Vec<&[u8]> = units.into_iter().collect();
+    open_units::open_units(&units, |_| false, |unit| ledger.is_erased(unit)).map_err(|barred| match barred {
+        open_units::Barred::Closed(unit) => Anomaly::erased(unit.to_vec()),
+        open_units::Barred::Unread(error) => error,
+    })
 }
 
 /// Encodes the exact typed source row version retained as a legal-hold image.

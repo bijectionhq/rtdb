@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_closed_unit_is_not_barred",
+    "file": "rust/crates/typed/src/erase/open_units.rs",
+    "find": "{ closing || closed }",
+    "replace": "{ closing && closed }",
+    "theorem": "link_barred"
+  }
+]

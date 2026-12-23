@@ -1121,12 +1121,12 @@ fn admit_removal(
 
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize) -> Result<(), Refusal> {
-    if let Some(unit) = units.intersection(closing).next() {
-        return Err(Refusal::Erased { mutation, unit: unit.clone() });
-    }
-    crate::erase::check_units(view, units.iter().map(Vec::as_slice)).map_err(|error| match error.erased_unit() {
-        Some(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
-        None => Refusal::EvidenceUnavailable,
+    use crate::erase::open_units::{Barred, open_units};
+
+    let units: Vec<&Vec<u8>> = units.iter().collect();
+    open_units(&units, |unit| closing.contains(*unit), |unit| view.is_erased(unit)).map_err(|barred| match barred {
+        Barred::Closed(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
+        Barred::Unread(_) => Refusal::EvidenceUnavailable,
     })
 }
 

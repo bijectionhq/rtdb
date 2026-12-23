@@ -261,6 +261,7 @@ rule ErasedUnitsStayClosed {
     -- An erase-only submit's closure markers are erasure-derived effects and can commit during suspension under the admission rules in writer.allium.
     -- Every row decision checks the exact markers for its units at its deciding head, including its own writes.
     -- A closed marker refuses Erased naming the unit.
+    -- One rule judges the units of puts, removals, samples and bound rows (rtdb_typed::erase::open_units), so neither the record that closes a unit nor a later one carries it (RTDB.Erase.ClosedUnits.nothing_lands_under_a_closed_unit).
     -- A typed submit returns the mutation index and records no decision, while a plain or SQL write records the refusal as its outcome.
     -- Within one submit an erase closes its units for every put of the submit, whichever comes first.
     -- A grouped write rechecks any marker put between its fetched snapshot and its decision.
