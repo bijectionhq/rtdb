@@ -9,7 +9,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 
 use super::{
-    admission::{BufferLayoutError, FileLayout, checked_buffer_layout, file_block_extent, footer_blocks, record_batch_descriptor_bound},
+    admission::{BufferLayoutError, FileLayout, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
@@ -86,7 +86,7 @@ where
         let (_, bytes) = message_allocation(&mut file, start, memory, &mut |file, prefix, header, message| {
             if let (Ok(checked), Some(message)) = (&mut layout, message) {
                 let header_end = prefix.bytes().len() + header.len();
-                if let Err(error) = file_block_extent(block, start)
+                if let Err(error) = data_block(block, start)
                     .and_then(|extent| checked.add_block(file, extent, header_end, dictionary, message))
                 {
                     layout = Err(error);

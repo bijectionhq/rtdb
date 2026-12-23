@@ -25,6 +25,7 @@ use super::{
     projection::{self, ProjectedPage},
     read_error,
 };
+use crate::file_block::FileBlock;
 use crate::page_directory::{PageDirectory, verify_frame};
 
 pub struct ArrowFile {
@@ -432,10 +433,7 @@ impl PageDecoder {
         let blocks: Vec<_> = footer.recordBatches().ok_or_else(|| invalid("Arrow footer has no record-batch inventory"))?.iter().copied().collect();
         let dictionaries: Vec<_> = footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter().copied()).collect();
         for block in blocks.iter().chain(&dictionaries) {
-            let range = block_range(block)?;
-            if range.start < 8 || range.end > data_end {
-                return Err(invalid("Arrow block exceeds data region"));
-            }
+            file_block(block, 8..data_end).map_err(invalid)?;
         }
         Ok(Self { decoder, projection, event_projection: None, schema, source_schema, decoded_schema: decoded, version: footer.version(), blocks, dictionaries })
     }
@@ -457,10 +455,7 @@ impl PageDecoder {
     }
 
     pub fn page_metadata_range(&self, page: usize) -> Result<std::ops::Range<u64>> {
-        let block = self.block(page)?;
-        let start = u64::try_from(block.offset()).map_err(invalid)?;
-        let length = u64::try_from(block.metaDataLength()).map_err(invalid)?;
-        Ok(start..start.checked_add(length).ok_or_else(|| invalid("Arrow block end overflow"))?)
+        Ok(file_block(self.block(page)?, 0..u64::MAX).map_err(invalid)?.metadata())
     }
 
     pub fn page_rows(&self, page: usize, metadata: &[u8]) -> Result<usize> {
@@ -704,10 +699,32 @@ impl PageDecoder {
     }
 }
 
-fn block_range(block: &arrow_ipc::Block) -> Result<std::ops::Range<u64>> {
-    let start = u64::try_from(block.offset()).map_err(invalid)?;
-    let length = u64::try_from(block.metaDataLength()).map_err(invalid)?.checked_add(u64::try_from(block.bodyLength()).map_err(invalid)?).ok_or_else(|| invalid("Arrow block length overflow"))?;
-    Ok(start..start.checked_add(length).ok_or_else(|| invalid("Arrow block end overflow"))?)
+/// Why a footer's block is refused. The reader says it in its own error.
+#[derive(Debug)]
+pub(crate) enum BlockFault {
+    Number(std::num::TryFromIntError),
+    Outside,
+}
+
+impl std::fmt::Display for BlockFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(error) => error.fmt(f),
+            Self::Outside => f.write_str("Arrow block exceeds its file's data region"),
+        }
+    }
+}
+
+/// Where a footer's block lies, once all of it is inside `region` of the file.
+pub(crate) fn file_block(block: &arrow_ipc::Block, region: Range<u64>) -> std::result::Result<FileBlock, BlockFault> {
+    let start = u64::try_from(block.offset()).map_err(BlockFault::Number)?;
+    let metadata = u64::try_from(block.metaDataLength()).map_err(BlockFault::Number)?;
+    let body = u64::try_from(block.bodyLength()).map_err(BlockFault::Number)?;
+    FileBlock::new(start, metadata, body, region).ok_or(BlockFault::Outside)
+}
+
+fn block_range(block: &arrow_ipc::Block) -> Result<Range<u64>> {
+    Ok(file_block(block, 0..u64::MAX).map_err(invalid)?.range())
 }
 
 impl Iterator for ArrowFile {
@@ -746,7 +763,8 @@ pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(s
     Ok((block_header(&bytes[..metadata_end])?, metadata_end))
 }
 
-fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
+/// The place of the message in a block's metadata, after its length prefix.
+pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
     let mut prefix = 0;
     let length = slice_message_prefix(metadata, &mut prefix)?.metadata_length;
     let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;

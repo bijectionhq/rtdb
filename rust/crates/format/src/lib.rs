@@ -36,6 +36,7 @@ pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
 mod field;
+mod file_block;
 mod frame_step;
 pub mod page_directory;
 pub mod probe;

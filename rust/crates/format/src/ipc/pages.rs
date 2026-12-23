@@ -11,6 +11,9 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
+use super::read::{block_header, file_block};
+use crate::file_block::FileBlock;
+
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 
 /// Cuts an Arrow IPC file at its schema, dictionary, record-batch and footer boundaries.
@@ -65,24 +68,19 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_length).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
     let schema = arrow_ipc::convert::fb_to_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?);
-    let mut blocks: Vec<(u64, u64, u64, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
+    let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, true)))
-        .map(|(block, record)| Ok((
-            u64::try_from(block.offset()).map_err(invalid)?,
-            u64::try_from(block.metaDataLength()).map_err(invalid)?,
-            u64::try_from(block.bodyLength()).map_err(invalid)?,
-            record,
-        )))
+        .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))
         .collect::<Result<_>>()?;
     blocks.sort_unstable();
     let mut pages = Vec::new();
     let mut at = 0;
-    for (offset, metadata, body, record) in blocks {
-        let end = offset.checked_add(metadata).and_then(|end| end.checked_add(body)).ok_or_else(|| invalid("Arrow block overflows"))?;
-        if offset < at || end > footer_start { return Err(invalid("Arrow blocks overlap or pass the footer")); }
+    for (block, record) in blocks {
+        let std::ops::Range { start: offset, end } = block.range();
+        if offset < at { return Err(invalid("Arrow blocks overlap")); }
         // The schema prefix, or a gap between blocks, is a page of its own.
         if offset > at { pages.push(page_of(offset - at)); }
-        let columns = if record { column_spans(reader, &schema.fields, offset, metadata, body)? } else { None };
+        let columns = if record { column_spans(reader, &schema.fields, &block)? } else { None };
         pages.push(match columns {
             Some(chunks) => chunks,
             None => page_of(end - offset),
@@ -117,20 +115,11 @@ fn children<'a>(fields: impl Iterator<Item = &'a Field>) -> Option<usize> {
 /// The chunks of one record-batch page: its metadata and any bytes before the first column's buffers, then each
 /// top-level column's buffers with the padding after them. `None` where the message's buffers do not divide by column.
 fn column_spans(
-    reader: &mut dyn ReadSeek, fields: &arrow_schema::Fields, offset: u64, metadata: u64, body: u64,
+    reader: &mut dyn ReadSeek, fields: &arrow_schema::Fields, block: &FileBlock,
 ) -> Result<Option<Vec<Chunk>>> {
-    let bytes = read_at(reader, offset, usize::try_from(metadata).map_err(invalid)?)?;
-    let mut prefix = 0;
-    let word = |at: &mut usize| -> Result<i32> {
-        let value = bytes.get(*at..*at + 4).ok_or_else(|| invalid("Arrow message prefix"))?;
-        *at += 4;
-        Ok(i32::from_le_bytes(value.try_into().map_err(invalid)?))
-    };
-    let mut header_length = word(&mut prefix)?;
-    if header_length == -1 { header_length = word(&mut prefix)?; }
-    let header_end = prefix + usize::try_from(header_length).map_err(invalid)?;
-    let message = arrow_ipc::root_as_message(bytes.get(prefix..header_end).ok_or_else(|| invalid("Arrow message header"))?)
-        .map_err(invalid)?;
+    let (metadata, body) = (block.metadata_length(), block.body_length());
+    let bytes = read_at(reader, block.metadata().start, usize::try_from(metadata).map_err(invalid)?)?;
+    let message = arrow_ipc::root_as_message(&bytes[block_header(&bytes)?]).map_err(invalid)?;
     let Some(batch) = message.header_as_record_batch() else { return Ok(None) };
     let Some(spans) = batch.buffers() else { return Ok(None) };
     let counts: Option<Vec<usize>> = fields.iter().map(|field| buffers(field.data_type())).collect();

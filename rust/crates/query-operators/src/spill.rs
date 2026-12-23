@@ -559,7 +559,7 @@ impl BlockingReader {
         for buffer in buffers {
             let start = usize::try_from(buffer.offset()).map_err(|_| type_error())?;
             let length = usize::try_from(buffer.length()).map_err(|_| type_error())?;
-            if start.checked_add(length).is_none_or(|end| end > body.len()) { return Err(type_error()); }
+            if !rtdb_value::slice_bound::within(start, length, body.len()) { return Err(type_error()); }
         }
         let (body, body_owner) = rtdb_columnar::ipc::fund_ipc_body(&body, reservation, None);
         let funded = rtdb_columnar::ipc::decode_funded_record_batch(

@@ -1,0 +1,77 @@
+{
+  "summary": "A block that an Arrow footer states is used only once its metadata and then its body lie inside the region the file keeps for blocks, and it is cut from a file at hand without a gap between the two.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/pages.rs",
+    "rust/crates/format/src/ipc/copy_input.rs",
+    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/format/src/entity_history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::file_block::FileBlock::new": "rust/crates/format/src/file_block.rs",
+    "proof::file_block::FileBlock::range": "rust/crates/format/src/file_block.rs",
+    "proof::file_block::FileBlock::metadata": "rust/crates/format/src/file_block.rs",
+    "proof::file_block::FileBlock::metadata_length": "rust/crates/format/src/file_block.rs",
+    "proof::file_block::FileBlock::body_length": "rust/crates/format/src/file_block.rs",
+    "proof::file_block::FileBlock::within": "rust/crates/format/src/file_block.rs",
+    "proof::laws::a_block_is_cut_from_its_file": "verification/verus/file_block/laws.rs"
+  },
+  "controls": {
+    "a_block_starts_before_its_region": {
+      "defect": "A block may start in front of the region.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "if start < region.start || end > region.end",
+          "replace": "if end > region.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_body_passes_its_region": {
+      "defect": "Only the metadata of a block is held to the region.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "|| end > region.end",
+          "replace": "|| body_start > region.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_passes_the_file_at_hand": {
+      "defect": "A block that ends one byte past the bytes at hand is cut from them.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "if self.end > total as u64 {",
+          "replace": "if self.body > total as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

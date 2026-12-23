@@ -1,0 +1,24 @@
+// What a reader of a file at hand relies on.
+
+use crate::file_block::FileBlock;
+use vstd::prelude::*;
+
+verus! {
+
+/// A block whose region is inside a file is cut from it without another check, and its two parts leave no gap.
+fn a_block_is_cut_from_its_file(file: &[u8], start: u64, metadata: u64, body: u64, data_end: u64)
+    requires data_end <= file@.len(),
+{
+    if let Some(block) = FileBlock::new(start, metadata, body, 0..data_end) {
+        let places = block.within(file.len());
+        assert(places is Some);
+        if let Some((header, rest)) = places {
+            let front = &file[header.start..header.end];
+            let back = &file[rest.start..rest.end];
+            assert(front@.len() == metadata && back@.len() == body);
+            assert(front@ + back@ =~= file@.subrange(start as int, start + metadata + body));
+        }
+    }
+}
+
+}

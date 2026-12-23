@@ -12,11 +12,12 @@ use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
 
 use crate::field::{self, Misfit};
+use crate::file_block::FileBlock;
 
 use super::{
     decoded_schema, invalid, nulls, read_error,
     read::{
-        OwnedStream, StreamSource, decode_schema_message, revalidate_normalized_message,
+        OwnedStream, StreamSource, block_header, decode_schema_message, file_block, revalidate_normalized_message,
         slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
@@ -66,17 +67,15 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut layout = FileLayout::empty(footer_length);
     for (block, dictionary) in footer_blocks(&footer) {
-        let extent = file_block_extent(block, footer_start)?;
-        let _message = reserve(extent.metadata_length)?;
-        let mut metadata = vec![0; extent.metadata_length];
-        reader.seek(SeekFrom::Start(extent.offset)).map_err(read_error)?;
+        let extent = data_block(block, footer_start)?;
+        let metadata_length = usize::try_from(extent.metadata_length()).map_err(invalid)?;
+        let _message = reserve(metadata_length)?;
+        let mut metadata = vec![0; metadata_length];
+        reader.seek(SeekFrom::Start(extent.metadata().start)).map_err(read_error)?;
         reader.read_exact(&mut metadata).map_err(read_error)?;
-        let mut prefix = 0;
-        let length = slice_message_prefix(&metadata, &mut prefix)?.metadata_length;
-        let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;
-        let header = metadata.get(prefix..header_end).ok_or_else(|| invalid("Arrow block header exceeds its metadata"))?;
-        let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
-        layout.add_block(reader, extent, header_end, dictionary, &message)?;
+        let header = block_header(&metadata)?;
+        let message = arrow_ipc::root_as_message(&metadata[header.clone()]).map_err(invalid)?;
+        layout.add_block(reader, extent, header.end, dictionary, &message)?;
     }
     Ok(layout)
 }
@@ -86,21 +85,8 @@ pub(super) fn footer_blocks<'a>(footer: &arrow_ipc::Footer<'a>) -> impl Iterator
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, false)))
 }
 
-pub(super) struct FileBlockExtent {
-    offset: u64,
-    metadata_length: usize,
-    body_length: usize,
-}
-
-pub(super) fn file_block_extent(block: &arrow_ipc::Block, footer_start: u64) -> Result<FileBlockExtent> {
-    let offset = u64::try_from(block.offset()).map_err(invalid)?;
-    let metadata_length = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
-    let block_size = metadata_length.checked_add(body_length).ok_or_else(|| invalid("Arrow page length overflow"))?;
-    if offset.checked_add(block_size as u64).is_none_or(|end| end > footer_start) {
-        return Err(invalid("Arrow block exceeds data region"));
-    }
-    Ok(FileBlockExtent { offset, metadata_length, body_length })
+pub(super) fn data_block(block: &arrow_ipc::Block, footer_start: u64) -> Result<FileBlock> {
+    file_block(block, 0..footer_start).map_err(invalid)
 }
 
 impl FileLayout {
@@ -110,20 +96,21 @@ impl FileLayout {
     }
 
     pub(super) fn add_block(
-        &mut self, reader: &mut (impl Read + Seek + ?Sized), extent: FileBlockExtent, header_end: usize,
+        &mut self, reader: &mut (impl Read + Seek + ?Sized), extent: FileBlock, header_end: usize,
         dictionary: bool, message: &arrow_ipc::Message<'_>,
     ) -> Result<()> {
-        let FileBlockExtent { offset, metadata_length, body_length } = extent;
+        let metadata_length = usize::try_from(extent.metadata_length()).map_err(invalid)?;
+        let body_length = usize::try_from(extent.body_length()).map_err(invalid)?;
         if header_end > metadata_length { return Err(invalid("Arrow block header exceeds its metadata")); }
         if dictionary != message.header_as_dictionary_batch().is_some() { return Err(invalid("Arrow block type differs from its footer inventory")); }
         if usize::try_from(message.bodyLength()).map_err(invalid)? != body_length { return Err(invalid("Arrow block and message body lengths differ")); }
-        let body_start = offset.checked_add(metadata_length as u64).ok_or_else(|| invalid("Arrow body offset overflow"))?;
+        let body_start = extent.metadata().end;
         let bound = message_bound(message, metadata_length, body_length, arrow_descriptors, |start| {
             reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(read_error)?;
             let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(read_error)?;
             Ok(i64::from_le_bytes(bytes))
         })?;
-        let block_size = metadata_length + body_length;
+        let block_size = allocation_add(metadata_length, body_length)?;
         if let Some(batch) = message.header_as_record_batch() {
             self.uncompressed &= batch.compression().is_none();
             self.page_encoded_bytes.push(block_size);
@@ -634,16 +621,11 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     let footer = arrow_ipc::root_as_footer(&bytes[footer_start..bytes.len() - 10]).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let mut bound = allocation_add(allocation_mul(footer_length, 64)?, 65_536)?;
-    for block in footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter()).chain(footer.recordBatches().into_iter().flat_map(|blocks| blocks.iter())) {
-        let start = usize::try_from(block.offset()).map_err(invalid)?;
-        let metadata_end = allocation_add(start, usize::try_from(block.metaDataLength()).map_err(invalid)?)?;
-        let body_end = allocation_add(metadata_end, usize::try_from(block.bodyLength()).map_err(invalid)?)?;
-        if body_end > footer_start { return Err(invalid("Arrow block exceeds its data region")); }
-        let mut header_start = start;
-        let length = slice_message_prefix(&bytes[..metadata_end], &mut header_start)?.metadata_length;
-        let header_end = allocation_add(header_start, usize::try_from(length).map_err(invalid)?)?;
-        if header_end > metadata_end { return Err(invalid("Arrow block header exceeds its metadata")); }
-        bound = allocation_add(bound, framed_message_allocation_bound(&bytes[header_start..header_end], &bytes[metadata_end..body_end], metadata_end - start)?)?;
+    for (block, _) in footer_blocks(&footer) {
+        let (metadata, body) = data_block(block, footer_start as u64)?.within(footer_start)
+            .ok_or_else(|| invalid("Arrow block passes its file"))?;
+        let metadata = &bytes[metadata];
+        bound = allocation_add(bound, framed_message_allocation_bound(&metadata[block_header(metadata)?], &bytes[body], metadata.len())?)?;
     }
     Ok(bound)
 }

@@ -22,6 +22,7 @@ use uuid::Uuid;
 use rtdb_value::object::PhysicalObjectName;
 
 use crate::field;
+use crate::ipc::read::{block_header, file_block};
 
 mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
@@ -368,38 +369,15 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         return Err(invalid("Unexpected Arrow page layout"));
     }
     let block = blocks.get(0);
-    let start = usize::try_from(block.offset()).map_err(invalid)?;
-    let metadata_length = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
-    let body_start = start
-        .checked_add(metadata_length)
-        .ok_or_else(|| invalid("Arrow block offset overflow"))?;
-    if start < 8
-        || body_start
-            .checked_add(body_length)
-            .is_none_or(|end| end > footer_start)
-    {
-        return Err(invalid("Arrow block exceeds its file's data region"));
-    }
-    let metadata = &bytes[start..body_start];
-    let prefix = if metadata.starts_with(&[0xff; 4]) {
-        4
-    } else {
-        0
-    };
-    let length = metadata
-        .get(prefix..prefix + 4)
-        .ok_or_else(|| invalid("Arrow block has a truncated prefix"))?;
-    let length = usize::try_from(i32::from_le_bytes(
-        length.try_into().expect("Arrow prefix width"),
-    ))
-    .map_err(invalid)?;
-    let header = metadata[prefix + 4..]
-        .get(..length)
-        .ok_or_else(|| invalid("Arrow block header exceeds its metadata"))?;
+    let (metadata, body) = file_block(block, 8..footer_start as u64)
+        .map_err(invalid)?
+        .within(bytes.len())
+        .ok_or_else(|| invalid("Arrow block passes its file"))?;
+    let metadata = &bytes[metadata];
+    let header = &metadata[block_header(metadata).map_err(invalid)?];
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
     if (footer.version() != MetadataVersion::V1 && message.version() != footer.version())
-        || usize::try_from(message.bodyLength()).ok() != Some(body_length)
+        || usize::try_from(message.bodyLength()).ok() != Some(body.len())
     {
         return Err(invalid("Arrow block differs from its footer"));
     }
@@ -421,9 +399,9 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     for buffer in batch.buffers().into_iter().flatten() {
         let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
         let length = usize::try_from(buffer.length()).map_err(invalid)?;
-        field::span(offset, length, body_length).map_err(|_| invalid("Arrow buffer exceeds its message body"))?;
+        field::span(offset, length, body.len()).map_err(|_| invalid("Arrow buffer exceeds its message body"))?;
     }
-    let body = bytes.slice_with_length(body_start, body_length);
+    let body = bytes.slice_with_length(body.start, body.len());
     read_record_batch(
         &body,
         batch,

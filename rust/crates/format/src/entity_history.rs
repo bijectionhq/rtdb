@@ -17,6 +17,7 @@ use tiling::{Fault, Span, Tiling};
 
 use crate::event::EncodedEvent;
 use crate::field;
+use crate::ipc::read::file_block;
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 
@@ -207,12 +208,9 @@ fn decode_batch(decoder: &FileDecoder, block: &arrow_ipc::Block, bytes: &Buffer)
 }
 
 fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
-    let start = usize::try_from(block.offset()).map_err(invalid)?;
-    let metadata = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let body = usize::try_from(block.bodyLength()).map_err(invalid)?;
-    let length = metadata.checked_add(body).filter(|length| {
-        rtdb_value::slice_bound::within(start, *length, bytes.len())
-    }).ok_or_else(|| invalid("Arrow block exceeds its file"))?;
+    let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(invalid)?.within(bytes.len())
+        .ok_or_else(|| invalid("Arrow block exceeds its file"))?;
+    let (start, length) = (metadata.start, body.end - metadata.start);
     if length < 4 || (length < 8 && bytes[start..start + 4] == [0xff; 4]) {
         return Err(invalid("Arrow block has a truncated prefix"));
     }
