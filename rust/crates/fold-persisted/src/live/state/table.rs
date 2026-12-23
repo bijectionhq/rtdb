@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
 
-use super::*;
+use super::{*, masked_row::{MaskedRow, masked_row}};
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
@@ -337,33 +337,31 @@ impl LiveTable {
                 } else {
                     None
                 };
-                match stored_event_mask(erased, &self.table, &event) {
-                    EventMask::Erase => {
+                let deletes = matches!(event.operation, StoredOperation::Delete(_));
+                let carries = event.admission.is_some() || event.operation != StoredOperation::DELETE;
+                match masked_row(stored_event_mask(erased, &self.table, &event), deletes, carries) {
+                    MaskedRow::Kept => {}
+                    MaskedRow::Erased => {
                         event.operation = StoredOperation::Erase;
                         event.admission = None;
                         event.valid_time = Interval::ALL;
                         event.recency = None;
                         masked = true;
                     }
-                    mask @ (EventMask::Delete | EventMask::Redact) if !matches!(event.operation, StoredOperation::Delete(_)) => {
+                    MaskedRow::Tombstone { redacted } => {
                         tombstones.insert(VersionId {
                             iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
                         });
-                        event.operation = if matches!(mask, EventMask::Redact) {
-                            StoredOperation::Redacted
-                        } else {
-                            StoredOperation::DELETE
-                        };
+                        event.operation = if redacted { StoredOperation::Redacted } else { StoredOperation::DELETE };
                         event.entity_key = None;
                         event.admission = None;
                         masked = true;
                     }
-                    EventMask::Delete => {
-                        let carried = event.operation != StoredOperation::DELETE;
-                        if event.admission.take().is_some() || carried { masked = true; }
+                    MaskedRow::Stripped { changed } => {
+                        event.admission = None;
                         event.operation = StoredOperation::DELETE;
+                        masked |= changed;
                     }
-                    _ => {}
                 }
                 let horizon = match event.operation {
                     StoredOperation::Put(_) | StoredOperation::Redacted => horizon,

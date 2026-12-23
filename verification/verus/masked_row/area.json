@@ -1,0 +1,49 @@
+{
+  "summary": "What a mask makes of a row of the live index: it stays, it becomes an erase marker or a tombstone, or it is a delete that loses what it carried. The operation that stands is the one that the mask leaves, so a flush of a masked live index and a rewrite of a file agree.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/table.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+    "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs"
+  },
+  "controls": {
+    "a_stripped_delete_reads_as_unchanged": {
+      "defect": "A delete that carried a unit name is not counted as changed, so the live index keeps the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "find": "MaskedRow::Stripped { changed: carries }",
+          "replace": "MaskedRow::Stripped { changed: carries && !deletes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "function": "masked_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redacted_row_becomes_a_delete": {
+      "defect": "A redacted assertion becomes a delete, which hides an older version that it did not end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "find": "MaskedRow::Tombstone { redacted: true } },\n    }",
+          "replace": "MaskedRow::Tombstone { redacted: false } },\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+          "function": "masked_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

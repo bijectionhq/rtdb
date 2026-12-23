@@ -14,6 +14,9 @@ mod standing;
 #[path = "../../../rust/crates/catalog/src/cold_manifest/span.rs"]
 mod span;
 
+#[path = "../../../rust/crates/fold-persisted/src/head/cold_input.rs"]
+mod cold_input;
+
 mod laws;
 
 fn main() {}

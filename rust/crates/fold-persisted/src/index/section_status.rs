@@ -87,6 +87,16 @@ pub fn marked(last_written: Option<u64>, complete: bool, indexed: bool, position
     if indexed { segment_covers(last_written, complete, generation) } else { complete && position < generation }
 }
 
+/// Whether a write at `position` leaves a gap in a section that was complete until then: it wrote rows of the table at or
+/// after the generation and did not derive the section.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (complete && wrote_rows && !indexed && generation <= position),
+    complete && wrote_rows && !indexed ==> forall|last: Option<u64>| out != marked_spec(last, complete, false, position, generation),
+))]
+pub fn leaves_gap(complete: bool, wrote_rows: bool, indexed: bool, position: u64, generation: u64) -> bool {
+    complete && wrote_rows && !indexed && generation <= position
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -106,6 +116,8 @@ mod tests {
         assert!(marked(Some(3), true, false, 4, 5));
         assert!(!marked(Some(5), true, false, 6, 5));
         assert!(!marked(Some(6), false, true, 7, 5));
+        assert!(leaves_gap(true, true, false, 5, 5) && !leaves_gap(true, true, false, 4, 5));
+        assert!(!leaves_gap(true, false, false, 5, 5) && !leaves_gap(true, true, true, 5, 5) && !leaves_gap(false, true, false, 5, 5));
         assert!(segment_covers(Some(4), false, 5) && !segment_covers(Some(5), false, 5) && segment_covers(Some(5), true, 5));
     }
 }

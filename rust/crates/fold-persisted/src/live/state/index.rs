@@ -106,10 +106,10 @@ impl LiveSegment {
         section_status::segment_covers(self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), key.generation)
     }
 
-    /// Whether `key`'s section is complete once this segment takes a write of its table at `position`.
-    fn marked(&self, key: &rtdb_index::section::SectionKey, indexed: bool, position: u64) -> bool {
+    /// Whether `key`'s section is complete once this segment takes a write at `position` that derived it.
+    fn marked(&self, key: &rtdb_index::section::SectionKey, position: u64) -> bool {
         section_status::marked(
-            self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), indexed, position, key.generation,
+            self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), true, position, key.generation,
         )
     }
 
@@ -358,17 +358,15 @@ impl LiveIndex {
                 next.active.last_rows_at.insert(table.clone(), at);
             }
         }
+        let wrote_rows = |table: &TableRef| staged.tables.get(table).is_some_and(|write| write.row_count() > 0);
         for (key, section) in self.active.sections.iter().filter(|(key, section)| {
-            section.complete
-                && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
-                && !staged.index.contains_key(*key)
-                && !self.active.marked(key, false, at)
+            section_status::leaves_gap(section.complete, wrote_rows(&key.table), staged.index.contains_key(*key), at, key.generation)
         }) {
             next.active.sections.insert(key.clone(), LiveSection { entries: section.entries.clone(), complete: false });
         }
         for (key, delta) in &staged.index {
             let entries = self.active.sections.get(key).map(|section| section.entries.clone()).unwrap_or_default();
-            let complete = self.active.marked(key, true, at);
+            let complete = self.active.marked(key, at);
             next.active.sections.insert(key.clone(), LiveSection { entries: entries.applied(delta), complete });
         }
         next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
@@ -416,22 +414,17 @@ impl LiveIndex {
             let mut running_last_rows_at = self.active.last_rows_at.clone();
             for (&staged, &at) in staged_writes.iter().zip(&positions) {
                 if has_existing_sections || !section_complete.is_empty() {
+                    let wrote_rows = |table: &TableRef| staged.tables.get(table).is_some_and(|write| write.row_count() > 0);
                     for (key, section) in self.active.sections.iter() {
                         let is_complete = section_complete.get(key).copied().unwrap_or(section.complete);
-                        if is_complete
-                            && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
-                            && !staged.index.contains_key(key)
-                            && !section_status::marked(running_last_rows_at.get(&key.table).copied(), is_complete, false, at, key.generation)
-                        {
+                        let indexed = staged.index.contains_key(key);
+                        if section_status::leaves_gap(is_complete, wrote_rows(&key.table), indexed, at, key.generation) {
                             section_complete.insert(key.clone(), false);
                         }
                     }
                     for (key, complete) in section_complete.iter_mut() {
-                        if *complete
-                            && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
-                            && !staged.index.contains_key(key)
-                            && !section_status::marked(running_last_rows_at.get(&key.table).copied(), *complete, false, at, key.generation)
-                        {
+                        let indexed = staged.index.contains_key(key);
+                        if section_status::leaves_gap(*complete, wrote_rows(&key.table), indexed, at, key.generation) {
                             *complete = false;
                         }
                     }

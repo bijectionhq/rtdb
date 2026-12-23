@@ -1,0 +1,104 @@
+{
+  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/owner_counters.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::step::due": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::closed": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::earliest": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::retried": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::has_room": "rust/crates/fold-persisted/src/history/owner_counters/step.rs"
+  },
+  "controls": {
+    "a_tried_counter_is_due_at_once": {
+      "defect": "A counter whose retry waits is settled again at once after a change of tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if other_tenure && attempt == 0 { i64::MIN }",
+          "replace": "if other_tenure { let _ = attempt; i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_counter_is_given": {
+      "defect": "A page gives a counter that closes after the time that it was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if due > through { Stand::Later } else if closed",
+          "replace": "if due > through && due > floor { Stand::Later } else if closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_time_is_named": {
+      "defect": "A page names the later closing time, so the timer sleeps past a counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if first < due { first } else { due }",
+          "replace": "if first < due { due } else { first }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_is_skipped": {
+      "defect": "A retry may skip an attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "attempt == u32::MAX || next != attempt + 1",
+          "replace": "attempt == u32::MAX || next <= attempt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "retried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_over_the_quota": {
+      "defect": "An actor opens one counter more than its quota.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(opened <= most && held <= most - opened)",
+          "replace": "(opened <= most && held <= most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "summary": "What the fold of a fence edit does with one operation: a raise of a sealed fence leaves no trace, and every other operation needs an enrolled issuer.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/fence_edits.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::turn::turn": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs"
+  },
+  "controls": {
+    "an_operation_without_an_issuer_applies": {
+      "defect": "A fence is raised for an issuer that was never enrolled.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
+          "find": "else if enrolled { Turn::Applies } else { Turn::Unenrolled }",
+          "replace": "else { let _ = enrolled; Turn::Applies }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_of_a_sealed_fence_is_refused": {
+      "defect": "A raise of a sealed fence fails a whole edit that home has admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
+          "find": "if sealed { Turn::Dominated }",
+          "replace": "if sealed && enrolled { Turn::Dominated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

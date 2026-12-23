@@ -1,0 +1,48 @@
+{
+  "summary": "Which position a question for an applied transaction is looked up at: none above the cap or the newest transaction of the snapshot, and none in a snapshot with staged writes.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
+  },
+  "controls": {
+    "a_transaction_above_the_cap_is_recorded": {
+      "defect": "A fork says that it holds a transaction of its parent from after the fork's cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "if let Some(cap) = cap { if time > cap { return None; } }",
+          "replace": "let _ = (cap, time);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_snapshot_answers": {
+      "defect": "A snapshot with staged writes answers for a commit that is not durable.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "if staged || position < 0",
+          "replace": "let _ = staged; if position < 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

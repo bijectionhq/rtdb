@@ -7,7 +7,7 @@ mod register;
 mod restated;
 mod timeline;
 
-pub use counted::{CensusEvent, Returned, census_counts, predates_generation, returned};
+pub use counted::{CensusEvent, NewestImage, Returned, census_counts, newest_image, predates_generation, returned};
 pub use fold::CensusFold;
 pub use live::LiveRows;
 pub use register::CensusHostRegister;

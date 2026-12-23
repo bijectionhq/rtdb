@@ -18,7 +18,8 @@
     "proof::laws::a_row_of_the_defining_commit_stands": "verification/verus/cut_census/laws.rs",
     "proof::laws::a_later_commit_is_not_counted": "verification/verus/cut_census/laws.rs",
     "proof::laws::an_erase_is_always_counted": "verification/verus/cut_census/laws.rs",
-    "proof::counted::returned": "rust/crates/fold-persisted/src/census/counted.rs"
+    "proof::counted::returned": "rust/crates/fold-persisted/src/census/counted.rs",
+    "proof::counted::newest_image": "rust/crates/fold-persisted/src/census/counted.rs"
   },
   "controls": {
     "later_commit_counted": {
@@ -163,6 +164,23 @@
         {
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
           "function": "returned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_row_counts_as_lost": {
+      "defect": "A row that another erase had ended is reported as a lost count, so an operator is told of a loss that is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "else if ended { NewestImage::Ended } else { NewestImage::Lost }",
+          "replace": "else { let _ = ended; NewestImage::Lost }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "newest_image",
           "category": "postcondition not satisfied"
         }
       ]

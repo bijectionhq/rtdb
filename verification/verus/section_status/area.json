@@ -23,7 +23,8 @@
     "proof::recorded_sections::run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
-    "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs"
+    "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs",
+    "proof::production::leaves_gap": "rust/crates/fold-persisted/src/index/section_status.rs"
   },
   "controls": {
     "unknown_bound_predates": {
@@ -107,6 +108,23 @@
         {
           "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
           "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_without_the_section_leave_no_gap": {
+      "defect": "A write of rows at the first position of the generation without the section leaves it complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "find": "complete && wrote_rows && !indexed && generation <= position\n}",
+          "replace": "complete && wrote_rows && !indexed && generation < position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "function": "leaves_gap",
           "category": "postcondition not satisfied"
         }
       ]

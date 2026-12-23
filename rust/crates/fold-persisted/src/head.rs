@@ -22,6 +22,7 @@ use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::RestoreRecord;
 
+mod cold_input;
 mod frontier;
 mod rewritten;
 mod row_lookup;
@@ -135,10 +136,9 @@ impl HeadState {
             let source = entry.source.as_ref().ok_or_else(|| Anomaly::from_code(
                 rtdb_catalog::errors::COLD_MANIFEST, "Cold input lacks its predecessor"))?;
             let inherited = source.producer != self.catalog().database_id();
-            let capped_at = if inherited { entry.trie_key.through() } else { source.admitted };
-            if self.meta.inherited_file_cap(&cold.table, capped_at).is_some()
-                || (self.meta.fork_edge().is_some() && source.admitted == Version(0))
-            {
+            let judged_at = Version(cold_input::judged_at(inherited, entry.trie_key.through().0, source.admitted.0));
+            let capped = self.meta.inherited_file_cap(&cold.table, judged_at).is_some();
+            if !cold_input::enters(capped, self.meta.fork_edge().is_some(), source.admitted.0) {
                 return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold replacement would lose an inherited cap"));
             }
         }

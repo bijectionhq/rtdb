@@ -12,6 +12,8 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 
 use super::page_reader::trie_predecessor;
 
+mod asked;
+
 /// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the
 /// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
 pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
@@ -98,18 +100,8 @@ pub async fn records_transaction(
     cancellation: &CancellationToken,
     basis: TransactionKey,
 ) -> Result<bool> {
-    if snapshot.has_overlays() {
-        return Ok(false);
-    }
-    if snapshot.system_time_cap().is_some_and(|cap| basis.system_time > cap) {
-        return Ok(false);
-    }
-    if snapshot.tx_basis().is_some_and(|head| basis.tx_id > head.tx_id) {
-        return Ok(false);
-    }
-    let Ok(pos) = u64::try_from(basis.tx_id.0) else {
-        return Ok(false);
-    };
+    let (cap, head) = (snapshot.system_time_cap().map(|cap| cap.0), snapshot.tx_basis().map(|head| head.tx_id.0));
+    let Some(pos) = asked::asked(snapshot.has_overlays(), basis.tx_id.0, basis.system_time.0, cap, head) else { return Ok(false) };
     if let Some(&recorded) = snapshot.live().batch_times().get(&pos) {
         return Ok(recorded == basis.system_time);
     }

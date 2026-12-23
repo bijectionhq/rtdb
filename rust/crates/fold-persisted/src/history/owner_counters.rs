@@ -19,6 +19,7 @@ use rtdb_value::{
 };
 
 use super::{DbHead, snapshots::invalid, value_line::ValueLine};
+mod step;
 mod wire;
 pub use wire::{
     decode_owner_counter_add, decode_owner_counter_settlement, encode_owner_counter_add,
@@ -251,13 +252,8 @@ impl OwnerCounterSnapshot {
                         "A settlement must name the exact pending owner counter revision",
                     ));
                 }
-                if !ready(
-                    settlement.address.tenure,
-                    edit.tenure,
-                    *due_micros,
-                    *attempt,
-                    *witnessed_lo,
-                ) {
+                let due = step::due(settlement.address.tenure != edit.tenure, *due_micros, *attempt);
+                if !step::closed(due, witnessed_lo.0) {
                     return Err(moved());
                 }
                 let image = match &settlement.outcome {
@@ -270,11 +266,7 @@ impl OwnerCounterSnapshot {
                         delay_micros,
                         attempt: next,
                     } => {
-                        if attempt.checked_add(1) != Some(*next) {
-                            return Err(moved());
-                        }
-                        let delay = i64::try_from(*delay_micros).map_err(|_| moved())?;
-                        let due = at.0.checked_add(delay).ok_or_else(moved)?;
+                        let due = step::retried(*attempt, *next, at.0, *delay_micros).ok_or_else(moved)?;
                         Image::Pending {
                             amount: *amount,
                             due_micros: due,
@@ -316,20 +308,16 @@ impl OwnerCounterSnapshot {
                 },
             )) = history.images.entry_at(through)
             {
-                let due = counter_due(address.tenure, serving, *due_micros, *attempt);
-                if due > due_through.0 {
-                    continue;
-                }
-                if due <= floor.0 {
-                    counters.push(ClosedCounter {
+                let due = step::due(address.tenure != serving, *due_micros, *attempt);
+                match step::stand(due, floor.0, due_through.0) {
+                    step::Stand::Closed => counters.push(ClosedCounter {
                         address: address.clone(),
                         revision: *revision,
                         amount: *amount,
                         attempt: *attempt,
-                    });
-                } else {
-                    next_due_micros =
-                        Some(next_due_micros.map_or(due, |first: i64| first.min(due)));
+                    }),
+                    step::Stand::Waits => next_due_micros = Some(step::earliest(next_due_micros, due)),
+                    step::Stand::Later => {}
                 }
             }
         }
@@ -430,24 +418,6 @@ impl OwnerCounterSnapshot {
     }
 }
 
-fn ready(
-    original: Tenure,
-    serving: Tenure,
-    due_micros: i64,
-    attempt: u32,
-    floor: Timestamp,
-) -> bool {
-    counter_due(original, serving, due_micros, attempt) <= floor.0
-}
-
-fn counter_due(original: Tenure, serving: Tenure, due_micros: i64, attempt: u32) -> i64 {
-    if original != serving && attempt == 0 {
-        Timestamp::MIN.0
-    } else {
-        due_micros
-    }
-}
-
 impl DbHead {
     pub fn check_owner_counter_edit(&self, edit: &OwnerCounterEdit, time: Timestamp) -> Result<()> {
         self.index.owner_counters.plan(edit, time).map(drop)
@@ -471,7 +441,7 @@ impl DbHead {
             .collect::<BTreeSet<_>>()
             .len();
         let held = counters.held.get(actor).copied().unwrap_or_default();
-        if opened > 0 && held.saturating_add(opened) > MAX_ACTOR_COUNTERS {
+        if !step::has_room(held, opened, MAX_ACTOR_COUNTERS) {
             return Err(Anomaly::from_code(
                 Kind::Busy(BusyKind::Busy).code(),
                 "The owner counter quota of this actor is full",

@@ -23,10 +23,10 @@ use crate::live::coverage::Leaving;
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use rtdb_catalog::TableMeta;
 use crate::erasure::{stored_event_mask, unit_mask_columns};
-use rtdb_fold_core::erasure::EventMask;
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 mod index;
+mod masked_row;
 mod staged;
 mod table;
 #[cfg(test)]

@@ -64,6 +64,26 @@ pub enum Returned {
     Removal,
 }
 
+/// What the newest image of such a row says of its count.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum NewestImage {
+    /// It has its content, and the census counts it.
+    Held,
+    /// The erase job of the parent emptied it. The count is lost.
+    Lost,
+    /// Another erase had ended the row, so there is no count to take back.
+    Ended,
+}
+
+/// `emptied` says that the image has no content, and `ended` that another erase than those of the parent above the cut names it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Held <==> !emptied,
+    out is Lost <==> emptied && !ended,
+))]
+pub fn newest_image(emptied: bool, ended: bool) -> NewestImage {
+    if !emptied { NewestImage::Held } else if ended { NewestImage::Ended } else { NewestImage::Lost }
+}
+
 /// `row_ended` says that another erase than those of the parent above the cut ends the row through this event, and
 /// `event_ended` that one names this event. An assertion that another erase ends never comes back: the parent can have settled
 /// its count already, and the fork would settle it a second time. An erase after the cut is one that the census does not show.

@@ -27,7 +27,9 @@
     "proof::laws::a_skipped_summary_hides_no_run": "verification/verus/cold_skip/laws.rs",
     "proof::laws::a_summary_speaks_for_each_run": "verification/verus/cold_skip/laws.rs",
     "proof::standing::holds_none_below": "rust/crates/catalog/src/cold_manifest/standing.rs",
-    "proof::laws::a_summary_above_a_floor_owes_it_nothing": "verification/verus/cold_skip/laws.rs"
+    "proof::laws::a_summary_above_a_floor_owes_it_nothing": "verification/verus/cold_skip/laws.rs",
+    "proof::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
+    "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
     "a_cap_does_not_lower_the_floor": {
@@ -111,6 +113,40 @@
         {
           "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
           "function": "holds_none_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_capped_file_enters": {
+      "defect": "A file that a cap of the fork holds enters the archive, and a read skips its manifest by the cap of another file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "find": "!capped && !(forked && admitted == 0) }",
+          "replace": "{ let _ = capped; !(forked && admitted == 0) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "function": "enters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_file_is_judged_by_its_admission": {
+      "defect": "An inherited file is judged by the version that admitted it here, so a cap below that misses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "find": "if inherited { through } else { admitted }",
+          "replace": "{ let _ = (inherited, through); admitted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/cold_input.rs",
+          "function": "judged_at",
           "category": "postcondition not satisfied"
         }
       ]

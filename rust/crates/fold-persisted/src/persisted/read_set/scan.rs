@@ -46,7 +46,7 @@ pub async fn count_rows_erased_after(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, parent: [u8; 16],
     census: &mut crate::census::CensusFold,
 ) -> Result<BTreeMap<TableRef, u64>> {
-    use crate::census::{Returned, returned};
+    use crate::census::{NewestImage, Returned, newest_image, returned};
 
     let mut gone = BTreeMap::new();
     let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
@@ -84,10 +84,14 @@ pub async fn count_rows_erased_after(
             read?;
             events.sort_unstable_by_key(|event| event.header().precedence());
             let Some(newest) = events.last() else { continue };
-            if matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted) {
-                // The erase job emptied the image, unless another erase had ended the row.
-                if hidden(newest).is_none() { *gone.entry(table.clone()).or_default() += 1; }
-                continue;
+            let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted);
+            match newest_image(emptied, hidden(newest).is_some()) {
+                NewestImage::Held => {}
+                NewestImage::Ended => continue,
+                NewestImage::Lost => {
+                    *gone.entry(table.clone()).or_default() += 1;
+                    continue;
+                }
             }
             census.erase((table_id, iid))?;
             for event in events { census.apply_event(&table, definition, table_id, cut.system_time, event)?; }

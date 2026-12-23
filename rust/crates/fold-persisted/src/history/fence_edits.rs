@@ -22,6 +22,8 @@ use crate::{
     schemas::{FENCE_EDITS_ID, FENCE_EDITS_NAME},
 };
 
+mod turn;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FenceEdits {
     namespace: FenceNamespace,
@@ -81,13 +83,12 @@ impl FenceEdits {
                     .map_err(|_| invalid("A fence edit conflicts with the enrolled issuer"))?;
             }
             // A whole seal dominates an enrolling raise without creating another entry.
-            if matches!(operation, FenceWrite::Raise { key, .. } if register.get(FenceId { namespace: self.namespace, key: *key })
-                .is_some_and(|state| state.value == FenceValue::Sealed))
-            {
-                continue;
-            }
-            if !register.is_enrolled(self.namespace, ledger) {
-                return Err(invalid("An enrolling fence raise has no issuer"));
+            let sealed = matches!(operation, FenceWrite::Raise { key, .. } if register.get(FenceId { namespace: self.namespace, key: *key })
+                .is_some_and(|state| state.value == FenceValue::Sealed));
+            match turn::turn(sealed, register.is_enrolled(self.namespace, ledger)) {
+                turn::Turn::Dominated => continue,
+                turn::Turn::Unenrolled => return Err(invalid("An enrolling fence raise has no issuer")),
+                turn::Turn::Applies => {}
             }
             if let Some(mutation) = operation.mutation() {
                 changed |= register.apply(self.namespace, mutation, self.incarnation, at);

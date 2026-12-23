@@ -896,7 +896,7 @@ class HistoryShellTests(ShellCase):
             ("a flush examines stored attachments even when its table has no coordinate mask",
              "&& !(erased.has_closed_units() && live.carries_delete_units())", ""),
             ("a frozen row uses the shared mask to redact an attachment match and remove its entries",
-             "match stored_event_mask(erased, &self.table, &event) {", "match EventMask::Retain {"),
+             "masked_row(stored_event_mask(erased, &self.table, &event), deletes, carries)", "masked_row(EventMask::Retain, deletes, carries)"),
             ("a frozen row's index entries are removed where the shared mask hides the version",
              "|| local.is_some_and(|versions| versions.contains(version))", ""),
         ):
