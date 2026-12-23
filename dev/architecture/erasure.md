@@ -339,6 +339,16 @@ Receipts issued before retirement retain their existing canonical encoding.
 A retired entry no longer names the rows it erased, so no feed can tell a reader of them.
 Every feed cursor before the newest retired erase therefore expires, for every table, since the frontier names no table either.
 A follower that falls behind by more than the witness window has to read its tables again.
+
+An entry retires only after its purge has settled and once it is older than each window that a reader can hold: the witness window, the decision lease with its clock skew, and the bound of a request in flight.
+A follower that lags by less than the longest of them never expires for this reason.
+One that lags by more expires for every table that it follows, if any erase after its cursor has retired, also where that erase touched none of its tables.
+To expire only the feeds of the tables that an erase touched, the retirement head needs one more fact: for each table, the position of its last retired entry.
+`retire_through` already holds the subjects of an entry when it retires it, so the fact costs no further read. It takes about 40 bytes for each table with a retired erase (an estimate).
+An erase of an instant series, and a head that an earlier build wrote, name no table there and must count for every table.
+This changes the stored format `rtdb/erase-retirement-head/v1`, so it is not done.
+A deployment with followers that lag for long can set a longer `witnessWindow` instead, and keeps more ledger entries for it.
+
 What the erase took from the holds stands beside the receipt, outside its seal, and the stored receipt keeps it after retirement.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 
