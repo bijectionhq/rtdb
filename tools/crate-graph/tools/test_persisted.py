@@ -172,6 +172,33 @@ impl Schema for PreviousOp {{
     checks.append(('mutant: removed key prefix fails', rc == 1 and 'key.prefix roots/' in out, out))
     reset()
 
+    # Verified types hide their derives from Verus, and every shipped build has them.
+    lib.write_text(orig_lib.replace(
+        '#[derive(Serialize, Deserialize)]\n#[serde(tag = "op", rename_all = "snake_case")]',
+        '#[cfg_attr(not(verus_keep_ghost), derive(Serialize, Deserialize), serde(tag = "op", rename_all = "snake_case"))]'))
+    rc, out = run('--check')
+    checks.append(('attributes behind cfg_attr keep their names', rc == 0 and 'new ' not in out, out))
+    lib.write_text(orig_lib.replace(
+        '#[derive(Serialize, Deserialize)]\n#[serde(tag = "op", rename_all = "snake_case")]',
+        '#[cfg_attr(test, derive(Serialize, Deserialize), serde(tag = "op", rename_all = "snake_case"))]'))
+    rc, out = run('--check')
+    checks.append(('mutant: derives of the test build alone fail', rc == 1 and 'serde.variant Op::erase' in out, out))
+    reset()
+
+    root_key = 'format!("roots/{db}")'
+    for name, text in (
+        ('scoped path', 'ScopedObjectPath::new("roots", db)'),
+        ('key family', 'if named(root, "roots") { family(db) }'),
+        ('collection kind', 'collection_kinds! { Root = "roots" => Swept; }'),
+    ):
+        lib.write_text(orig_lib.replace(root_key, text))
+        rc, out = run('--check')
+        checks.append((f'a {name} names a key prefix', rc == 0 and 'new ' not in out, out))
+    lib.write_text(orig_lib.replace(root_key, 'label("roots")'))
+    rc, out = run('--check')
+    checks.append(('mutant: a word outside a key is no key prefix', rc == 1 and 'key.prefix roots/' in out, out))
+    reset()
+
     # Mutant 4: renamed error code (and metric) fails check, fails --write without --reason, passes with --reason.
     metrics.write_text(orig_metrics.replace('alpha.requests.total', 'alpha.calls.total'))
     rc, out = run('--check')
@@ -193,6 +220,30 @@ impl Schema for PreviousOp {{
                                                    'reason': 'renamed rtdb.alpha/refused to rtdb.alpha/denied'}],
                    regenerated))
     checks.append(('snapshot with recorded rename then passes --check', run('--check')[0] == 0, None))
+
+    reset()
+    snap = Path(d) / 'reasons-snap.json'
+    run('--write')
+    metrics.write_text(orig_metrics.replace('alpha.requests.total', 'alpha.calls.total'))
+    lib.write_text(orig_lib.replace('rtdb.alpha/refused', 'rtdb.alpha/denied'))
+    code = {'names': ['error.code rtdb.alpha/refused'], 'reason': 'the code is denied now'}
+    metric = {'names': ['metric alpha.requests.total'], 'reason': 'the metric counts calls'}
+    reasons = Path(d) / 'reasons.json'
+    for name, groups, want in (
+        ('a dropped name without a reason', [code], 'no reason for metric alpha.requests.total'),
+        ('a name that is not dropped', [code, metric, {'names': ['key.prefix roots/'], 'reason': 'x'}],
+         'key.prefix roots/ is not dropped'),
+        ('two reasons for one name', [code, metric, code], 'two reasons for error.code rtdb.alpha/refused'),
+        ('an empty reason', [code, metric | {'reason': ' '}], 'an empty reason'),
+    ):
+        reasons.write_text(json.dumps(groups))
+        rc, out = run('--write', '--reasons', str(reasons))
+        checks.append((f'mutant: --reasons refuses {name}',
+                       rc == 1 and want in out and json.loads(snap.read_text())['renames'] == [], out))
+    reasons.write_text(json.dumps([code, metric]))
+    rc, out = run('--write', '--reasons', str(reasons))
+    checks.append(('--reasons records each group with its reason',
+                   rc == 0 and json.loads(snap.read_text())['renames'] == [code, metric], out))
 
     reset()
     snap = Path(d) / 'batch-snap.json'

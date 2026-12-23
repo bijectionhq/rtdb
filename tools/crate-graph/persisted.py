@@ -1,7 +1,7 @@
 """persisted.py: the names RTDB writes into durable state or puts on the wire, and a check that none of them
 disappears or changes silently.
 
-usage: persisted.py [--meta META] [--snapshot PATH] [--reason REASON] (--print | --write | --check)
+usage: persisted.py [--meta META] [--snapshot PATH] [--reason REASON | --reasons FILE] (--print | --write | --check)
 
 Extracted from production source (test code, test targets and the test crates are skipped):
   serde.*      container `rename`, `tag`, `content`, `rename_all`; field `rename`; the wire tag and aliases of every
@@ -9,7 +9,8 @@ Extracted from production source (test code, test targets and the test crates ar
   proto.*      message, enum, enum value, field (with its number) and rpc names from the `.proto` files under the
                workspace (the vendored Google registry protos are third-party and skipped)
   prost.tag    `#[prost(.., tag = "N")]` members of Rust-side prost types, keyed by type, tag and wire kind
-  key.prefix   the leading `segment/` of object-key literals in key builders and matchers
+  key.prefix   the leading `segment/` of object-key literals in key builders and matchers, and a segment that names a key
+               family, a scoped directory or a collection kind by itself
   metric       dotted metric names in the metrics crate and in files that build `CatalogMetric`s
   error.code   namespaced `rtdb…/code` anomaly codes
   wire.literal frozen idle-owner ALPN and RPC path
@@ -22,7 +23,9 @@ disappears or changes unless:
       admission and frame-reading code refuses superseded IDs as `BehindSchema`, or
   (b) for `proto.field` / `proto.value`, BOTH the old number AND the old name are added to `reserved`, or
   (c) for metric names, error codes, or intentional non-schema retirements, the commit records the change in the
-      snapshot via `--write --reason "<why>"` and states the reason in the commit.
+      snapshot via `--write --reason "<why>"` and states the reason in the commit. Names that go for different
+      reasons are recorded by `--write --reasons FILE`: a JSON list of {"names": [..], "reason": ".."} that gives every
+      dropped name exactly one reason.
 New names pass and are printed; `--write` records them.
 """
 import argparse, hashlib, json, os, re, sys, tomllib
@@ -77,6 +80,25 @@ def attrs_before(code, at):
         out.append((h, j + 1)); i = h
 
 
+CFG_ATTR = re.compile(r'#\s*\[\s*cfg_attr\s*\(')
+
+
+def applied(attr_texts):
+    """The attribute texts with every `cfg_attr` of a shipped build replaced by the attributes that it applies.
+
+    A verified type hides its derives from Verus by `cfg_attr(not(verus_keep_ghost), ..)`, and every other build has them."""
+    out = []
+    for t in attr_texts:
+        m = CFG_ATTR.match(t)
+        if not m: out.append(t); continue
+        close = cg.match_close(t, m.end() - 1, '(', ')')
+        (s, e), *rest = top_level_parts(t, m.end(), close)
+        given = re.sub(r'\s+', '', t[s:e])
+        if given in ('test', 'verus_keep_ghost') or any(f'feature="{x}"' in given for x in TEST_FEATURES): continue
+        out += applied([f'#[{t[a:b].strip()}]' for a, b in rest if t[a:b].strip()])
+    return out
+
+
 def serde_args(attr_texts):
     """(key/value pairs, flags) from every `serde(..)` in the attribute texts."""
     kv, flags = [], set()
@@ -125,7 +147,7 @@ def member(f, s, e):
             texts.append(attrs[i:close + 1]); i = close + 1; continue
         break
     m = re.compile(rf'(?:pub(?:\s*\([^)]*\))?\s+)?({IDENT})').match(code, i, e)
-    return (m.group(1), texts, m.start(1)) if m else (None, texts, i)
+    return (m.group(1), applied(texts), m.start(1)) if m else (None, applied(texts), i)
 
 
 def serde_names(f, add):
@@ -134,7 +156,7 @@ def serde_names(f, add):
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
         spans = attrs_before(code, item_start(code, m.start()))
-        texts = [f.attrs[a:b] for a, b in spans]
+        texts = applied([f.attrs[a:b] for a, b in spans])
         derives = ' '.join(re.sub(r'\s+', '', t) for t in texts if re.match(r'#\s*\[\s*derive', t))
         directions = set(re.findall(r'\b(Serialize|Deserialize)\b', derives))
         if directions:
@@ -185,7 +207,7 @@ def prost_names(f, add):
     code = f.code
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
-        texts = [f.attrs[a:b] for a, b in attrs_before(code, item_start(code, m.start()))]
+        texts = applied([f.attrs[a:b] for a, b in attrs_before(code, item_start(code, m.start()))])
         derives = ' '.join(t for t in texts if re.match(r'#\s*\[\s*derive', t))
         if not re.search(r'\b(Message|Oneof|Enumeration)\b', derives): continue
         j = m.end()
@@ -210,6 +232,11 @@ LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 KEY_CONTEXT = re.compile(r'(?:format!\(|strip_prefix\(|starts_with\(|ObjectKey::new\(|:\s*&(?:\'static\s+)?str\s*=\s*|'
                          r'push_str\(|split_once\()\s*$')
 KEY_PREFIX = re.compile(r'(~?[a-z][a-z0-9_-]*)/')
+# A key segment that stands alone: the directory of a scoped path, the component that names a key family, or the name of
+# a kind in the table of `collection_kinds!`.
+KEY_SEGMENT = re.compile(r'~?[a-z][a-z0-9_-]*')
+SEGMENT_CONTEXT = re.compile(r'(?:\bScopedObjectPath::new\(|\bnamed\(\s*(?:root|group)\s*,)\s*$')
+COLLECTION_KIND = re.compile(r'\s*=>\s*(?:Swept|Settled|Kept)\b')
 # Path-shaped literals that are not object keys: test names, AWS ARN segments, time-zone paths, SQL function names.
 NOT_KEYS = {'a', 'ab', 'alias', 'application', 'assumed-role', 'first', 'key', 'new', 'other', 'outside', 'position',
             'posix', 'prefix', 'role', 'rtdb', 'second', 'subdir', 'sun', 'test', 'xt', 'xtdb', 'zoneinfo'}
@@ -236,6 +263,9 @@ def literal_names(crate, f, add):
         p = KEY_PREFIX.match(s)
         if p and p.group(1) not in NOT_KEYS and KEY_CONTEXT.search(f.code[max(0, m.start() - 40):m.start()]):
             add('key.prefix', p.group(1) + '/')
+        elif KEY_SEGMENT.fullmatch(s) and (SEGMENT_CONTEXT.search(f.code[max(0, m.start() - 60):m.start()])
+                                           or COLLECTION_KIND.match(f.code, m.end())):
+            add('key.prefix', s + '/')
 
 
 # proto files --------------------------------------------------------------------------------------------------------
@@ -618,12 +648,24 @@ def classify_gone(gone, old_schemas, cur_schemas, reserved, root):
     return accepted_schema, accepted_reserved, rejected
 
 
+def grouped_reasons(path, dropped):
+    """(entries, complaints): the stated groups, and each dropped name without one reason or stated name that is not dropped."""
+    entries = json.load(open(path, encoding='utf-8'))
+    stated = [x for e in entries for x in e['names']]
+    complaints = [f'no reason for {x}' for x in sorted(set(dropped) - set(stated))]
+    complaints += [f'{x} is not dropped' for x in sorted(set(stated) - set(dropped))]
+    complaints += [f'two reasons for {x}' for x in sorted({x for x in stated if stated.count(x) > 1})]
+    complaints += [f'an empty reason for {e["names"]}' for e in entries if not e['reason'].strip()]
+    return [dict(names=sorted(e['names']), reason=e['reason'].strip()) for e in entries], complaints
+
+
 def main(argv=None, loaded=None):
     """`loaded` is (workspace root, crates) when the caller has already run cg.load."""
     ap = argparse.ArgumentParser(prog='persisted.py')
     ap.add_argument('--meta', help='workspace metadata file, or - for stdin')
     ap.add_argument('--snapshot', default=os.path.join(HERE, 'persisted-names.json'))
     ap.add_argument('--reason', help='Stated reason when --write removes or renames names not covered by schema/reserved')
+    ap.add_argument('--reasons', help='JSON list of {"names": [..], "reason": ".."} that covers every dropped name once')
     ap.add_argument('--json', action='store_true', help='emit rejected disappearances in --check mode')
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument('--print', action='store_true')
@@ -632,6 +674,8 @@ def main(argv=None, loaded=None):
     a = ap.parse_args(argv)
     if a.json and not a.check:
         ap.error('--json requires --check')
+    if a.reasons and (a.reason or not a.write):
+        ap.error('--reasons requires --write and excludes --reason')
     if loaded is None:
         _, root, crates = cg.load(a.meta or cg.workspace_meta(REPO))
         loaded = (root, crates)
@@ -657,15 +701,22 @@ def main(argv=None, loaded=None):
             renames = list(old.get('renames', []))
             gone = sorted((k, x) for k, v in old['names'].items() for x in sorted(set(v) - set(names.get(k, ()))))
             _, _, unaccepted = classify_gone(gone, old.get('schemas', {}), schemas, reserved, root)
-            if unaccepted:
+            dropped = [f'{k} {x}' for k, x in unaccepted]
+            if a.reasons:
+                entries, complaints = grouped_reasons(a.reasons, dropped)
+                if complaints:
+                    print('persisted: --reasons does not match the dropped names:')
+                    for c in complaints: print(f'  {c}')
+                    return 1
+                renames += entries
+            elif dropped:
                 reason = (a.reason or '').strip()
                 if not reason:
-                    print(f'persisted: --write drops {len(unaccepted)} names without a schema evolution or proto reserved:')
-                    for k, x in unaccepted:
-                        print(f'  {k} {x}')
+                    print(f'persisted: --write drops {len(dropped)} names without a schema evolution or proto reserved:')
+                    for x in dropped: print(f'  {x}')
                     print('Pass --reason "<why>" to record the rename or retirement in the snapshot.')
                     return 1
-                renames.append({'names': [f'{k} {x}' for k, x in unaccepted], 'reason': reason})
+                renames.append({'names': dropped, 'reason': reason})
         write(renames)
         print(f'persisted: wrote {sum(map(len, names.values()))} names across {len(schemas)} schema families')
         return 0
