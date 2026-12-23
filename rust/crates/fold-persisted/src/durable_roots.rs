@@ -1426,9 +1426,9 @@ fn rank_owned(
         .collect()
 }
 
-/// The newest checkpoint an owned root of `db` carries ([`owned_roots`]) with that root's bytes, or `None` when no
-/// owned root carries one. A root no fork can be born from, one whose object carries no checkpoint, is passed over
-/// (the fork refuses it, `FORK_UNCHECKED`). An owned root whose object cannot be found refuses `BASIS_UNRETAINED`
+/// The newest checkpoint an owned root of `db` carries ([`owned_roots`]) with that root's bytes, or `None` when `db` owns
+/// none. An owned root whose object carries no checkpoint is malformed, so it cannot lower the point. An owned root
+/// whose object cannot be found refuses `BASIS_UNRETAINED`
 /// while `db` still owns it: the point would otherwise fall below a root a child may have been born from. A root
 /// retired between the two reads no longer constrains the point (13 C05-3) and is passed over.
 async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(Checkpoint, Bytes)>> {

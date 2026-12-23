@@ -1,5 +1,5 @@
 {
-  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds.",
+  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds. Over a whole listing the answer lies at or above every kept root that opens, whichever others are damaged, so a log that begins under each of them has no gap.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
@@ -20,7 +20,9 @@
     "proof::root_choice::Found::or_older": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::laws::a_damaged_search_opens_no_superseded_root": "verification/verus/root_choice/laws.rs",
     "proof::laws::damage_opens_nothing_new": "verification/verus/root_choice/laws.rs",
-    "proof::laws::a_damaged_search_is_never_whole": "verification/verus/root_choice/laws.rs"
+    "proof::laws::a_damaged_search_is_never_whole": "verification/verus/root_choice/laws.rs",
+    "proof::laws::searched": "verification/verus/root_choice/laws.rs",
+    "proof::laws::a_floor_under_every_kept_root_leaves_no_gap": "verification/verus/root_choice/laws.rs"
   },
   "controls": {
     "a_superseded_root_below_damage": {
@@ -87,6 +89,23 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
           "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_object_hides_a_kept_root": {
+      "defect": "Below a damaged object a kept root no longer answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "            None | Some(Standing::Held) => true,\n            Some(Standing::Superseded) => self.damaged.is_none(),",
+          "replace": "            None | Some(Standing::Held) => self.damaged.is_none(),\n            Some(Standing::Superseded) => self.damaged.is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "opens",
           "category": "postcondition not satisfied"
         }
       ]
