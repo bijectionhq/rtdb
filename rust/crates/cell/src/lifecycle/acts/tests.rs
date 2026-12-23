@@ -748,8 +748,6 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
         Standing::Live { service: Service::Resuming { retired_through: 20, .. }, quarantine: None, .. }
     ), "the resume retires the head's epoch, not only the older one that the suspension names");
     assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat-failed:e23"]);
-    let competing = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(2)).await.unwrap_err();
-    assert_eq!(competing.code, rtdb_log::errors::RESUMING);
 
     *trace.fail_next_exact_report.lock() = true;
     assert!(acts.resume(db, &lifts(12, b"suspension"), cut, order.clone()).await.is_err());
@@ -813,6 +811,89 @@ async fn a_wake_finishes_the_resume_that_its_caller_left() {
         assert_eq!((completed.selected.order.clone(), completed.completion_version), (test_resume_order(1), 24));
         let late = acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.unwrap();
         assert!(matches!(late, LifecycleOutcome::Resumed { identity, successor_epoch: 23, .. } if identity == id));
+    }
+}
+
+/// The key of a Resume that broke off has expired, so its caller orders again under a new key. The pending Resume is finished
+/// and answers the new order, also when a wake finished it before. An order for another suspension, at another cut or of
+/// another party gets no receipt, and no late order ends a later suspension.
+#[tokio::test]
+async fn a_resume_under_a_new_key_finishes_the_one_that_broke_off() {
+    let db = Db(Uuid::from_u128(2));
+    let cut = TerminalCut { position: 10, time_micros: None };
+    let named = lifts(12, b"suspension");
+    let later = |writer_epoch| SuspensionId {
+        database_id: db.0, writer_epoch, retry_key: b"later".to_vec(), began_by: SuspensionParty::caller("owner"),
+    };
+    for (seated, woken) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (trace, acts, records, _) = harness((20, 10, Standing::default()));
+        // No desk keeps the receipt of the first order here, so its key counts as expired.
+        records.receipt_watermarks().create(&records.receipt_watermark_key(&Pool::new("p1")).unwrap(), &1).await.unwrap();
+        acts.suspend(db, SuspensionId { retry_key: b"suspension".to_vec(), ..later(12) }).await.unwrap();
+        *trace.lose_seat_reply.lock() = seated;
+        *trace.fail_next_seat.lock() = !seated;
+        assert!(acts.resume(db, &named, cut, test_resume_order(1)).await.is_err());
+        assert!(trace.standing.lock().2.is_resuming());
+        if woken { acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap(); }
+
+        let answered = acts.resume(db, &named, cut, test_resume_order(2)).await.unwrap();
+        let LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, evidence } = answered else {
+            panic!("the one Resume answers")
+        };
+        assert_eq!((identity.retry_key, evidence.retry_key), (b"suspension".to_vec(), test_resume_order(2).retry_key));
+        let resumed = trace.standing.lock().clone();
+        assert!(matches!(&resumed.2, Standing::Live { service: Service::Serving { resumed: Some(done), .. }, .. }
+            if done.selected.order == test_resume_order(1)));
+
+        for (target, at) in [
+            (lifts(12, b"another order"), cut),
+            (lifts(13, b"suspension"), cut),
+            (ResumeTarget { by: SuspensionParty::caller("another caller"), ..lifts(12, b"suspension") }, cut),
+            (lifts(12, b"suspension"), TerminalCut { position: 11, time_micros: None }),
+        ] {
+            let refused = acts.resume(db, &target, at, test_resume_order(3)).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_cell_records::standing::errors::STANDING_STATE, "{target:?} at {at:?}");
+        }
+        assert_eq!(*trace.standing.lock(), resumed, "an answer changes nothing");
+
+        *trace.place.lock() = None;
+        acts.suspend(db, later(23)).await.unwrap();
+        assert!(acts.resume(db, &named, cut, test_resume_order(4)).await.unwrap_err().is_gone());
+        assert!(matches!(&trace.standing.lock().2, Standing::Live { service: Service::Suspended { identity, .. }, .. } if *identity == later(23)));
+    }
+}
+
+/// A Suspend, a Restore and a Drop finish the Resume that broke off, and are then judged over the database that serves.
+#[tokio::test]
+async fn an_act_finishes_the_resume_that_broke_off_before_it_reads_the_head() {
+    let db = Db(Uuid::from_u128(2));
+    let cut = TerminalCut { position: 10, time_micros: None };
+    let id = |writer_epoch, key: &[u8]| SuspensionId {
+        database_id: db.0, writer_epoch, retry_key: key.to_vec(), began_by: SuspensionParty::caller("owner"),
+    };
+    for act in ["suspend", "restore", "drop"] {
+        let (trace, acts, records, _) = harness((20, 10, Standing::default()));
+        records.receipt_watermarks().create(&records.receipt_watermark_key(&Pool::new("p1")).unwrap(), &1).await.unwrap();
+        acts.suspend(db, id(12, b"suspension")).await.unwrap();
+        *trace.fail_next_seat.lock() = true;
+        assert!(acts.resume(db, &lifts(12, b"suspension"), cut, test_resume_order(1)).await.is_err());
+        trace.events.lock().clear();
+        match act {
+            "suspend" => { acts.suspend(db, id(23, b"later")).await.unwrap(); }
+            "drop" => {
+                let order = rtdb_cell_records::records::DropRecord {
+                    admitted_at_micros: None, unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+                    holds: rtdb_cell_records::records::DropHolds::Unbound,
+                };
+                records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+                records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+                acts.drop_database(db, &name("orders"), order, DropScope::Ordinary, None).await.unwrap();
+            }
+            // The restore itself needs a birth record, which this database has none of.
+            _ => { let _ = acts.restore(db, restore_to(db, 5, 9)).await; }
+        }
+        assert_eq!(trace.events.lock()[..3], ["seat:v23:e23", "seal:v24", "exact:v23"], "{act}");
+        assert!(!trace.standing.lock().2.is_resuming(), "{act}");
     }
 }
 

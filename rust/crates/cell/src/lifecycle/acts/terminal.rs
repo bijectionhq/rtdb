@@ -110,13 +110,13 @@ impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
     /// database is dropped only in [`DropScope::Quarantined`]. `lost` is the operator's evidence of lost keepers, which is
-    /// read only when a stamp hides the head and nobody can finish it.
+    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first.
     pub async fn drop_database(
         &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope, lost: Option<LossEvidence>,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let hidden = match self.heads.settle_standing_restore(db).await {
+        let hidden = match self.settle_left(db, &tenancy).await {
             Ok(()) => None,
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.

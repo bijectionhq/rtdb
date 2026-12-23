@@ -233,6 +233,22 @@ pub struct CompletedResume {
     pub completion_version: u64,
 }
 
+impl CompletedResume {
+    /// Whether an order to resume `target` in `database` at `expected` gets this Resume as its answer, whatever its key: it
+    /// names the suspension that this Resume ended, at the cut that it resumed, and its party could have ended it.
+    pub fn answers(&self, database: Db, target: &ResumeTarget, expected: rtdb_value::coord::TerminalCut) -> bool {
+        use crate::records::restore_step::{Named, resume_answers};
+
+        let SuspensionId { database_id, writer_epoch, retry_key, began_by } = &self.identity;
+        resume_answers(
+            Named { database: database_id.as_u128(), epoch: *writer_epoch, retry_key }, began_by.judged(),
+            (self.selected.cut.head_position, self.selected.cut.time_micros),
+            Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key }, target.by.judged(),
+            (expected.position, expected.time_micros),
+        )
+    }
+}
+
 /// Service sub-state of a [`Standing::Live`] database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Service {
@@ -759,6 +775,10 @@ impl Standing {
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
     /// Whether a Resume is selected and not complete.
     pub fn is_resuming(&self) -> bool { matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) }
+    /// Whether the Resume of another order than `order` is selected and not complete.
+    pub fn is_resuming_for_another(&self, order: &ResumeOrder) -> bool {
+        matches!(self, Self::Live { service: Service::Resuming { selected, .. }, .. } if selected.order != *order)
+    }
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
 
     /// Whether a desk refused the pool move `id` on this head.

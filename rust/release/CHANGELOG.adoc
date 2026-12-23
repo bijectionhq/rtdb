@@ -576,7 +576,13 @@ What it costs has not been measured, neither in latency nor in throughput.
 A Resume writes the head three times.
 Until now nobody went on with it when its caller was gone after the first write, and the database answered `rtdb/resuming` to every caller until the same order came again.
 The next request that wakes the database finishes it now, and so does the next due item of the database.
+A Suspend, a Resume, a Restore and a Drop finish it too, before they read the head.
 Such a database opens again without a step of the operator.
+
+A caller whose retry key expired before it learned the outcome orders the Resume again under a new key.
+If the order names the same suspension and the same `expected_head`, its receipt carries the new key and the successor of the first Resume, and nothing changes.
+Before, it got `rtdb/resuming` while the first order was pending and `NoDecision` afterwards.
+A late order never ends a suspension that was ordered after the Resume.
 
 === A drain moves the databases that a due item woke
 

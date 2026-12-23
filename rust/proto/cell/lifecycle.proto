@@ -801,8 +801,12 @@ message ForkListing {
 // The Resuming decision retires every epoch through the head version it
 // observed after parking, including a suspended wake visible in that head.
 // A writer-scoped call naming a retired epoch is refused Gone.
-// Idempotent under the retry key: an exact retry answers the same receipt. A
-// scope with no suspension to resume is refused NoDecision.
+// Idempotent under the retry key: an exact retry answers the same receipt.
+// Another retry_key that names the same scope, suspension_retry_key and
+// expected_head as a Resume that was selected gets that Resume as its receipt,
+// under its own key, and changes nothing, until the database is suspended or
+// restored again. So a caller whose key is refused KeyExpired asks under a new
+// one. A scope with no suspension to resume is otherwise refused NoDecision.
 // suspension_retry_key names the Suspend that began the suspension, and with
 // scope it names one suspension for good. A caller with a capability lifts
 // only a suspension that its own order began. One that another caller, an

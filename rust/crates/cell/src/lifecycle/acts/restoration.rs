@@ -13,7 +13,8 @@ impl LifecycleActs {
     /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
     /// to the target, bracketed by both reports (restore leaves `Cold` with no writer seated),
     /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
-    /// A restore left pending by an earlier call is ended first. When that was this order's, its receipt answers.
+    /// A restore or a Resume left pending by an earlier call is ended first. When the restore was this order's, its receipt
+    /// answers.
     /// The order is judged under the turn, before anything is written: what it says of the legal holds must fit the head
     /// it would undo, and a hosted caller must have begun the suspension that it ends ([`RestoreStatement::admit`]).
     pub async fn restore(&self, db: Db, order: RestoreOrder) -> Result<LifecycleOutcome> {
@@ -23,7 +24,7 @@ impl LifecycleActs {
         let restored = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.heads.settle_standing_restore(db).await?;
+            self.settle_left(db, &tenancy).await?;
             self.restore_locked(&tenancy, db, order).await
         };
         restored

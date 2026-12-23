@@ -2086,8 +2086,10 @@ rule ResumeDatabaseWithCas {
     -- Pending and completed annexes reopen only with that ordered selection and a matching database.
     -- A later head revision cannot supply a missing step in the retained completion.
     -- The Cold-to-Hot seal explicitly sets the selected Resume annex from that exact Cold revision and witnesses the installed successor.
-    -- A competing Resume receives retryable busy while the original order is pending.
-    -- A pending Resume whose caller left is finished by the next wake of the database, and by its next due.
+    -- A pending Resume whose caller left is finished by the next wake of the database, by its next due, and by the next Suspend, Resume, Restore or Drop before it reads the head.
+    -- The expiry of the original order's key does not matter for that, because the head holds the whole order.
+    -- An order under another key gets the finished Resume as its receipt, under its own key, if it names the same suspension and the same cut and its party could have ended that suspension. It changes nothing.
+    -- Any other late order finds no suspension to resume or the one that stands, so it never ends a suspension that was ordered after the Resume.
     -- Whoever finishes it goes on from the head that stands, so one successor is seated at the selected epoch and the caller's own repeat answers the same receipt.
     -- A due that finishes a Resume parks the writer that it seated.
     -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.

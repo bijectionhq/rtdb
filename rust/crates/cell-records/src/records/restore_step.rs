@@ -13,7 +13,10 @@
 //! only one that its own order began.
 //!
 //! Once a Drop or a fence rebuild relies on a suspension ([`relies`]), no hosted caller ends it, so none can delay that act by
-//! a Resume. The Verus area `restore_step` proves all of these rules.
+//! a Resume.
+//!
+//! A Resume that ended a suspension answers every later order to end the same one ([`resume_answers`]), and that order then
+//! changes nothing. The Verus area `restore_step` proves all of these rules.
 
 #![allow(unexpected_cfgs)]
 
@@ -308,4 +311,19 @@ pub(crate) fn admit_resume(
         return Ok(());
     }
     if named.epoch <= retired_through { Err(ResumeRefusal::Retired) } else { Err(ResumeRefusal::OtherOrder) }
+}
+
+/// Whether an order that names `named` and the cut `asked` is answered by the Resume that ended the suspension `held`, which
+/// `began_by` began, at the cut `resumed`. That Resume may have been ordered under another key, so a caller whose key has
+/// expired learns the outcome under a new one. What relied on the suspension ended with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_order(named, held) && may_lift(by, began_by, false) && asked.0 == resumed.0 && asked.1 == resumed.1),
+))]
+pub(crate) fn resume_answers(
+    held: Named<'_>, began_by: Party<'_>, resumed: (u64, Option<i64>), named: Named<'_>, by: Party<'_>, asked: (u64, Option<i64>),
+) -> bool {
+    match admit_resume(held, began_by, false, named, by, 0) {
+        Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),
+        Err(_) => false,
+    }
 }

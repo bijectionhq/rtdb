@@ -1,5 +1,5 @@
 {
-  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A caller of a hosted cell resumes only the suspension that its own order began, by its epoch and retry key, and restores only under one that a hosted caller began, so never under the freeze of an operator or of Control. Once a judged Drop or a fence rebuild relies on a suspension, no hosted caller ends it. A freeze alone relies on none, so a caller that finds a legal hold gives the database back.",
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A caller of a hosted cell resumes only the suspension that its own order began, by its epoch and retry key, and restores only under one that a hosted caller began, so never under the freeze of an operator or of Control. Once a judged Drop or a fence rebuild relies on a suspension, no hosted caller ends it. A freeze alone relies on none, so a caller that finds a legal hold gives the database back. A Resume that ended a suspension answers every later order of a party that could have ended it, if the order names that suspension and the cut that was resumed.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/restore.rs",
     "rust/crates/cell-records/src/records.rs",
@@ -25,6 +25,7 @@
     "proof::restore_step::admit_restore": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::resume_answers": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::lifts": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::relies": "rust/crates/cell-records/src/records/restore_step.rs"
@@ -213,6 +214,40 @@
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
           "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_answers_an_order_at_another_cut": {
+      "defect": "An order that expected another cut is told that its Resume took place.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),",
+          "replace": "        Ok(()) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "resume_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_answers_any_order": {
+      "defect": "An order that names another suspension, or whose party could not have ended this one, gets the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),\n        Err(_) => false,",
+          "replace": "        _ => asked.0 == resumed.0 && same_time(asked.1, resumed.1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "resume_answers",
           "category": "postcondition not satisfied"
         }
       ]

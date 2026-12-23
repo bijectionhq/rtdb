@@ -576,7 +576,7 @@ The table says who finds the mark when the process dies between the two.
 | Mark | Who finds it | After how long | What users see until then |
 | --- | --- | --- | --- |
 | The claim of a due item | The node that owns the shard next. A node that drains gives its claims back itself. | When the claim runs out, at most a minute, and the next review of the shard, every 5 seconds. At once after a drain. | The timer is late. |
-| A Resume whose annex says `Resuming` | The next wake or due item of the database, or the caller's repeat | With that wake | `rtdb/resuming` |
+| A Resume whose annex says `Resuming` | The next wake or due item of the database, or the next Suspend, Resume, Restore or Drop under any key | With that wake or order | `rtdb/resuming` |
 | A Suspend | Nobody has to: one seal parks the database and suspends it. A head that was fenced before the seal is served again by the next wake: a request, or a due item that needs the writer. No timer opens it. | With that wake | The writer changes. The caller repeats the Suspend. |
 | A route that says `Moving` | Every control process (`recover_moves`) | Two scans, every 5 seconds each | `rtdb.multi/move-in-flight` |
 | The balance work of a pool class (`ClassTenure`) | The control process that ranks first for the class takes over the holder and its work. | The next publication of a pool's membership, about every heartbeat. A step that fails for an hour is an incident. | As for a move |
@@ -1062,7 +1062,8 @@ An Attach without a name is always allowed, and a grant over the cell binds any 
 | Suspend of a database that another order froze, or another caller under the same key | `Suspended` with the epoch and fence that stand |
 | Suspend under a retired epoch, or one above the head's | `Gone`, or `Fenced` |
 | Resume by the epoch and key of the caller's own suspension | the receipt with the successor epoch |
-| Resume whose caller left before its answer | the next wake or due finishes it, and a repeat reads the same receipt |
+| Resume whose caller left before its answer | the next wake, due, Suspend, Resume, Restore or Drop finishes it, and a repeat reads the same receipt |
+| Resume of the same suspension at the same cut under a new key, after another order resumed it and before a later suspension or restore | the receipt of that Resume, with the new key |
 | Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
 | Resume of a retired epoch while a later suspension stands | `Gone` |
@@ -1073,6 +1074,9 @@ The principal is made from the first delegated key and the account, so a renewed
 [`admit_resume`](../../rust/crates/cell-records/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
 The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
 The configured operator presents no capability and lifts any suspension that it names.
+[`resume_answers`](../../rust/crates/cell-records/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
+So a caller whose key expired before it learned the outcome orders again under a new one and changes nothing.
+The expired key itself stays refused.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
 
 No Resume and no Restore of a hosted caller ends a suspension on which a Drop or a fence rebuild relies (`Service::Suspended.relied_on`).

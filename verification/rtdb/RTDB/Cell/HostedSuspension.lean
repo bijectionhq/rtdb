@@ -26,6 +26,10 @@ Production correspondence:
   before every read of the database.
 - `Suspension.beganBy` and `byCell`: `SuspensionId.began_by`, written by the act that suspends. `reliedOn`:
   `Service::Suspended.relied_on`, written by `PoolHeads::rely_for_drop` and by Control's freeze (`restore_step::relies`).
+- `Database.resumed`: `Service::Serving.resumed`, the suspension that the last Resume ended, kept until the next suspension or
+  restore. `answers`: `restore_step::resume_answers`, which also compares the cut and so only refuses more. A Resume that broke
+  off is finished before the act reads the head (`LifecycleActs::settle_left`, Verus area `pending_resume`), so no pending state
+  is modelled. The own key of a Resume is no part of `Call.resume`: the laws hold for each.
 - `lifts` and `undoes`: `restore_step::admit_resume` and `restore_step::admit_restore` (Verus area `restore_step`). The second
   also compares the fence, the database and the hold decision, which only refuse more.
 - `judged` in `Call.drop`: every other check of `PoolHeads::judge_drop`, above all that the hold decision names the fence of
@@ -65,6 +69,8 @@ structure Database where
   /-- The highest epoch that a resume or a restore retired. -/
   retired : Nat
   suspension : Option Suspension
+  /-- What the last resume ended, while nothing suspended or restored the database since. -/
+  resumed : Option Suspension
   deriving DecidableEq, Repr
 
 inductive Call where
@@ -82,6 +88,8 @@ inductive Answer where
   | running
   | noDecision
   | resumed
+  /-- An earlier resume ended the named suspension, and its receipt answers. -/
+  | alreadyResumed
   | restored
   | ordered
   | stale
@@ -106,6 +114,20 @@ def undoes (c : Caller) (epoch retryKey : Nat) (standing : Suspension) : Bool :=
   (epoch == standing.epoch && retryKey == standing.retryKey)
     && (c.operator || (!standing.byCell && !standing.reliedOn))
 
+/-- Whether the finished resume of `db` answers an order under any key. -/
+def answers (c : Caller) (epoch retryKey : Nat) (db : Database) : Bool :=
+  match db.resumed with
+  | some ended => lifts c epoch retryKey { ended with reliedOn := false }
+  | none => false
+
+/-- What a resume learns from a database that is not suspended. -/
+def repeated (c : Caller) (epoch retryKey : Nat) (db : Database) : Answer :=
+  if answers c epoch retryKey db = true then .alreadyResumed else .noDecision
+
+@[simp] theorem repeated_lifts_nothing (c : Caller) (epoch retryKey : Nat) (db : Database) :
+    repeated c epoch retryKey db ≠ .resumed := by
+  by_cases same : answers c epoch retryKey db = true <;> simp [repeated, same]
+
 /-- What an admitted call does. -/
 def act (c : Caller) (db : Database) : Call → Answer × Database
   | .suspend epoch retryKey =>
@@ -114,7 +136,7 @@ def act (c : Caller) (db : Database) : Call → Answer × Database
       | none =>
           if epoch ≤ db.retired then (.gone, db)
           else (.suspended ⟨epoch, retryKey, c.principal, c.operator, false⟩,
-            { db with suspension := some ⟨epoch, retryKey, c.principal, c.operator, false⟩ })
+            { db with suspension := some ⟨epoch, retryKey, c.principal, c.operator, false⟩, resumed := none })
   | .read =>
       match db.suspension with
       | some standing => (.suspended standing, db)
@@ -123,14 +145,14 @@ def act (c : Caller) (db : Database) : Call → Answer × Database
       match db.suspension with
       | some standing =>
           if lifts c epoch retryKey standing = true then
-            (.resumed, { db with suspension := none, retired := max db.retired standing.epoch })
+            (.resumed, { db with suspension := none, retired := max db.retired standing.epoch, resumed := some standing })
           else if epoch ≤ db.retired then (.gone, db) else (.suspended standing, db)
-      | none => (.noDecision, db)
+      | none => (repeated c epoch retryKey db, db)
   | .restore epoch retryKey =>
       match db.suspension with
       | some standing =>
           if undoes c epoch retryKey standing = true then
-            (.restored, { db with suspension := none, retired := max db.retired standing.epoch })
+            (.restored, { db with suspension := none, retired := max db.retired standing.epoch, resumed := none })
           else (.suspended standing, db)
       | none => (.stale, db)
   | .drop epoch judged =>
@@ -258,6 +280,35 @@ theorem a_freeze_without_a_drop_is_given_back (c : Caller) (held : Database) (ep
     (call c (some held) (.resume epoch retryKey)).1 = .resumed := by
   simp [call, gate, act, stands, lifts]
 
+/-- A resume that already took place answers every later order of its caller, and the order changes nothing. -/
+theorem a_finished_resume_answers_again (c : Caller) (held : Database) (epoch retryKey : Nat) (relied : Bool)
+    (gate : admitted c (some held) = true) (serves : held.suspension = none)
+    (ended : held.resumed = some ⟨epoch, retryKey, c.principal, false, relied⟩) :
+    call c (some held) (.resume epoch retryKey) = (.alreadyResumed, some held) := by
+  simp [call, gate, act, serves, repeated, answers, ended, lifts]
+
+/-- So a caller that never got the answer to its resume gets it from a second order, whatever became of the first key. -/
+theorem a_lost_answer_is_told_again (c : Caller) (held : Database) (epoch retryKey : Nat)
+    (gate : admitted c (some held) = true)
+    (stands : held.suspension = some ⟨epoch, retryKey, c.principal, false, false⟩) :
+    ∃ after, call c (some held) (.resume epoch retryKey) = (.resumed, some after)
+      ∧ call c (some after) (.resume epoch retryKey) = (.alreadyResumed, some after) := by
+  refine ⟨{ held with
+    suspension := none, retired := max held.retired epoch,
+    resumed := some ⟨epoch, retryKey, c.principal, false, false⟩ }, ?_, ?_⟩
+  · simp [call, gate, act, stands, lifts]
+  · exact a_finished_resume_answers_again c _ epoch retryKey false gate rfl rfl
+
+/-- A resume that names another suspension than the one that stands changes nothing, whoever orders it. -/
+theorem a_later_suspension_stands (c : Caller) (held : Database) (standing : Suspension) (epoch retryKey : Nat)
+    (stands : held.suspension = some standing)
+    (other : (epoch == standing.epoch && retryKey == standing.retryKey) = false) :
+    (call c (some held) (.resume epoch retryKey)).2 = some held := by
+  have closed : lifts c epoch retryKey standing = false := by simp only [lifts, other, Bool.false_and]
+  by_cases gate : admitted c (some held) = true
+  · by_cases old : epoch ≤ held.retired <;> simp [call, gate, act, stands, closed, old]
+  · simp [call, gate]
+
 /-- So does one whose Drop was refused: the refusal changes nothing. -/
 theorem a_refused_drop_leaves_the_resume (c : Caller) (held : Database) (epoch : Nat) (judged : Bool)
     (refused : (call c (some held) (.drop epoch judged)).1 ≠ .ordered) :
@@ -341,23 +392,23 @@ Each is a rule with one part left out, and the law that it breaks. -/
 namespace Controls
 
 def member : Caller := ⟨false, true, none, 1, 11⟩
-def frozenByOperator : Database := ⟨100, 7, [1], 0, some ⟨5, 9, 77, true, false⟩⟩
-def frozenByMember : Database := ⟨100, 7, [1], 0, some ⟨5, 9, 11, false, false⟩⟩
+def frozenByOperator : Database := ⟨100, 7, [1], 0, some ⟨5, 9, 77, true, false⟩, none⟩
+def frozenByMember : Database := ⟨100, 7, [1], 0, some ⟨5, 9, 11, false, false⟩, none⟩
 
 /-- The right without the audience: a stranger stops another tenant's database. -/
 def admittedByRightAlone (c : Caller) (_ : Option Database) : Bool := c.operator || c.recover
 
 theorem a_right_without_the_audience_admits_a_stranger :
-    admittedByRightAlone ⟨false, true, none, 2, 22⟩ (some ⟨100, 7, [1], 0, none⟩) = true
-      ∧ admitted ⟨false, true, none, 2, 22⟩ (some ⟨100, 7, [1], 0, none⟩) = false := by decide
+    admittedByRightAlone ⟨false, true, none, 2, 22⟩ (some ⟨100, 7, [1], 0, none, none⟩) = true
+      ∧ admitted ⟨false, true, none, 2, 22⟩ (some ⟨100, 7, [1], 0, none, none⟩) = false := by decide
 
 /-- A grant compared by the name that it resolved at first: it reaches the later database that took the name. -/
 def coversByName (name : Nat) (held : Database) : Bool := name == held.name
 
 theorem a_grant_by_name_reaches_a_later_database :
-    coversByName 7 ⟨200, 7, [1], 0, none⟩ = true
-      ∧ admitted ⟨false, true, some 100, 1, 11⟩ (some ⟨200, 7, [1], 0, none⟩) = false
-      ∧ admitted ⟨false, true, some 100, 1, 11⟩ (some ⟨100, 7, [1], 0, none⟩) = true := by decide
+    coversByName 7 ⟨200, 7, [1], 0, none, none⟩ = true
+      ∧ admitted ⟨false, true, some 100, 1, 11⟩ (some ⟨200, 7, [1], 0, none, none⟩) = false
+      ∧ admitted ⟨false, true, some 100, 1, 11⟩ (some ⟨100, 7, [1], 0, none, none⟩) = true := by decide
 
 /-- The epoch and the key alone, which `read` tells every member: a member lifts the operator's freeze. -/
 def liftsByName (epoch retryKey : Nat) (standing : Suspension) : Bool :=
@@ -372,6 +423,17 @@ theorem a_name_without_its_beginner_lifts_the_operators_freeze :
 theorem the_beginner_alone_would_refuse_the_other_role :
     lifts ⟨false, true, none, 1, 12⟩ 5 9 ⟨5, 9, 11, false, false⟩ = false
       ∧ (call ⟨false, true, none, 1, 12⟩ (some frozenByMember) (.restore 5 9)).1 = .restored := by decide
+
+/-- An answer by the epoch and the key alone: a member learns that another caller's resume took place as if it were its own. -/
+def answersByName (epoch retryKey : Nat) (db : Database) : Bool :=
+  match db.resumed with
+  | some ended => liftsByName epoch retryKey ended
+  | none => false
+
+theorem an_answer_without_its_beginner_tells_another_caller :
+    answersByName 5 9 ⟨100, 7, [1], 5, none, some ⟨5, 9, 11, false, false⟩⟩ = true
+      ∧ answers ⟨false, true, none, 1, 12⟩ 5 9 ⟨100, 7, [1], 5, none, some ⟨5, 9, 11, false, false⟩⟩ = false
+      ∧ answers member 5 9 ⟨100, 7, [1], 5, none, some ⟨5, 9, 11, false, false⟩⟩ = true := by decide
 
 /-- A freeze that counts as relied on at once: a hold found after it leaves the customer's database stopped. -/
 def reliesAtOnce (standing : Suspension) : Suspension := { standing with reliedOn := true }

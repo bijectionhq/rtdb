@@ -1,6 +1,7 @@
 //! Suspends and resumes a database at the selected writer epoch.
 
 use rtdb_cell_membership::outcome::Outcome;
+use rtdb_value::error::{ConflictKind, Kind};
 
 use super::*;
 use super::pending_resume::{Left, left};
@@ -11,8 +12,8 @@ impl LifecycleActs {
     /// any held seat/writer so the suspended database holds NO idle seat, and brackets the park
     /// seal with cover and exact reports.
     ///
-    /// It freezes a serving database and a parked one. A restore that another caller left is settled first, and the dues are
-    /// those of the version that the seal replaces, because a restore changes both. A database that
+    /// It freezes a serving database and a parked one. A restore or a Resume that another caller left is settled first, and the
+    /// dues are those of the version that the seal replaces, because both change the head. A database that
     /// no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
     ///
     /// Control's freeze for a fence rebuild may find the suspension of another caller. It relies on that one from then on,
@@ -24,7 +25,7 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        self.heads.settle_standing_restore(db).await?;
+        self.settle_left(db, &tenancy).await?;
         let (version, _, current) = self.heads.read_standing(db).await?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
@@ -76,20 +77,28 @@ impl LifecycleActs {
 
     /// Reopens the selected Resume or records its exact predecessor before seating. A restore that another caller left is
     /// settled first, and the dues are those of the version that the selection replaces.
+    ///
+    /// A Resume that another order left pending is finished first, however old the key of that order is. The order that finds
+    /// it finished, here or earlier, is answered under its own key if it resumes the same suspension at the same cut
+    /// ([`CompletedResume::answers`]). It selects nothing then, so a later suspension stands.
     pub async fn resume(
         &self, db: Db, suspension: &ResumeTarget, expected_cut: TerminalCut, order: ResumeOrder,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         self.heads.settle_standing_restore(db).await?;
-        let view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+        let mut view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+        if view.standing.is_resuming_for_another(&order) {
+            self.settle_left(db, &tenancy).await?;
+            view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
+        }
         let current = view.standing;
         let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
         let (resuming, pending_version) = match &current {
             Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. }
-                if completed.selected.order == order => {
+                if completed.selected.order == order || completed.answers(db, suspension, expected_cut) => {
                 self.report_resume(db, completed).await?;
-                return Ok(resume_outcome(completed));
+                return Ok(resume_outcome(completed, &order));
             }
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
                 if selected.order != order {
@@ -139,7 +148,18 @@ impl LifecycleActs {
             Err(error) => self.completed_order(db, &order).await.ok_or(error)?,
         };
         self.conclude_resume(db, &tenancy, &completed).await?;
-        Ok(resume_outcome(&completed))
+        Ok(resume_outcome(&completed, &order))
+    }
+
+    /// Ends what another caller left pending on the head of `db`, a restore or a Resume, before an act reads the head under
+    /// the turn. Either would refuse the act until somebody ends it, and its own caller may never come back.
+    pub(super) async fn settle_left(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
+        self.heads.settle_standing_restore(db).await?;
+        match self.finish_left_resume(db, tenancy).await {
+            // Another node finished it first.
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(()),
+            finished => finished,
+        }
     }
 
     /// Finishes the Resume that the head has recorded, if one is pending. Its caller may be gone, and until it is
@@ -230,7 +250,7 @@ impl LifecycleActs {
         let key = self.records.receipt_key(pool, &order.key)?;
         let receipt = self.records.receipts().read(&key).await?;
         if let Some(record) = receipt {
-            let outcome = resume_outcome(completed);
+            let outcome = resume_outcome(completed, order);
             if confirms_resume(&record.value, order, &outcome)? {
                 return Ok(());
             }
@@ -272,14 +292,15 @@ pub(super) fn confirms_resume(
     }
 }
 
-fn resume_outcome(completed: &CompletedResume) -> LifecycleOutcome {
+/// The receipt of `order`, which `completed` answers.
+fn resume_outcome(completed: &CompletedResume, order: &ResumeOrder) -> LifecycleOutcome {
     rtdb_cell_records::records::LifecycleOutcome::Resumed {
         identity: completed.identity.clone(),
         successor_epoch: completed.selected.successor_epoch,
         resumed_position: completed.selected.cut.head_position,
         evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
             pool: completed.selected.pool.clone(),
-            retry_key: completed.selected.order.retry_key.clone(),
+            retry_key: order.retry_key.clone(),
             suspension: completed.selected.fence,
             cut: completed.selected.cut,
             fence_sealed: completed.selected.fence_sealed.clone(),
