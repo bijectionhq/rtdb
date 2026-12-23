@@ -708,7 +708,8 @@ pub enum ErasureIncident {
     },
     /// No complete recovery point of `database` stands in the recovery history. A pass withdrew the last one, because an erase
     /// near its deadline took objects that it needed, or none was ever complete. `objects` names the damaged objects that
-    /// keep the newest point incomplete.
+    /// keep the newest point incomplete. It is empty where a pass over a relative withdrew the point: the next pass of
+    /// `database` completes a newer one, or names what that one misses.
     RecoveryPointLost { database: Uuid, objects: String },
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
@@ -853,7 +854,7 @@ impl ErasureIncident {
             }
             Self::RecoveryPointLost { database, objects } => {
                 tracing::error!(metric = IncidentKind::RecoveryPointLost.metric(), %database, %objects,
-                    "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Put the bytes of the objects named here back, from a version that the provider keeps, and the next collection pass makes a new recovery point");
+                    "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Where objects are named here, put their bytes back, from a version that the provider keeps. The next collection pass of the database then makes a new recovery point");
                 (IncidentKind::RecoveryPointLost, Some(*database))
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {

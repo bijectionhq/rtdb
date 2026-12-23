@@ -60,6 +60,7 @@ pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
 mod late_erase;
+mod family_points;
 mod withdrawal;
 mod rooted;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
@@ -74,6 +75,7 @@ pub(super) mod disposal_evidence;
 pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
 use rooted::{RootCustody, Rooted};
+use family_points::FamilyPoints;
 
 use rtdb_fold_persisted::catalog::root_ref;
 
@@ -1181,7 +1183,7 @@ impl ReaderReads for PagedReads<'_, '_> {
         refuse_owner_references(store, database).await?;
         let disposed = CollectionRecords::new(store).is_disposed(database).await?;
         let roots = current_roots_unbounded(store, database, disposed).await?;
-        let word = if roots.unborn { Word::Rootless } else if roots.ended { Word::Ended } else { Word::Rooted };
+        let word = roots.word();
         let counted = match self.readers {
             ReachReaders::OtherThan(excluded) if database == excluded => Some(&roots.fork_pins),
             ReachReaders::Live if disposed => None,
@@ -1252,6 +1254,12 @@ pub(super) struct MemberRoots {
     unborn: bool,
     /// The member has ended, and nothing of its own keeps the catalog that it was born on.
     ended: bool,
+}
+
+impl MemberRoots {
+    fn word(&self) -> Word {
+        if self.unborn { Word::Rootless } else if self.ended { Word::Ended } else { Word::Rooted }
+    }
 }
 
 pub(super) async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
@@ -1954,6 +1962,7 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut after = None;
         let mut lineage = None;
+        let mut points = FamilyPoints::read_from(family.root_set.since());
         let mut retired = 0usize;
         loop {
             let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
@@ -1963,6 +1972,8 @@ impl Reclamation<'_> {
                 if family.reader(db, &object, ReachReaders::OtherThan(db)).await?.is_some() {
                     continue;
                 }
+                points.again(family.root_set.since());
+                if self.outlives_points(family, &mut points, db, &BTreeSet::new(), &object).await?.is_none() { continue; }
                 let founder = match lineage {
                     Some(founder) => founder,
                     None => {
@@ -2192,6 +2203,7 @@ impl Reclamation<'_> {
             let current_claims = CollectionRecords::new(store).claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
+            let mut points = FamilyPoints::read_from(family.root_set.since());
             // Ordinary settlement leaves outstanding uploads to collect_orphans,
             // which checks replay coverage, writer epochs and active erase jobs.
             let no_claims = current_claims.with(Claims::default());
@@ -2210,7 +2222,13 @@ impl Reclamation<'_> {
                         originals.replacement_waits(&key);
                         left = true;
                     }
-                    RemovalDecision::Delete(unneeded) => decided.push((key, probe, unneeded.earliest(withdrawn.since))),
+                    RemovalDecision::Delete(unneeded) => match self.outlives_points(family, &mut points, db, &BTreeSet::new(), &key).await? {
+                        Some(outlived) => decided.push((key, probe, unneeded.earliest(withdrawn.since).earliest(outlived))),
+                        None => {
+                            originals.replacement_waits(&key);
+                            left = true;
+                        }
+                    },
                     // The order puts a replacement before its original, so no original of `key` is decided yet.
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
@@ -2605,6 +2623,7 @@ impl Reclamation<'_> {
         // without it, in this pass and in one that follows a crash.
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
         let mut withdrawn: Option<WithdrawnRoots> = None;
+        let mut points = FamilyPoints::read_from(family.root_set.since());
         let mut pending = 0;
         for (key, claims_of_key, probe) in probed {
             let names_root = durable_roots::root_key_position(db, key).is_some();
@@ -2660,7 +2679,7 @@ impl Reclamation<'_> {
             }).collect();
             let mut erase_reader = None;
             let mut erase_err = None;
-            for issuer in issuers {
+            for &issuer in &issuers {
                 match family.erase_reader(issuer, key).await {
                     Ok(Reader::Found(reader)) => { erase_reader = Some(reader); break; }
                     Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),
@@ -2693,6 +2712,11 @@ impl Reclamation<'_> {
                 pending += 1;
                 continue;
             }
+            let Some(outlived) = self.outlives_points(family, &mut points, db, &issuers, key).await? else {
+                pending += 1;
+                continue;
+            };
+            unneeded = unneeded.earliest(outlived);
             let ungated = match probe {
                 Some(probe) => {
                     if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
@@ -2887,6 +2911,7 @@ impl Reclamation<'_> {
             let current_claims = collection.claims_listing(db).await?;
             family.refresh(db).await?;
             let mut withdrawn = self.withdrawn_roots(family, db).await?;
+            let mut points = FamilyPoints::read_from(family.root_set.since());
             // A claimed page stays below, so the decision is about pages without one.
             let no_claims = current_claims.with(Claims::default());
             for (key, seal, probe) in probed {
@@ -2901,6 +2926,8 @@ impl Reclamation<'_> {
                     }
                 };
                 if withdrawn.hold(&family.probes, &key).await { continue; }
+                let Some(outlived) = self.outlives_points(family, &mut points, db, &BTreeSet::new(), &key).await? else { continue };
+                let unneeded = unneeded.earliest(outlived);
                 if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != Some(seal) { continue; }
                 // These keyrings were already settled in both regions. Only the page is deleted.
                 leases.prepare(self, &[LeaseScope::Unbounded]).await?;
@@ -3379,6 +3406,7 @@ impl Reclamation<'_> {
         let (mut count, mut kept) = (0, ledger_kept || !damaged.is_empty());
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
+        let mut points = FamilyPoints::read_from(family.root_set.since());
         for key in listed {
             let is_root = durable_roots::root_key_position(db_id, &key).is_some();
             let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
@@ -3438,6 +3466,13 @@ impl Reclamation<'_> {
                     }
                 }
             }
+            points.again(family.root_set.since());
+            let issuers = patches.contains(&key).then_some(db_id).into_iter().collect();
+            let Some(outlived) = self.outlives_points(family, &mut points, db_id, &issuers, &key).await? else {
+                kept = true;
+                continue;
+            };
+            unneeded = unneeded.earliest(outlived);
             let ungated = match probe {
                 Some(probe) => {
                     if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != seals.get(&key).copied() {

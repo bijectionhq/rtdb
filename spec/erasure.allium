@@ -1308,6 +1308,7 @@ rule PurgeWaitsForDeadlineCopies {
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
     -- A recovery point that a damaged object keeps incomplete holds the collection only until that margin. Then the older points are withdrawn, and what falls under the erase goes after them.
+    -- The last complete point of a relative holds the objects that it names in the same way and no longer, whether or not an object is damaged. The incident of a withdrawal names the relative.
     -- Where a kept root is what holds the erase, that alert names what keeps the root: the root register, which a park narrows to one root, an open fork edge by its child, an inherited root by its owner, or that it is the newest root (RootHolder).
     -- A history pin, a scoped hold, the fence of a suspension and the restore window hold no erase, because the erase rewrites the files below them and an old root object holds no row. The erase stays owed until an operator releases it or it lapses.
     when: MemberImagesRetired(member, erase)

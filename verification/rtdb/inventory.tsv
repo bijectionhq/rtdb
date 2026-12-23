@@ -6660,6 +6660,7 @@ rust/crates/format/src/field.rs	ts_column	verus	keep	r-w1-core	Stored time serie
 rust/crates/format/src/segment_bitmap/wire.rs	segment_chunks	verus	keep	r-w1-core	Segment bitmap bytes (no Lean rule): a set is read whole or not at all and has one encoding (segment_chunks)	design	active
 rust/crates/erasure/src/passes/collection/withdrawal.rs	point_withdrawal	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active
 rust/crates/erasure/src/passes/collection/late_erase.rs	point_withdrawal	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active
+rust/crates/erasure/src/passes/collection/family_points.rs	point_withdrawal	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active
 verification/verus/point_withdrawal/area.json	-	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active
 verification/verus/point_withdrawal/area.json	point_withdrawal	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active
 verification/verus/point_withdrawal/proof.rs	-	verus	keep	r-w7-erase	Order of an erase near its deadline over an incomplete recovery point: withdraw the claim, then take the objects	design	active

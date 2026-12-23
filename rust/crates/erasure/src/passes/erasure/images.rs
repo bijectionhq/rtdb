@@ -404,9 +404,13 @@ impl Collector {
                     continue;
                 }
                 let Standing::Owed { drive: Drive::Pressing, late, .. } = Standing::owed((), MemberDue::of(&entry, member), now) else { continue };
-                if let Err(ImagesHeld::Retired | ImagesHeld::Upload) = self.images_through(member, issuer, position, now, &entry.units).await? {
-                    waits = Some(late || waits.unwrap_or(false));
-                }
+                let collected = match self.images_through(member, issuer, position, now, &entry.units).await? {
+                    Err(ImagesHeld::Retired | ImagesHeld::Upload) => true,
+                    // The disposal of a member that ended takes its root objects and its pages too.
+                    Err(ImagesHeld::Root | ImagesHeld::Unregistered) => self.ended(member).await?,
+                    _ => false,
+                };
+                if collected { waits = Some(late || waits.unwrap_or(false)); }
             }
         }
         Ok(waits)

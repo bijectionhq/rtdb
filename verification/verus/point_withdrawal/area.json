@@ -1,10 +1,11 @@
 {
-  "summary": "When a pass over an incomplete recovery point lets an erase go. Objects go only inside the margin of the erase's deadline, only where they fall under it, and only while no complete point claims one of them. A pass that withdrew the claim, or that follows one which stopped there, goes on with the objects.",
+  "summary": "When a pass lets an erase go past a recovery point, its own or a relative's. Objects go only inside the margin of the erase's deadline, only where they fall under it, and only while no complete point claims one of them. A pass that withdrew the claim, or that follows one which stopped there, goes on with the objects.",
   "flags": [
     "--no-external-by-default"
   ],
   "caller_sources": [
-    "rust/crates/erasure/src/passes/collection/late_erase.rs"
+    "rust/crates/erasure/src/passes/collection/late_erase.rs",
+    "rust/crates/erasure/src/passes/collection/family_points.rs"
   ],
   "required_functions": {
     "proof::production::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",

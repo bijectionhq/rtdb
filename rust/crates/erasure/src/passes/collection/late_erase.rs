@@ -7,14 +7,27 @@
 use super::*;
 use super::withdrawal::{Step, falls_under, step};
 
+/// The newest claim of a complete recovery point that no current root of its database covers.
+pub(super) enum Claimed {
+    Point(LastPoint),
+    /// Its root object is gone or damaged here, so nobody can say what the point needs. Its copy counts while it stands.
+    Unread,
+}
+
 /// The roots of one database as this pass read them.
-struct Roots<'a> {
+pub(super) struct Roots<'a> {
     inventory: &'a RootInventory,
     newest: RegisteredRoot,
     kept: BTreeSet<RegisteredRoot>,
 }
 
-impl Roots<'_> {
+impl<'a> Roots<'a> {
+    /// The roots of `db`, where `live` holds each root that something keeps, also those of its ancestors.
+    pub(super) fn of(db: Uuid, inventory: &'a RootInventory, newest: RegisteredRoot, live: &BTreeSet<CatalogRoot>) -> Self {
+        let kept = live.iter().filter(|(owner, ..)| *owner == db).map(|&(_, at, digest)| (at, digest)).collect();
+        Self { inventory, newest, kept }
+    }
+
     /// The object of each root that nothing keeps, oldest first. The newest root is never one of them, because its point
     /// can still become complete. A kept root needs only objects that stay.
     fn unkept(&self, db: Uuid) -> Vec<(RegisteredRoot, &ObjectKey)> {
@@ -61,8 +74,8 @@ impl Reclamation<'_> {
         if self.fork_uploads_in_flight(db).await? || records.has_final_retirement(db).await? { return Ok(()); }
         let Some(late) = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await? else { return Ok(()) };
         let live = current_roots_unbounded(store.as_ref(), db, false).await?.cut.live;
-        let kept: BTreeSet<RegisteredRoot> = live.iter().filter(|(owner, ..)| *owner == db).map(|&(_, at, digest)| (at, digest)).collect();
-        let Some(&(oldest, _)) = kept.first() else { return Ok(()) };
+        let roots = Roots::of(db, inventory, newest, &live);
+        let Some(&(oldest, _)) = roots.kept.first() else { return Ok(()) };
 
         let mut going: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
         for (_, record) in records.retirements(db).await? {
@@ -73,7 +86,6 @@ impl Reclamation<'_> {
         self.reach(&walked, &mut reached).await?;
         going.retain(|key| !reached.contains(key) && durable_roots::root_key_position(db, key).is_none());
 
-        let roots = Roots { inventory, newest, kept };
         let mut next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);
         if next == Step::Withdraw {
             self.withdraw_points(db, &roots).await?;
@@ -83,24 +95,34 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// Whether the recovery history may still claim a complete point that needs one of `going`. A root object that is gone or
-    /// damaged here cannot say what its point needs, so its copy counts while it stands.
-    async fn point_needs(&self, db: Uuid, roots: &Roots<'_>, going: &BTreeSet<ObjectKey>) -> Result<bool> {
+    /// The claim that a deletion is held to. A point below the last complete one claims nothing any more, and what a kept
+    /// root names stays anyway.
+    pub(super) async fn standing_claim(&self, db: Uuid, roots: &Roots<'_>) -> Result<Option<Claimed>> {
         let store = self.storage.store();
         let RootInventory { missing, damaged, .. } = roots.inventory;
-        for (_, key) in roots.unkept(db) {
+        let point = self.last_point(roots.inventory).await?;
+        for ((through, _), key) in roots.unkept(db) {
             let unread = missing.contains(key) || damaged.iter().any(|(damaged, _)| damaged == key);
-            if unread && store.holds_recovery_copy(key).await? { return Ok(true); }
+            let newer = point.as_ref().is_none_or(|point| through >= point.root.0);
+            if unread && newer && store.holds_recovery_copy(key).await? { return Ok(Some(Claimed::Unread)); }
         }
-        let Some(point) = self.last_point(roots.inventory).await? else { return Ok(false) };
-        if point.root == roots.newest || roots.kept.contains(&point.root) { return Ok(false); }
+        Ok(point.filter(|point| point.root != roots.newest && !roots.kept.contains(&point.root)).map(Claimed::Point))
+    }
+
+    /// Whether the recovery history may still claim a complete point of `db` that needs one of `going`.
+    async fn point_needs(&self, db: Uuid, roots: &Roots<'_>, going: &BTreeSet<ObjectKey>) -> Result<bool> {
+        let point = match self.standing_claim(db, roots).await? {
+            None => return Ok(false),
+            Some(Claimed::Unread) => return Ok(true),
+            Some(Claimed::Point(point)) => point,
+        };
         let (named, whole) = self.named_by(db, point, &crate::storage::page_cache(self.storage.options())).await?;
         Ok(!whole || going.iter().any(|key| named.contains_key(key)))
     }
 
     /// Takes the claims of complete points back, oldest first, so the last complete point is the last to go and a pass after
     /// a crash still finds it. An outage of the recovery region refuses here, before any object goes.
-    async fn withdraw_points(&self, db: Uuid, roots: &Roots<'_>) -> Result<()> {
+    pub(super) async fn withdraw_points(&self, db: Uuid, roots: &Roots<'_>) -> Result<()> {
         let store = self.storage.store();
         for ((through, _), key) in roots.unkept(db) {
             if !store.holds_recovery_copy(key).await? { continue; }

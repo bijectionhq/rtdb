@@ -2634,6 +2634,113 @@ async fn a_damaged_file_holds_an_erase_only_until_its_deadline_is_near_and_the_o
     assert!(region.copies().keys().any(is_root_object), "the repair gives a complete point again");
 }
 
+fn root_copies(region: &RecoveryRegion, database: Uuid) -> BTreeSet<rtdb_blob::key::ObjectKey> {
+    region.copies().into_keys().filter(|key| rtdb_fold_persisted::durable_roots::root_key_identity(database, key).is_some()).collect()
+}
+
+/// A parent and a fork that share the file of row 1. Each has one complete recovery point that names it.
+async fn a_shared_file_in_the_points_of_a_family(
+    cell: &Cell, region: &RecoveryRegion, passes: &rtdb_erasure::ErasureStorage,
+) -> (WriterHandle, WriterHandle, rtdb_blob::key::ObjectKey) {
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let [file]: [Stored; 1] = published_data(&parent).await.try_into().ok().expect("one flush publishes one file");
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put(2, 2, "of the fork")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    for db in [DATABASE, CHILD] {
+        Reclamation::over(passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
+        assert_eq!(root_copies(region, db).len(), 1, "the point is complete");
+    }
+    (parent, child, file.key)
+}
+
+/// No current root names the shared file any more, but the last complete point of the fork does. The passes of the parent
+/// keep it until the fork has a newer point.
+#[tokio::test]
+async fn a_parents_pass_keeps_what_the_last_complete_recovery_point_of_its_fork_names() {
+    let cell = Cell::new();
+    let region = RecoveryRegion::default();
+    let passes = cell.erasure().shipping_to(region.clone());
+    let (parent, child, file) = a_shared_file_in_the_points_of_a_family(&cell, &region, &passes).await;
+    let pass = async |db: Uuid| {
+        cell.advance_by(60_000_005);
+        Reclamation::over(&passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
+    };
+    drain(&cell, CHILD, &child, 20).await;
+    drain(&cell, DATABASE, &parent, 30).await;
+    for writer in [&parent, &child] {
+        assert!(published_data(writer).await.iter().all(|data| data.key != file), "a merge took the row out of the file");
+    }
+    for _ in 0..3 { pass(DATABASE).await; }
+    assert!(cell.stored(&file).await && region.copies().contains_key(&file), "the fork's point claims that the file is there");
+
+    pass(CHILD).await;
+    for _ in 0..3 {
+        pass(DATABASE).await;
+        pass(CHILD).await;
+    }
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "nothing needs the file any more");
+}
+
+/// The same file holds a row that the parent erased. Near the deadline the pass of the parent withdraws the older point of
+/// the fork, and only then the file goes. The incident is the fork's, whose own next pass makes a new point.
+#[tokio::test]
+async fn an_erase_near_its_deadline_withdraws_the_point_of_a_fork_before_it_takes_a_shared_file() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+
+    let cell = Cell::new();
+    let region = RecoveryRegion::default();
+    let passes = cell.erasure().shipping_to(region.clone());
+    let (mut parent, mut child, file) = a_shared_file_in_the_points_of_a_family(&cell, &region, &passes).await;
+    let older = root_copies(&region, CHILD);
+    let pass = async |db: Uuid| {
+        cell.advance_by(60_000_005);
+        Reclamation::over(&passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await
+    };
+    cell.at(2_000_000);
+    parent.transact(erase(3, 1)).await.unwrap();
+    drain(&cell, CHILD, &child, 20).await;
+    drain(&cell, DATABASE, &parent, 30).await;
+    for (db, writer) in [(DATABASE, &mut parent), (CHILD, &mut child)] {
+        writer.retained_root(None).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+        assert!(cell.stored(&file).await, "the file of {db} is still there");
+    }
+    let collector = || Collector::over(&passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    for _ in 0..3 { pass(DATABASE).await.unwrap(); }
+    assert!(cell.stored(&file).await, "there is time for a newer point of the fork");
+    let log = cell.logs.observer(DATABASE);
+    let ImageStanding::Owed { held: ImagesHeld::Retired | ImagesHeld::Upload, late: false, erase_by, .. } =
+        collector().review_images(&log, DATABASE, position).await.unwrap()
+    else {
+        panic!("the shared file holds the parent's erase");
+    };
+
+    let lost = rtdb_erasure::incidents::RECOVERY_POINT_LOST_TOTAL;
+    cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
+    region.refuse(Some(|key| rtdb_fold_persisted::durable_roots::root_key_identity(CHILD, key).is_some()));
+    pass(DATABASE).await.unwrap_err();
+    assert!(cell.stored(&file).await && region.copies().contains_key(&file), "nothing goes while the point cannot be withdrawn");
+    assert_eq!(cell.incidents.count(lost), 0);
+
+    region.refuse(None);
+    for _ in 0..3 { pass(DATABASE).await.unwrap(); }
+    assert!(root_copies(&region, CHILD).is_disjoint(&older), "the claim of the fork's point went");
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "and the file after it");
+    assert!(cell.incidents.count(lost) > 0);
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+
+    pass(CHILD).await.unwrap();
+    assert_eq!(root_copies(&region, CHILD).len(), 1, "the fork's next pass makes a new point");
+}
+
 /// X08-4: a child's inherited root from before the parent's erase holds the child's evidence and not the parent's.
 #[tokio::test]
 async fn a_sleeping_child_on_an_older_root_owes_its_own_image_evidence() {

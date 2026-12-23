@@ -371,7 +371,7 @@ class ReclamationShellTests(ShellCase):
             ("a member without a published root has ended by its disposal or its final retirement",
              "ended = disposed || cut.published.is_empty();", "ended = disposed;"),
             ("the paged walk tells a member without a root from one that ended",
-             "let word = if roots.unborn { Word::Rootless } else if", "let word = if"),
+             "if self.unborn { Word::Rootless } else if", "if"),
             ("a member has no root only when its register names none after the birth object was not found",
              "if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }", ""),
         ):
@@ -525,10 +525,36 @@ class ReclamationShellTests(ShellCase):
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
             (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
             (bound, "replication, Some(oldest),", "replication, None,"),
-            (unread, "if unread && store.holds_recovery_copy(key).await? { return Ok(true); }", ""),
+            (unread, "if unread && newer && store.holds_recovery_copy(key).await? { return Ok(Some(Claimed::Unread)); }", ""),
+            (unread, "through >= point.root.0", "through < point.root.0"),
+            (unread, "point.root != roots.newest && ", ""),
             (unread, "Ok(!whole || ", "Ok("),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
+    def test_a_relatives_complete_point_keeps_what_it_names(self):
+        hold = "an object that a relative's complete point names goes only after a late erase withdrew that point"
+        unread = "a relative's point that cannot say what it names claims every object"
+        lost = "the member that loses its point is the one the incident names"
+        for law, original, mutant in (
+            (hold, "if step(late, true, true) != Step::Withdraw || ", "if "),
+            (hold, "                self.withdraw_member_points(member, key).await?;\n", ""),
+            (hold, "                self.withdraw_member_points(member, key).await?;\n", "                self.withdraw_member_points(member, key).await.ok();\n"),
+            (hold, "waits == Some(true)", "waits.is_some()"),
+            (unread, "Some(Claiming::Unread) => return Ok((word, true)),", "Some(Claiming::Unread) => return Ok((word, false)),"),
+            (unread, "                Ok((word, true))\n", "                Ok((word, false))\n"),
+            (lost, "RecoveryPointLost { database: member, ", "RecoveryPointLost { database: db, "),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+        settles = "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner"
+        orphans = "orphan collection deletes only on the kernel Delete"
+        disposal = "the disposal sweep deletes only on the kernel Delete"
+        for law, original, mutant in (
+            (settles, "unneeded.earliest(withdrawn.since).earliest(outlived)", "unneeded.earliest(withdrawn.since)"),
+            (orphans, "self.outlives_points(family, &mut points, db, &issuers, key).await?", "Some(unneeded)"),
+            (disposal, "self.outlives_points(family, &mut points, db_id, &issuers, &key).await?", "Some(unneeded)"),
+        ):
+            self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
 
     def test_the_erase_job_plans_each_retained_family_member_catalog(self):
         for law, original, replacement in (

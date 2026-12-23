@@ -781,6 +781,7 @@ rule EraseImageRetirement {
     -- A settled disposal past its own lease deadline independently discharges the disposed member.
     -- The follow-up of EraseFrameDestruction runs this review too, and ends only once both facts are recorded.
     -- State still held inside the margin raises rtdb_erasure_images_held_late_total with the hold (unaudited, unpublished, root, retired, upload, unregistered or key lease).
+    -- An object that no current root of the family names waits while the last complete recovery point of a member names it (storage). Its retirement record or its claim stays open, so the review of an erase sees it, and no receipt passes over it.
     -- A database whose recovery history holds no complete point raises rtdb_erasure_recovery_point_lost_total in each collection pass (storage).
     -- Object versions and backups kept by the storage provider remain outside this evidence.
     when: EraseImageReview(erase, member, oldest_root, reflected_at)
