@@ -244,19 +244,6 @@ async fn project_change_window<A>(
             {
                 continue;
             }
-            if matches!(touch.change, AdapterChange::Schema) {
-                let ordinary = keyed.is_none().then(|| read.interests.following(name, scope)).into_iter().flatten();
-                for interest in keyed.map(|(id, _)| id).into_iter().chain(ordinary) {
-                    if !owes(touch.at, &touch.event_key, interest) { continue; }
-                    groups.entry(touch.at).or_default().push(InterestChange {
-                        transition: None, replaced: Replaced::NotStated, interest, change: HostedChange::Row(RowChange {
-                            table: name.clone(), place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema,
-                        }),
-                        writer_receipt: Some(writer_receipt(touch.at, touch.event_key, None)?),
-                    });
-                }
-                continue;
-            }
             if def.is_none() {
                 // A row that the commit of the drop wrote before it is gone when that commit ends.
                 if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_)) { continue; }
@@ -265,7 +252,7 @@ async fn project_change_window<A>(
             let touch = &touch;
             // The lower bound of a whole table is the empty key, below every stored one. The least key a place can have names it.
             let whole_table = touch.key.is_empty() && matches!(touch.change, AdapterChange::Erase { end: None });
-            let (place, id) = if whole_table { (&[][..], &[][..]) } else {
+            let (place, id) = if whole_table || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
@@ -283,6 +270,20 @@ async fn project_change_window<A>(
                 }))
             };
             let change = match &touch.change {
+                // It names no row, so every interest that follows the table hears of it.
+                AdapterChange::Schema => {
+                    let ordinary = keyed.is_none().then(|| read.interests.following(name, scope)).into_iter().flatten();
+                    for interest in keyed.map(|(id, _)| id).into_iter().chain(ordinary) {
+                        if !owes(touch.at, &touch.event_key, interest) { continue; }
+                        groups.entry(touch.at).or_default().push(InterestChange {
+                            transition: None, replaced: Replaced::NotStated, interest, change: HostedChange::Row(RowChange {
+                                table: name.clone(), place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema,
+                            }),
+                            writer_receipt: Some(writer_receipt(touch.at, touch.event_key, None)?),
+                        });
+                    }
+                    continue;
+                }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
                 AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress, &mut defaults)?,
@@ -1232,7 +1233,7 @@ mod tests {
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("a row change page") };
         let table = TableName::new("app", "items").unwrap();
-        let def = source.definition(&table).await.unwrap();
+        let def = source.definition(&table, 0, false).await.unwrap().defined.unwrap();
         assert_eq!(page.rows.len(), 1);
         assert_eq!(typed_wire::rows::decode(&def.def, &page.rows[0].arrow_ipc).unwrap().len(), 1);
         assert_eq!(page.groups.len(), 2);
@@ -1336,7 +1337,7 @@ mod tests {
         assert_eq!(first.writer_receipt, full.writer_receipt);
         assert_eq!(first.writer_receipt, narrow.groups[0].events[0].writer_receipt);
         let projection = |id| interests.get(id).map(|selection| &selection.projection);
-        let tables = BTreeMap::from([(chosen.table.clone(), source.definition(&chosen.table).await.unwrap())]);
+        let tables = BTreeMap::from([(chosen.table.clone(), source.definition(&chosen.table, 0, false).await.unwrap().defined.unwrap())]);
         let decoded = typed_wire::changes::from_wire(&page, &tables, projection).unwrap();
         for event in &decoded[0].events {
             let cut = rtdb_value::coord::Cut::new(database.0, 1);
