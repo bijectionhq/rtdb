@@ -1,8 +1,9 @@
 {
-  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused.",
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave.",
   "caller_sources": [
     "rust/crates/typed/src/workspace.rs",
-    "rust/crates/typed/src/maintained/ranked_state.rs"
+    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/budget/src/memory.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -27,7 +28,9 @@
     "proof::byte_sums::a_prefix_is_no_larger": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::admit_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
-    "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs"
+    "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
     "a_charge_passes_the_limit": {
@@ -332,6 +335,23 @@
         {
           "file": "rust/crates/typed/src/workspace/meter.rs",
           "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_excess_is_paid_to_the_parent": {
+      "defect": "A release ends one byte too few of the excess, so the parent gets back a byte that it never gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if bytes < beyond { bytes } else { beyond }",
+          "replace": "if bytes < beyond { bytes } else if beyond > 0 { beyond - 1 } else { beyond }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "repaid",
           "category": "postcondition not satisfied"
         }
       ]

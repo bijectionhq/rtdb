@@ -43,6 +43,27 @@ pub(super) fn versions_that_fit(budget: u64, spent: u64, row: u64, each: u64, ve
     Some(versions)
 }
 
+/// The most rows that a part reads at once.
+const MOST_ROWS: usize = 4096;
+
+/// How many rows a part reads next, after `rows` rows whose histories took `read` bytes: those that fit `limit` if each is as
+/// long as those were, and only one where the part goes `singly`. Zero ends the part. A part that is still `empty` reads on past
+/// the limit, because one that named nothing and ended would be followed by another that reads the same.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= 4096,
+        out == 0 ==> !empty && rows > 0 && read >= limit,
+        singly || rows > 0 && read >= limit ==> out <= 1,
+))]
+pub(super) fn rows_to_read(read: u64, rows: usize, limit: u64, empty: bool, singly: bool) -> usize {
+    if rows == 0 { return if singly { 1 } else { 64 }; }
+    if read >= limit { return if empty { 1 } else { 0 }; }
+    if singly { return 1; }
+    let each = (read / rows as u64).saturating_add(1);
+    let room = (limit - read) / each;
+    if room == 0 { 1 } else if room > MOST_ROWS as u64 { MOST_ROWS } else { room as usize }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

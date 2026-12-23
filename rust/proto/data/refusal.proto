@@ -831,6 +831,7 @@ message Refusal {
     // NOT_APPLIED: the writer decided the request, and its own check then refused the record of the decision, before any
     // append. Nothing was written, and no earlier attempt under the key had been decided. The request is not at fault: it is a
     // defect of the server, which reports it as an incident. The same request is refused again while the database stays as it is.
+    // An erase whose history is longer than one erase may read is refused the same way, before it is decided.
     Empty unrecordable_decision = 171;
     // MAY_HAVE_APPLIED: an earlier attempt at this Create or Attach reserved a pool that the caller's chain does not cover.
     // The database may exist there. RTDB chooses no other pool and names none. Send the same request under the same key with

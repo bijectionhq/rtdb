@@ -1,10 +1,16 @@
-use std::sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}};
 
 
 /// Default limit for the execution memory available to a serving process.
 pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
+/// The most that the reads of one erase hold on any node, and the most that a node holds beyond its budget for one of them.
+/// It is no setting: the replay of an erase reads what its decision read, and so needs no more memory on another node.
+pub const ERASE_READ_BYTES: usize = 256 * 1024 * 1024;
+
 use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
+
+mod overdraft;
 
 /// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
@@ -29,6 +35,10 @@ pub struct MemoryBudget {
     parent: Option<Arc<MemoryBudget>>,
     funding: Option<PrepaidFunding>,
     fair: Option<Arc<dyn FairShareHook>>,
+    /// The bytes that an overdraft ([`Self::overdraft`]) holds and its parent had no room for.
+    beyond: Option<Mutex<usize>>,
+    /// Whether an overdraft below this root budget holds bytes beyond it. One does at a time.
+    lent: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -45,12 +55,29 @@ struct ReclaimableFunding {
 
 /// The limit that had no room for a reservation, as it stood when it refused.
 #[derive(Clone, Copy, Debug)]
-struct Refusal { bytes: usize, limit: usize, retained: usize }
+struct Refusal { bytes: usize, limit: usize, retained: usize, cause: Cause }
+
+#[derive(Clone, Copy, Debug)]
+enum Cause {
+    /// The limit has no room now.
+    Full,
+    /// One erase alone reads more than [`ERASE_READ_BYTES`].
+    EraseTooLong,
+    /// Another erase of the node holds the bytes beyond the budget.
+    ReserveLent,
+}
 
 impl Refusal {
     fn into_anomaly(self) -> Anomaly {
-        let Self { bytes, limit, retained } = self;
-        Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED, format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained"))
+        let Self { bytes, limit, retained, cause } = self;
+        match cause {
+            Cause::Full => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED,
+                format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained")),
+            Cause::EraseTooLong => Anomaly::from_code(crate::errors::ERASE_READS_TOO_LONG,
+                format!("An erase that read {retained} bytes needs {bytes} more, and one erase may read {limit}")),
+            Cause::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
+                format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
+        }
     }
 }
 
@@ -64,6 +91,8 @@ impl MemoryBudget {
             parent,
             funding,
             fair: None,
+            beyond: None,
+            lent: AtomicBool::new(false),
         })
     }
 
@@ -76,6 +105,8 @@ impl MemoryBudget {
             parent: Some(Arc::clone(self)),
             funding: None,
             fair: Some(hook),
+            beyond: None,
+            lent: AtomicBool::new(false),
         })
     }
 
@@ -94,6 +125,23 @@ impl MemoryBudget {
     /// The effective ceiling cannot exceed this budget's byte limit.
     pub fn scope_with_limit(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
         Self::with_parts(limit_bytes.min(self.limit_bytes), Some(Arc::clone(self)), None)
+    }
+
+    /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
+    /// this budget has room, so other work sees the room taken. Those that do not fit are held beyond the node's budget, by one
+    /// overdraft at a time. Together they never pass [`ERASE_READ_BYTES`].
+    pub fn overdraft(self: &Arc<Self>) -> Arc<Self> {
+        Arc::new(Self {
+            limit_bytes: ERASE_READ_BYTES,
+            used_bytes: AtomicUsize::new(0),
+            peak_bytes: AtomicUsize::new(0),
+            refused: AtomicU64::new(0),
+            parent: Some(Arc::clone(self)),
+            funding: None,
+            fair: None,
+            beyond: Some(Mutex::new(0)),
+            lent: AtomicBool::new(false),
+        })
     }
 
     /// Pays for a separate budget in full before it can admit work.
@@ -126,7 +174,7 @@ impl MemoryBudget {
     pub fn snapshot_budget(self: &Arc<Self>) -> Option<&Arc<Self>> {
         let mut root = self;
         while let Some(parent) = &root.parent {
-            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() { return None; }
+            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() || root.beyond.is_some() { return None; }
             root = parent;
         }
         (!root.is_prepaid() && root.fair.is_none()).then_some(root)
@@ -165,6 +213,12 @@ impl MemoryBudget {
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
 
+    fn root(&self) -> &Self {
+        let mut root = self;
+        while let Some(parent) = &root.parent { root = parent; }
+        root
+    }
+
     /// Admits bytes at the root first and at this budget last, releasing the ancestors' admission if this one refuses.
     fn admit(&self, bytes: usize) -> std::result::Result<(), Refusal> {
         if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
@@ -172,7 +226,7 @@ impl MemoryBudget {
             if funding.settled {
                 let retained = self.used_bytes();
                 if !count_admits(retained, bytes, self.limit_bytes) {
-                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained }));
+                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::Full }));
                 }
                 let next = retained + bytes;
                 funding.lease.budget.admit(bytes)?;
@@ -180,9 +234,21 @@ impl MemoryBudget {
             }
             return self.acquire(bytes);
         }
+        if let Some(beyond) = &self.beyond {
+            self.acquire(bytes).map_err(|refusal| Refusal { cause: Cause::EraseTooLong, ..refusal })?;
+            if bytes != 0 && self.parent.as_ref().is_some_and(|parent| parent.admit(bytes).is_err()) {
+                let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if *beyond == 0 && self.root().lent.swap(true, Ordering::AcqRel) {
+                    let retained = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel) - bytes;
+                    return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained, cause: Cause::ReserveLent }));
+                }
+                *beyond += bytes;
+            }
+            return Ok(());
+        }
         if let Some(fair) = &self.fair {
             if fair.admit(bytes).is_err() {
-                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes() }));
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes(), cause: Cause::Full }));
             }
         }
         if let Some(parent) = &self.parent {
@@ -206,6 +272,16 @@ impl MemoryBudget {
             let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let previous = self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             if funding.settled { funding.lease.release_to(previous - bytes); }
+        } else if let Some(beyond) = &self.beyond {
+            self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            let repaid = {
+                let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let repaid = overdraft::repaid(*beyond, bytes);
+                *beyond -= repaid;
+                if repaid != 0 && *beyond == 0 { self.root().lent.store(false, Ordering::Release); }
+                repaid
+            };
+            if let Some(parent) = &self.parent { parent.release(bytes - repaid); }
         } else {
             self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
             if let Some(fair) = &self.fair { fair.release(bytes); }
@@ -231,7 +307,7 @@ impl MemoryBudget {
         let mut current = self.used_bytes.load(Ordering::Relaxed);
         loop {
             if !count_admits(current, bytes, self.limit_bytes) {
-                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current }));
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current, cause: Cause::Full }));
             }
             let next = current + bytes;
             match self.used_bytes.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Relaxed) {
@@ -272,6 +348,8 @@ impl MemoryBudget {
                 let funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 if funding.settled { available = available.min(funding.lease.budget.available_bytes()); }
             }
+            // An overdraft goes beyond the room of the budgets above it.
+            if current.beyond.is_some() { break; }
             budget = current.parent.as_deref();
         }
         available
@@ -383,4 +461,44 @@ fn reclaimable_prepay_keeps_only_live_allocations_after_settlement() {
     drop(outside);
     drop(other);
     assert_eq!(root.used_bytes(), 0);
+}
+
+#[test]
+fn an_overdraft_takes_the_room_there_is_and_one_at_a_time_goes_beyond() {
+    let node = MemoryBudget::new(100);
+    let other = node.reserve(60).unwrap();
+    let erase = node.scope().overdraft();
+    let fits = erase.reserve(30).unwrap();
+    assert_eq!(node.used_bytes(), 90);
+    let more = erase.scope().reserve(500).unwrap();
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (530, 90));
+    assert!(node.reserve(11).is_err(), "other work sees the room taken");
+    assert_eq!(erase.available_bytes(), ERASE_READ_BYTES - 530);
+
+    let second = node.overdraft();
+    let small = second.reserve(10).unwrap();
+    assert_eq!(second.reserve(1).unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+    assert_eq!((second.used_bytes(), node.used_bytes()), (10, 100), "a refusal holds nothing");
+
+    // The excess ends first, whichever reservation goes.
+    drop(fits);
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (500, 100));
+    drop(more);
+    assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 70));
+    let beyond = second.reserve(31).unwrap();
+    assert_eq!((second.used_bytes(), node.used_bytes()), (41, 70), "the reserve is free again");
+    drop((small, beyond, other));
+    assert_eq!((second.used_bytes(), node.used_bytes()), (0, 0));
+}
+
+#[test]
+fn one_erase_reads_no_more_than_its_limit_on_any_node() {
+    for node in [MemoryBudget::new(0), MemoryBudget::new(usize::MAX)] {
+        let erase = node.overdraft();
+        let all = erase.reserve(ERASE_READ_BYTES).unwrap();
+        assert_eq!(erase.reserve(1).unwrap_err().code, crate::errors::ERASE_READS_TOO_LONG);
+        drop(all);
+        assert_eq!((erase.used_bytes(), node.used_bytes()), (0, 0));
+        assert!(node.overdraft().reserve(1).is_ok());
+    }
 }

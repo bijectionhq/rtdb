@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::{units_left, versions_that_fit}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
 /// rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
@@ -120,12 +120,12 @@ enum Names<'a> {
 /// The versions one part of a resolution names, by row, each with the units of its postings that no later part needs.
 type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)>;
 
-/// The rows one decision reads before it looks whether its part is full.
-const PART_READ_ROWS: usize = 4096;
+/// About how many bytes of histories one part reads. The rows that it did not reach are the next part's.
+const PART_READ_BYTES: u64 = 64 << 20;
 
 /// The first stored versions, in the order of their tables and keys, that carry a unit whose digest is one of `units` and
-/// that no erase already hides, up to about `budget` bytes of a record, and whether more follow. This is what a resolution of a
-/// family erase names, holding the units' digests alone.
+/// that no erase already hides, up to about `budget` bytes of a record and [`PART_READ_BYTES`] of histories, and whether more
+/// follow. This is what a resolution of a family erase names, holding the units' digests alone.
 /// The versions its ancestors' histories hold are hidden already, by the entries of the erases that named them, so
 /// only those of its own history are found. An ancestor's erase of the same row and unit hides no posting of the member's
 /// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part named nothing twice for the
@@ -152,12 +152,18 @@ fn part_versions(
     }
     let mut left = PartRoom { budget, spent: 0 };
     let mut part = Part::new();
-    for chunk in rows.chunks(PART_READ_ROWS) {
+    let (mut done, mut bytes) = (0, 0u64);
+    while done < rows.len() {
+        let next = rows_to_read(bytes, done, PART_READ_BYTES, part.is_empty(), budget <= crate::request::FamilyResolution::LEAST_BUDGET);
+        if next == 0 { return Ok((part, true)); }
+        let chunk: Vec<_> = rows.iter().skip(done).take(next).collect();
+        done += chunk.len();
         let mut tables = BTreeMap::<&TableName, (Option<&Defined>, BTreeSet<Vec<u8>>)>::new();
         for (name, defined, key) in chunk { tables.entry(*name).or_insert_with(|| (*defined, BTreeSet::new())).1.insert(key.clone()); }
         let read = all_read(tables.into_iter().map(|(name, (defined, keys))| Ok((name, defined, points(view, &name.table_ref(), keys)?))))?;
         let mut found = Vec::new();
         for (name, defined, rows) in read {
+            for (_, events) in &rows { bytes = bytes.saturating_add(rtdb_fold_persisted::persisted::history_bytes(events)?); }
             carriers(view, name, defined, rows, &|carried: &BTreeSet<Vec<u8>>| carried.iter().any(erased), &mut found)?;
         }
         let mut carrying = BTreeMap::<(TableName, Vec<u8>), BTreeMap<VersionAt, BTreeSet<Vec<u8>>>>::new();
@@ -409,6 +415,17 @@ mod part_tests {
         assert_eq!((postings, whole), ([b"old".to_vec()].into(), false));
         let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, history(3..5, unit)).unwrap();
         assert_eq!((named.len(), postings, whole), (2, [b"new".to_vec()].into(), true));
+    }
+
+    #[test]
+    fn a_part_reads_no_more_rows_than_their_length_allows_and_an_empty_one_goes_on() {
+        assert_eq!(rows_to_read(0, 0, PART_READ_BYTES, true, false), 64);
+        assert_eq!(rows_to_read(64 << 10, 64, PART_READ_BYTES, false, false), 4096, "short histories");
+        assert_eq!(rows_to_read(32 << 20, 32, PART_READ_BYTES, false, false), 31, "a megabyte each");
+        assert_eq!(rows_to_read(PART_READ_BYTES, 1, PART_READ_BYTES, false, false), 0);
+        assert_eq!(rows_to_read(PART_READ_BYTES, 1, PART_READ_BYTES, true, false), 1);
+        assert_eq!(rows_to_read(0, 0, PART_READ_BYTES, true, true), 1);
+        assert_eq!(rows_to_read(1, 1, PART_READ_BYTES, false, true), 1, "the least part reads its rows one by one");
     }
 
     #[test]

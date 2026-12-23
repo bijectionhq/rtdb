@@ -182,6 +182,10 @@ groups:
         expr: increase(rtdb_erase_ledger_full_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An erase was refused because the erase ledgers of its database are full. Nothing was erased, the legal duty to erase stands, and no repeat succeeds until domainStorage.eraseLedgerBytes is raised. The log line names the database and the bytes to set
+      - alert: RtdbEraseHistoryTooLong
+        expr: increase(rtdb_erase_history_too_long_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: An erase was refused because the history of what it names is longer than one erase may read at once. Nothing was erased, the legal duty to erase stands, and no repeat succeeds. The log line names the database and the bytes
       - alert: RtdbErasePartsStalled
         expr: increase(rtdb_erase_parts_stalled_total{job="rtdb"}[15m]) > 0
         annotations:

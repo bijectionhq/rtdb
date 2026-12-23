@@ -58,6 +58,9 @@ pub struct FamilyResolution {
 }
 
 impl FamilyResolution {
+    /// The least [`Self::budget`] that a smaller part is tried with. A part of no more reads its rows one by one.
+    pub const LEAST_BUDGET: u64 = 64 << 10;
+
     pub fn new(member: [u8; 16], erase: rtdb_fold_core::erasure::FamilyErase, part: u64) -> Self {
         Self { member, erase, part, budget: rtdb_typed::erase::parts::ERASE_PART_BYTES }
     }

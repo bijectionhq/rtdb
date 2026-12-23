@@ -7728,8 +7728,8 @@ async fn a_fork_without_unpublished_room_still_resolves_a_family_erase() {
 
     let budget = Arc::clone(&fork.write_state.unpublished);
     let room = budget.limits().unpublished_bytes - budget.unpublished();
-    let full = budget.admit_erasing(room, 0).unwrap();
-    assert!(budget.admit_erasing(1, 0).is_err(), "no byte is left");
+    let full = budget.admit_erasing(room, &fork.options.memory).unwrap();
+    assert!(budget.admit_erasing(1, &fork.options.memory).is_err(), "no byte is left");
 
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("a full budget does not hold the resolution back");

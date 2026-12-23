@@ -645,6 +645,81 @@ async fn a_record_that_the_writer_ordered_replays_however_much_it_reads() {
     reopened.apply_transaction(&version(69, "after")).await.unwrap();
 }
 
+/// An erase reads the history of its row. The settings of the node do not refuse it.
+#[tokio::test]
+async fn a_row_whose_history_is_above_the_limits_of_the_node_is_erased() {
+    use rtdb_fold_persisted::meta::IndexDefinition;
+    use rtdb_tx::transact::Declaration;
+
+    const LIMIT: u64 = 512 << 20;
+    let mut cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: LIMIT, l0_files_per_table: 64 });
+    cell.logs = cell.logs.clone().with_limits(rtdb_log::CellLimits::from_quiet_ms(100, LIMIT, 4 << 20));
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let text = "x".repeat(1 << 20);
+    for key in 1..41 {
+        writer.apply_transaction(&request(key, RowEffect::Put {
+            table: table(),
+            rows: vec![Row {
+                id: EntityId::Integer(1), valid: None,
+                cells: StructFields::from([
+                    ("tag".into(), TxCell::Value(Value::I64(i64::from(key)))), ("text".into(), TxCell::Value(Value::Utf8(text.clone()))),
+                ]),
+            }],
+            if_absent: false,
+        })).await.unwrap();
+    }
+    writer.apply_transaction(&request(41, CatalogEffect::Declare {
+        table: table(),
+        change: Declaration::Index(IndexDefinition { name: "by_tag".into(), column: "tag".into(), additional_columns: Vec::new() }),
+    })).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().unwrap();
+
+    let small = rtdb_catalog::Limits { unpublished_bytes: 8 << 20, l0_files_per_table: 0 };
+    writer.write_state.unpublished = rtdb_catalog::UnpublishedBudget::new(small).unwrap();
+    writer.options.memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let erased = writer.apply_transaction(&request(42, RowEffect::Erase {
+        table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+    })).await.unwrap();
+    assert!(erased.erasure.is_some());
+    assert_eq!(writer.options.memory.used_bytes(), 0, "the reads are given back");
+    drop(writer);
+
+    let reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.head().cut().basis, erased.basis);
+    let head = reopened.head();
+    let iid = head.snapshot().iids(&table()).of(&EntityId::Integer(1));
+    let keys = std::collections::BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Point { table: table(), iid }]);
+    let mut admission = rtdb_fold_persisted::persisted::replay_admission().unwrap();
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &reopened.buffers(), &keys, head.cut(), &mut admission).await.unwrap();
+    let events = reads.point(&table(), iid).unwrap();
+    assert!(matches!(events.first().unwrap().operation, rtdb_format::event::StoredOperation::Erase), "nothing stands above the erase");
+}
+
+#[tokio::test]
+async fn an_erase_without_unpublished_room_flushes_in_its_own_turn() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let text = "x".repeat(64 << 10);
+    writer.apply_transaction(&put(1, 1, &text)).await.unwrap();
+    writer.apply_transaction(&put(2, 2, &text)).await.unwrap();
+    let live = writer.write_state.unpublished.unpublished();
+    let full = rtdb_catalog::UnpublishedBudget::new(rtdb_catalog::Limits { unpublished_bytes: live, l0_files_per_table: 64 }).unwrap();
+    full.set_live(live);
+    writer.write_state.unpublished = full;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let refused = pipeline.transact(put(3, 3, "late")).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/overloaded-unpublished-bytes");
+    let erased = pipeline.transact(request(4, RowEffect::Erase {
+        table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+    })).await.unwrap();
+    assert!(erased.erasure.is_some());
+    assert!(pipeline.inspect(move |db| db.write_state.unpublished.unpublished() < live).await, "the flush made room");
+    pipeline.transact(put(5, 5, "later")).await.unwrap();
+}
+
 #[tokio::test]
 async fn successive_cuts_within_one_segment_trim_nothing() {
     let cell = Cell::new();

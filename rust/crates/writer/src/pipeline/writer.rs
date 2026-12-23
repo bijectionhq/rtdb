@@ -2237,9 +2237,18 @@ impl WriterDesk {
             Submission::Write(mut work) => {
                 work.observe_queue(monotonic.now());
                 let Work { request, mut origin, .. } = work;
-                let resolved = Box::pin(database.apply_serial_transaction(
+                let mut resolved = Box::pin(database.apply_serial_transaction(
                     &request, origin.transaction(), origin.premises(),
                 )).await;
+                // Only a flush makes room for the rows of an erase. It runs in this turn, so no later write takes that room.
+                if request.uses_erasure() && resolved.as_ref().is_err_and(|error| error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)) {
+                    cuts.drain(database, status).await;
+                    if Box::pin(async { database.flush_writer().flush().await }).await.is_ok() {
+                        resolved = Box::pin(database.apply_serial_transaction(
+                            &request, origin.transaction(), origin.premises(),
+                        )).await;
+                    }
+                }
                 status.publish(database);
                 let result = resolved.map(|resolved| {
                     if let Some(position) = resolved.new_position {
@@ -4234,7 +4243,7 @@ pub(super) enum Throttle {
 impl Throttle {
     /// [`Throttle::Never`] for a request that erases, whether or not it also writes; otherwise [`Throttle::Always`].
     pub(super) fn unless_erasing(request: &GuardedWrite) -> Self {
-        if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Never } else { Self::Always }
+        if request.uses_erasure() { Self::Never } else { Self::Always }
     }
 }
 

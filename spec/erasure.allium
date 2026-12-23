@@ -568,7 +568,9 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The legal deadline of every part is that of the first record. A part that lands after it is due at once.
     -- An issuer owes its own erase a resolution where the erase left its rows to later records (IssuerErasesInParts).
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
-    -- The resolution is charged to the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
+    -- The resolution is counted in the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
+    -- A part reads about 64 MiB of histories, and the rows that it did not reach are the next part's.
+    -- A part that named nothing yet reads on, and one that read too much at once is tried again row by row.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
     -- A compaction or other derived file is published only after the member resolved every family erase, because a file built under the family mask leaves out the closed rows and their units.
@@ -1455,6 +1457,13 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- A projection at the rate that the removal was measured to reach only warns, and never refuses a write.
     -- The throttle belongs to the database's unpublished-bytes admission, so it leaves admissions to sibling databases, pools and cells independent.
     -- Erase, family erase resolution and router maintenance bypass it.
+    -- A transaction that erases bypasses it whichever way it names the rows, by an id or by a unit.
+    -- What an erase reads does not count as unpublished, and neither its size nor a backlog of compactions refuses the erase.
+    -- It is counted in the node's memory, and one erase at a time may go beyond that memory. Another one waits for it, for one second at most, because its own database decides no write meanwhile. Then it is refused as busy and can be repeated.
+    -- Limit for now: one erase reads at most 256 MiB on any node, whatever its settings, so the replay of its record reads no more.
+    -- An erase that would read more is refused as history-too-long: nothing applied, the request is not at fault, no repeat succeeds, and an incident names the database and the bytes.
+    -- The limit ends when an erase no longer reads whole histories.
+    -- The rows that an erase writes count as unpublished like any others, so a database whose limit is full flushes in the turn of the erase and then takes it, before any later write.
     when: ErasePassReached(erase)
     ensures:
         erase.closed_units_removed_by_legal_deadline = true

@@ -50,7 +50,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows};
+pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, sources::AccountedRows, charge::history_bytes};
 use self::{account::Account, cells::*, charge::*, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, walk::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.

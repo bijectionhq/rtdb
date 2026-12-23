@@ -402,8 +402,8 @@ pub enum FaultKind {
     DisposedMarkLost,
     /// An erasure pass missed erasure deadlines: the incident is raised.
     ErasureIncident,
-    /// The writer's own check refuses the record of a decision that it had just made, before any append. Nothing of it applied,
-    /// and the request is not at fault: the incident is raised.
+    /// The writer cannot record a decision, before any append: its own check refuses the record, or an erase reads more than one
+    /// may. Nothing of it applied, and the request is not at fault: the incident is raised.
     UnrecordableDecision,
 }
 

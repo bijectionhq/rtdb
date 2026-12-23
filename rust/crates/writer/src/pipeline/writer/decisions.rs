@@ -19,7 +19,12 @@ pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_value::lapse::ClockBoun
 }
 
 /// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
-const LEAST_PART_BYTES: u64 = 64 << 10;
+const LEAST_PART_BYTES: u64 = FamilyResolution::LEAST_BUDGET;
+
+/// How long an erase waits for the memory that another erase of the node holds beyond the budget, and how often it asks.
+/// The writer decides nothing else meanwhile.
+const RESERVE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+const RESERVE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// `PinFenceSettlement`: a fresh attempt under a key a history pin is armed on is ordered only if its window ends by the
 /// earliest fence armed on it, so no grant orders it once the folded keeper-witnessed lower bound reaches that fence
@@ -360,23 +365,25 @@ impl WriteView<'_> {
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
     /// before it publishes its files.
     ///
-    /// It is charged to the node's memory and never waits for room under the unpublished limit. A flush resolves before it
-    /// publishes, and only a flush makes that room, so a resolution that needed some could leave a full database unable to
-    /// do either. The rows it stages count as unpublished once they apply, and every later write waits for them.
+    /// It is counted in the node's memory, may go beyond it as `MemoryBudget::overdraft` says, and never waits for room under
+    /// the unpublished limit. A flush resolves before it publishes, and only a flush makes that room, so a resolution that
+    /// needed some could leave a full database unable to do either. The rows it stages count as unpublished once they apply, and every later write waits for them.
     pub(super) fn admit_resolution(&self) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Erasure)?;
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer());
         }
-        Admission::read(&self.database.options.memory)
+        Admission::read(&self.database.options.memory.overdraft())
     }
 
     pub(super) fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {
         let head = self.database.durable_transactions()?.head();
-        let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         match throttle {
-            Throttle::Always => self.database.write_state.unpublished.admit(bytes, max_l0),
-            Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, max_l0),
+            Throttle::Always => {
+                let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
+                self.database.write_state.unpublished.admit(bytes, max_l0)
+            }
+            Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, &self.database.options.memory),
         }
     }
 
@@ -399,9 +406,17 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let read = self.database.missed_prefix();
         let mut part = resolution.clone();
+        let started = self.database.monotonic().now();
         let applied = loop {
             let refused = match Box::pin(self.apply_resolution_once(&part)).await {
                 Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
+                    && self.database.waits_for_reserve(started).await => continue,
+                // The least part reads one row at a time.
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG && part.budget > LEAST_PART_BYTES => {
+                    part.budget = LEAST_PART_BYTES;
+                    continue;
+                }
                 applied => break applied,
             };
             // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
@@ -430,9 +445,13 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed::model::Row>)> {
         let read = self.database.missed_prefix();
         let mut left = Vec::new();
+        let started = self.database.monotonic().now();
         let applied = loop {
             let refused = match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE
+                    || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG => refused,
+                Err(refused) if refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT
+                    && self.database.waits_for_reserve(started).await => continue,
                 applied => break applied,
             };
             match &mut record.work {
@@ -1377,6 +1396,7 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
+        let started = self.monotonic().now();
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, premises)).await {
                 Ok(resolved) => break resolved,
@@ -1387,6 +1407,8 @@ impl WriterCore {
                         attempts += 1;
                         continue;
                     }
+                    if error.code == rtdb_budget::errors::ERASE_RESERVE_LENT && self.waits_for_reserve(started).await { continue; }
+                    if error.code == rtdb_budget::errors::ERASE_READS_TOO_LONG { return Err(self.erase_too_long(&error)); }
                     return Err(error);
                 }
             }
@@ -1400,6 +1422,26 @@ impl WriterCore {
             self.require_live_seat().map_err(interrupted)?;
         }
         Ok(resolved)
+    }
+
+    /// Waits a moment for the erase that holds the node's memory beyond the budget. False ends the wait that began at `started`.
+    async fn waits_for_reserve(&self, started: logkeeper_contract::effects::Tick) -> bool {
+        let clock = self.monotonic();
+        let now = clock.now();
+        if now.saturating_duration_since(started) >= RESERVE_WAIT { return false; }
+        clock.sleep_until(now.saturating_add(RESERVE_POLL)).await;
+        true
+    }
+
+    /// Tells the operator and the caller that an erase reads more than one erase may. Nothing was decided.
+    fn erase_too_long(&self, cause: &Anomaly) -> Anomaly {
+        let refused = Anomaly::from_code(crate::errors::ERASE_HISTORY_TOO_LONG, format!(
+            "This attempt erased nothing, the request is not at fault, and a repeat changes nothing. The history of what it names is too \
+            long to be read at once: {cause}"));
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_HISTORY_TOO_LONG_TOTAL, refused.code.name, refused.to_string(),
+        ).with_database(self.options.database.to_string()));
+        if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused }
     }
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure

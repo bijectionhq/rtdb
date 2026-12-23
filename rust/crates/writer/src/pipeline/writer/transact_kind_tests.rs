@@ -94,6 +94,7 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
         table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
     });
     assert_eq!(transact_kind(&native_erase), RequestKind::Write, "a native erase goes through the erasure request");
+    assert_eq!(Throttle::unless_erasing(&native_erase), Throttle::Never, "and no throttle refuses it");
 }
 
 #[test]

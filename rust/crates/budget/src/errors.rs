@@ -22,6 +22,10 @@ pub const MEMORY_BUDGET_EXCEEDED: Code = Code::new(
     "rtdb/memory-budget-exceeded",
     Kind::Busy(BusyKind::ResourceExhausted),
 );
+/// One erase reads more than `memory::ERASE_READ_BYTES`. The writer answers it as a fault of its own.
+pub const ERASE_READS_TOO_LONG: Code = Code::new("rtdb/erase-reads-too-long", Kind::Busy(BusyKind::ResourceExhausted));
+/// Another erase of the node holds the memory beyond its budget. The writer waits for it.
+pub const ERASE_RESERVE_LENT: Code = Code::new("rtdb/erase-reserve-lent", Kind::Busy(BusyKind::ResourceExhausted));
 pub const RESERVATION_BACKING: Code = Code::new(
     "rtdb/reservation-backing",
     Kind::Incorrect(IncorrectKind::Invalid),
