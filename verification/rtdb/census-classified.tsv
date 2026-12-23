@@ -851,6 +851,26 @@ rust/crates/log/src/time.rs	witness_scope	shell	passes the policy floor of the l
 rust/crates/log/src/time.rs	witness_scope_for_policy	shell	takes one round and passes it to advance_online; open callees: scope_round (this file)
 rust/crates/log/src/trim_basis.rs	confirm_trim	shell	name_checkpoint decides; its name goes with the cut
 rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)
+rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
+rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
+rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
+rust/crates/maintenance/src/compact/cold_tier.rs	with_warm_window	shell	validate decides; open callees: validate (this file)
+rust/crates/maintenance/src/derived_lane.rs	build_all	shell	takes one permit, sends one request and waits for its reply
+rust/crates/maintenance/src/driver.rs	await_cycle	shell	takes one permit, sends one request and waits for its reply
+rust/crates/maintenance/src/jobs.rs	answering	shell	check_request decides; open callees: check_request (this file)
+rust/crates/maintenance/src/jobs/domain.rs	chain_erasures_now	shell	reads the chain and its mark and passes them to chain_erasures; open callees: catalog_chain (this file), chain_erasures (this file)
+rust/crates/maintenance/src/jobs/domain.rs	counted_erases	shell	passes the call to erase_ledger::mark
+rust/crates/maintenance/src/jobs/domain.rs	lineage_chain	shell	passes the call to chain_of
+rust/crates/maintenance/src/jobs/domain.rs	lineage_keys	shell	reads the keys of the database
+rust/crates/maintenance/src/jobs/domain.rs	object_names	shell	takes the names of lineage_keys
+rust/crates/maintenance/src/jobs/domain.rs	open_head	shell	reads the head image with the codec's inventory; open callees: head_image_with (fold-persisted/src/catalog/pages/root.rs)
+rust/crates/maintenance/src/jobs/domain.rs	partition_of	shell	passes the head of head_of to partition_at; open callees: head_of (this file)
+rust/crates/maintenance/src/jobs/domain.rs	root_head	shell	reads the erasures of the chain and passes them to head_of; open callees: head_of (this file)
+rust/crates/maintenance/src/jobs/domain.rs	witnessed_lo	shell	takes the lower time of the head of the root, if there is one; open callees: root_catalog (this file)
+rust/crates/maintenance/src/jobs/domain/index_planning.rs	maintained	shell	passes the call to the sections of the kinds; open callees: sections (maintenance/src/jobs.rs)
+rust/crates/maintenance/src/merge.rs	fresh_unit_salt	shell	draws one salt; open callees: fill_bytes (effects/src/deterministic.rs)
+rust/crates/maintenance/src/merge/input_io.rs	download_spill	shell	check_capacity decides; then one object is written to the spill; open callees: download_to (unit-store/src/artefact_io/input.rs)
+rust/crates/maintenance/src/merge/input_io.rs	spill_bytes	shell	writes one spill file
 rust/crates/native-api/src/grpc/client.rs	capabilities	shell	one unary call of the client
 rust/crates/native-api/src/grpc/client.rs	changes	shell	one streaming call of the client
 rust/crates/native-api/src/grpc/client.rs	max_decoding_message_size	shell	passes the limit to the tonic client
