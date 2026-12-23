@@ -6,7 +6,7 @@ use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::erasure::{hides_stored_event, masked_stored_event, unit_mask_columns};
 use crate::snapshot::ReadBasis;
-use super::visible::{self, HistoryEvent};
+use super::visible::{self, HistoryEvent, VisibleHistory};
 pub use super::visible::ReceiptVersion;
 use rtdb_format::{batch::EventBatch, event::EventRef};
 use rtdb_value::time::{EventHeader, EventOp};

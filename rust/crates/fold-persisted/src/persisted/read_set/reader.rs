@@ -831,7 +831,7 @@ impl<'a> Reader<'a> {
                     if !page.names_keys || !seek.meets(page.keys.as_ref()) { continue; }
                     // A row that shows a version to this read is named by the page that holds the version.
                     if self.standing && !self.may_stand(source, page) { continue; }
-                    if versions.visible() && !page.times.may_show_at(self.cut.system_time) { continue; }
+                    if !page.times.may_show_at(self.cut.system_time) { continue; }
                     if page.iids.is_some_and(|(first, last)| *iid_bounds.end() < first || last < *iid_bounds.start()) {
                         continue;
                     }
@@ -1242,8 +1242,7 @@ impl<'a> Reader<'a> {
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
     /// whose IID bounds may hold one of them, each version `versions` keeps charged to `charge`. Every page decoded is
     /// recorded in `decoded` with its row count.
-    /// A visible history can omit a data page once every selected key it could hold settles above the page's upper
-    /// system-time bound. Retained histories keep their full page footprint.
+    /// A data page is omitted once every selected key it could hold settles above the page's upper system-time bound.
     pub(super) async fn seek_histories<E: HistoryEvent + Send>(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
@@ -1263,7 +1262,7 @@ impl<'a> Reader<'a> {
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<Vec<Vec<E>>> {
-        let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
+        let mut histories = iids.iter().map(|_| versions.history()).collect::<Vec<_>>();
         let mut retain = |event: &E, allowance: &mut Option<&mut RowWindowAllowance>| {
             if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }
             charge(event)
@@ -1273,7 +1272,6 @@ impl<'a> Reader<'a> {
         // among them (`rtdb_typed::changes::window_closure`): each live header is in memory, so choosing decodes no row,
         // and only the versions kept are charged. The key's persisted pages are older and not wanted.
         let live_closures = iids.iter().zip(&histories).map(|(&iid, history)| {
-            let SoughtHistory::Visible(history) = history else { return Ok(None); };
             let mut headers = Vec::new();
             for (segment_at, segment) in self.snapshot.iter_segments(table).enumerate() {
                 for (ordinal, source) in segment.iid_sources(iid, &self.memory)?.enumerate() {
@@ -1306,15 +1304,13 @@ impl<'a> Reader<'a> {
                     if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header(); }
                     if !history.wants(&header) { break; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
-                    history.offer(event, &mut |event| retain(event, &mut allowance))?;
+                    offer(history, event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
         }
         // A history the live versions leave unsettled over a narrower window reads its persisted versions by valid
         // time (`window_closure`), below.
-        for history in &mut histories {
-            if let SoughtHistory::Visible(history) = history { history.enter_closure(); }
-        }
+        for history in &mut histories { history.enter_closure(); }
         let compiled_history: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
             .iter()
             .map(|keyed| history_zone_map.and_then(|q| keyed.compile_zone_map_query(q)))
@@ -1324,13 +1320,11 @@ impl<'a> Reader<'a> {
             .enumerate()
             .flat_map(|(trie, keyed)| {
                 matching_pages(&keyed.pages, iids)
-                    .filter(|page| !versions.visible() || page.times.may_show_at(self.cut.system_time))
+                    .filter(|page| page.times.may_show_at(self.cut.system_time))
                     .map(move |page| (trie, page.page, page.iids, page.times.max_system_from))
             })
             .collect();
-        if versions.visible() {
-            history_pages.sort_by_key(|(_, _, _, newest)| std::cmp::Reverse(*newest));
-        }
+        history_pages.sort_by_key(|(_, _, _, newest)| std::cmp::Reverse(*newest));
         for (trie, page, bounds, newest) in history_pages {
             let source = numbered(tries, trie, miss)?;
             let keyed = numbered_mut(keyed, trie)?;
@@ -1360,12 +1354,11 @@ impl<'a> Reader<'a> {
                 let history = numbered_mut(&mut histories, index)?;
                 if !history.wants(&header) { continue; }
                 if let Some(event) = open(&events, row, header)? {
-                    history.offer(event, &mut |event| retain(event, &mut allowance))?;
+                    offer(history, event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
         }
         for (&iid, history) in iids.iter().zip(&mut histories) {
-            let SoughtHistory::Visible(history) = history else { continue; };
             if !history.in_closure() { continue; }
             let (from, to) = history.window_bounds();
             let candidates: Vec<(usize, KeyedPage)> = keyed.iter().enumerate()
@@ -1420,7 +1413,7 @@ impl<'a> Reader<'a> {
             }
             history.finish_closure(events);
         }
-        let mut histories: Vec<Vec<E>> = histories.into_iter().map(SoughtHistory::into_events).collect();
+        let mut histories: Vec<Vec<E>> = histories.into_iter().map(VisibleHistory::into_events).collect();
         self.read_starts(table, iids, &mut histories, versions, decoded, allowance, open, charge).await?;
         Ok(histories)
     }
@@ -1533,7 +1526,7 @@ impl<'a> Reader<'a> {
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<(Vec<Vec<E>>, u64)> {
         let mut live_versions = 0u64;
-        let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
+        let mut histories = iids.iter().map(|_| versions.history()).collect::<Vec<_>>();
         let admitted = |header: EventHeader| self.admits_header(header);
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut histories) {
@@ -1548,7 +1541,7 @@ impl<'a> Reader<'a> {
                 for (header, row) in located {
                     if !admitted(header) || !history.wants(&header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
-                    history.offer(event, charge)?;
+                    offer(history, event, charge)?;
                 }
             }
         }
@@ -1563,12 +1556,10 @@ impl<'a> Reader<'a> {
             let source = numbered(tries, trie, miss)?;
             let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
             let mut pages = matching_pages(&keyed_trie.pages, iids)
-                .filter(|page| !versions.visible() || page.times.may_show_at(self.cut.system_time))
+                .filter(|page| page.times.may_show_at(self.cut.system_time))
                 .map(|page| (page.page, page.iids, page.times.max_system_from))
                 .collect::<Vec<_>>();
-            if versions.visible() {
-                pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
-            }
+            pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
             let mut pending = pages.into_iter().peekable();
             let mut in_flight = FuturesOrdered::new();
             let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
@@ -1618,12 +1609,12 @@ impl<'a> Reader<'a> {
                     let history = numbered_mut(&mut histories, index)?;
                     if !history.wants(&header) { continue; }
                     if let Some(event) = open(events.as_ref(), row, header)? {
-                        history.offer(event, charge)?;
+                        offer(history, event, charge)?;
                     }
                 }
             }
         }
-        let mut histories: Vec<Vec<E>> = histories.into_iter().map(SoughtHistory::into_events).collect();
+        let mut histories: Vec<Vec<E>> = histories.into_iter().map(VisibleHistory::into_events).collect();
         self.read_starts(table, iids, &mut histories, versions, decoded, None, open, charge).await?;
         Ok((histories, live_versions))
     }
@@ -1822,10 +1813,7 @@ impl WaitingKeys {
 /// Which versions of each key a seek resolves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SeekVersions {
-    /// Every version retained at the cut: a resolve's read set, which judges its claims, changes and erasures over
-    /// superseded versions too.
-    Retained,
-    /// The versions a read at the cut sees ([`visible::VisibleHistory`]).
+    /// The versions a read at the cut sees ([`VisibleHistory`]).
     Visible,
     /// The versions a read at the cut sees within the valid time it asks for
     /// ([`rtdb_typed::changes::HistoryWindow`]).
@@ -1847,18 +1835,12 @@ impl SeekVersions {
     pub(super) fn window(self) -> rtdb_typed::changes::HistoryWindow {
         match self {
             Self::VisibleWithin(valid) => rtdb_typed::changes::HistoryWindow::of(valid),
-            Self::Retained | Self::Visible => rtdb_typed::changes::HistoryWindow::always(),
+            Self::Visible => rtdb_typed::changes::HistoryWindow::always(),
         }
     }
 
-    /// Whether a key's history stops at the version that settles it.
-    pub(super) fn visible(self) -> bool { !matches!(self, Self::Retained) }
-}
-
-/// One key's history as a seek gathers it.
-pub(super) enum SoughtHistory<E> {
-    Retained(Vec<E>),
-    Visible(visible::VisibleHistory<E>),
+    /// One key's history before a seek gathers it.
+    fn history<E: HistoryEvent>(self) -> VisibleHistory<E> { VisibleHistory::within(self.window()) }
 }
 
 /// The pages that may hold a row of a selected id. They stand in any order and may overlap.
@@ -1922,56 +1904,22 @@ pub(super) fn collect_matching_page_rows(
 }
 
 pub(super) fn needs_history_page(
-    iids: &[Iid], histories: &[SoughtHistory<impl HistoryEvent>], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
+    iids: &[Iid], histories: &[VisibleHistory<impl HistoryEvent>], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
 ) -> bool {
     let (start, end) = page_ids::selected_on(iids, bounds);
     // A page whose bounds name no range of the selection is read, and its rows are judged there.
-    histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| match (history, newest) {
-        (SoughtHistory::Visible(history), _) if history.in_closure() => false,
-        (SoughtHistory::Visible(history), newest) =>
-            visible::page_may_add(history.settled_system_from().map(|settled| settled.0), newest.map(|newest| newest.0)),
-        _ => true,
+    histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| {
+        !history.in_closure()
+            && visible::page_may_add(history.settled_system_from().map(|settled| settled.0), newest.map(|newest| newest.0))
     }))
 }
 
-impl<E: HistoryEvent> SoughtHistory<E> {
-    pub(super) fn of(versions: SeekVersions) -> Self {
-        match versions {
-            SeekVersions::Retained => Self::Retained(Vec::new()),
-            SeekVersions::Visible => Self::Visible(visible::VisibleHistory::default()),
-            SeekVersions::VisibleWithin(valid) =>
-                Self::Visible(visible::VisibleHistory::within(rtdb_typed::changes::HistoryWindow::of(valid))),
-        }
-    }
-
-    pub(super) fn wants(&self, header: &rtdb_value::time::EventHeader) -> bool {
-        match self {
-            Self::Retained(_) => true,
-            Self::Visible(history) => history.wants(header),
-        }
-    }
-
-    /// Keeps `event`, charged to `charge`, where this history wants it.
-    pub(super) fn offer(&mut self, event: E, charge: &mut ChargeEvent<'_, E>) -> Result<()> {
-        if !self.wants(&event.header()) { return Ok(()); }
-        charge(&event)?;
-        match self {
-            Self::Retained(events) => events.push(event),
-            Self::Visible(history) => history.insert(event),
-        }
-        Ok(())
-    }
-
-    /// The history newest first.
-    pub(super) fn into_events(self) -> Vec<E> {
-        match self {
-            Self::Retained(mut events) => {
-                events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
-                events
-            }
-            Self::Visible(history) => history.into_events(),
-        }
-    }
+/// Keeps `event`, charged to `charge`, where `history` wants it.
+fn offer<E: HistoryEvent>(history: &mut VisibleHistory<E>, event: E, charge: &mut ChargeEvent<'_, E>) -> Result<()> {
+    if !history.wants(&event.header()) { return Ok(()); }
+    charge(&event)?;
+    history.insert(event);
+    Ok(())
 }
 
 #[cfg(test)]

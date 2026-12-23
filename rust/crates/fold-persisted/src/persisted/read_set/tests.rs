@@ -36,18 +36,18 @@ fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>)
 #[test]
 fn a_history_page_is_omitted_only_below_every_selected_iids_settling_version() {
     let iids = [Iid([1; 16]), Iid([2; 16])];
-    let mut covered = visible::VisibleHistory::default();
+    let mut covered = VisibleHistory::default();
     covered.insert(put(1, 100, (i64::MIN, i64::MAX), StructFields::new()));
-    let mut partial = visible::VisibleHistory::default();
+    let mut partial = VisibleHistory::default();
     partial.insert(put(2, 101, (0, i64::MAX), StructFields::new()));
-    let histories = [SoughtHistory::Visible(covered), SoughtHistory::Visible(partial)];
+    let histories = [covered, partial];
     let first_only = Some((iids[0], iids[0]));
 
     assert!(!needs_history_page(&iids, &histories, first_only, Some(Timestamp(99))));
     assert!(needs_history_page(&iids, &histories, first_only, Some(Timestamp(100))));
     assert!(needs_history_page(&iids, &histories, first_only, None));
     assert!(needs_history_page(&iids, &histories, None, Some(Timestamp(99))));
-    assert!(needs_history_page(&iids[..1], &[SoughtHistory::<StoredEvent>::Retained(Vec::new())], first_only, Some(Timestamp(99))));
+    assert!(needs_history_page(&iids[..1], &[VisibleHistory::<StoredEvent>::default()], first_only, Some(Timestamp(99))));
 }
 
 #[test]
@@ -983,12 +983,10 @@ mod row_pages {
             let reader = Reader::whole(store.snapshot(vec![file]), &store.storage, Arc::clone(&store.memory));
             let range = byte_range(b"k", b"l").unwrap();
             let seek = KeySeek { range: &range, reverse: false, wanted: None };
-            for versions in [SeekVersions::Visible, SeekVersions::Retained] {
-                let found = reader.seek(&store.table, &[seek], &|_: &[StoredEvent]| true, versions, None, &mut |_| Ok(())).await.unwrap();
-                let shown: Vec<_> = found.entries.into_iter().flatten().flat_map(|(_, events)| events)
-                    .map(|event| (event.iid.0[0], event.valid_time.lower().0, event.valid_time.upper().0)).collect();
-                assert_eq!(shown, expected);
-            }
+            let found = reader.seek(&store.table, &[seek], &|_: &[StoredEvent]| true, SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
+            let shown: Vec<_> = found.entries.into_iter().flatten().flat_map(|(_, events)| events)
+                .map(|event| (event.iid.0[0], event.valid_time.lower().0, event.valid_time.upper().0)).collect();
+            assert_eq!(shown, expected);
         }
     }
 }

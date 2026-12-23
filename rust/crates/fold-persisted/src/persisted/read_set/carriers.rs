@@ -309,7 +309,7 @@ mod tests {
             assert!(charge.bytes <= keys.len() * 2 * EVENT_OVERHEAD, "{} bytes for {} keys", charge.bytes, keys.len());
             let range = byte_range(&lo, &hi).unwrap();
             let seek = KeySeek { range: &range, reverse: false, wanted: None };
-            let sought = reader.seek(&table, &[seek], &|_: &[StoredEvent]| true, SeekVersions::Retained, None, &mut |_| Ok(())).await.unwrap();
+            let sought = reader.seek(&table, &[seek], &|_: &[StoredEvent]| true, SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
             let sought: Vec<_> = sought.entries.into_iter().flatten().map(|(id, _)| id_bytes(id)).collect();
             assert_eq!(keys, sought);
         }
