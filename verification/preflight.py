@@ -256,7 +256,7 @@ def lean_findings(file: str, code: str) -> list[Finding]:
         if before[-1:] in {".", "«", "`", "'"}:
             continue
         # A constructor takes any word. A pattern does not.
-        if before.lstrip() == "|" and "=>" not in after:
+        if before.endswith("|") and "=>" not in after:
             continue
         if match[0] == "meta" and META_COMMAND.match(code, match.start()):
             continue
@@ -373,6 +373,9 @@ def rust_findings(file: str, code: str, reviewed: frozenset[tuple[str, str]] = f
         first, last = function_body(code, behind)
         body = code[first:last]
         if shown and shown[1] == "open" and rank:
+            # `open(super)` shows the body to `super` only, whoever can call the function.
+            within = re.search(r"\bopen\s*(\([^)]*\))", match["mods"])
+            rank = min(rank, scope_rank("pub" + within[1])) if within else rank
             whole = code[match.start():last]
             # Verus judges what the body names, not the types of the signature. `Tag::Leaf` is a variant.
             for used in sorted({*CALL.findall(body), *WORD.findall(re.sub(r"::\s*\w+", "", body))}):
@@ -407,8 +410,12 @@ def rust_findings(file: str, code: str, reviewed: frozenset[tuple[str, str]] = f
 
     impls = None
     for match in NAMED_RESULT.finditer(code) if "verus_spec" in code else ():
-        function = NEXT_FN.search(code, closing(code, code.index("(", match.start())))
+        end = closing(code, code.index("(", match.start()))
+        function = NEXT_FN.search(code, end) if ITEM_FN.match(code, end) else None  # A loop takes a `verus_spec` as well.
         if not function or RECEIVER.match(code, function.end()):
+            continue
+        # The mark of one function, where the `impl` holds others that Verus must not read.
+        if "verus_impl_method_marker" in code[max(0, code.rfind("}", 0, match.start())):function.end()]:
             continue
         if impls is None:
             impls = [(item.start(), closing(code, item.end() - 1), item["attrs"]) for item in ANY_IMPL.finditer(code)]

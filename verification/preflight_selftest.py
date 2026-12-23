@@ -36,6 +36,8 @@ class LeanWords(unittest.TestCase):
         self.assertEqual(lean("theorem t (seal : Nat) : True := trivial"), [(1, "lean-word")])
         self.assertEqual(lean("def f := fun meta => meta"), [(1, "lean-word")] * 2)
         self.assertEqual(lean("  match x with\n  | seal q => q"), [(2, "lean-word")])
+        self.assertEqual(lean("  match x with\n  | write | seal => q"), [(2, "lean-word")])
+        self.assertEqual(lean("inductive E where\n  | write | seal | unseal"), [])
 
     def test_a_keyword_in_its_own_place(self):
         for text in ("theorem t («seal» : Nat) := 1", "seal foo", "local seal foo bar", "meta def f := 1", "public meta section",
@@ -77,6 +79,9 @@ class VerusRules(unittest.TestCase):
         self.assertEqual(rust("spec fn g(x: int) -> int { x }\npub open spec fn f(x: int) -> int { g(x) }"), [(2, "spec-scope")])
         self.assertEqual(rust("pub(super) struct S { a: u8 }\npub open spec fn f(x: u8) -> bool { S { a: x } == S { a: 1 } }"), [(2, "spec-scope")])
         self.assertEqual(rust("pub(super) struct S { a: u8 }\npub open spec fn f(x: S) -> bool { true }"), [])
+        narrow = "pub(super) open spec fn g(x: int) -> int { x }\n"
+        self.assertEqual(rust(narrow + "pub open(super) spec fn f(x: int) -> int { g(x) }"), [])
+        self.assertEqual(rust(narrow + "pub open(crate) spec fn f(x: int) -> int { g(x) }"), [(2, "spec-scope")])
         self.assertEqual(rust("struct Leaf;\npub enum Tag { Leaf }\npub open spec fn f(t: Tag) -> bool { t == Tag::Leaf }"), [])
         for text in ("pub open spec fn f(x: int) -> int { x }", "pub(crate) closed spec fn f(x: int) -> int { x }", "spec fn f(x: int) -> int { x }",
                      "pub uninterp spec fn f(x: int) -> int;", "impl T for [u8; N] {\n    open spec fn f(self) -> int { 1 }\n}",
@@ -112,6 +117,11 @@ class VerusRules(unittest.TestCase):
         self.assertEqual(rust(inner), [(2, "impl-mark")])
         self.assertEqual(rust("#[cfg_attr(verus_keep_ghost, verus_verify)]\n" + inner), [])
         self.assertEqual(rust(inner.replace("new()", "get(&self)")), [])
+        mark = "    #[cfg_attr(verus_keep_ghost, allow(unused, verus_impl_method_marker))]\n"
+        self.assertEqual(rust(inner.replace("impl S {\n", "impl S {\n" + mark)), [])
+        self.assertEqual(rust(inner.replace("    fn new", mark + "    fn new")), [])
+        loop = "impl S {\n    fn run(&self) {\n        #[verus_spec(seen => invariant true)]\n        for x in 0..1 {}\n    }\n    fn free(a: u8) {}\n}"
+        self.assertEqual(rust(loop), [])
 
     def test_twins(self):
         text = ("#[cfg(not(verus_keep_ghost))]\nfn f() -> u8 { 1 }\n#[cfg(verus_keep_ghost)]\nfn f() -> u8 { 2 }\n")
