@@ -1,0 +1,100 @@
+{
+  "summary": "A disposed leaf releases its birth reference only where its disposal is certified, its lineage has no hold, the registry owes nothing, the reference is still there and the owner of the birth catalog answers for every kept object. Link area birth_release proves the first four equal to Lean RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::birth_release::BirthReleaseCheck::may_check_kept": "rust/crates/reclaim/src/birth_release.rs",
+    "proof::birth_release::BirthReleaseCheck::ready": "rust/crates/reclaim/src/birth_release.rs"
+  },
+  "controls": {
+    "an_uncertified_leaf_is_released": {
+      "defect": "A leaf whose disposal is not certified releases its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "find": "        self.certified_disposal && !self.has_lineage_holds && !self.has_pending_registry && self.has_incoming_birth\n",
+          "replace": "        !self.has_lineage_holds && !self.has_pending_registry && self.has_incoming_birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "function": "may_check_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_leaf_is_released": {
+      "defect": "A leaf whose lineage has a hold releases its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "find": "        self.certified_disposal && !self.has_lineage_holds && !self.has_pending_registry && self.has_incoming_birth\n",
+          "replace": "        self.certified_disposal && !self.has_pending_registry && self.has_incoming_birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "function": "may_check_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_registry_is_ignored": {
+      "defect": "A leaf that still owes the registry releases its birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "find": "        self.certified_disposal && !self.has_lineage_holds && !self.has_pending_registry && self.has_incoming_birth\n",
+          "replace": "        self.certified_disposal && !self.has_lineage_holds && self.has_incoming_birth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "function": "may_check_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_birth_is_released_again": {
+      "defect": "A leaf with no birth reference releases one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "find": "        self.certified_disposal && !self.has_lineage_holds && !self.has_pending_registry && self.has_incoming_birth\n",
+          "replace": "        self.certified_disposal && !self.has_lineage_holds && !self.has_pending_registry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "function": "may_check_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_answer_of_the_owner_is_not_asked": {
+      "defect": "A kept object that nobody answers for does not stop the release.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "find": "self.may_check_kept() && self.kept_answered_by_owner",
+          "replace": "self.may_check_kept()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/birth_release.rs",
+          "function": "ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

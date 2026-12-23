@@ -195,7 +195,7 @@ theorem an_eligible_birth_pack_can_be_collected_with_its_scoped_proof_intact (da
       (collectBirthPack database last observed disposed evidence).scopedHead = evidence.scopedHead := by
   simp [collectBirthPack, collectable]
 
-/-! Phase two of a disposed fork leaf (`reclaim/src/reach.rs` `BirthReleaseCheck`, `kept_answered_by_owner`;
+/-! Phase two of a disposed fork leaf (`reclaim/src/birth_release.rs` `BirthReleaseCheck`, `reclaim/src/reach.rs` `kept_answered_by_owner`;
 `erasure/src/passes/collection.rs` `collect_disposal`, `certified_leaf_birth_release`, `answered_by_owner`). Phase one
 deletes what no other member reads. Phase two decides when the leaf may be swept and `forget_ended` may release its
 incoming birth reference, although records of it still name objects that others read.

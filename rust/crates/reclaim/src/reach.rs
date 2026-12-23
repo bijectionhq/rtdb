@@ -187,30 +187,6 @@ fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: U
     })
 }
 
-/// Prerequisites for a disposed leaf to release its incoming birth reference when its retirement records
-/// still name objects that another member reads.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BirthReleaseCheck {
-    pub certified_disposal: bool,
-    pub has_lineage_holds: bool,
-    pub has_pending_registry: bool,
-    pub has_incoming_birth: bool,
-    pub kept_answered_by_owner: bool,
-}
-
-impl BirthReleaseCheck {
-    pub fn may_check_kept(self) -> bool {
-        self.certified_disposal
-            && !self.has_lineage_holds
-            && !self.has_pending_registry
-            && self.has_incoming_birth
-    }
-
-    pub fn ready(self) -> bool {
-        self.may_check_kept() && self.kept_answered_by_owner
-    }
-}
-
 /// Whether the owner of the leaf's birth catalog answers for every still-stored object in `kept`. `answered` holds those
 /// that a current root of the owner names or an open retirement record of it owes, so the owner removes each of them later.
 pub fn kept_answered_by_owner(answered: &BTreeSet<ObjectKey>, kept: &[ObjectKey]) -> bool {

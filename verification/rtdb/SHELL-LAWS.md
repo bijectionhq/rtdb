@@ -105,6 +105,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | The four laws of the constraint domain read from the definitions (R45) | The check before a hold had no caller and is gone. `Candidate::check_constraints` clears every constraint that the decision moves, before the record exists. |
 | `Stage registrations are opaque digests at exact cells` | One writer admits a stage, so no coordinator receives registrations. `StageUnits` holds the units alone. |
 
+| Prior law of `reverse-birth` | What enforces it now |
+| --- | --- |
+| `two-phase leaf birth release requires certified disposal without holds or registry` | The Verus contracts of `BirthReleaseCheck::may_check_kept` and `ready` in area `birth_release`. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod admission;
+mod birth_release;
 pub mod cold_erasure;
 mod condemned;
 pub mod disposal;
@@ -48,7 +49,8 @@ pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan,
     classify_deadline_incident, judge_deadline, needs_masking, retirement_deadline,
 };
-pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
+pub use birth_release::BirthReleaseCheck;
+pub use reach::{MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
 pub use reading_order::{Again, Reading, Word};
 pub use readings::{MAX_ROUNDS, Readings, Relatives, StillChanging};
 pub use removal::{

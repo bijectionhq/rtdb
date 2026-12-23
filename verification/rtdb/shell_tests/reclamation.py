@@ -278,23 +278,6 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
     def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
-        ready = (
-            "self.certified_disposal\n"
-            "            && !self.has_lineage_holds\n"
-            "            && !self.has_pending_registry\n"
-            "            && self.has_incoming_birth"
-        )
-        self.check_rejected_replacements(
-            "reverse-birth",
-            "two-phase leaf birth release requires certified disposal without holds or registry",
-            ready,
-            (
-                ready.replace("self.certified_disposal\n            && ", ""),
-                ready.replace("            && !self.has_lineage_holds\n", ""),
-                ready.replace("            && !self.has_pending_registry\n", ""),
-                ready.replace("\n            && self.has_incoming_birth", ""),
-            ),
-        )
         self.check_rejected_replacements(
             "reverse-birth",
             "two-phase leaf birth release needs the owner's answer for every kept object",

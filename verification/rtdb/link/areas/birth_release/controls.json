@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_held_leaf_is_releasable",
+    "file": "rust/crates/reclaim/src/birth_release.rs",
+    "find": "    certified && !held && !pending && born",
+    "replace": "    certified && !pending && born",
+    "theorem": "link_releasable"
+  }
+]

@@ -115,19 +115,6 @@ theorem oldest_first_stops_at_blocked (cpThrough dropLimit : Nat)
     · simp [pend]
   · rfl
 
-/-- `cut_evidence.rs::below_archive_floor`: `through < recorded restorable floor`
-    skips creating new archive packs for already-retired history. -/
-def keepPackAdmitted (restorableFloor : Option Nat) (through : Nat) : Bool :=
-  match restorableFloor with
-  | none => true
-  | some floor => decide (floor ≤ through)
-
-theorem restorable_floor_gates_pack_creation :
-    keepPackAdmitted none 3 = true ∧
-    keepPackAdmitted (some 3) 3 = true ∧
-    keepPackAdmitted (some 4) 3 = false :=
-  ⟨rfl, rfl, rfl⟩
-
 /-! ## Point-read routing and active-puncture race classification -/
 
 /-- Domain-scoped key-home observation (`database_scope.rs::SegmentKeyState`). -/
@@ -140,7 +127,7 @@ inductive KeyHomeStatus where
   deriving DecidableEq
 
 /-- Result of `segments.query(segment)` on an active-segment `Refusal::NotFound`
-    (`database_scope.rs:2625-2633`). -/
+    (`database_scope.rs::classify_read_refusal`). -/
 inductive QueryAnswer where
   | committed (commitPos : Nat)
   | notFound
@@ -281,7 +268,7 @@ private def fallbackAfterNone (missOutcome : PointOutcome R) (lateKept : Archive
   | some none => .failClosed
   | none => missOutcome
 
-/-- Unpinned point-evidence router matching `cut_evidence.rs:134-172` and `follower_cut_evidence`:
+/-- Unpinned point-evidence router matching `cut_evidence.rs::{cut_evidence,follower_cut_evidence}`:
     1. Archive-first (`belowLogFloor || !seated`) checks `earlyKept`; on a miss (`none`) it
        continues rather than stopping, so a seated live read or later `lateKept` can answer.
     2. When seated, runs the unpinned live read (`commitment.rs::retained_frame` /
@@ -460,7 +447,7 @@ theorem birthPack_valid (row : Nat → R) : (birthPack row).Valid row :=
 theorem pack_valid (row : Nat → R) : (pack row).Valid row :=
   ⟨rfl, rfl, rfl, show (101 : Nat) ≠ 1 by decide, (build_pack row).vector⟩
 
-/-- Archive publication entry (`cut_evidence.rs:616-619`, `seal_archive.rs`):
+/-- Archive publication entry (`cut_evidence.rs::keep_packs`, `seal_archive.rs::Archive::{keep,publish}`):
     pack object stored -> publication key names published -> manifest indexed,
     bounded below by `retiredThrough` (restorable floor expiry). -/
 structure PublishedPack (R : Type) where

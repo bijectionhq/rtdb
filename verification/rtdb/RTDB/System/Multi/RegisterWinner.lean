@@ -13,7 +13,7 @@ consequence is derived from it. The published output is never taken from a
 reply: it is the observed slot winner, resolved through the object that
 carries that catalog (`RegisterObservation.carried`, the Lean image of
 `PublishedCheckpoint::published_reference` in
-fold-persisted/src/durable_roots/publication.rs).
+fold-persisted/src/durable_roots/publication/published.rs).
 
 The register is an instance of the seat (`Logkeeper.Seat`): `register` gives
 its one conditional write, and `fence` says that its epoch only rises. The run
