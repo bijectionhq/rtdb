@@ -817,6 +817,18 @@ fn series_change_key(iids: &TableIids, ordinal: u64, edit: &rtdb_typed::instant:
     change_event_key(iids.table(), ChangeEventOrder::Writer(ordinal), &[b"instant", &iid.0])
 }
 
+/// Whether `receipt` names one of `edits` by its series, as the receipts of an earlier build did. Such a receipt can sort after
+/// the one that the edit has now, and an interest that is still owed the edit would not hear of it.
+fn names_edit_by_series(
+    edits: &[(u64, rtdb_typed::instant::Edit)], iids: &TableIids, table: &TableRef, receipt: &[u8; 32],
+) -> bool {
+    edits.iter().filter(|(ordinal, edit)| receipt[1..9] == ordinal.to_be_bytes() && edit.table.table_ref() == *table)
+        .any(|(ordinal, edit)| {
+            let iid = iids.of(&EntityId::Binary(edit.row_key()));
+            change_event_key(iids.table(), ChangeEventOrder::Writer(*ordinal), &[b"instant", &iid.0]) == *receipt
+        })
+}
+
 /// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
     index: &IndexHead, iids: &TableIids, request: &AdapterChangesRequest, through: u64, requested: usize,
@@ -982,9 +994,15 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 return Err(cursor_expired());
             }
         }
+        let iids = head.fold().snapshot().iids(table);
+        // An edit that lost its series since cannot be compared, but the mark of its erase ends the feed.
+        if let Some((receipt, edits)) = request.after_event.zip(manifest.events.get(&Version(after)))
+            && names_edit_by_series(edits, &iids, table, &receipt)
+        {
+            return Err(cursor_expired());
+        }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
-        let iids = head.fold().snapshot().iids(table);
         let closed = |unit: &rtdb_value::unit_digest::UnitDigest| masks.closes(&unit.0);
         let marks: BTreeMap<_, _> = manifest.erased_places(table).collect();
         let mut displaced = manifest.displaced_samples();
@@ -3156,6 +3174,11 @@ mod tests {
         let mut erased = edit(b"ada");
         erased.forget_series();
         assert_eq!(receipt, series_change_key(&iids(1), 7, &erased), "a cursor on the edit stays valid over its erase");
+        let earlier = change_event_key(&table, ChangeEventOrder::Writer(7),
+            &[b"instant", &iids(1).of(&EntityId::Binary(edit(b"ada").row_key())).0]);
+        let names = |receipt, ordinal| names_edit_by_series(&[(ordinal, edit(b"ada"))], &iids(1), &table, receipt);
+        assert!(names(&earlier, 7), "the receipt of an earlier build ends the feed");
+        assert!(!names(&earlier, 8) && !names(&receipt, 7));
         assert!(is_writer_change_key(&receipt));
         assert_eq!(receipt[1..9], 7u64.to_be_bytes());
     }

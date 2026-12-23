@@ -12011,10 +12011,14 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
         accepted_micros: None, expires_micros: None, expires_after_micros: None,
     }));
     apply(&mut parent, 2, vec![put(7, b"unit/first"), put(6, b"unit/first")]);
-    apply(&mut parent, 3, vec![put(7, b"unit/gone"), put(8, b"unit/gone"), edit(6, Op::Point(10)), edit(9, Op::Point(10)),
-        put(5, b"unit/gone"), edit(5, Op::Point(10))]);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
+    let born = ChangeCursor::Commit(Version(child.head));
+    for database in [&mut parent, &mut child] {
+        apply(database, 3, vec![put(7, b"unit/gone"), put(8, b"unit/gone"), edit(6, Op::Point(10)), edit(9, Op::Point(10)),
+            put(5, b"unit/gone"), edit(5, Op::Point(10))]);
+    }
     let written = parent.head;
-    let mut child = parent.fork([2; 16], written, [8; 32], ForkShare::Branch(None)).unwrap();
+    assert_eq!(child.head, written);
     let vacant = |series| (series, false);
     let page = |db: &MemoryDatabase, cursor| {
         let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
@@ -12049,11 +12053,11 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     // The place lost a sample since, so the vacant removal is told as the erased put is.
     assert_eq!(told(&parent, start), ([(6, true), (7, true), vacant(6)].into(), 5));
     // The fork hides the samples before it rewrites its history. Until then only the vacant series is named besides.
-    let (mut hidden, erased) = told(&child, start);
-    assert!(hidden.remove(&vacant(9)));
-    assert_eq!((hidden, erased), ([(6, true), (7, true), vacant(6)].into(), 4));
+    assert_eq!(told(&child, born), ([vacant(6), vacant(9)].into(), 4));
+    let before = receipts(&child, born);
     child.purge(Timestamp(5)).unwrap();
-    assert_eq!(told(&child, start), told(&parent, start));
+    assert_eq!(told(&child, born), ([vacant(6)].into(), 5));
+    assert_eq!(receipts(&child, born), before);
 
     apply(&mut parent, 6, vec![erase_unit(b"unit/first")]);
     assert_eq!(told(&parent, start), (BTreeSet::new(), 8));
