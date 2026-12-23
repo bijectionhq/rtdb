@@ -6,7 +6,7 @@ use rtdb_value::lapse::WitnessedLower;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod carried_marks;
-mod witness_step;
+pub(crate) mod witness_step;
 
 /// The writer's latest keeper witness state, keeping live online append
 /// observations strictly distinct from offline durable facts restored by
@@ -124,11 +124,12 @@ impl FoldedWitness {
                 // advancing a deadline. Never substitute a raw clock reading.
                 (i64::MIN, effective)
             });
-        // Offline envelope of samples only. It cannot date the WAL sync.
+        // Offline envelope of samples only. It cannot date the WAL sync. A sample whose signed bounds are not valid bounds
+        // nothing. No verified stamp carries such bounds.
         let safe_hi = per_answer
             .iter()
             .fold(safe_lo, |held, &(at_us, signed)| {
-                witness_step::raised(held, at_us, signed.union(floor).unwrap_or(floor).max_behind_us)
+                witness_step::raised(held, at_us, signed.union(floor).map_or(u64::MAX, |bounds| bounds.max_behind_us))
             });
         let fact = DurableTimeFact::from_persisted(safe_lo, Some(safe_hi), effective)
             .expect("validated bounds with safe_lo <= safe_hi");

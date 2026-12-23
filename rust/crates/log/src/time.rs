@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
 use crate::seat::Stand;
+use crate::signed_time::witness_step;
 
 use logkeeper_contract::effects::RoundTimer;
 
@@ -162,10 +163,9 @@ impl WitnessedDeadline {
 
     /// This deadline, and then the time in which a storage request sent before it can still land. A listing after it sees
     /// every object of a writer that stopped by this deadline. No number covers a process that was suspended before it sent
-    /// its request.
-    pub fn after_late_writes(self) -> Self {
-        let in_flight = i64::try_from(rtdb_store::register::REQUEST_IN_FLIGHT.as_micros()).unwrap_or(i64::MAX);
-        Self::from_micros(self.as_micros().saturating_add(in_flight))
+    /// its request. `None` where the timestamp range does not hold that time, so it never passes.
+    pub fn after_late_writes(self) -> Option<Self> {
+        rtdb_value::lapse::arm(self.as_timestamp(), rtdb_store::register::REQUEST_IN_FLIGHT).map(Self::at)
     }
 
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
@@ -493,16 +493,15 @@ impl KeeperTime {
 fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, span: RealTimeBounds, policy_floor: ClockBounds) -> (i64, i64) {
     let (lo, hi) = (span.earliest_end_us, span.latest_begin_us);
     let lower = retain_floor(retained, lo, policy_floor);
-    (lower, hi.max(lower))
+    (lower, witness_step::enclosing(lower, hi))
 }
 
 /// Append and round observations share one drift rule. Keep the provenance
 /// of the winning floor, including a covering older policy on an exact tie.
 fn retain_floor(retained: &mut Option<(i64, ClockBounds)>, fresh: i64, policy: ClockBounds) -> i64 {
-    let prior = (*retained).filter(|(_, prior_policy)| prior_policy.covers(policy));
-    // The meet of two floors is absent only when both are, and `fresh` is a sound floor by itself.
-    let lower = logkeeper_contract::meet_floor(prior.map(|(lo, _)| lo), Some(fresh)).unwrap_or(fresh);
-    *retained = prior.filter(|(lo, _)| *lo == lower).or(Some((lower, policy)));
+    let covers = retained.is_some_and(|(_, held)| held.covers(policy));
+    let (lower, kept) = witness_step::floor(retained.map(|(lo, _)| lo), covers, fresh);
+    if !kept { *retained = Some((lower, policy)); }
     lower
 }
 
@@ -655,6 +654,13 @@ mod tests {
         assert_eq!(WitnessedDeadline::after(high, Duration::ZERO).unwrap(), WitnessedDeadline::from_micros(i64::MAX));
         assert_eq!(WitnessedDeadline::after(now, Duration::from_nanos(50_001)).unwrap(), WitnessedDeadline::from_micros(251),
             "a part microsecond arms one microsecond later, never earlier");
+    }
+
+    #[test]
+    fn a_wait_for_late_writes_past_the_timestamp_range_never_ends() {
+        let in_flight = i64::try_from(rtdb_store::register::REQUEST_IN_FLIGHT.as_micros()).unwrap();
+        assert_eq!(WitnessedDeadline::from_micros(100).after_late_writes(), Some(WitnessedDeadline::from_micros(100 + in_flight)));
+        assert_eq!(WitnessedDeadline::from_micros(i64::MAX - in_flight + 1).after_late_writes(), None);
     }
 
     #[test]

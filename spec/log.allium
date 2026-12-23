@@ -224,6 +224,7 @@
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
 -- A fenced, uncertain or replaced opening requires fresh evidence.
 -- A later retained lower bound raises the interval at delivery without replacing the original measurement.
+-- A reported time bound is never tighter than its evidence shows, and no addition or rounding makes it so. A deadline past the timestamp range is refused or never passes.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.
 -- KeeperTime meets the verified directional end floor with the policy-covered retained floor before raising the start ceiling to that maximum if necessary.
 -- A wide quorum can cross these directions without contradiction.

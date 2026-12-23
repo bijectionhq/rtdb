@@ -1097,7 +1097,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a move is taken off the head only after the source's copies are gone",
              "        selected.check().await?;\n", "        guard.check().await?;\n"),
             ("a settled disposal is proof only once its writer's last write has landed",
-             "(leases.after_late_writes().judge(now)", "(leases.judge(now)"),
+             "leases.after_late_writes().filter(", "Some(leases).filter("),
             ("a released loss is proof only once the last write of its fenced writer has landed",
              "UnreadHead::of_settled(self.database, self.lease_deadline, now)",
              "UnreadHead::of_settled(self.database, rtdb_log::WitnessedDeadline::from_micros(0), now)"),

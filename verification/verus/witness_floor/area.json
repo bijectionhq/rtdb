@@ -1,7 +1,8 @@
 {
-  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading).",
+  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence).",
   "caller_sources": [
-    "rust/crates/log/src/signed_time.rs"
+    "rust/crates/log/src/signed_time.rs",
+    "rust/crates/log/src/time.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,7 +11,10 @@
     "proof::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::no_quorum_takes_an_instant_back": "verification/verus/witness_floor/laws.rs",
-    "proof::laws::the_upper_end_covers_every_reading": "verification/verus/witness_floor/laws.rs"
+    "proof::laws::the_upper_end_covers_every_reading": "verification/verus/witness_floor/laws.rs",
+    "proof::witness_step::floor": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::witness_step::enclosing": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::laws::a_met_round_is_no_tighter_than_its_evidence": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
     "a_lagging_quorum_lowers_the_floor": {
@@ -60,6 +64,40 @@
         {
           "file": "rust/crates/log/src/signed_time/witness_step.rs",
           "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_of_a_narrower_policy_is_used": {
+      "defect": "A floor that an earlier round read under a narrower clock policy counts under a wider one, so a deadline can be judged past early.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "Some(prior) if covers && prior >= fresh => (prior, true),",
+          "replace": "Some(prior) if prior >= fresh => (prior, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_floor_leaves_the_upper_end": {
+      "defect": "The upper end stays where the round read it although the retained floor lies above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "    if upper >= lower { upper } else { lower }\n}\n\n/// The upper end `held`",
+          "replace": "    upper\n}\n\n/// The upper end `held`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "enclosing",
           "category": "postcondition not satisfied"
         }
       ]

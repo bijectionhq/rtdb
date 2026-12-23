@@ -235,7 +235,7 @@
     "rust/crates/log/src/deadline.rs"
    ],
    "require": {
-    "a settled disposal is proof only once its writer's last write has landed": "\\(leases\\.after_late_writes\\(\\)\\.judge\\(now\\) == crate::DeadlineVerdict::Past\\)\\.then_some\\(Self \\{ database \\}\\)"
+    "a settled disposal is proof only once its writer's last write has landed": "leases\\.after_late_writes\\(\\)\\.filter\\(\\|landed\\| landed\\.judge\\(now\\) == crate::DeadlineVerdict::Past\\)\\.map\\(\\|_\\| Self \\{ database \\}\\)"
    },
    "forbid": {
     "no head is proof that nothing reads the database": "pub fn \\w+\\([^)]*Head>?\\) -> (?:Option<)?Self"

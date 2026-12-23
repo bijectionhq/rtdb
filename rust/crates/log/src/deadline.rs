@@ -82,7 +82,7 @@ impl UnreadHead {
     /// `leases`. `None` until the last write of that writer can no longer land, so a listing under this value finds every
     /// copy. Lean `RTDB.Erase.MovedCopies.a_listing_after_the_wait_finds_the_last_copy`.
     pub fn of_settled(database: uuid::Uuid, leases: crate::WitnessedDeadline, now: crate::Witnessed) -> Option<Self> {
-        (leases.after_late_writes().judge(now) == crate::DeadlineVerdict::Past).then_some(Self { database })
+        leases.after_late_writes().filter(|landed| landed.judge(now) == crate::DeadlineVerdict::Past).map(|_| Self { database })
     }
 
     pub fn database(self) -> uuid::Uuid { self.database }

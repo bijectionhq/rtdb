@@ -1,5 +1,5 @@
 // What a run of appends keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
-use crate::witness_step::{joined, latest, raised};
+use crate::witness_step::{bounds, enclosing, floor, joined, latest, raised};
 use vstd::prelude::*;
 
 verus! {
@@ -27,6 +27,24 @@ pub fn no_quorum_takes_an_instant_back(first: (i64, i64), rounds: &[(i64, i64)])
         at = at + 1;
     }
     span
+}
+
+/// What a round reports after it met a retained floor is true of its own span and of the earlier one together: the floor
+/// is at or below the end of the later of them, and the upper end is at or above the start of this one. So neither bound
+/// is tighter than the readings show, whatever order the rounds finish in.
+pub fn a_met_round_is_no_tighter_than_its_evidence(
+    held: Option<i64>, covers: bool, round: (i64, i64), Ghost(earlier): Ghost<int>, Ghost(began): Ghost<int>, Ghost(ended): Ghost<int>,
+) -> (out: (i64, i64))
+    requires
+        covers ==> (held matches Some(prior) ==> prior <= earlier),
+        bounds(round, began, ended),
+    ensures
+        out.0 <= out.1,
+        out.0 >= round.0,
+        bounds(out, began, if earlier >= ended { earlier } else { ended }),
+{
+    let (lower, _) = floor(held, covers, round.0);
+    (lower, enclosing(lower, round.1))
 }
 
 /// The upper end of a round covers its lower end and every one of its readings.

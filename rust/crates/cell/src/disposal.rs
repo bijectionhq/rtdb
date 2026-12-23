@@ -238,10 +238,11 @@ impl DisposalRunner {
         // An ended writer loses its keys and then its last request ends. An index page it stored in that time is in no head,
         // and no later pass lists this database, so its copies are listed once more after that.
         let receipt = rtdb_reclaim_ledger::collection::CollectionRecords::new(opener.store().as_ref()).disposal_settled(ended.db()).await?;
-        if let Some(receipt) = receipt
-            && !matches!(receipt.lease_deadline.after_late_writes().judge(time.witness().await?), DeadlineVerdict::Past)
-        {
-            return Ok(Some(now + DISPOSAL_RETRY_MS));
+        if let Some(receipt) = receipt {
+            let witnessed = time.witness().await?;
+            let landed = receipt.lease_deadline.after_late_writes()
+                .is_some_and(|landed| matches!(landed.judge(witnessed), DeadlineVerdict::Past));
+            if !landed { return Ok(Some(now + DISPOSAL_RETRY_MS)); }
         }
         let unread = rtdb_log::deadline::UnreadHead::of_ended(&ended);
         rtdb_cell_due::due_runner::row_deadlines::forget_copies(

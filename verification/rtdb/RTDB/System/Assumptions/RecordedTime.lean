@@ -124,7 +124,7 @@ theorem armed_wait_lapses_after_its_length
   omega
 
 open Logkeeper.WitnessedTime in
-/-- `rtdb_log::time::advance_retained`, total: the retained floor survives drift and meets the fresh round's directional
+/-- `rtdb_log::time::advance_retained`, total (linked by `RTDB.Link.keeper_advance`): the retained floor survives drift and meets the fresh round's directional
 interval `[lo, hi]`; when the merged floor passes `hi` the ceiling rises to it, keeping `Witnessed`'s `lower ≤ upper`
 (which the writer's witnessed grant, `check_not_before`, fork birth times and the decision frame rely on). It replaces the
 refusing `Overlap.rtdbAdvance`. -/
