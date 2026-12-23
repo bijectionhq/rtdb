@@ -14,7 +14,7 @@ use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
-use crate::session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
+use crate::session::{AccessSettings, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
 use crate::txn::basis::Asks;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
@@ -341,6 +341,11 @@ impl Session {
         self.admit_prepare(arguments.map_or(Parameters::Values(&[]), ControlArguments::evaluator), cancellation).await
     }
 
+    /// Refuses a statement that the session's transaction does not accept. `control` is `None` for one that is no control.
+    pub fn require_accepted(&self, control: Option<SessionControl<'_>>, options: ControlExecutionOptions) -> Result<()> {
+        self.state.require_accepted(control.map_or(Asks::Work, |control| asks(control.0, options)))
+    }
+
     async fn admit_prepare(&mut self, arguments: Parameters<'_>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
         cancellation.run_until_cancelled(async {
             self.state.revalidate().await?;
@@ -357,11 +362,7 @@ impl Session {
 
     async fn control(&mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         self.state.revalidate().await?;
-        self.state.require_accepted(match statement {
-            ControlStatement::Rollback => Asks::Rollback,
-            show if options.allow_failed_inspection && show.is_show() && !show.requires_read_transaction() => Asks::Inspection,
-            _ => Asks::Work,
-        })?;
+        self.state.require_accepted(asks(statement, options))?;
         match statement {
             ControlStatement::SetAwaitToken(_) => self.state.service.require_progress_authority()?,
             ControlStatement::Show { name } if matches!(name.as_str(),
@@ -553,7 +554,7 @@ impl Session {
             })?)
         } else { None };
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
+        let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(tx)) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
             self.state.service.admit_await_floor(self.state.effective_read_floor())?;
@@ -579,8 +580,8 @@ impl Session {
             "latest_submitted_tx" => {
                 let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
                 let rows = self.state.last_submitted().map(|tx| {
-                    let (system_time, committed) = match tx { LastSubmittedTx::Submitted(_) => (Value::Null, Value::Null), LastSubmittedTx::Executed(tx) => (timestamp(tx.tx_key().system_time), Value::Bool(tx.committed())) };
-                    vec![Value::I64(tx.tx_id().0), system_time, committed, error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), await_token.map_or(Value::Null, Value::Utf8)]
+                    let key = tx.tx_key();
+                    vec![Value::I64(key.tx_id.0), timestamp(key.system_time), Value::Bool(tx.committed()), error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), await_token.map_or(Value::Null, Value::Utf8)]
                 }).into_iter().collect();
                 (fields, rows)
             }
@@ -599,6 +600,14 @@ impl Session {
         QueryCursor::from_rows(schema, rows, context, reservation)
     }
 
+}
+
+fn asks(statement: &ControlStatement, options: ControlExecutionOptions) -> Asks {
+    match statement {
+        ControlStatement::Commit(_) | ControlStatement::Rollback => Asks::End,
+        show if options.allow_failed_inspection && show.is_show() && !show.requires_read_transaction() => Asks::Inspection,
+        _ => Asks::Work,
+    }
 }
 
 fn control_session_env(timezone: &str, database: &str, principal: &str) -> Result<Arc<SessionEnv>> {

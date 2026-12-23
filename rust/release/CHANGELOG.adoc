@@ -263,6 +263,15 @@ The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLIN
 A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
 * Watches, change feeds, typed Data calls and the C ABI have no such limit.
 
+=== `COMMIT` of a failed transaction ends it
+
+`COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.
+It now also ends the transaction, so the connection can be used again without a `ROLLBACK`.
+It used to stay in the failed transaction.
+
+`SHOW latest_submitted_tx` gives the time, the outcome and the error of a transaction that was committed with `COMMIT ASYNC`.
+They used to be null.
+
 === Other SQL answers that change
 
 Numbers:

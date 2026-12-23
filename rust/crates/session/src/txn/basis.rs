@@ -100,7 +100,8 @@ pub(crate) enum Shape {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Asks {
-    Rollback,
+    /// COMMIT or ROLLBACK.
+    End,
     /// A SHOW that reads no row, from a front end that answers it in a failed transaction.
     Inspection,
     Work,
@@ -288,7 +289,8 @@ pub(crate) fn shape(stands: Stands, auto_commit: bool, to: Declares) -> Shape {
     }
 }
 
-/// Whether a transaction accepts a statement. A failed one accepts no work until it is rolled back.
+/// Whether a transaction accepts a statement. A failed one accepts no work, and its end is never refused, so no connection
+/// stays failed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accepts(stands, asks)))]
 pub(crate) fn accept(stands: Stands, asks: Asks) -> bool {
     !matches!((stands, asks), (Stands::Failed, Asks::Work))
@@ -324,7 +326,7 @@ fn a_failed_transaction_accepts_no_work() {
         assert!(accept(stands, Asks::Work));
     }
     assert!(!accept(Stands::Failed, Asks::Work));
-    assert!(accept(Stands::Failed, Asks::Rollback) && accept(Stands::Failed, Asks::Inspection));
+    assert!(accept(Stands::Failed, Asks::End) && accept(Stands::Failed, Asks::Inspection));
 }
 
 #[cfg(test)]

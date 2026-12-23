@@ -25,7 +25,7 @@ use crate::{
     ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
     connection::{Startup, apply_startup, display_parameter},
-    error::{Failure, Step, cancelled, failed_transaction, protocol, write_unsettled},
+    error::{Failure, Step, cancelled, protocol, write_unsettled},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
 };
@@ -979,9 +979,8 @@ impl ProtocolSession {
     async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {
         Box::pin(async move {
         let prepared = Arc::clone(&portal.prepared);
-        let failed = self.session.state().status() == TransactionStatus::Failed;
         let control = prepared.control();
-        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(failed_transaction().into()); }
+        self.session.require_accepted(control, self.control_options())?;
         let (kind, command) = match &prepared.body {
             PreparedBody::Ordinary { kind, command, .. } => (kind, command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
@@ -1290,9 +1289,6 @@ impl ProtocolSession {
         let command = match statement {
             BatchExecution::Command(command) => command,
             BatchExecution::Prepare(statement) => {
-                if self.session.state().status() == TransactionStatus::Failed {
-                    return Err(failed_transaction().into());
-                }
                 let token = self.token();
                 let _allocation = self.session.admit_frontend_prepare(&[], &token).await?;
                 let (name, child) = statement.into_child()?;

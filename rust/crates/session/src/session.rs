@@ -14,7 +14,7 @@ use crate::QueryCapture;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{timestamp::Timestamp, position::TxId};
+use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
 
 /// One client session, owned by one frontend task (a pgwire connection, a Flight lease entry, a native call or an ffi
@@ -171,12 +171,6 @@ impl CommitResult {
             _ => Ok(self),
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub enum LastSubmittedTx { Submitted(SubmittedTx), Executed(TransactionResult) }
-impl LastSubmittedTx {
-    pub fn tx_id(&self) -> TxId { match self { Self::Submitted(tx) => tx.tx_id(), Self::Executed(tx) => tx.tx_key().tx_id } }
 }
 
 #[derive(Clone, Debug, Default)]

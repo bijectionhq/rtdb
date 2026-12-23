@@ -18,7 +18,7 @@ use crate::statement_time::StatementTime;
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_query::HeldJudgement;
-use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -257,7 +257,7 @@ pub struct SessionState {
     initial: Arc<HeldSettings>,
     read_floor: Option<Arc<HeldReadFloor>>,
     sql_preparations: BTreeMap<String, Arc<SqlPreparation>>,
-    last_submitted: Option<LastSubmittedTx>,
+    last_submitted: Option<TransactionResult>,
     cancellation: CancellationToken,
     /// What the statements run under: a child of `cancellation`, which the time of a statement cancels when it runs out.
     work: CancellationToken,
@@ -343,7 +343,8 @@ impl SessionState {
         self.service.require_progress_authority()?;
         self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
     }
-    pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
+    /// What the writer decided of the last transaction that this session sent.
+    pub fn last_submitted(&self) -> Option<&TransactionResult> { self.last_submitted.as_ref() }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     /// What a statement of the session runs under.
     pub fn work(&self) -> &CancellationToken { &self.work }
@@ -966,12 +967,11 @@ impl SessionState {
         })?;
         floor.value.advance(Cut::new(submitted.database.0, position));
         self.read_floor = Some(Arc::new(floor));
-        let (last, told) = match mode {
-            CommitMode::Async => (LastSubmittedTx::Submitted(submitted.clone()), CommitResult::Submitted(submitted)),
-            CommitMode::Sync => (LastSubmittedTx::Executed(submitted.result.clone()), CommitResult::Executed(submitted.result)),
-        };
-        self.last_submitted = Some(last);
-        Ok(told)
+        self.last_submitted = Some(submitted.result.clone());
+        Ok(match mode {
+            CommitMode::Async => CommitResult::Submitted(submitted),
+            CommitMode::Sync => CommitResult::Executed(submitted.result),
+        })
     }
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
@@ -994,12 +994,13 @@ impl SessionState {
         }
     }
 
+    /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed.
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
-        self.require_usable_transaction()?;
         let WriteTxn { key, buffer, options, open, zones } = match std::mem::take(&mut self.txn) {
             TxnState::Idle => return Ok(CommitResult::NoTransaction),
-            TxnState::Reading(ReadTxn { zones, .. }) | TxnState::Failed(FailedTxn { zones }) => {
+            TxnState::Failed(_) => return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back")),
+            TxnState::Reading(ReadTxn { zones, .. }) => {
                 self.replace_timezone(zones.session)?;
                 return Ok(CommitResult::NoTransaction);
             }

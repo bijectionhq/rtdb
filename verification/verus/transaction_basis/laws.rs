@@ -230,10 +230,12 @@ fn a_submission_never_lowers_the_floor(held: Option<u64>, position: u64) {
     assert(mark_covers(settled, held) && mark_covers(settled, Some(position)));
 }
 
-/// A failed transaction accepts no work, so what it refuses as a read, a write and a change is never asked of it.
+/// A failed transaction accepts no work, so what it refuses as a read, a write and a change is never asked of it. The end
+/// of a transaction is always accepted.
 proof fn a_failed_transaction_accepts_no_work(auto_commit: bool, to: Declares)
     ensures
         !accepts(Stands::Failed, Asks::Work),
+        forall |stands: Stands| accepts(stands, Asks::End),
         reads_at(Stands::Failed, auto_commit) is Refused,
         stages(Stands::Failed) is ReadOnly,
         !(shapes(Stands::Failed, auto_commit, to) is Takes),

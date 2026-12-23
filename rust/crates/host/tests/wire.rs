@@ -1515,7 +1515,7 @@ async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_t
     let commit = client.query("COMMIT").await;
     assert_eq!(tags(&commit), b"EZ");
     assert_eq!(error_fields(&commit[0].1).2["code"], "rtdb.session/tx-failed");
-    assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
+    assert_eq!(commit[1].1, b"I");
     assert_eq!(running.copy_applied_version().await, applied);
     assert_eq!(rows(&client.query("SELECT _id FROM explicit_docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
 

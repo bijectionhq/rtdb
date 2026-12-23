@@ -1,5 +1,5 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work and always accepts its end, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key. A key that was first used at another birth of its name is free only after a miss in the whole history of that birth.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
@@ -9,7 +9,8 @@
     "rust/crates/session/src/portable.rs",
     "rust/crates/session/src/connection/control.rs",
     "rust/crates/session/src/key_births.rs",
-    "rust/crates/host/src/key_births.rs"
+    "rust/crates/host/src/key_births.rs",
+    "rust/crates/pgwire/src/protocol.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -205,7 +206,7 @@
         {
           "file": "rust/crates/session/src/txn/basis.rs",
           "find": "    !matches!((stands, asks), (Stands::Failed, Asks::Work))",
-          "replace": "    !matches!((stands, asks), (Stands::Idle, Asks::Rollback))"
+          "replace": "    !matches!((stands, asks), (Stands::Idle, Asks::End))"
         }
       ],
       "expect": [
@@ -314,6 +315,23 @@
         {
           "file": "rust/crates/session/src/key_births/settle_step.rs",
           "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_transaction_refuses_its_end": {
+      "defect": "A COMMIT leaves the connection in a failed transaction, and a pool gives it to the next caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "    !matches!((stands, asks), (Stands::Failed, Asks::Work))",
+          "replace": "    !matches!((stands, asks), (Stands::Failed, Asks::Work | Asks::End))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "accept",
           "category": "postcondition not satisfied"
         }
       ]

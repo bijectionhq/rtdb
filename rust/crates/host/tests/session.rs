@@ -12,7 +12,7 @@ use rtdb_columnar::read_value;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
 use rtdb_query::QueryCursor;
-use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
+use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
 use rtdb_tx::SqlArguments;
 use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
@@ -457,6 +457,23 @@ async fn a_key_past_the_writer_s_window_is_refused_and_applies_nothing() {
 }
 
 #[tokio::test]
+async fn the_commit_of_a_failed_transaction_is_refused_and_leaves_the_session_usable() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin().unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.fail_transaction();
+    let refused = state.commit_tx(None).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb.session/tx-failed");
+    assert_eq!(state.status(), TransactionStatus::Idle);
+    assert!(state.last_submitted().is_none());
+    state.execute_operation(TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await.unwrap();
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(2)]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_failed_transaction_releases_its_buffered_writes_and_refuses_new_characteristics() {
     let (placed, mut session) = opened().await;
     let memory = std::sync::Arc::clone(placed.node.memory());
@@ -534,7 +551,7 @@ async fn transaction_metrics_distinguish_asynchronous_submission_and_failed_exec
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit]);
     let failure = state.execute_tx(vec![failing_assertion()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(failure.code.name, "rtdb.resolve/assert-failed");
-    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Submitted(_))));
+    assert!(state.last_submitted().unwrap().committed());
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute]);
     assert_eq!(metrics.transaction_errors(), 1);
     state.begin().unwrap();
@@ -676,7 +693,7 @@ async fn an_explicit_begin_buffers_its_writes_until_commit_even_in_autocommit() 
     assert!(session.state().auto_commit());
     assert!(session.state().last_submitted().is_none());
     session.state_mut().commit_tx(None).await.unwrap();
-    assert!(matches!(session.state().last_submitted(), Some(LastSubmittedTx::Executed(result)) if result.committed()));
+    assert!(session.state().last_submitted().unwrap().committed());
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     placed.stop().await;
@@ -694,7 +711,7 @@ async fn an_empty_read_write_commit_submits_but_undeclared_and_read_only_commits
     assert!(state.last_submitted().is_none());
     state.begin_with(read_write()).unwrap();
     state.commit_tx(None).await.unwrap();
-    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Executed(result)) if result.committed()));
+    assert!(state.last_submitted().unwrap().committed());
     drop(session);
     placed.stop().await;
 }
@@ -724,10 +741,10 @@ async fn awaited_writes_merge_await_tokens_across_database_changes() {
     placed.attach("other").await;
     let state = session.state_mut();
     state.execute_operation(insert()).await.unwrap();
-    let first = state.last_submitted().unwrap().tx_id();
+    let first = state.last_submitted().unwrap().tx_key().tx_id;
     state.set_database("other").unwrap();
     state.execute_operation(insert()).await.unwrap();
-    let second = state.last_submitted().unwrap().tx_id();
+    let second = state.last_submitted().unwrap().tx_key().tx_id;
     let token = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
     assert_eq!(token.databases, BTreeMap::from([("rtdb".into(), vec![first]), ("other".into(), vec![second])]));
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
@@ -742,11 +759,10 @@ async fn a_commit_mode_override_selects_submission_or_execution() {
     let asynchronous = TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { asynchronous: OptionUpdate::Set(true), ..Default::default() })), ..Default::default() };
     state.begin_with(asynchronous.clone()).unwrap();
     state.execute_operation(insert()).await.unwrap();
-    state.commit_tx(Some(CommitMode::Sync)).await.unwrap();
-    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Executed(_))));
+    assert!(matches!(state.commit_tx(Some(CommitMode::Sync)).await.unwrap(), CommitResult::Executed(_)));
     state.begin_with(asynchronous).unwrap();
-    state.commit_tx(None).await.unwrap();
-    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Submitted(_))));
+    let CommitResult::Submitted(submitted) = state.commit_tx(None).await.unwrap() else { panic!("the commit did not submit") };
+    assert_eq!(state.last_submitted(), Some(&submitted.result));
     drop(session);
     placed.stop().await;
 }
@@ -897,7 +913,7 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     state.set_parameter("datestyle", Some("ISO".into())).unwrap();
     state.set_application_name("client").unwrap();
     state.execute_operation(insert()).await.unwrap();
-    let written = state.last_submitted().unwrap().tx_id();
+    let written = state.last_submitted().unwrap().tx_key().tx_id;
     let image = state.image().unwrap();
     assert_eq!(image.read_floor.basis_for(&placed.node.database_id("rtdb").unwrap()).unwrap().position(), u64::try_from(written.0).unwrap());
     state.begin().unwrap();
@@ -939,7 +955,7 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     assert_eq!(restored.read_floor.basis_for(&unattached), Some(floor));
     let token = state.effective_await_token().unwrap().unwrap();
     let basis = decode_tx_basis(&token).unwrap();
-    assert_eq!(basis.databases, BTreeMap::from([("rtdb".into(), vec![state.last_submitted().unwrap().tx_id()])]));
+    assert_eq!(basis.databases, BTreeMap::from([("rtdb".into(), vec![state.last_submitted().unwrap().tx_key().tx_id])]));
     drop(session);
     placed.stop().await;
 }

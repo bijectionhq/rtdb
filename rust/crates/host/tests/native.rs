@@ -564,7 +564,7 @@ async fn asynchronous_submission_records_the_writers_settled_outcome_and_await_t
         let node = &placed.node;
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42).into()], AutonomousTxOptions::default()).await.unwrap();
-        assert_eq!(session.state().last_submitted().unwrap().tx_id(), submitted.tx_id());
+        assert_eq!(session.state().last_submitted().unwrap().tx_key().tx_id, submitted.tx_id());
         assert!(submitted.result.committed());
         assert!(session.state().effective_await_token().unwrap().is_some());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(42)]]);
