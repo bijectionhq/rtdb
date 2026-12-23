@@ -342,10 +342,11 @@ impl ServerDriver {
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and Flight SQL share one
             // gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
             // shared gRPC admission.
-            let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+            let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
             let admission = rtdb_grpc::admission::AdmissionLayer::new(
-                auth.clone(), config.cell_trust.as_ref().map(|trust| trust.roots.clone()), node.memory(), Arc::clone(effects.wall()),
-                cancellation.child_token(), rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
+                auth.clone(), config.cell_trust.as_ref().map(|trust| trust.roots.clone()), node.memory(),
+                Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), cancellation.child_token(),
+                rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
             );
             let data = rtdb_adapter_server::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
                 Some(pool) => rtdb_adapter_server::data::service::DataRoutes::Pool(pool),

@@ -1399,7 +1399,7 @@ class TrustShellTests(ShellCase):
             ("every frame of a call's body is checked against its stream's egress before and after it is produced",
              "if frame.is_some() && let Err(error) = this.gate.check(cx) {", "if false && let Err(error) = this.gate.check(cx) {"),
             ("the router serves every call under an answer egress of its own and fences its body",
-             "call.await.map(|response| crate::egress::fenced(response, egress, connection))", "call.await"),
+             "call.await.map(|response| crate::egress::fenced(response, egress, connection, clock))", "call.await"),
             ("an answer its client stopped reading leaves without being polled, and its connection after it",
              "let unread = held.body.take();", "let unread = ();"),
             ("an execution that holds rows runs only while its guard keeps serving them",

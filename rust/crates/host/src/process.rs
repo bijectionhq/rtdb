@@ -1629,6 +1629,7 @@ async fn stateless_analytical_node(
     }
     let member = Arc::new(rtdb_cell_membership::membership::agent::MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         pool.clone(),
         node_id,

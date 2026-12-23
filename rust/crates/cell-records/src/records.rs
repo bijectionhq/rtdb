@@ -7,6 +7,7 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use crate::standing::ReceiptKey;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
 use rtdb_identity::issuer_records::PoolDomainRecord;
@@ -33,6 +34,7 @@ use uuid::Uuid;
 
 use crate::standing::{SuspensionCut, SuspensionId};
 use crate::pool_class::PoolClass;
+use crate::timing::ReadBefore;
 
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
@@ -1441,19 +1443,19 @@ impl ControlRecords {
         }
     }
 
-    async fn read_scanned_member(&self, pool: &Pool, node: NodeId) -> (NodeId, Result<Option<MemberRecord>>) {
-        let deadline = tokio::time::Instant::now() + MEMBER_READ_WITHIN;
+    async fn read_scanned_member(&self, pool: &Pool, node: NodeId, clock: &dyn Monotonic) -> (NodeId, Result<Option<MemberRecord>>) {
+        let until = ReadBefore::within(clock, MEMBER_READ_WITHIN);
         let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member advertisement read exceeded its deadline");
         let read = tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline) => Err(expired()),
+            () = until.elapsed() => Err(expired()),
             value = self.read_member(pool, &node) => value,
         };
         let result = match read {
             Ok(None) if !self.store.space().certifies_tagged_absence() => Err(Anomaly::from_code(
                 crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
             )),
-            Ok(member) if tokio::time::Instant::now() < deadline => Ok(member.map(|tagged| tagged.value)),
+            Ok(member) if !until.is_over() => Ok(member.map(|tagged| tagged.value)),
             read => Err(read.err().unwrap_or_else(expired)),
         };
         (node, result)
@@ -1463,7 +1465,7 @@ impl ControlRecords {
     /// admitted page and the exact-key remainder with a deadline per key; only
     /// a lookup abandons pending reads at the caller's deadline.
     async fn scan_member_advertisements<T>(
-        &self, pool: &Pool, scope: MemberScan, deadline: tokio::time::Instant,
+        &self, pool: &Pool, scope: MemberScan, until: ReadBefore<'_>,
         coverage: &mut MemberScanCoverage, mut visit: impl FnMut(MemberRecord) -> ControlFlow<T>,
     ) -> Result<Option<T>> {
         if pool.as_str() == rtdb_identity::CONTROL_POOL {
@@ -1487,17 +1489,17 @@ impl ControlRecords {
                 let request = request?;
                 tokio::task::consume_budget().await;
                 let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "Listing member names exceeded its deadline");
-                let listed = if tokio::time::Instant::now() >= deadline {
+                let listed = if until.is_over() {
                     Err(expired())
                 } else {
                     tokio::select! {
                         biased;
-                        _ = tokio::time::sleep_until(deadline) => Err(expired()),
+                        () = until.elapsed() => Err(expired()),
                         page = register.list_children(prefix, request) => page,
                     }
                 };
                 let mut page = match listed {
-                    Ok(page) if tokio::time::Instant::now() < deadline => page,
+                    Ok(page) if !until.is_over() => page,
                     result => {
                         let error = result.err().unwrap_or_else(expired);
                         let page = MemberPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: true, end: Err(error) };
@@ -1535,17 +1537,18 @@ impl ControlRecords {
         let mut known_keys = Vec::new().into_iter();
         let mut reads = FuturesUnordered::new();
         let mut known_reads = FuturesUnordered::new();
+        let read_member = |node| self.read_scanned_member(pool, node, until.clock());
         if let Some(owner) = recovery {
             outstanding.extend(known.take().into_iter().flatten());
             outstanding.insert(owner.clone());
-            known_reads.push(self.read_scanned_member(pool, owner));
+            known_reads.push(read_member(owner));
         }
         let mut listing_error = None;
-        let limit = tokio::time::sleep_until(deadline);
+        let limit = until.elapsed();
         let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member lookup exceeded its deadline");
         tokio::pin!(limit);
         loop {
-            if lookup && tokio::time::Instant::now() >= deadline {
+            if lookup && until.is_over() {
                 return Err(expired());
             }
             if listing_finished && let Some(known) = known.take() {
@@ -1555,16 +1558,16 @@ impl ControlRecords {
             }
             while reads.len() + known_reads.len() < MEMBER_READS {
                 if known_reads.len() < MEMBER_READS / 2 && let Some(node) = known_keys.next() {
-                    known_reads.push(self.read_scanned_member(pool, node));
+                    known_reads.push(read_member(node));
                 } else if let Some(mut page) = waiting.pop_front() {
                     if let Some(node) = page.next() {
-                        reads.push(self.read_scanned_member(pool, node));
+                        reads.push(read_member(node));
                     }
                     if page.len() != 0 {
                         waiting.push_back(page);
                     }
                 } else if let Some(node) = known_keys.next() {
-                    known_reads.push(self.read_scanned_member(pool, node));
+                    known_reads.push(read_member(node));
                 } else {
                     break;
                 }
@@ -1575,7 +1578,7 @@ impl ControlRecords {
             }
             let (node, read) = tokio::select! {
                 biased;
-                _ = &mut limit, if lookup => return Err(expired()),
+                () = &mut limit, if lookup => return Err(expired()),
                 Some(read) = known_reads.next(), if !known_reads.is_empty() => read,
                 Some(read) = reads.next(), if !reads.is_empty() => read,
                 page = pages.next(), if !listing_finished => {
@@ -1617,7 +1620,7 @@ impl ControlRecords {
                     continue;
                 }
             };
-            if lookup && tokio::time::Instant::now() >= deadline {
+            if lookup && until.is_over() {
                 return Err(expired());
             }
             match read {
@@ -1638,10 +1641,10 @@ impl ControlRecords {
 
     /// Releases each validated advertisement as it settles within one bounded name page.
     pub async fn observe_member_page(
-        &self, pool: &Pool, deadline: tokio::time::Instant, mut observe: impl FnMut(MemberRecord),
+        &self, pool: &Pool, until: ReadBefore<'_>, mut observe: impl FnMut(MemberRecord),
     ) -> Result<ProbeCoverage> {
         let mut coverage = MemberScanCoverage::default();
-        self.scan_member_advertisements(pool, MemberScan::Probe, deadline, &mut coverage, |member| {
+        self.scan_member_advertisements(pool, MemberScan::Probe, until, &mut coverage, |member| {
             observe(member);
             ControlFlow::<std::convert::Infallible>::Continue(())
         }).await?;
@@ -1654,11 +1657,11 @@ impl ControlRecords {
 
     /// Reads the pool's independent advertisements and settles unlisted known keys
     /// under the same deadline. A partial census keeps verified members and no inferred withdrawals.
-    pub async fn list_members(&self, pool: &Pool, request: MemberCensusRequest) -> Result<MemberCensus> {
-        let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
+    pub async fn list_members(&self, pool: &Pool, request: MemberCensusRequest, clock: &dyn Monotonic) -> Result<MemberCensus> {
+        let until = ReadBefore::within(clock, crate::timing::ACT_TIMEOUT);
         let mut members = Vec::new();
         let mut coverage = MemberScanCoverage::default();
-        let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), deadline, &mut coverage, |member| {
+        let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), until, &mut coverage, |member| {
             members.push(member);
             ControlFlow::<std::convert::Infallible>::Continue(())
         }).await;
@@ -1685,10 +1688,10 @@ impl ControlRecords {
         pool: &Pool,
         writer_key: [u8; 32],
         now_millis: impl Fn() -> Millis,
-        deadline: tokio::time::Instant,
+        until: ReadBefore<'_>,
     ) -> Result<Option<MemberRecord>> {
         let mut coverage = MemberScanCoverage::default();
-        let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, deadline, &mut coverage, |member| {
+        let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, until, &mut coverage, |member| {
             if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis() {
                 ControlFlow::Break(member)
             } else {

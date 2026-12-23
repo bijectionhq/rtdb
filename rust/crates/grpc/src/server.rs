@@ -2,7 +2,7 @@
 //! ingress, served through the assembled [`GrpcPathRouter`], which fences each call's answer egress.
 
 use std::{
-    future::Future, io, net::SocketAddr, pin::Pin,
+    future::Future, io, net::SocketAddr, pin::Pin, sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
@@ -153,7 +153,8 @@ where
     }
 
     async fn serve(self, router: GrpcPathRouter) -> Result<()> {
-        let mark: fn(http::Request<Body>) -> http::Request<Body> = |request| arrived(whole_request(request));
+        let clock = Arc::clone(router.clock());
+        let mark = move |request: http::Request<Body>| arrived(whole_request(request), clock.as_ref());
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
             .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER))
             .layer(MapRequestLayer::new(mark));

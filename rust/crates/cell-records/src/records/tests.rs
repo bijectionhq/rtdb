@@ -48,9 +48,10 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
         ));
     }
 
-    let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
+    let clock = rtdb_effects::system::monotonic();
+    let until = ReadBefore::within(clock.as_ref(), crate::timing::ACT_TIMEOUT);
     let mut nodes = BTreeSet::new();
-    let partial = records.observe_member_page(&pool, deadline, |member| {
+    let partial = records.observe_member_page(&pool, until, |member| {
         nodes.insert(member.node);
     }).await.unwrap();
     assert!(matches!(partial, ProbeCoverage::Incomplete));
@@ -67,11 +68,11 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
     member.node = dotted.clone();
     register.create(&records.member_key(&dotted_pool, &dotted).unwrap(), &member).await.unwrap();
     let mut nodes = Vec::new();
-    assert!(matches!(records.observe_member_page(&dotted_pool, deadline, |ad| nodes.push(ad.node)).await.unwrap(),
+    assert!(matches!(records.observe_member_page(&dotted_pool, until, |ad| nodes.push(ad.node)).await.unwrap(),
         ProbeCoverage::Complete));
     assert_eq!(nodes, [dotted]);
 
-    let absent = records.observe_member_page(&Pool::new("empty"), deadline, |_| panic!("Unexpected member"))
+    let absent = records.observe_member_page(&Pool::new("empty"), until, |_| panic!("Unexpected member"))
         .await.unwrap();
     assert!(matches!(absent, ProbeCoverage::Complete));
 }
@@ -387,9 +388,10 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     let key = records.member_key(&pool, &node).unwrap();
     records.members().create(&key, &record).await.unwrap();
     assert_eq!(records.read_member(&pool, &node).await.unwrap().map(|tagged| tagged.value), Some(record.clone()));
-    let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
-    assert_eq!(records.member_by_writer(&pool, [9; 32], || 500, deadline).await.unwrap(), Some(record.clone()));
-    assert_eq!(records.member_by_writer(&pool, [9; 32], || 1_000, deadline).await.unwrap(), None);
+    let clock = rtdb_effects::system::monotonic();
+    let until = ReadBefore::within(clock.as_ref(), crate::timing::ACT_TIMEOUT);
+    assert_eq!(records.member_by_writer(&pool, [9; 32], || 500, until).await.unwrap(), Some(record.clone()));
+    assert_eq!(records.member_by_writer(&pool, [9; 32], || 1_000, until).await.unwrap(), None);
 
     let summary = MembershipSummaryRecord {
         version: 1, coverage: CensusCoverage::Enumerated(0), through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
@@ -465,7 +467,7 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
         };
         records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
     }
-    let census = records.list_members(&pool, MemberCensusRequest::Enumerate(Vec::new())).await.unwrap();
+    let census = records.list_members(&pool, MemberCensusRequest::Enumerate(Vec::new()), rtdb_effects::system::monotonic().as_ref()).await.unwrap();
     assert!(census.coverage.is_complete());
     assert!(census.unresolved.is_empty());
     let listed: BTreeSet<_> = census.members.into_iter().map(|record| record.node).collect();
@@ -513,9 +515,11 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
             records.members().create(&key, &member).await.unwrap().applied().unwrap();
         }
         let delayed = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
-        let deadline = tokio::time::Instant::now() + crate::timing::ACT_TIMEOUT;
-        assert_eq!(delayed.member_by_writer(&pool, [9; 32], || 0, deadline).await.unwrap().unwrap().node, node_at(last));
-        let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]))
+        let ports = effects.effects();
+        let clock = ports.monotonic().as_ref();
+        let until = ReadBefore::within(clock, crate::timing::ACT_TIMEOUT);
+        assert_eq!(delayed.member_by_writer(&pool, [9; 32], || 0, until).await.unwrap().unwrap().node, node_at(last));
+        let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]), clock)
             .await.unwrap();
         assert_eq!(census.members.into_iter().map(|member| member.node).collect::<Vec<_>>(), [node_at(last)]);
         assert_eq!(census.coverage, CensusCoverage::Enumerated(last as u64 + 1));
@@ -543,10 +547,10 @@ fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() 
     effects.block_on(async {
         let request = || MemberCensusRequest::Enumerate(vec![known.clone()]);
         let unsettled = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
-        let unresolved = unsettled.list_members(&pool, request()).await.unwrap();
+        let unresolved = unsettled.list_members(&pool, request(), effects.effects().monotonic().as_ref()).await.unwrap();
         assert_eq!(unresolved.coverage, CensusCoverage::Enumerated(1));
         assert_eq!(unresolved.unresolved, BTreeSet::from([known.clone()]));
-        let settled = records.list_members(&pool, request()).await.unwrap();
+        let settled = records.list_members(&pool, request(), effects.effects().monotonic().as_ref()).await.unwrap();
         assert!(settled.coverage.is_complete());
         assert!(settled.unresolved.is_empty());
     });
@@ -565,7 +569,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
     effects.block_on(async {
         let records = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
         let census = records.list_members(&Pool::new("membership"),
-            MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")])).await.unwrap();
+            MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]), effects.effects().monotonic().as_ref()).await.unwrap();
         assert_eq!(census.coverage, CensusCoverage::Incomplete);
         assert!(census.members.is_empty());
         assert!(census.unresolved.is_empty());

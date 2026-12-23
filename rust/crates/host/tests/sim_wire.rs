@@ -1386,6 +1386,7 @@ impl SimGrpcServer {
             auth.clone(),
             None,
             node.memory(),
+            Arc::clone(&monotonic),
             Arc::clone(&clock) as Arc<dyn WallClock>,
             cancel.child_token(),
             64,
@@ -1397,7 +1398,7 @@ impl SimGrpcServer {
             rtdb_adapter_server::data::service::DataRoutes::Catalog,
             admission.chains().cloned(),
         );
-        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(&monotonic));
         router.register_admitted(admission.admit(data));
 
         let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(

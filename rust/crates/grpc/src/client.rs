@@ -45,7 +45,7 @@ mod tests {
         let (client_end, server_end) = sim_wire_pair(faults.duplex_buf_bytes, source);
         let monotonic = rtdb_effects::system::monotonic();
         let (handle, driver) = ServerDriver::new(CancellationToken::new());
-        let serving = tokio::spawn(driver.run(GrpcPathRouter::default()));
+        let serving = tokio::spawn(driver.run(GrpcPathRouter::new(monotonic.clone())));
         let peer = NetAddress::memory("client");
         handle.serve_connection(NetStream::plain(server_end, peer.clone(), monotonic.clone()), None, ConnectionProof::Anonymous)
             .unwrap();

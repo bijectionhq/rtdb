@@ -246,10 +246,10 @@ impl Running {
         server.fixture_tls = fixture_tls;
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the gRPC listener
         // with Flight SQL, routed by path, behind the shared gRPC admission.
-        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        let mut router = rtdb_grpc::router::GrpcPathRouter::new(node.monotonic());
         if let Some(grpc) = setup.grpc.clone() {
             let admission = AdmissionLayer::new(
-                auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
+                auth, grpc.trust_roots, node.memory(), node.monotonic(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
             let data = grpc.data.map(|routes| admission.admit(DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned())));

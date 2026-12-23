@@ -29,7 +29,7 @@
         "rust/crates/grpc/src/server.rs"
       ],
       "require": {
-        "the listener takes a request for whole only where its client ended it": "= \\|request\\| arrived\\(whole_request\\(request\\)\\);[\\s\\S]*?\\.layer\\(MapRequestLayer::new\\(mark\\)\\)"
+        "the listener takes a request for whole only where its client ended it": "= move \\|request: http::Request<Body>\\| arrived\\(whole_request\\(request\\), clock\\.as_ref\\(\\)\\);[\\s\\S]*?\\.layer\\(MapRequestLayer::new\\(mark\\)\\)"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/adapter-server/src/ingress.rs"
       ],
       "require": {
-        "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::fenced\\(response, fence, connection\\)\\)"
+        "the cell ingress hands on only whole requests and answers": "let request = whole_request\\(request\\.map\\(Body::new\\)\\);[\\s\\S]*?ingress\\.forward\\(request,[\\s\\S]*?Ok\\(rtdb_grpc::egress::fenced\\(response, fence, connection, clock\\)\\)"
       }
     },
     {

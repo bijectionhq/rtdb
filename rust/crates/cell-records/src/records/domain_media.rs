@@ -5,6 +5,7 @@
 //! reads the media. The operator takes the media's record away and then lists the pools and their processes. So the operator
 //! finds the process, or the process finds the record gone and stops.
 
+use logkeeper_contract::effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
 use rtdb_store::register::{Domain, Register, Tagged};
@@ -68,7 +69,7 @@ impl ControlRecords {
     /// Refuses while a process of a pool that is bound to the domain is advertised and not stated as ended, and the domain
     /// keeps the media of `from` then. A call that stopped halfway leaves the domain without media, where no process
     /// starts, and the same call completes it. The one record holds for all pools, so no two of them have different media.
-    pub async fn move_domain_media(&self, from: &StorageBinding, to: &StorageBinding) -> Result<()> {
+    pub async fn move_domain_media(&self, from: &StorageBinding, to: &StorageBinding, clock: &dyn Monotonic) -> Result<()> {
         let domain = &from.domain;
         if *domain != to.domain {
             return Err(refused(format!("The media of {domain} cannot become those of {}", to.domain)));
@@ -93,7 +94,7 @@ impl ControlRecords {
             None => {}
         }
         for pool in self.bound_pools(domain).await? {
-            if let Err(running) = self.require_stopped(&pool).await {
+            if let Err(running) = self.require_stopped(&pool, clock).await {
                 self.bind_media(from).await?;
                 return Err(running);
             }
@@ -114,8 +115,8 @@ impl ControlRecords {
     }
 
     /// Refuses unless a complete list of `pool`'s processes shows none, or only those an operator stated as ended.
-    async fn require_stopped(&self, pool: &Pool) -> Result<()> {
-        let census = self.list_members(pool, MemberCensusRequest::Enumerate(Vec::new())).await?;
+    async fn require_stopped(&self, pool: &Pool, clock: &dyn Monotonic) -> Result<()> {
+        let census = self.list_members(pool, MemberCensusRequest::Enumerate(Vec::new()), clock).await?;
         if !census.coverage.is_complete() || !census.unresolved.is_empty() {
             return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, format!("The processes of pool {pool} could not all be read")));
         }
@@ -196,6 +197,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_domain_takes_other_media_only_after_every_process_of_every_pool_of_it_ended() {
+        let clock = rtdb_effects::system::monotonic();
         let records = ControlRecords::on(RegisterStore::in_memory());
         let (from, to) = (StorageBinding::in_memory("d1"), moved("d1"));
         // No process of the first pool ever joined, and the last pool has another domain.
@@ -207,26 +209,27 @@ mod tests {
             records.members().create(&key, &worker(None)).await.unwrap().applied().unwrap();
         }
 
-        records.move_domain_media(&from, &to).await.unwrap_err();
+        records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap_err();
         for pool in [&one, &two] { records.confirm_pool_domain(pool, &from).await.unwrap(); }
 
         let key = records.member_key(&two, &NodeId::new("n1")).unwrap();
         let lapsed = records.members().read(&key).await.unwrap().unwrap().tag;
         let ended = EndEvidence::stated("its host was terminated".into(), "operator".into(), 1).unwrap();
         records.members().cas(&key, Some(&lapsed), &worker(Some(ended))).await.unwrap().applied().unwrap();
-        records.move_domain_media(&from, &to).await.unwrap();
-        records.move_domain_media(&from, &to).await.unwrap();
+        records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap();
+        records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap();
         for pool in [&one, &two] {
             records.confirm_pool_domain(pool, &to).await.unwrap();
             records.confirm_pool_domain(pool, &from).await.unwrap_err();
         }
-        assert!(records.move_domain_media(&to, &moved("d2")).await.is_err(), "a move of media keeps the domain");
-        records.move_domain_media(&from, &StorageBinding { media: StorageBinding::in_memory("other").media, ..from.clone() }).await.unwrap_err();
+        assert!(records.move_domain_media(&to, &moved("d2"), clock.as_ref()).await.is_err(), "a move of media keeps the domain");
+        records.move_domain_media(&from, &StorageBinding { media: StorageBinding::in_memory("other").media, ..from.clone() }, clock.as_ref()).await.unwrap_err();
         records.confirm_pool_domain(&one, &to).await.unwrap();
     }
 
     #[tokio::test]
     async fn a_domain_whose_move_stopped_halfway_opens_nothing_until_the_same_call_completes() {
+        let clock = rtdb_effects::system::monotonic();
         let records = ControlRecords::on(RegisterStore::in_memory());
         let (from, to) = (StorageBinding::in_memory("d1"), moved("d1"));
         let (one, late) = (Pool::new("p1"), Pool::new("p2"));
@@ -238,7 +241,7 @@ mod tests {
             records.confirm_pool_domain(&one, named).await.unwrap_err();
             records.bind_pool_domain(&late, named).await.unwrap_err();
         }
-        records.move_domain_media(&from, &to).await.unwrap();
+        records.move_domain_media(&from, &to, clock.as_ref()).await.unwrap();
         records.confirm_pool_domain(&one, &to).await.unwrap();
         records.bind_pool_domain(&late, &to).await.unwrap();
     }

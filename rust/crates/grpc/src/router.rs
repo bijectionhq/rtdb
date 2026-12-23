@@ -6,12 +6,12 @@ use std::{
     task::{Context, Poll}, time::Duration,
 };
 
+use logkeeper_contract::effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::anomaly;
-use tokio::time::Instant;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
 
@@ -20,12 +20,20 @@ use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, orig
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct GrpcPathRouter {
     services: BTreeMap<&'static str, HttpService>,
+    /// Dates the arrival of each call, its end, and what its client leaves unread.
+    clock: Arc<dyn Monotonic>,
 }
 
 impl GrpcPathRouter {
+    pub fn new(clock: Arc<dyn Monotonic>) -> Self {
+        Self { services: BTreeMap::new(), clock }
+    }
+
+    pub(crate) fn clock(&self) -> &Arc<dyn Monotonic> { &self.clock }
+
     pub fn register_admitted(&mut self, service: AdmittedService) {
         self.insert(service.name(), BoxCloneSyncService::new(service));
     }
@@ -39,22 +47,23 @@ impl GrpcPathRouter {
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
     {
+        let clock = Arc::clone(&self.clock);
         let timed = service_fn(move |request: http::Request<Body>| {
-            let (mut service, unadmitted) = (service.clone(), unadmitted.clone());
+            let (mut service, unadmitted, clock) = (service.clone(), unadmitted.clone(), Arc::clone(&clock));
             async move {
                 let path = request.uri().path();
-                let end = match deadline::of_request(&request, statement_time.filter(|_| runs_statement(path))) {
+                let end = match deadline::of_request(&request, statement_time.filter(|_| runs_statement(path)), clock.as_ref()) {
                     Ok(end) => end,
                     Err(status) => return Ok(map_status(status).into_http()),
                 };
-                if let Some(end) = end.filter(|end| end.at <= Instant::now()) {
+                if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
                     return Ok(anomaly(stopped(end.stop, WriteState::NotSent)).into_http());
                 }
                 let write = flight_write(path);
                 let served = service.call(unadmitted.meter(request, false));
                 match end {
                     None => served.await,
-                    Some(end) => deadline::within(end.at, anomaly(stopped(end.stop, write)), served).await,
+                    Some(end) => deadline::within(clock, end.at, anomaly(stopped(end.stop, write)), served).await,
                 }
             }
         });
@@ -115,10 +124,11 @@ where
         match service.cloned() {
             Some(mut service) => {
                 let connection = request.extensions_mut().remove::<AnswerConnection>().unwrap_or_default();
+                let clock = Arc::clone(&self.clock);
                 let egress = Arc::new(StreamEgress::default());
                 request.extensions_mut().insert(Arc::clone(&egress));
                 let call = service.call(request.map(Body::new));
-                Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress, connection)) })
+                Box::pin(async move { call.await.map(|response| crate::egress::fenced(response, egress, connection, clock)) })
             }
             None => Box::pin(async {
                 let status = anomaly(Anomaly::from_code(
@@ -181,7 +191,7 @@ mod tests {
 
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted(), None);
         for path in ["/rtdb.cell.v1.Cell/Heads", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
@@ -199,7 +209,7 @@ mod tests {
     #[tokio::test]
     async fn every_dispatched_call_is_served_under_an_answer_egress_of_its_own() {
         let probe = FlightProbe::default();
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(probe.clone(), unadmitted(), None);
         let methods = [
             "Handshake", "ListFlights", "GetFlightInfo", "PollFlightInfo", "GetSchema",
@@ -246,7 +256,7 @@ mod tests {
     async fn a_flight_call_ends_at_its_deadline_and_an_upload_or_action_may_have_applied() {
         use rtdb_value::error::{InterruptedKind, Kind, OutcomeEffect::{MayHaveApplied, NotApplied}};
 
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(Hanging, unadmitted(), None);
         for (method, timeout, effect) in [
             ("DoPut", "4S", MayHaveApplied), ("DoAction", "4S", MayHaveApplied), ("DoGet", "4S", NotApplied),
@@ -276,11 +286,11 @@ mod tests {
     async fn the_statement_time_of_the_node_ends_a_flight_statement_and_no_handshake() {
         use rtdb_value::error::OutcomeEffect::{MayHaveApplied, NotApplied};
 
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(Hanging, unadmitted(), Some(Duration::from_secs(2)));
         let request = |method: &str| http::Request::builder().uri(format!("/{}/{method}", Hanging::NAME)).body(Body::empty()).unwrap();
         for (method, effect) in [("DoGet", NotApplied), ("GetFlightInfo", NotApplied), ("DoPut", MayHaveApplied)] {
-            let started = Instant::now();
+            let started = tokio::time::Instant::now();
             let status = Status::from_header_map(router.call(request(method)).await.unwrap().headers()).unwrap();
             assert_eq!(started.elapsed(), Duration::from_secs(2), "{method}");
             assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{method}");
@@ -292,7 +302,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cross_pool_origin_cannot_reach_flight_session_admission() {
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted(), None);
         let mut request = http::Request::builder()
             .uri("/arrow.flight.protocol.FlightService/Handshake")

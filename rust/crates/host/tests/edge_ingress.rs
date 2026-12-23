@@ -272,7 +272,9 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         rtdb_net::errors::MEMBER_IPV4,
     );
     assert_eq!(
-        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell_records::timing::ACT_TIMEOUT)
+        records.member_by_writer(&pool, peer.key, wall_millis, rtdb_cell_records::timing::ReadBefore::within(
+            rtdb_effects::system::monotonic().as_ref(), rtdb_cell_records::timing::ACT_TIMEOUT,
+        ))
             .await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );

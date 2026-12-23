@@ -107,7 +107,7 @@ impl RoutedIngress {
         // HTTP/2 can poll each forwarding path on a separate task; each forwarded call is fenced by its own egress.
         let service = service_fn(move |request: http::Request<Incoming>| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), Arc::new(StreamEgress::default()));
-            let connection = connection.clone();
+            let (connection, clock) = (connection.clone(), Arc::clone(self.effects.monotonic()));
             Box::pin(async move {
                 let request = whole_request(request.map(Body::new));
                 let verb = Verb::from_path(request.uri().path());
@@ -116,7 +116,7 @@ impl RoutedIngress {
                 let response = response.unwrap_or_else(|status| {
                     rtdb_grpc::status::map_status(ingress_refusal(verb, status, sent.load(Ordering::SeqCst))).into_http()
                 });
-                Ok(rtdb_grpc::egress::fenced(response, fence, connection))
+                Ok(rtdb_grpc::egress::fenced(response, fence, connection, clock))
             })
         });
         let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)

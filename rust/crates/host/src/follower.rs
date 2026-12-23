@@ -258,6 +258,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         pool.clone(),
         node.clone(),
@@ -362,6 +363,7 @@ mod tests {
         let (pool, node) = (Pool::new("app"), NodeId::new("follower-1"));
         let member = MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),

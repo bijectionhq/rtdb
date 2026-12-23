@@ -8,39 +8,45 @@
 //! say whether a write was handed on. [`arrived`] marks a request before tonic starts that timer, and tonic polls the
 //! call before its timer, so the call's own answer comes first.
 
-use std::{convert::Infallible, future::Future, pin::Pin, task::{Context, Poll}, time::Duration};
+use std::{convert::Infallible, future::{Future, poll_fn}, pin::{Pin, pin}, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
+use logkeeper_contract::effects::{Monotonic, Pause, Tick};
 use rtdb_value::ending::{Stop, first_limit};
-use tokio::time::{Instant, Sleep, timeout_at};
 use tonic::{Status, body::Body};
 
 pub const GRPC_TIMEOUT_HEADER: &str = "grpc-timeout";
 
 /// When the head of a request arrived.
 #[derive(Clone, Copy)]
-struct Arrival(Instant);
+struct Arrival(Tick);
 
-/// `request`, marked with its arrival.
-pub(crate) fn arrived(mut request: http::Request<Body>) -> http::Request<Body> {
-    request.extensions_mut().insert(Arrival(Instant::now()));
+/// `request`, marked with its arrival, which is now on `clock`.
+pub(crate) fn arrived(mut request: http::Request<Body>, clock: &dyn Monotonic) -> http::Request<Body> {
+    request.extensions_mut().insert(Arrival(clock.now()));
     request
 }
 
 /// When a call ends if it has not answered, and which limit ends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CallEnd {
-    pub at: Instant,
+    pub at: Tick,
     pub stop: Stop,
 }
 
+impl CallEnd {
+    pub fn has_come(&self, clock: &dyn Monotonic) -> bool { clock.now() >= self.at }
+}
+
 /// The end of `request`, whose statement may run for `statement_time`; `None` when nothing limits it, or only a limit
-/// that ends after every instant this host can name.
-pub(crate) fn of_request(request: &http::Request<Body>, statement_time: Option<Duration>) -> Result<Option<CallEnd>, Status> {
+/// that ends after every instant this host can name. `clock` is the one that marked its arrival.
+pub(crate) fn of_request(
+    request: &http::Request<Body>, statement_time: Option<Duration>, clock: &dyn Monotonic,
+) -> Result<Option<CallEnd>, Status> {
     let nanos = |limit: Duration| u64::try_from(limit.as_nanos()).unwrap_or(u64::MAX);
     let Some(limit) = first_limit(statement_time.map(nanos), timeout(request.headers())?.map(nanos)) else { return Ok(None) };
-    let arrival = request.extensions().get::<Arrival>().map_or_else(Instant::now, |arrival| arrival.0);
+    let arrival = request.extensions().get::<Arrival>().map_or_else(|| clock.now(), |arrival| arrival.0);
     Ok(arrival.checked_add(Duration::from_nanos(limit.after_ns)).map(|at| CallEnd { at, stop: limit.stop }))
 }
 
@@ -70,27 +76,44 @@ fn parsed(raw: &[u8]) -> Option<Duration> {
     }
 }
 
+/// What `work` gives, or `None` once `deadline` has come on `clock` and it is still at work.
+pub(crate) async fn before<T>(clock: &dyn Monotonic, deadline: Tick, work: impl Future<Output = T>) -> Option<T> {
+    let mut work = pin!(work);
+    let mut timer = clock.sleep_until(deadline);
+    poll_fn(|cx| match work.as_mut().poll(cx) {
+        Poll::Ready(done) => Poll::Ready(Some(done)),
+        // Work that uses up the share of its task at each turn would never let the timer run.
+        Poll::Pending if clock.now() >= deadline => Poll::Ready(None),
+        Poll::Pending => timer.as_mut().poll(cx).map(|()| None),
+    }).await
+}
+
 /// The answer of `served`; `expired` takes the place of it, or of what is left of its stream, at `deadline`.
 pub(crate) async fn within(
-    deadline: Instant, expired: Status, served: impl Future<Output = Result<http::Response<Body>, Infallible>>,
+    clock: Arc<dyn Monotonic>, deadline: Tick, expired: Status,
+    served: impl Future<Output = Result<http::Response<Body>, Infallible>>,
 ) -> Result<http::Response<Body>, Infallible> {
-    match timeout_at(deadline, served).await {
-        Ok(answer) => answer.map(|response| bounded(response, deadline, expired)),
-        Err(_) => Ok(expired.into_http()),
+    match before(clock.as_ref(), deadline, served).await {
+        Some(answer) => answer.map(|response| bounded(response, clock, deadline, expired)),
+        None => Ok(expired.into_http()),
     }
 }
 
 /// `response`, whose stream ends with `expired` at `deadline` and drops what it still had to send.
-fn bounded(response: http::Response<Body>, deadline: Instant, expired: Status) -> http::Response<Body> {
-    response.map(|body| Body::new(BoundedBody {
-        open: Some((body, expired)), timer: Box::pin(tokio::time::sleep_until(deadline)),
-    }))
+fn bounded(response: http::Response<Body>, clock: Arc<dyn Monotonic>, deadline: Tick, expired: Status) -> http::Response<Body> {
+    response.map(|body| {
+        let timed = Arc::clone(&clock);
+        let timer: Pause<'static> = Box::pin(async move { timed.sleep_until(deadline).await });
+        Body::new(BoundedBody { open: Some((body, expired)), clock, deadline, timer })
+    })
 }
 
 struct BoundedBody {
     /// The rest of the answer, and the status that ends it at the deadline.
     open: Option<(Body, Status)>,
-    timer: Pin<Box<Sleep>>,
+    clock: Arc<dyn Monotonic>,
+    deadline: Tick,
+    timer: Pause<'static>,
 }
 
 impl http_body::Body for BoundedBody {
@@ -102,7 +125,7 @@ impl http_body::Body for BoundedBody {
         let Some((body, _)) = this.open.as_mut() else { return Poll::Ready(None) };
         // An answer that always has its next part ready would never let the timer run, nor would one that uses up the
         // share of its task at each turn.
-        let over = Instant::now() >= this.timer.deadline();
+        let over = this.clock.now() >= this.deadline;
         match Pin::new(body).poll_frame(cx) {
             Poll::Ready(Some(Ok(frame))) if over && frame.is_data() => {}
             Poll::Ready(frame) => return Poll::Ready(frame),
@@ -127,7 +150,6 @@ impl http_body::Body for BoundedBody {
 
 #[cfg(test)]
 mod tests {
-    use futures::future::poll_fn;
     use rtdb_value::ending::WriteState;
 
     use super::*;
@@ -166,14 +188,15 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_timeout_counts_from_the_arrival_of_the_request() {
-        let start = Instant::now();
-        let request = arrived(request(&["4S"]));
+        let clock = rtdb_effects::system::monotonic();
+        let start = clock.now();
+        let request = arrived(request(&["4S"]), clock.as_ref());
         tokio::time::advance(Duration::from_secs(3)).await;
         let end = |seconds, stop| Some(CallEnd { at: start + Duration::from_secs(seconds), stop });
-        assert_eq!(of_request(&request, None).unwrap(), end(4, Stop::CallDeadline));
-        assert_eq!(of_request(&request, Some(Duration::from_secs(2))).unwrap(), end(2, Stop::StatementTime));
-        assert_eq!(of_request(&request, Some(Duration::from_secs(9))).unwrap(), end(4, Stop::CallDeadline));
-        assert_eq!(of_request(&http::Request::new(Body::empty()), None).unwrap(), None);
+        assert_eq!(of_request(&request, None, clock.as_ref()).unwrap(), end(4, Stop::CallDeadline));
+        assert_eq!(of_request(&request, Some(Duration::from_secs(2)), clock.as_ref()).unwrap(), end(2, Stop::StatementTime));
+        assert_eq!(of_request(&request, Some(Duration::from_secs(9)), clock.as_ref()).unwrap(), end(4, Stop::CallDeadline));
+        assert_eq!(of_request(&http::Request::new(Body::empty()), None, clock.as_ref()).unwrap(), None);
     }
 
     #[tokio::test(start_paused = true)]
@@ -187,12 +210,23 @@ mod tests {
             }
         }
         let expired = rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::StatementTime, WriteState::Reads));
-        let mut body = bounded(http::Response::new(Body::new(Endless)), Instant::now() + Duration::from_secs(1), expired).into_body();
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now() + Duration::from_secs(1);
+        let mut body = bounded(http::Response::new(Body::new(Endless)), clock, deadline, expired).into_body();
         assert!(next(&mut body).await.unwrap().unwrap().is_data());
         tokio::time::advance(Duration::from_secs(1)).await;
         let trailers = next(&mut body).await.unwrap().unwrap().into_trailers().unwrap();
         assert_eq!(trailers["grpc-status"], "4");
         assert!(next(&mut body).await.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn work_ends_at_its_deadline_and_what_is_ready_then_still_counts() {
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now() + Duration::from_secs(1);
+        assert_eq!(before(clock.as_ref(), deadline, std::future::pending::<()>()).await, None);
+        assert!(clock.now() >= deadline);
+        assert_eq!(before(clock.as_ref(), deadline, async { 7 }).await, Some(7));
     }
 
     #[tokio::test(start_paused = true)]
@@ -208,10 +242,11 @@ mod tests {
         }
         let work = std::sync::Arc::new(());
         let answer = http::Response::new(Body::new(Pending(std::sync::Arc::clone(&work))));
-        let deadline = Instant::now() + Duration::from_secs(4);
-        let mut body = bounded(answer, deadline, rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads))).into_body();
+        let clock = rtdb_effects::system::monotonic();
+        let deadline = clock.now() + Duration::from_secs(4);
+        let mut body = bounded(answer, Arc::clone(&clock), deadline, rtdb_wire::grpc::anomaly(crate::status::stopped(Stop::CallDeadline, WriteState::Reads))).into_body();
         let ended = next(&mut body).await.unwrap().unwrap().into_trailers().ok().unwrap();
-        assert!(Instant::now() >= deadline);
+        assert!(clock.now() >= deadline);
         assert_eq!(ended["grpc-status"], (tonic::Code::DeadlineExceeded as i32).to_string().as_str());
         assert!(ended.contains_key("rtdb-error-bin"));
         assert_eq!(std::sync::Arc::strong_count(&work), 1, "the stream's work is dropped");

@@ -77,6 +77,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(&peer_wall),
         Pool::new(rtdb_identity::CONTROL_POOL),
         NodeId::new(node_id.clone()),

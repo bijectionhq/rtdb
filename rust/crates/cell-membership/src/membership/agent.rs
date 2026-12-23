@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Db, NodeId, Pool};
@@ -122,6 +122,7 @@ impl MembershipConfig {
 
 /// One membership Active Object per process (node, worker or control).
 pub struct MembershipAgent {
+    monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     pool: Pool,
     node: NodeId,
@@ -147,6 +148,7 @@ pub struct MembershipAgent {
 impl MembershipAgent {
     pub fn new(
         entropy: &dyn logkeeper_contract::effects::Entropy,
+        monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         pool: Pool,
         node: NodeId,
@@ -166,6 +168,7 @@ impl MembershipAgent {
             _ => role.require_data_advertisement()?,
         }
         Ok(Self {
+            monotonic,
             wall,
             pool,
             node,
@@ -436,7 +439,7 @@ impl MembershipAgent {
     pub async fn enter(&self, cancellation: &CancellationToken) -> Result<bool> {
         let Some(opened) = &self.opened else { return Ok(true) };
         let interval = self.config.heartbeat_interval();
-        let began = tokio::time::Instant::now();
+        let began = self.monotonic.now();
         while !self.entered.load(Ordering::Acquire) {
             let (state, mut failed) = self.renew().await;
             let advertised_until = match state {
@@ -453,7 +456,7 @@ impl MembershipAgent {
                 _ => MediaAnswer::Unknown,
             };
             let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-            match entry_step(answer, advertised_until, now, began.elapsed().as_millis() as u64, ENTRY_WITHIN.as_millis() as u64) {
+            match entry_step(answer, advertised_until, now, self.monotonic.now().saturating_duration_since(began).as_millis() as u64, ENTRY_WITHIN.as_millis() as u64) {
                 EntryStep::Enter => {
                     self.entered.store(true, Ordering::Release);
                     break;
@@ -550,7 +553,7 @@ mod tests {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let (pool, node, opened) = (Pool::new("p1"), NodeId::new("n1"), StorageBinding::in_memory("d1"));
         let agent = || Arc::new(MembershipAgent::new(
-            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), pool.clone(), node.clone(), "z1".into(),
             MemberRole::Follower { addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false },
             rtdb_identity::PoolRole::Follower, MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
             records.clone(), Arc::new(StatelessDrain),
@@ -586,6 +589,7 @@ mod tests {
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
@@ -623,7 +627,7 @@ mod tests {
         };
         let paused = Arc::new(RecordingDrain(AtomicBool::new(false)));
         let start = |at_millis: i64, drain: Arc<dyn DisplacedDrain>| Arc::new(MembershipAgent::new(
-            rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(at_millis * 1_000),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::manual::FixedWall::at_micros(at_millis * 1_000),
             pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(), drain,
         ).unwrap());
@@ -653,7 +657,7 @@ mod tests {
             addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false,
         };
         let agent = MembershipAgent::new(
-            rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(1_000_000),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::monotonic(), rtdb_effects::manual::FixedWall::at_micros(1_000_000),
             pool.clone(), node.clone(), "z1".into(), role.clone(), rtdb_identity::PoolRole::Follower,
             MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(),
             Arc::new(StatelessDrain),
@@ -674,7 +678,7 @@ mod tests {
             let runtime = DeterministicEffects::new(Seed(seed), FaultPlan::empty()).unwrap();
             let ports = runtime.effects();
             [(); 2].map(|_| MembershipAgent::new(
-                ports.entropy().as_ref(), ports.wall().clone(),
+                ports.entropy().as_ref(), ports.monotonic().clone(), ports.wall().clone(),
                 Pool::new(rtdb_identity::CONTROL_POOL), NodeId::new("n"), "zone-a".into(),
                 MemberRole::Control { addr: "[::1]:9000".into() }, rtdb_identity::PoolRole::Control,
                 MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
@@ -695,6 +699,7 @@ mod tests {
         let follower = MemberRole::Follower { addr: "[fd00::5]:1".into(), cache: None, schemas: Default::default(), draining: false };
         let advertise = |role: &MemberRole, certified| MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             Pool::new("p1"),
             NodeId::new("n"),
@@ -725,6 +730,7 @@ mod tests {
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let agent = MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             NodeId::new("live-node"),
@@ -792,6 +798,7 @@ mod tests {
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),
@@ -938,6 +945,7 @@ mod tests {
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::entropy().as_ref(),
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             pool.clone(),
             node.clone(),

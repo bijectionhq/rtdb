@@ -3055,11 +3055,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -3380,11 +3381,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -3662,11 +3664,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
@@ -4030,11 +4033,12 @@ mod tests {
             authenticator,
             None,
             &cell.memory,
+            rtdb_effects::system::monotonic(),
             rtdb_effects::system::wall(),
             CancellationToken::new(),
             16,
         );
-        let mut router = GrpcPathRouter::default();
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(AuthGrpcChannel { router: router.clone(), auth: "Basic cnRkYjo=" });
         let mut public_client = DataClient::new(AuthGrpcChannel { router, auth: "Basic cHVibGljOg==" });
@@ -4447,7 +4451,7 @@ mod tests {
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();
         let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(&memory), Arc::clone(&monotonic), None).await.unwrap();
-        let layer = AdmissionLayer::new(auth, None, &memory, wall, CancellationToken::new(), 4);
+        let layer = AdmissionLayer::new(auth, None, &memory, Arc::clone(&monotonic), wall, CancellationToken::new(), 4);
         let mut req = http::Request::builder().uri("/rtdb.data.v1.Data/Read").body(Body::empty()).unwrap();
         req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         if let Some(timeout) = timeout {

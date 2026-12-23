@@ -1767,7 +1767,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
     let control_member = MembershipAgent::new(
         effects.entropy().as_ref(),
-        Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
+        Arc::clone(effects.monotonic()), Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
         "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
         rtdb_identity::PoolRole::Control,
         MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
@@ -1827,12 +1827,12 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), wall.clone(), Some(node.client_listener_config().unwrap()),
     ).await.unwrap();
     let admission = AdmissionLayer::new(
-        auth, None, local.node.memory(), Arc::clone(wall), local.node.cancellation().child_token(), 8,
+        auth, None, local.node.memory(), Arc::clone(effects.monotonic()), Arc::clone(wall), local.node.cancellation().child_token(), 8,
     );
     let service = rtdb_adapter_server::cell::service::CellService::new(
         CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(effects.monotonic()), Arc::clone(wall),
     );
-    let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+    let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
     router.register_admitted(admission.admit(service));
     let serving = tokio::spawn(super::support::run_flight(server.clone(), driver, listener, router));
 

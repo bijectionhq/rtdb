@@ -656,6 +656,7 @@ mod tests {
             let records = self.records();
             let member_agent = MembershipAgent::new(
                 self.effects.entropy().as_ref(),
+                self.effects.monotonic().clone(),
                 self.effects.wall().clone(),
                 Pool::new(rtdb_identity::CONTROL_POOL),
                 NodeId::new(self.control_id.node().to_string()),

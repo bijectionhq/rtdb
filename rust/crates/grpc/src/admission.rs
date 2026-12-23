@@ -13,10 +13,10 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time:
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
-use logkeeper_contract::effects::{Tick, WallClock};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{ending::WriteState, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
-use tokio::{sync::{OwnedSemaphorePermit, Semaphore}, time::{Instant, timeout_at}};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
@@ -202,6 +202,8 @@ struct Inner {
     shares: Arc<ActorShares>,
     /// Where the messages of public calls and family exchanges are charged while they arrive.
     unadmitted: RequestMemory,
+    /// Tells when a call has reached its end.
+    clock: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     cancellation: CancellationToken,
 }
@@ -222,6 +224,7 @@ impl AdmissionLayer {
         authenticator: Arc<Authenticator>,
         trust_roots: Option<Arc<dyn TrustRootLookup>>,
         memory: &Arc<MemoryBudget>,
+        clock: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         cancellation: CancellationToken,
         maximum_concurrent_calls: usize,
@@ -237,6 +240,7 @@ impl AdmissionLayer {
             logins: LoginPlaces::new(maximum_concurrent_calls),
             shares,
             unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
+            clock,
             wall,
             cancellation,
         }))
@@ -390,23 +394,24 @@ where
             }
             let path = request.uri().path().to_owned();
             let refused = |status| Ok(S::refusal(&path, status).into_http());
-            let end = match deadline::of_request(&request, inner.statement_time(&path)) {
+            let clock = Arc::clone(&layer.0.clock);
+            let end = match deadline::of_request(&request, inner.statement_time(&path), clock.as_ref()) {
                 Ok(end) => end,
                 Err(status) => return refused(status),
             };
             let unsent = |stop| Err(anomaly(stopped(stop, WriteState::NotSent)));
-            let admitted = if let Some(end) = end.filter(|end| end.at <= Instant::now()) {
+            let admitted = if let Some(end) = end.filter(|end| end.has_come(clock.as_ref())) {
                 unsent(end.stop)
             } else {
                 let logging_in = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route);
                 match end {
                     None => logging_in.await,
-                    Some(end) => timeout_at(end.at, logging_in).await.unwrap_or_else(|_| unsent(end.stop)),
+                    Some(end) => deadline::before(clock.as_ref(), end.at, logging_in).await.unwrap_or_else(|| unsent(end.stop)),
                 }
             };
             let served = match admitted {
                 Ok(Entered::Caller(mut admitted)) => {
-                    admitted.deadline = end.map(|end| Tick::from_std(end.at.into_std()));
+                    admitted.deadline = end.map(|end| end.at);
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
                     inner.call(memory.meter(request, route == Route::Watch))
@@ -419,7 +424,7 @@ where
             };
             let Some(end) = end else { return served.await };
             let expired = S::stopped(stopped(end.stop, S::write_state(&path)));
-            deadline::within(end.at, expired, served).await
+            deadline::within(clock, end.at, expired, served).await
         })
     }
 }
@@ -515,7 +520,7 @@ mod tests {
         let authenticator = Authenticator::open(
             AuthConfig::InsecureLocalRoot, Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4)
+        AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4)
     }
 
     fn request(path: &str, relayed: bool, proof: ConnectionProof) -> http::Request<Body> {
@@ -542,7 +547,7 @@ mod tests {
             AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
             Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        let layer = AdmissionLayer::new(auth, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4);
+        let layer = AdmissionLayer::new(auth, None, &memory, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), CancellationToken::new(), 4);
         let request = http::Request::builder()
             .header("authorization", "Basic cnRkYjpzZWNyZXQ=")
             .body(Body::empty()).unwrap();

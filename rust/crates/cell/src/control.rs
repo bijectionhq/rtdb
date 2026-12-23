@@ -1311,7 +1311,7 @@ impl ControlPlane {
                 Ok(Reply::MemberPools { cell: self.control.cell.as_str().to_owned(), pools })
             }
             Request::Members { pool: Some(pool) } => Ok(Reply::Members(
-                Membership::population(self.desk.records(), &pool, self.wall.as_ref()).await?,
+                Membership::population(self.desk.records(), &pool, self.wall.as_ref(), self.dialer.monotonic().as_ref()).await?,
             )),
             Request::SettleMember { pool, node, instance, because } => {
                 let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;

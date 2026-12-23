@@ -157,6 +157,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     let agent = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
+        Arc::clone(effects.monotonic()),
         Arc::clone(effects.wall()),
         pool,
         node,

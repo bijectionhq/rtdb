@@ -38,9 +38,9 @@ segment key then (`SegmentKeyCopies.recorded_hold`).
 
 What a process does after it wakes differs by place. A follower dates its rows by a clock that counts the suspend, so the
 suspend spends their hold: it adds to the bound only the time it slept since the last look that kept the rows, and the
-rows go within one look of the wake (`dated_copy_is_gone`). A leased key and a judged read count it too. The page cache,
-the unread writers and an answer that nobody pulls count running time only, so after a wake they can keep a copy for the
-rest of their period.
+rows go within one look of the wake (`dated_copy_is_gone`). A leased key, a judged read and an answer that nobody pulls
+count it too. The page cache and the unread writers count running time only, so after a wake they can keep a copy for the
+rest of their period. So does the connection of an answer that nobody pulled, for the frames that HTTP/2 had taken.
 
 Freed memory is the exception, and the host is what bounds it: **the host gives freed pages to no other process
 unzeroed, takes no image of the memory of a running node (no core dump, snapshot or hibernation), and has no swap or
