@@ -190,7 +190,8 @@ impl SegmentCompactor {
             let merged = Section::merge(sections, i64::MIN)?;
             let mut parts = vec![Vec::new(); files.len()];
             for entry in merged.entries() {
-                parts[carrier(entry, written, fallback)].push(entry.clone());
+                parts.get_mut(carrier(entry, written, fallback))
+                    .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry.clone());
             }
             for (file, part) in files.iter_mut().zip(parts) {
                 file.sections.push(put_section(&self.store, names, &key, &Section::new(part)).await?);

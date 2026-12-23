@@ -7,16 +7,22 @@ use super::{InputMetadata, row_heap};
 pub(super) struct Page { pub segment: usize, pub page: usize }
 pub(super) struct Task { pub path: Vec<u8>, pub pages: Vec<Page> }
 
-fn expand(segment: usize, index: usize, inputs: &[InputMetadata], output: &mut Vec<(usize, usize)>) {
-    match &inputs[segment].file.nodes()[index] {
+/// A node of the metadata of one input, which is at place `segment` in the job.
+#[derive(Clone, Copy)]
+struct Found<'a> { segment: usize, input: &'a InputMetadata, node: &'a MetadataNode }
+
+fn expand<'a>(segment: usize, input: &'a InputMetadata, index: usize, output: &mut Vec<Found<'a>>) -> Result<()> {
+    match input.file.nodes().get(index).ok_or_else(|| crate::invalid("A merge input's metadata has no such node"))? {
         MetadataNode::Nil => (),
-        MetadataNode::RecencyBranch(children) => for (_, child) in children { expand(segment, *child, inputs, output); },
-        _ => output.push((segment, index)),
+        MetadataNode::RecencyBranch(children) => for (_, child) in children { expand(segment, input, *child, output)?; },
+        node => output.push(Found { segment, input, node }),
     }
+    Ok(())
 }
 
 pub(super) fn matches_path(iid: Iid, path: &[u8]) -> bool { path.iter().enumerate().all(|(depth, expected)| bucket(iid, depth) == *expected) }
 
+#[allow(clippy::expect_used, reason = "Every caller holds the depth below 64, and a row put in a made-up bucket would be lost.")]
 pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
     rtdb_format::trie::base4_bucket(&iid.0, depth).expect("the compaction path fits in the IID")
 }
@@ -25,20 +31,22 @@ pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
     if part.len() > 64 || part.iter().any(|bucket| *bucket > 3) { return Err(crate::invalid("Compaction IID path is invalid")); }
     let mut initial = Vec::new();
     for (segment, input) in inputs.iter().enumerate() {
-        if let Some(root) = input.file.root_index() { expand(segment, root, inputs, &mut initial); }
+        if let Some(root) = input.file.root_index() { expand(segment, input, root, &mut initial)?; }
     }
     let mut stack = vec![(Vec::new(), initial)];
     let mut tasks = Vec::new();
     while let Some((path, nodes)) = stack.pop() {
         if nodes.is_empty() || path.iter().zip(part).any(|(left, right)| left != right) { continue; }
-        if nodes.iter().any(|(segment, index)| matches!(inputs[*segment].file.nodes()[*index], MetadataNode::IidBranch(_))) {
+        if nodes.iter().any(|found| matches!(found.node, MetadataNode::IidBranch(_))) {
             if path.len() == 64 { return Err(crate::invalid("Metadata trie exceeds IID width")); }
             for bucket in (0..4).rev() {
                 let mut children = Vec::new();
-                for &(segment, index) in &nodes {
-                    match &inputs[segment].file.nodes()[index] {
-                        MetadataNode::IidBranch(branch) => if let Some(child) = branch.get(bucket).copied().flatten() { expand(segment, child, inputs, &mut children); },
-                        _ => children.push((segment, index)),
+                for found in &nodes {
+                    match found.node {
+                        MetadataNode::IidBranch(branch) => if let Some(child) = branch.get(bucket).copied().flatten() {
+                            expand(found.segment, found.input, child, &mut children)?;
+                        },
+                        _ => children.push(*found),
                     }
                 }
                 let mut path = path.clone();
@@ -46,9 +54,9 @@ pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
                 stack.push((path, children));
             }
         } else {
-            let pages = nodes.into_iter().map(|(segment, index)| {
-                let MetadataNode::Leaf { data_page_index, .. } = &inputs[segment].file.nodes()[index] else { return Err(crate::invalid("Merge task has a non-leaf node")); };
-                Ok(Page { segment, page: *data_page_index })
+            let pages = nodes.into_iter().map(|found| {
+                let MetadataNode::Leaf { data_page_index, .. } = found.node else { return Err(crate::invalid("Merge task has a non-leaf node")); };
+                Ok(Page { segment: found.segment, page: *data_page_index })
             }).collect::<Result<_>>()?;
             tasks.push(Task { path, pages });
         }
@@ -66,6 +74,7 @@ pub(super) struct RowHeap<'a> {
     heads: Vec<row_heap::Head>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "The area `compaction_heap` proves that a head names a stream and a row within the lengths given here.")]
 impl<'a> RowHeap<'a> {
     pub fn new(streams: &'a [PageRows]) -> Result<Self> {
         let heads = row_heap::from_pages(streams.len(), |stream| streams[stream].events.len(), |head| Self::key(streams, head))

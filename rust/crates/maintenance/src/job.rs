@@ -167,8 +167,8 @@ impl CompactionJob {
 
     /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
-        self.certifies_pruning || (self.horizon.is_some() && self.absorbs_erase.is_none() && self.inputs.len() == 1
-            && self.inputs[0].meta.class == FileClass::Historical)
+        self.certifies_pruning || (self.horizon.is_some() && self.absorbs_erase.is_none()
+            && matches!(self.inputs.as_slice(), [input] if input.meta.class == FileClass::Historical))
     }
 
     /// Whether this job rewrites one file a fork or restore cap still covers, or every file of that file's slot
@@ -321,7 +321,8 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &Publi
         let keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
             .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>())
             .collect::<Result<Vec<_>>>()?;
-        if !keys.iter().all(|key| same_slot(key, &keys[0])) { return Ok(None) }
+        if let Some((first, others)) = keys.split_first()
+            && !others.iter().all(|key| same_slot(key, first)) { return Ok(None) }
     }
     Ok(Some(if meta.uncaps_first(table) { CapRewrite::First } else { CapRewrite::Last }))
 }
@@ -401,32 +402,31 @@ pub(crate) async fn plan_catalog_tables<'a>(
             (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
         };
-        let planned = jobs.len();
-        if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
+        let mut planned = if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
             // Pruning takes every file of its table or none.
             && !held.apart.contains(table) && !tries.files().iter().any(|file| idle.contains(&file.meta.object.name))
             && let Some(job) = plan_pruning_job(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?
         {
-            jobs.push(job);
+            vec![job]
         } else {
-            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), held, turn)?);
-        }
+            table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), held, turn)?
+        };
         if !hits.is_empty() {
-            let taken = taken(&jobs[planned..], &idle);
-            jobs.extend(plan_purge_jobs(&tries, base, witness, mask.as_ref(), hits, &taken, meta.as_ref())?);
-            for job in &mut jobs[planned..] {
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_purge_jobs(&tries, base, witness, mask.as_ref(), hits, &taken, meta.as_ref())?);
+            for job in &mut planned {
                 job.purge = job.purge.or_else(|| job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min());
             }
         }
         if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
             let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
             if let Some(floor) = retry_floor {
-                let taken = taken(&jobs[planned..], &idle);
-                jobs.extend(plan_receipt_reclamation_jobs(
+                let taken = taken(&planned, &idle);
+                planned.extend(plan_receipt_reclamation_jobs(
                     &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), floor, turn,
                 )?);
             }
-            for job in &mut jobs[planned..] {
+            for job in &mut planned {
                 job.retry_floor = retry_floor;
             }
         }
@@ -434,25 +434,25 @@ pub(crate) async fn plan_catalog_tables<'a>(
         let dead_below = first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))
             .map(|below| below.min(Version(base.0.saturating_add(1))));
         if let Some(below) = dead_below {
-            let taken = taken(&jobs[planned..], &idle);
-            jobs.extend(plan_dropped_table_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), below, turn)?);
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_dropped_table_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), below, turn)?);
         }
         if let Some((policy, explicit_now)) = cold
             && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
         {
-            let taken = taken(&jobs[planned..], &idle);
-            jobs.extend(plan_cold_graduation_jobs(
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_cold_graduation_jobs(
                 &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now, turn,
             )?);
         }
-        let redated = redate_capped(jobs.split_off(planned), &tries, witness, hits, meta.as_ref(), &held.withheld)?;
-        jobs.extend(redated);
+        let mut planned = redate_capped(planned, &tries, witness, hits, meta.as_ref(), &held.withheld)?;
         if let Some(below) = dead_below {
             let older = before_drop(&tries, below);
-            for job in &mut jobs[planned..] {
+            for job in &mut planned {
                 job.dropped_below = job.names().any(|name| older.contains(&name)).then_some(below);
             }
         }
+        jobs.extend(planned);
     }
     Ok(offer(jobs, &first, exclusive))
 }
@@ -504,17 +504,13 @@ fn redate_capped(
     let mut redated: Vec<CompactionJob> = Vec::new();
     let mut waiting = Vec::new();
     for job in planned {
-        let capped = matches!(job.inputs.as_slice(), [input] if input.cap().is_some())
-            && job.recency_mode == RecencyMode::Preserve;
-        if !capped {
-            jobs.push(job);
-            continue;
-        }
-        let slot = slot_of(tries, &job.inputs[0].trie.key, fold)?;
-        if needs_new_dates(&slot) {
-            waiting.push((job, slot));
-        } else {
-            jobs.push(job);
+        let slot = match job.inputs.as_slice() {
+            [input] if input.cap().is_some() && job.recency_mode == RecencyMode::Preserve => Some(slot_of(tries, &input.trie.key, fold)?),
+            _ => None,
+        };
+        match slot.filter(|slot| needs_new_dates(slot)) {
+            Some(slot) => waiting.push((job, slot)),
+            None => jobs.push(job),
         }
     }
     let taken = taken(&jobs, withheld);
@@ -1005,7 +1001,7 @@ pub fn plan_compaction_jobs(
         // raw window is ineligible. Never wrap a merge across scan precedence.
         let nominated = turn % (files.len() - 2) as u64;
         for (index, run) in files.windows(4).enumerate() {
-            let last = &run[3].trie.key;
+            let Some(last) = run.last().map(|file| &file.trie.key) else { continue };
             let Some(date) = last.recency() else { continue };
             if !run.iter().all(|file| file.meta.class == FileClass::Historical && usable(file)
                 && file.trie.key.level() == last.level() && file.trie.key.part() == last.part()
@@ -1016,7 +1012,7 @@ pub fn plan_compaction_jobs(
                 continue;
             }
             // Avoid folding a growing output into every small flush.
-            let smallest = run.iter().map(|file| file.trie.data_file_size).min().expect("Four files");
+            let Some(smallest) = run.iter().map(|file| file.trie.data_file_size).min() else { continue };
             if run.iter().any(|file| file.trie.data_file_size > smallest.saturating_mul(2)) {
                 continue;
             }
@@ -1026,12 +1022,11 @@ pub fn plan_compaction_jobs(
             let known = run.iter().map(|file| i128::from(file.trie.data_file_size)
                 + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
             let cost = (nominated != index as u64 + 1, missing, known);
-            if best.is_none_or(|(previous, _)| cost < previous) {
-                best = Some((cost, run));
+            if best.is_none_or(|(previous, _, _)| cost < previous) {
+                best = Some((cost, run, last));
             }
         }
-        if let Some((_, run)) = best {
-            let last = &run[3].trie.key;
+        if let Some((_, run, last)) = best {
             // Reuse the last scan position in a fresh epoch. No outside source changes sides
             // of a same-time tie, and the maximum through position survives a resumed scan.
             let epoch = last.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)

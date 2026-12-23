@@ -32,6 +32,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 
 mod dispatch;
 mod domain;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod receipt;
 mod refusals;
 mod removal_pace;

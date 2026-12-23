@@ -222,8 +222,8 @@ impl RangedInput {
     }
 
     fn window_at(&mut self, start: u64) -> Result<&mut InputWindow> {
-        if self.window.as_ref().is_none_or(|window| window.start != start) {
-            self.window = None;
+        // Any other window is dropped before the read.
+        let window = if let Some(window) = self.window.take().filter(|window| window.start == start) { window } else {
             let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
             let retained_bytes = if count as u64 == self.size.min(INPUT_WINDOW_BYTES) {
                 self.reusable.bytes()
@@ -243,9 +243,9 @@ impl RangedInput {
             let _read = self.runtime.spawn(read)
                 .map_err(|_| crate::invalid("A ranged input needs a runtime port that runs tasks beside its reader"))?;
             let bytes = receive.recv().map_err(|_| crate::closed())??;
-            self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None });
-        }
-        Ok(self.window.as_mut().expect("the window was fetched above"))
+            InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None }
+        };
+        Ok(self.window.insert(window))
     }
 
     fn lend(&mut self, range: Range<u64>) -> Result<Option<Bytes>> {
@@ -255,7 +255,8 @@ impl RangedInput {
         let offset = (range.start - start) as usize..(range.end - start) as usize;
         let retention = Arc::clone(&self.retention);
         let window = self.window_at(start)?;
-        if window.bytes[offset.clone()].as_ptr().align_offset(std::mem::align_of::<u64>()) != 0 { return Ok(None); }
+        let Some(bytes) = window.bytes.get(offset.clone()) else { return Ok(None); };
+        if bytes.as_ptr().align_offset(std::mem::align_of::<u64>()) != 0 { return Ok(None); }
         if window.lent.is_none() {
             let Some(charge) = retention.try_reserve(window.retained_bytes) else { return Ok(None); };
             window.lent = Some(Bytes::from_owner(LentWindow { bytes: window.bytes.clone(), _charge: charge }));
@@ -270,8 +271,8 @@ impl Read for RangedInput {
         let start = self.position / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
         let offset = (self.position - start) as usize;
         let window = self.window_at(start).map_err(std::io::Error::other)?;
-        let count = out.len().min(window.bytes.len() - offset);
-        out[..count].copy_from_slice(&window.bytes[offset..offset + count]);
+        let mut rest = window.bytes.get(offset..).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+        let count = rest.read(out)?;
         self.position += count as u64;
         Ok(count)
     }

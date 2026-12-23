@@ -1,6 +1,7 @@
 mod input_io;
 pub(crate) mod layout;
 mod planner;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod row_heap;
 mod schema;
 
@@ -212,6 +213,11 @@ fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplie
     memory.reserve(size.checked_mul(multiplier).ok_or_else(|| crate::invalid("Compaction allocation bound overflow"))?)
 }
 
+/// A merge names its inputs, pages and outputs by place. A row whose place is unknown stops the merge, since it would be lost.
+fn unplaced() -> rtdb_value::error::Anomaly {
+    crate::invalid("A merge names an input, a page or an output that its job does not hold")
+}
+
 impl SegmentCompactor {
     /// Cooperatively cancels the merge, allowing a started upload to complete before returning.
     pub async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
@@ -317,12 +323,11 @@ impl SegmentCompactor {
             matches!(op.data_type(), DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
         });
         let put = merged_put_schema(&inputs)?.map(Arc::new);
-        let mut sources: Vec<_> = (0..inputs.len()).collect();
-        sources.sort_by(|&left, &right| inputs[left].key.scan_precedence().cmp(&inputs[right].key.scan_precedence()));
-        let mut source_precedence = vec![0; inputs.len()];
-        for (priority, source) in sources.into_iter().enumerate() {
-            source_precedence[source] = priority;
-        }
+        let mut sources: Vec<_> = inputs.iter().map(|input| input.key.scan_precedence()).enumerate().collect();
+        sources.sort_by(|(_, left), (_, right)| left.cmp(right));
+        let mut priorities: Vec<(usize, usize)> = sources.into_iter().enumerate().map(|(priority, (source, _))| (source, priority)).collect();
+        priorities.sort_unstable();
+        let source_precedence = priorities.into_iter().map(|(_, priority)| priority).collect();
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
             put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
@@ -421,16 +426,17 @@ impl SegmentCompactor {
             rtdb_value::retry_identity::retain_unexpired(&mut events, job.retry_floor, |event| event.retry_horizon);
         }
         if let Some(mask) = &job.mask {
-            let mut retained = 0;
-            for row in 0..events.len() {
-                let event = &mut events[row];
+            let (mut row, mut retained) = (0, 0);
+            while let Some(event) = events.get_mut(row) {
                 let erase = event.op == EventOp::Erase;
                 let left = rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
                     rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)
                 })?;
-                if !stays(Found::Mask { erase, stays: left }) { continue; }
-                events.swap(row, retained);
-                retained += 1;
+                if stays(Found::Mask { erase, stays: left }) {
+                    events.swap(row, retained);
+                    retained += 1;
+                }
+                row += 1;
             }
             events.truncate(retained);
         }
@@ -448,6 +454,7 @@ impl SegmentCompactor {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
+        let positions = initial.schema.positions;
         let mut outputs = vec![initial];
         let mut tallies = vec![Tally::default(); inputs.len()];
         let mut marker = false;
@@ -461,7 +468,6 @@ impl SegmentCompactor {
             let mut readers = std::mem::take(inputs);
             let executor = self.clone();
             let read_job = Arc::clone(&read_job);
-            let positions = outputs[0].schema.positions;
             let path = if job.part.len() > task.path.len() { job.part.clone() } else { task.path.clone() };
             let requests = task.pages.clone();
             let token = cancellation.clone();
@@ -470,8 +476,9 @@ impl SegmentCompactor {
                 let mut tallies = tallies;
                 let pages = requests.into_iter().map(|page| {
                     if token.is_cancelled() { return Err(crate::closed()); }
-                    let input = &mut readers[page.segment];
-                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges, &mut tallies[page.segment])?;
+                    let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
+                    let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
+                    let events = executor.masked_page(&read_job, input, page.page, &path, positions, &mut charges, tally)?;
                     Ok((page.segment, events))
                 }).collect::<Result<Vec<_>>>();
                 (readers, pages.map(|pages| (pages, charges, tallies)))
@@ -488,7 +495,8 @@ impl SegmentCompactor {
                         }
                     }
                 }
-                rows.push(planner::PageRows { source_precedence: plan.source_precedence[segment], events });
+                let source_precedence = *plan.source_precedence.get(segment).ok_or_else(unplaced)?;
+                rows.push(planner::PageRows { source_precedence, events });
             }
             for event in rows.iter().flat_map(|page| &page.events) {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
@@ -516,8 +524,9 @@ impl SegmentCompactor {
             let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
             let mut bucket_charges = Vec::new();
             while let Some((stream, row)) = heap.next() {
-                let event = &rows[stream].events[row];
-                let tally = &mut tallies[task.pages[stream].segment];
+                let event = rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
+                let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
+                let tally = tallies.get_mut(segment).ok_or_else(unplaced)?;
                 let step = if outside.as_ref().is_some_and(|held| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
                 let found = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)?;
                 let (counted, fate) = judge(*tally, &found);
@@ -532,18 +541,19 @@ impl SegmentCompactor {
                 let target = if let Some(date) = date {
                     if let Some(index) = outputs.iter().position(|output| output.recency == Some(date)) { index }
                     else {
-                        if matches!(outputs[0].pages, MergePages::Retained(_)) {
-                            outputs[0].start_spill(&self.memory, cancellation)?;
-                        }
                         let index = outputs.len();
-                        let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
-                        let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), job.output.part(), schema);
-                        output.label_column = outputs[0].label_column.clone();
-                        output.unit_salt = outputs[0].unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
-                        if outputs[0].written.is_some() {
+                        let first = outputs.first_mut().ok_or_else(unplaced)?;
+                        if matches!(first.pages, MergePages::Retained(_)) {
+                            first.start_spill(&self.memory, cancellation)?;
+                        }
+                        let schema = first.schema.clone().with_recency_layout(Some(date));
+                        let mut output = MergeOutput::pending(first.spill.clone(), Some(date), job.output.part(), schema);
+                        output.label_column = first.label_column.clone();
+                        output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
+                        if first.written.is_some() {
                             output.written = Some(crate::key_tables::Written::new(&self.memory)?);
                         }
-                        if outputs[0].pruned_sections.is_some() {
+                        if first.pruned_sections.is_some() {
                             output.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
                         }
                         output.start_spill(&self.memory, cancellation)?;
@@ -553,16 +563,17 @@ impl SegmentCompactor {
                 } else { 0 };
                 bucket_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
                 let mut event = event.clone();
-                event.recency = match (outputs[target].schema.recency, job.recency_mode) {
+                let output = outputs.get_mut(target).ok_or_else(unplaced)?;
+                event.recency = match (output.schema.recency, job.recency_mode) {
                     (false, _) => None,
                     (true, RecencyMode::Partition) => Some(recency),
                     (true, RecencyMode::Preserve) => {
                         let ceiling = historical_ceiling.ok_or_else(|| crate::invalid("Historical output has no recency ceiling"))?;
-                        let source = &inputs[task.pages[stream].segment];
+                        let source = inputs.get(segment).ok_or_else(unplaced)?;
                         Some(preserved_recency(source.cap.is_some(), event.recency, source.key.recency(), ceiling)?)
                     }
                 };
-                if let Some(written) = &mut outputs[target].written {
+                if let Some(written) = &mut output.written {
                     written.insert(&event)?;
                 }
                 buckets.entry(target).or_default().push(event);
@@ -574,7 +585,7 @@ impl SegmentCompactor {
                 self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, outside, &task.path, cancellation).await?;
             } else {
                 for (index, events) in buckets {
-                    outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
+                    outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
                 }
             }
             self.monotonic.yield_now().await;
@@ -618,7 +629,8 @@ impl SegmentCompactor {
         for (index, events) in buckets {
             let charge = event_reservation(&self.memory, &events, 2)?;
             let page_memory = self.memory.scope();
-            let batch = outputs[index].schema.batch(&events, &page_memory)?;
+            let output = outputs.get_mut(index).ok_or_else(unplaced)?;
+            let batch = output.schema.batch(&events, &page_memory)?;
             let page = EventBatch::new(batch.as_record_batch().clone())?;
             let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
             if projections.retained.is_none() {
@@ -628,7 +640,7 @@ impl SegmentCompactor {
             }
             output_events.push((index, stored));
             drop(page);
-            outputs[index].write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
+            output.write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
             charges.push(charge);
         }
         histories.append(&mut outside);
@@ -646,7 +658,8 @@ impl SegmentCompactor {
             } else {
                 (&events, &histories)
             };
-            let output = outputs[index].pruned_sections.as_mut().expect("indexed outputs have section admission");
+            let output = outputs.get_mut(index).and_then(|output| output.pruned_sections.as_mut())
+                .ok_or_else(|| crate::invalid("An indexed merge output has no section admission"))?;
             for &key in &projections.keys {
                 let section = projections.maintained.derivation.derive(key, events, histories)?;
                 output.extend(key.clone(), section)?;

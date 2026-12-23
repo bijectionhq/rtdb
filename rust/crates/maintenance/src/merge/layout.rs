@@ -212,7 +212,7 @@ impl FinalWriter<'_> {
             let page = EventBatch::new(page.as_record_batch().clone())?;
             return self.write_ranges(&[(&page, 0..leaf.rows)]);
         }
-        if (leaves.len() == 1 && leaves[0].path.len() == depth) || total <= page_size {
+        if matches!(leaves, [leaf] if leaf.path.len() == depth) || total <= page_size {
             let mut pages = Vec::with_capacity(leaves.len());
             let mut charges = Vec::with_capacity(leaves.len());
             for leaf in leaves {
@@ -251,6 +251,13 @@ fn page_events(batch: &FundedBatch, leaf: &Leaf, memory: &Arc<MemoryBudget>) -> 
 }
 
 struct Level { depth: usize, current: usize, children: [Option<usize>; 4] }
+
+/// Puts `node` under `bucket` of an IID branch.
+fn place(children: &mut [Option<usize>; 4], bucket: usize, node: usize) -> Result<()> {
+    *children.get_mut(bucket).ok_or_else(|| crate::invalid("An IID branch has four buckets"))? = Some(node);
+    Ok(())
+}
+
 enum Open { Rows, Entity(Vec<(Timestamp, usize)>) }
 struct StreamingTrie {
     spine: Vec<Level>,
@@ -267,8 +274,9 @@ impl StreamingTrie {
     fn discard_head(&mut self, count: usize) { self.rows.drain(..count); self.charges.drain(..count); }
 
     fn entity_page(&mut self, count: usize, output: &mut FinalWriter<'_>) -> Result<()> {
-        let recent = self.rows[..count].iter().filter_map(|event| event.recency).max().ok_or_else(|| crate::invalid("Entity recency page has no recency"))?;
-        let index = output.leaf(&self.rows[..count])?;
+        let page = self.rows.get(..count).ok_or_else(|| crate::invalid("Entity page is longer than its rows"))?;
+        let recent = page.iter().filter_map(|event| event.recency).max().ok_or_else(|| crate::invalid("Entity recency page has no recency"))?;
+        let index = output.leaf(page)?;
         let Open::Entity(pages) = &mut self.open else { return Err(crate::invalid("Entity page has no entity state")); };
         pages.push((recent, index));
         self.discard_head(count);
@@ -293,15 +301,15 @@ impl StreamingTrie {
             let level = self.spine.pop().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
             let node = output.metadata.write_iid_branch(level.children)?;
             let parent = self.spine.last_mut().ok_or_else(|| crate::invalid("IID trie parent is missing"))?;
-            parent.children[parent.current] = Some(node);
+            place(&mut parent.children, parent.current, node)?;
         }
         Ok(())
     }
 
     fn split(&mut self, output: &mut FinalWriter<'_>) -> Result<()> {
         if matches!(self.open, Open::Entity(_)) { return self.entity_page(self.page_size, output); }
-        let first = self.rows[0].iid;
-        let last = self.rows.last().ok_or_else(|| crate::invalid("Cannot split empty IID page"))?.iid;
+        let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) else { return Err(crate::invalid("Cannot split empty IID page")); };
+        let (first, last) = (first.iid, last.iid);
         if first == last {
             self.open = Open::Entity(Vec::new());
             return self.entity_page(self.page_size, output);
@@ -309,20 +317,20 @@ impl StreamingTrie {
         let depth = self.next_depth();
         if depth >= 64 { return Err(crate::invalid("Distinct IIDs exceed trie depth")); }
         let mut level = Level { depth, current: usize::from(bucket(last, depth)), children: [None; 4] };
-        let mut start = 0;
-        while usize::from(bucket(self.rows[start].iid, depth)) != level.current {
-            let part = bucket(self.rows[start].iid, depth);
-            let end = start + self.rows[start..].partition_point(|event| bucket(event.iid, depth) == part);
-            level.children[usize::from(part)] = Some(output.leaf(&self.rows[start..end])?);
-            start = end;
+        let mut rest = self.rows.as_slice();
+        while let Some(part) = rest.first().map(|row| bucket(row.iid, depth)).filter(|part| usize::from(*part) != level.current) {
+            let (page, after) = rest.split_at(rest.partition_point(|event| bucket(event.iid, depth) == part));
+            place(&mut level.children, usize::from(part), output.leaf(page)?)?;
+            rest = after;
         }
+        let closed = self.rows.len() - rest.len();
         self.spine.push(level);
-        self.discard_head(start);
+        self.discard_head(closed);
         Ok(())
     }
 
     fn separate_entity(&mut self, iid: Iid, output: &mut FinalWriter<'_>) -> Result<()> {
-        let previous = self.rows[0].iid;
+        let previous = self.rows.first().ok_or_else(|| crate::invalid("Entity page has no rows"))?.iid;
         let mut depth = self.next_depth();
         while depth < 64 && bucket(previous, depth) == bucket(iid, depth) {
             self.spine.push(Level { depth, current: usize::from(bucket(iid, depth)), children: [None; 4] });
@@ -330,7 +338,7 @@ impl StreamingTrie {
         }
         if depth == 64 { return Err(crate::invalid("Cannot separate equal IIDs")); }
         let mut level = Level { depth, current: usize::from(bucket(iid, depth)), children: [None; 4] };
-        level.children[usize::from(bucket(previous, depth))] = Some(self.close_open(output)?);
+        place(&mut level.children, usize::from(bucket(previous, depth)), self.close_open(output)?)?;
         self.spine.push(level);
         Ok(())
     }
@@ -339,9 +347,10 @@ impl StreamingTrie {
         if let Some(index) = self.spine.iter().position(|level| usize::from(bucket(event.iid, level.depth)) != level.current) {
             let child = self.close_open(output)?;
             let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
-            level.children[level.current] = Some(child);
+            place(&mut level.children, level.current, child)?;
             self.pop_to(index + 1, output)?;
-            self.spine[index].current = usize::from(bucket(event.iid, self.spine[index].depth));
+            let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
+            level.current = usize::from(bucket(event.iid, level.depth));
         } else if matches!(self.open, Open::Entity(_)) && self.rows.first().is_some_and(|row| row.iid != event.iid) {
             self.separate_entity(event.iid, output)?;
         }
@@ -356,9 +365,10 @@ impl StreamingTrie {
         let root = self.close_open(output)?;
         if self.spine.is_empty() { return Ok(root); }
         let level = self.spine.last_mut().ok_or_else(|| crate::invalid("Missing IID trie level"))?;
-        level.children[level.current] = Some(root);
+        place(&mut level.children, level.current, root)?;
         self.pop_to(1, output)?;
-        output.metadata.write_iid_branch(self.spine[0].children)
+        let [top] = self.spine.as_slice() else { return Err(crate::invalid("Missing IID trie level")); };
+        output.metadata.write_iid_branch(top.children)
     }
 }
 
@@ -542,7 +552,7 @@ fn normalize_pages(
             }
             let mut child = output.metadata.write_recency_branch(children)?;
             for bucket in part.iter().rev() {
-                let mut children = [None; 4]; children[usize::from(*bucket)] = Some(child);
+                let mut children = [None; 4]; place(&mut children, usize::from(*bucket), child)?;
                 child = output.metadata.write_iid_branch(children)?;
             }
         } else {

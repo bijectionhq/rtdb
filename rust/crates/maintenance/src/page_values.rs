@@ -57,16 +57,16 @@ pub fn slot_event_page(
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
     let mut slots = Vec::new();
-    let mut kinds = vec![None; batch.num_rows()];
-    for row in 0..events.len() {
+    let mut kinds = Vec::with_capacity(batch.num_rows());
+    for row in 0..batch.num_rows() {
         let header = events.header(row)?;
-        if header.op == EventOp::Erase { continue; }
-        let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
-        // A delete is a tombstone already. Only the evidence it still stores is left to remove.
-        if let Some(kind) = kind.filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete && !events.holds_evidence(row))) {
-            slots.push(row);
-            kinds[row] = Some(kind);
-        }
+        let kind = if header.op == EventOp::Erase { None } else {
+            slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal())
+                // A delete is a tombstone already. Only the evidence it still stores is left to remove.
+                .filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete && !events.holds_evidence(row)))
+        };
+        if kind.is_some() { slots.push(row); }
+        kinds.push(kind);
     }
     if slots.is_empty() { return Ok(None); }
     let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();
@@ -75,21 +75,29 @@ pub fn slot_event_page(
     let schema = batch.schema();
     let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
     let index = |name: &str| schema.index_of(name).map_err(invalid);
-    columns[index("op")?] = slotted_operations(batch.column(index("op")?).as_ref(), &kinds, memory)?;
-    columns[index("_valid_from")?] = with_slot_time(batch.column(index("_valid_from")?).as_ref(), &erased, Interval::ALL.lower())?;
-    columns[index("_valid_to")?] = with_slot_time(batch.column(index("_valid_to")?).as_ref(), &erased, Interval::ALL.upper())?;
+    replace(&mut columns, index("op")?, |column| slotted_operations(column, &kinds, memory))?;
+    replace(&mut columns, index("_valid_from")?, |column| with_slot_time(column, &erased, Interval::ALL.lower()))?;
+    replace(&mut columns, index("_valid_to")?, |column| with_slot_time(column, &erased, Interval::ALL.upper()))?;
     if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
-        columns[entity_keys] = without_entity_keys(batch.column(entity_keys).as_ref(), &slotted)?;
+        replace(&mut columns, entity_keys, |column| without_entity_keys(column, &slotted))?;
     }
     for evidence in [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD] {
         if let Ok(index) = schema.index_of(evidence) {
-            columns[index] = without_evidence(batch.column(index).as_ref(), &slotted)?;
+            replace(&mut columns, index, |column| without_evidence(column, &slotted))?;
         }
     }
     let batch = same_rows(batch, RecordBatch::try_new(schema, columns).map_err(invalid)?)?;
     EventBatch::new(batch.clone())?;
     let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;
     Ok(Some(PageRedaction { batch, slots, leaf }))
+}
+
+/// The column at `index` of `columns` becomes what `slotted` makes of it.
+fn replace(columns: &mut [ArrayRef], index: usize, slotted: impl FnOnce(&dyn Array) -> Result<ArrayRef>) -> Result<()> {
+    let column = columns.get_mut(index).ok_or_else(|| invalid("An event page lacks a column of its schema"))?;
+    let made = slotted(&**column)?;
+    *column = made;
+    Ok(())
 }
 
 /// `patched`, which takes the place of the page `original`, where it holds as many rows. A published descriptor records the
@@ -121,9 +129,12 @@ fn slotted_operations(op: &dyn Array, slotted: &[Option<Slot>], memory: &Arc<Mem
             Some(Slot::Tombstone) => delete.ok_or_else(|| invalid("A tombstone slot needs a delete leg"))?,
             None => op.type_id(row),
         };
-        let leg = kept.iter().position(|(leg, _)| *leg == id).ok_or_else(|| invalid("An operation names no leg"))?;
+        let (leg, (_, rows)) = kept.iter_mut().enumerate().find(|(_, leg)| leg.0 == id).ok_or_else(|| invalid("An operation names no leg"))?;
         leg_offsets.push(places.place(leg).ok_or_else(|| invalid("An operation leg exceeds i32 offsets"))?);
-        kept[leg].1.push(if slot.is_some() { 0 } else { u32::try_from(offsets[row]).map_err(invalid)? });
+        rows.push(if slot.is_some() { 0 } else {
+            let offset = offsets.get(row).ok_or_else(|| invalid("An event operation has no offset"))?;
+            u32::try_from(*offset).map_err(invalid)?
+        });
         type_ids.push(id);
     }
     let children = fields.iter().zip(kept).map(|((id, field), (_, rows))| {
@@ -229,12 +240,12 @@ pub fn rewrite_parquet_metadata(
 ) -> Result<PatchedMetadata> {
     let opened = MetadataFile::read_reserved(Cursor::new(bytes), None, memory)?;
     let mut rebuilt = 0;
-    let nodes = opened.file.nodes().iter().map(|node| match node {
-        MetadataNode::Leaf { data_page_index, .. } if leaves.contains_key(data_page_index) => {
+    let nodes = opened.file.nodes().iter().map(|node| {
+        if let MetadataNode::Leaf { data_page_index, .. } = node && let Some(statistics) = leaves.get(data_page_index) {
             rebuilt += 1;
-            MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(leaves[data_page_index].clone()) }
+            return MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(statistics.clone()) };
         }
-        _ => node.clone(),
+        node.clone()
     }).collect();
     if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;

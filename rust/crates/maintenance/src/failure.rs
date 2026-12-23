@@ -34,13 +34,8 @@ impl CompactionFailure {
             .map(str::to_owned);
         let object_key = error.context.get("key").and_then(serde_json::Value::as_str)
             .and_then(|key| ObjectKey::new(key).ok()).map(|key| key.to_string());
-        let message_sha256 = error.message.as_ref().map(|message| {
-            let digest = Sha256::digest(message.as_bytes());
-            let mut hex = String::with_capacity(64);
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            for byte in digest { hex.push(HEX[usize::from(byte >> 4)] as char); hex.push(HEX[usize::from(byte & 15)] as char); }
-            hex
-        });
+        let message_sha256 = error.message.as_ref()
+            .map(|message| rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(message.as_bytes())));
         Self { event: "compaction_failed", table: table.schema_and_table(), output_trie_key: output.to_string(),
             anomaly_code: error.code.name.to_owned(), anomaly_category: error.category(), operation, object_key,
             permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }

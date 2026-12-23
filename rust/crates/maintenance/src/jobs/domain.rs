@@ -800,7 +800,8 @@ impl DomainJobs {
     async fn stage_cold_successor(
         store: &UnitStore, record: PublishRecord, cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
-        let cold = record.cold_successor().expect("a cold manifest's successor");
+        let cold = record.cold_successor()
+            .ok_or_else(|| crate::invalid("A cold manifest's publication names no successor"))?;
         rtdb_catalog::put_cold_manifest(store, cold.successor_summary.manifest_key.clone(), &cold.successor).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         Ok(record)

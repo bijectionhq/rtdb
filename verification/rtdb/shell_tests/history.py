@@ -577,10 +577,10 @@ class HistoryShellTests(ShellCase):
              ".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (witness.is_some() || !file.tainted))",
              (".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name))",)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], &idle);\n"
-              "            jobs.extend(plan_purge_jobs("),
+             ("let taken = taken(&planned, &idle);\n"
+              "            planned.extend(plan_purge_jobs("),
              (("let taken = BTreeSet::new();\n"
-               "            jobs.extend(plan_purge_jobs("),)),
+               "            planned.extend(plan_purge_jobs("),)),
             ('falling behind alerts and reprioritizes, and never throttles first (K11)',
              '(ErasureStage::OnTrack, false) => (ErasureStage::Reprioritized, ErasureStep::Alerted),',
              ('(ErasureStage::OnTrack, false) => (ErasureStage::Throttled, ErasureStep::Throttled),',)),
@@ -3441,12 +3441,12 @@ class HistoryShellTests(ShellCase):
              "let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();",
              "let slotted: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();"),
             ("nonnull operation children receive only surviving offsets",
-             "kept[leg].1.push(if slot.is_some() { 0 } else {", "kept[leg].1.push(if slot == &Some(Slot::Erased) { 0 } else {"),
+             "rows.push(if slot.is_some() { 0 } else {", "rows.push(if slot == &Some(Slot::Erased) { 0 } else {"),
             ("redaction selects non erase versions by their full coordinates",
-             "let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());",
-             "let kind = slot(header.iid, header.system_from, 0);"),
+             "slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal())",
+             "slot(header.iid, header.system_from, 0)"),
             ("redaction selects non erase versions by their full coordinates",
-             "if header.op == EventOp::Erase { continue; }", ""),
+             "let kind = if header.op == EventOp::Erase { None } else {", "let kind = {"),
             ("redaction selects non erase versions by their full coordinates", " && !events.holds_evidence(row)", ""),
             ("document statistics are rebuilt on the redacted batch",
              redacted + "\n    " + statistic, statistic + "\n    " + redacted),
@@ -4174,15 +4174,15 @@ class HistoryShellTests(ShellCase):
              (("&& file.descriptor.run_index.is_some()\n"
                "                && !taken.contains(&file.meta.object.name)"),)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], &idle);\n"
-              "                jobs.extend(plan_receipt_reclamation_jobs("),
+             ("let taken = taken(&planned, &idle);\n"
+              "                planned.extend(plan_receipt_reclamation_jobs("),
              (("let taken = BTreeSet::new();\n"
-               "                jobs.extend(plan_receipt_reclamation_jobs("),)),
+               "                planned.extend(plan_receipt_reclamation_jobs("),)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], &idle);\n"
-              "            jobs.extend(plan_cold_graduation_jobs("),
+             ("let taken = taken(&planned, &idle);\n"
+              "            planned.extend(plan_cold_graduation_jobs("),
              (("let taken = BTreeSet::new();\n"
-               "            jobs.extend(plan_cold_graduation_jobs("),)),
+               "            planned.extend(plan_cold_graduation_jobs("),)),
         ):
             self.check_rejected_replacements("erasure-removal", law, original, mutants)
 

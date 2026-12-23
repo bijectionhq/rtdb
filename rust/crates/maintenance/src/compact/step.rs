@@ -57,10 +57,8 @@ impl<State> EntityState<State> {
     }
 
     fn get(&mut self, iid: Iid, init: impl FnOnce() -> State) -> &mut State {
-        if self.current.as_ref().is_none_or(|(current, _)| *current != iid) {
-            self.current = Some((iid, init()));
-        }
-        &mut self.current.as_mut().expect("The current IID has state").1
+        if self.current.as_ref().is_some_and(|(current, _)| *current != iid) { self.current = None; }
+        &mut self.current.get_or_insert_with(|| (iid, init())).1
     }
 }
 
@@ -71,7 +69,7 @@ struct SameTimeState {
 }
 
 pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
-    events.windows(2).any(|pair| pair[0].iid >= pair[1].iid)
+    !events.is_sorted_by(|left, right| left.iid < right.iid)
         || events.iter().any(|event| {
             event.op == EventOp::Erase
                 || event.valid_time.is_empty()

@@ -239,8 +239,8 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
     let mut failure = None;
     loop {
         while !cancellation.is_cancelled() && running.len() < TABLE_CONCURRENCY {
-            let Some(index) = queued.iter().position(|request| !active.contains(request.job.table())) else { break; };
-            let request = queued.remove(index).expect("A queued job was selected");
+            let Some(request) = queued.iter().position(|request| !active.contains(request.job.table()))
+                .and_then(|index| queued.remove(index)) else { break; };
             let table = request.job.table().clone();
             active.insert(table.clone());
             let publication = publish(request, cancellation.child_token());
