@@ -243,7 +243,7 @@ async fn a_suspended_writer_admits_restorable_floor_raises_while_refusing_writes
 
 #[tokio::test]
 async fn a_record_that_a_suspension_refuses_gives_its_position_back() {
-    use rtdb_format::log_record::{ContinuingRecord, ReservationEvent, ReservationRecord};
+    use rtdb_format::log_record::{ContinuingRecord, reservation::{ReservationEvent, ReservationRecord}};
 
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;

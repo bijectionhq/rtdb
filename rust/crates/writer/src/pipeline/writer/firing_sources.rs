@@ -498,7 +498,7 @@ fn over_budget() -> Anomaly {
 mod tests {
     use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddresses, RowSlot};
     use rtdb_typed::changes::LossReason;
-    use rtdb_value::{coord::{Basis, TimedCut}, error::NotFoundKind, schema::Schema, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut as Basis, TimedCut}, error::NotFoundKind, schema::Schema, timestamp::Timestamp};
 
     use super::*;
 

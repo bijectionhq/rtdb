@@ -3180,7 +3180,7 @@ impl Planned {
     pub(super) fn holding(self, admission: Admission) -> Self {
         match self {
             Self::Append(write) => Self::Append(Append { _admission: Some(admission), ..write }),
-            answer @ Self::Answer(_) => answer,
+            unstaged @ (Self::Answer(_) | Self::Rehearsed(_)) => unstaged,
         }
     }
 }

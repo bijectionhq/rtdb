@@ -206,6 +206,7 @@ mod tests {
             })),
             reservation_guard: None,
             admission: None,
+            decision: None,
             cancelled_deadlines: Vec::new(),
         }
     }
