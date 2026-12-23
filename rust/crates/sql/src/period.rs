@@ -50,10 +50,10 @@ pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
 pub(crate) fn instant_type() -> rtdb_value::logical::LogicalType {
     rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
         unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
+        timezone: Some("UTC".to_owned()),
     })
 }
 
 pub(crate) fn timestamp_literal(value: i64) -> Expr {
-    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) })
+    Expr::Literal(rtdb_value::value::Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
 }

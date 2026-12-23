@@ -369,7 +369,7 @@ impl ApplyPages {
         null_builder.append_slice(&valid)?;
         let (nulls, _nulls_owner) = null_builder.finish_null_buffer();
         let array =
-            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
+            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?;
         let field = Arc::new(ArrowField::new(
             physical.name(),
             array.data_type().clone(),

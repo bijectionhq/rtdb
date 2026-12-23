@@ -1,5 +1,6 @@
 #![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
 
+use crate::invalid;
 use crate::BatchShape;
 use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 
@@ -1155,9 +1156,6 @@ pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
     for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
     Ok(())
 }
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}
 
 /// Test-only seam: makes a chosen key cell hash fail, standing in for a key whose hashing fails after it was packed.
 #[cfg(test)]
@@ -2270,7 +2268,6 @@ mod tests {
     }
 
 }
-
 
 /// The hash a grouping spill partitions its rows by, so that one partition holds every row of a group.
 pub(crate) fn partition_hashes(

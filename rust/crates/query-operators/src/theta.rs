@@ -1,3 +1,4 @@
+use crate::invalid;
 use crate::BatchShape;
 use std::{borrow::Cow, cmp::Ordering, sync::Arc};
 
@@ -15,11 +16,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
-use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, value::Value};
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
-}
+use rtdb_value::{error::Result, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, value::Value};
 
 enum ThetaOperand {
     Build(usize),

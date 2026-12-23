@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::{cast::AsArray, types::*};
@@ -733,10 +734,6 @@ pub fn vector_double(value: &Value) -> Result<f64> {
     }
 }
 pub fn sum_state() -> rtdb_value::error::Anomaly { invalid(crate::errors::AGGREGATE_STATE,"SUM cell does not match its admitted vector factory") }
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}
 
 #[cfg(test)]
 mod tests {

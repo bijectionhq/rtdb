@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{mem::size_of, sync::Arc};
 
 use crate::flat_keys::{HashedPlace, Place};
@@ -81,6 +82,3 @@ mod tests {
 
 }
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}

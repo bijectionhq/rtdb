@@ -17,12 +17,12 @@ pub use compiled::{CompiledQuery, OperatorTemplate, Operators, Predicates, Proje
 pub use row_batch_policy::RowBatchPolicy;
 pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message)
 }
 
 /// The state of an operator that its own construction rules out.
-fn broken(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+fn broken(message: impl rtdb_value::error::Wording) -> rtdb_value::error::Anomaly {
     invalid(rtdb_value::errors::QUERY_EXECUTION_FAILED, message)
 }
 
@@ -37,12 +37,12 @@ fn sole(reservation: &mut std::sync::Arc<rtdb_budget::memory::MemoryReservation>
 /// A column of an operator's input page.
 fn column_at(batch: &rtdb_columnar::ColumnBatch, position: usize) -> rtdb_value::error::Result<&rtdb_columnar::Column> {
     batch.columns.get(position)
-        .ok_or_else(|| invalid(errors::ROW_WIDTH, format_args!("An operator page has no column {position}")))
+        .ok_or_else(|| invalid(errors::ROW_WIDTH, format!("An operator page has no column {position}")))
 }
 
 fn field_at(schema: &rtdb_plan::Schema, position: usize) -> rtdb_value::error::Result<&rtdb_plan::Field> {
     schema.fields().get(position)
-        .ok_or_else(|| invalid(errors::RUNTIME_COLUMN, format_args!("An operator schema has no column {position}")))
+        .ok_or_else(|| invalid(errors::RUNTIME_COLUMN, format!("An operator schema has no column {position}")))
 }
 
 pub mod spill;

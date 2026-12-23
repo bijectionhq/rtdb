@@ -351,8 +351,8 @@ pub enum Params {
 }
 
 impl Params {
-    pub fn fixed(patterns: impl Into<Vec<TypePattern>>) -> Self {
-        Self::Fixed(patterns.into())
+    pub fn fixed(patterns: impl IntoIterator<Item = TypePattern>) -> Self {
+        Self::Fixed(patterns.into_iter().collect())
     }
 
     pub fn matches(&self, args: &[LogicalType]) -> bool {

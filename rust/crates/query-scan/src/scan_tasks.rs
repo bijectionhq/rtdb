@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{id::Iid, error::Result};
@@ -147,6 +148,3 @@ mod tests {
     }
 }
 
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
-}

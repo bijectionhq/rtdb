@@ -1,5 +1,6 @@
 mod range_scan;
 
+use crate::invalid;
 use std::sync::Arc;
 
 use rtdb_unit_store::cache::BufferPool;
@@ -36,7 +37,7 @@ impl ScanSource for IndexScanSource {
         let mut inspected = 0usize;
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
         let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>| -> Result<bool> {
-            let page = u32::try_from(page).map_err(|error| invalid(crate::errors::POINT_PAGE, error))?;
+            let page = u32::try_from(page).map_err(|error| invalid(crate::errors::POINT_PAGE, error.to_string()))?;
             if batch.is_empty() { return Ok(true); }
             let (ordinals, filter) = (0..batch.len(), keys);
             let iids = batch.iids()?;
@@ -48,7 +49,7 @@ impl ScanSource for IndexScanSource {
                 let Some(header) = trie.clip_header(header) else { continue; };
                 matched_put |= header.op == EventOp::Put;
                 let event = PointEvent { header, origin: batch.origin(row)?, page,
-                    row: u32::try_from(row).map_err(|error| invalid(crate::errors::POINT_ROW, error))? };
+                    row: u32::try_from(row).map_err(|error| invalid(crate::errors::POINT_ROW, error.to_string()))? };
                 if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
             }
             if matched_put && let Some(reuse) = reuse {
@@ -187,10 +188,6 @@ async fn decode_point_page(
     let charged = memory.reserve(bound)?;
     let batch = reader.decode_event_page(page, page_buffer(wire), put_columns).map_err(|error| file.told(error))?;
     Ok((file.events(batch)?, charged))
-}
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
 }
 
 /// Visits pages up to the row limit and returns the number of rows visited.

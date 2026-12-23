@@ -1,3 +1,4 @@
+use crate::invalid;
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
@@ -26,7 +27,7 @@ impl CandidateIids {
     fn build(capacity: usize, iids: impl IntoIterator<Item = Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(256usize.saturating_add(capacity.saturating_mul(16)))?;
         let mut values = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
-        for iid in iids { values.append_value(iid.0).map_err(|error| invalid(crate::errors::CANDIDATE_IID, error))?; }
+        for iid in iids { values.append_value(iid.0).map_err(|error| invalid(crate::errors::CANDIDATE_IID, error.to_string()))?; }
         Ok(Self { values: values.finish(), _reservation: reservation })
     }
 
@@ -104,10 +105,6 @@ impl<'a> IidScope<'a> {
         };
         arrow.into_iter().flat_map(CandidateIids::iter).chain(set.into_iter().flat_map(|iids| iids.iter().copied()))
     }
-}
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 #[cfg(test)]

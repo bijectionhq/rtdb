@@ -483,9 +483,9 @@ impl SelectedColumn {
                 children.push(Arc::clone(array));
             }
             let fields = UnionFields::try_new((0..fields.len()).map(|tag| tag as i8), fields)
-                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
+                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?;
             let array: ArrayRef = Arc::new(UnionArray::try_new(fields, ScalarBuffer::from(tags), Some(ScalarBuffer::from(offsets)), children)
-                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?);
+                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error.to_string()))?);
             let field = Arc::new(ArrowField::new(name, array.data_type().clone(), array.is_nullable()));
             let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
             let lease = sole_charge(&mut reservation)?;
@@ -1454,10 +1454,10 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
             Layout::Missing | Layout::Scalar(..) => empty.as_ref(),
             Layout::Union(union, map) => map.iter().position(|target| *target == Some(id)).map_or(empty.as_ref(), |source| union.child(source as i8).as_ref()),
         }).collect();
-        crate::interleave(&arrays, picked).map_err(|error| invalid(crate::errors::COLUMN_GATHER, error))
+        crate::interleave(&arrays, picked).map_err(|error| invalid(crate::errors::COLUMN_GATHER, error.to_string()))
     }).collect::<Result<Vec<_>>>()?;
     let array = UnionArray::try_new(legs.clone(), arrow_buffer::ScalarBuffer::from(ids), Some(arrow_buffer::ScalarBuffer::from(offsets)), children)
-        .map_err(|error| invalid(crate::errors::COLUMN_GATHER, error))?;
+        .map_err(|error| invalid(crate::errors::COLUMN_GATHER, error.to_string()))?;
     Ok(Some(Column::Arrow { array: Arc::new(array), field: Arc::new(target), logical: Some(logical) }))
 }
 
@@ -1992,7 +1992,7 @@ impl ColumnBatch {
         let predicate = crate::kernel::FundedFilterPredicate::new(selection.mask(), false, memory)?;
         let columns = self.columns.into_iter().map(|column| Ok(match column {
             Column::Arrow { array, field, logical } => Column::Arrow {
-                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid(crate::errors::COLUMN_FILTER, error))?, field, logical,
+                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid(crate::errors::COLUMN_FILTER, error.to_string()))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
         })).collect::<Result<Vec<_>>>()?;

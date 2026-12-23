@@ -180,7 +180,7 @@ impl BatchCursor for BatchPatchGaps {
                 index if index == iid => {
                     let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
                     for span in &spans {
-                        values.append_value(span.iid.0).map_err(|error| invalid(crate::errors::PATCH_IID, error))?;
+                        values.append_value(span.iid.0).map_err(|error| invalid(crate::errors::PATCH_IID, error.to_string()))?;
                     }
                     Column::Arrow {
                         array: Arc::new(values.finish()),

@@ -205,7 +205,7 @@ impl SystemRelationSpec {
 pub fn system_instant_type() -> LogicalType {
     LogicalType::Scalar(ScalarType::Timestamp {
         unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
+        timezone: Some("UTC".to_owned()),
     })
 }
 

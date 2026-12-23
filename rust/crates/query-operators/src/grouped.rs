@@ -1,3 +1,4 @@
+use crate::invalid;
 use crate::BatchShape;
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
@@ -11,17 +12,13 @@ use rtdb_columnar::{ArrowCell, CellReadCheck, plain_scalar};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::Result,
     logical::{LogicalType, ScalarType},
     numeric_list::{NumericCell, NumericSpan},
     value::Value,
 };
 
 use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, without_nullability};
-
-fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(code, message.to_string())
-}
 
 #[derive(Clone, Copy)]
 pub struct Rows<'a> {
