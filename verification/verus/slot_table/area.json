@@ -1,5 +1,5 @@
 {
-  "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored place that its owner accepts, or it proves that no place under the hash is accepted, and growth keeps every pair without reading a key.",
+  "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored cell that its owner accepts, or it proves that no cell under the hash is accepted, and growth keeps every cell.",
   "caller_sources": [
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/vectorized_join.rs"
@@ -21,35 +21,19 @@
     "proof::slot_table::SlotTable::find": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::SlotTable::vacancy": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::SlotTable::store": "rust/crates/query-operators/src/slot_table.rs",
-    "proof::slot_table::SlotTable::cells": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::SlotTable::crowded": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::SlotTable::doubled": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::word_hash": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::bytes_hash": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::joined_hash": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::slot_hash": "rust/crates/query-operators/src/slot_table.rs",
-    "proof::laws::a_stored_place_is_found": "verification/verus/slot_table/laws.rs",
     "proof::laws::growth_forgets_nothing": "verification/verus/slot_table/laws.rs",
-    "proof::slot_table::SlotTable::size_for": "rust/crates/query-operators/src/slot_table.rs"
+    "proof::laws::a_stored_cell_is_found": "verification/verus/slot_table/laws.rs",
+    "proof::slot_table::size_for": "rust/crates/query-operators/src/slot_table.rs",
+    "proof::slot_table::SlotTable::slots": "rust/crates/query-operators/src/slot_table.rs",
+    "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
-    "a_place_of_another_hash_is_offered": {
-      "defect": "The search offers places stored under another hash.",
-      "mutate": [
-        {
-          "file": "rust/crates/query-operators/src/slot_table.rs",
-          "find": "if cell.hash == hash && same(cell.place)",
-          "replace": "if same(cell.place)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/query-operators/src/slot_table.rs",
-          "function": "find",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_walk_does_not_wrap": {
       "defect": "The walk stays at the last cell.",
       "mutate": [
@@ -89,7 +73,7 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
-          "find": "        self.cells[at] = cell;\n",
+          "find": "        self.cells[at] = Some(cell);\n",
           "replace": ""
         }
       ],
@@ -106,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
-          "find": "            if cell.place != VACANT {\n                let vacancy",
-          "replace": "            if cell.place != VACANT && at > 0 {\n                let vacancy"
+          "find": "            if let Some(cell) = self.cells[at] {\n                #[cfg",
+          "replace": "            if let (Some(cell), true) = (self.cells[at], at > 0) {\n                #[cfg"
         }
       ],
       "expect": [
@@ -140,8 +124,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
-          "find": "while size as u64 * 6 <= pairs as u64 * 10 {",
-          "replace": "while size as u64 * 20 <= pairs as u64 * 10 {"
+          "find": "while size as u64 * 6 <= cells as u64 * 10 {",
+          "replace": "while size as u64 * 20 <= cells as u64 * 10 {"
         }
       ],
       "expect": [
@@ -149,6 +133,40 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "size_for",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_met_cell_is_taken_for_the_wanted_one": {
+      "defect": "The search answers with the first cell that it meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "if same(cell) { return Ok(cell); }",
+          "replace": "if true { return Ok(cell); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "growth_forgets_the_hash": {
+      "defect": "A grown table stores a cell under another hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "let vacancy = wide.vacancy(hash);",
+          "replace": "let vacancy = wide.vacancy(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "doubled",
+          "category": "precondition not satisfied"
         }
       ]
     }

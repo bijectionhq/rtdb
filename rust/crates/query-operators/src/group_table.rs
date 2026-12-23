@@ -1,8 +1,9 @@
 //! The groups of a `GROUP BY` over flat key columns.
 //!
-//! [`GroupTable`] numbers the distinct keys in the order in which it first meets them. It keeps each key column flat, and
-//! it finds a key through [`SlotTable`], whose places are the group numbers. A row of a batch and a group of another
-//! table are both read as cells ([`KeyCell`]), so there is one search and one insertion for both.
+//! [`GroupTable`] numbers the distinct keys in the order in which it first meets them. [`Keys`] keeps the keys of one type
+//! flat, and [`Groups`] finds a key through a [`SlotTable`] whose cells name group numbers. Both are generic, so a search
+//! for one integer is a loop over integers with slots of four bytes, and the table is chosen once for a batch and not for
+//! each row.
 
 use std::sync::Arc;
 
@@ -10,7 +11,7 @@ use arrow_array::types::{
     ArrowTimestampType, Int64Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
     TimestampSecondType,
 };
-use arrow_array::{ArrayRef, BooleanArray, PrimitiveArray, StringArray};
+use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
@@ -19,26 +20,106 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType, TimeUnit},
 };
 
-use crate::flat_keys::{KeyCell, KeyColumn, KeyKind};
+use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
 use crate::invalid;
 use crate::reduction::without_nullability;
-use crate::slot_table::{Cell, SlotTable, Vacancy, joined_hash, slot_hash};
+use crate::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
 use crate::vectorized_agg::agg_size_error;
 
-/// The key cells of the groups, by group number.
+/// The keys of the groups by group number, and how a slot stands for one. A key here is never NULL.
+trait Keys {
+    type Key<'k>: Copy;
+    type Cell: Copy;
+    fn hash(key: Self::Key<'_>) -> u32;
+    fn cell(hash: u32, group: Place) -> Self::Cell;
+    fn group(cell: Self::Cell) -> Place;
+    /// Whether `cell` stands for `key`, whose hash is `hash`.
+    fn is(&self, cell: Self::Cell, hash: u32, key: Self::Key<'_>) -> bool;
+    /// The hash of the key that `cell` stands for.
+    fn hash_of(&self, cell: Self::Cell) -> u32;
+    fn key(&self, group: usize) -> Self::Key<'_>;
+    /// Keeps the key of the next group, or a filler for the NULL group.
+    fn push(&mut self, key: Option<Self::Key<'_>>) -> Result<()>;
+    fn retained_bytes(&self) -> usize;
+}
+
+#[derive(Default)]
+struct Integers(Vec<i64>);
+
+impl Keys for Integers {
+    type Key<'k> = i64;
+    type Cell = Place;
+    #[inline]
+    fn hash(key: i64) -> u32 { slot_hash(word_hash(key as u64)) }
+    #[inline]
+    fn cell(_: u32, group: Place) -> Place { group }
+    #[inline]
+    fn group(cell: Place) -> Place { cell }
+    #[inline]
+    fn is(&self, cell: Place, _: u32, key: i64) -> bool { self.0[cell.number()] == key }
+    #[inline]
+    fn hash_of(&self, cell: Place) -> u32 { Self::hash(self.0[cell.number()]) }
+    fn key(&self, group: usize) -> i64 { self.0[group] }
+    fn push(&mut self, key: Option<i64>) -> Result<()> {
+        self.0.push(key.unwrap_or(0));
+        Ok(())
+    }
+    fn retained_bytes(&self) -> usize { self.0.capacity().saturating_mul(size_of::<i64>()) }
+}
+
+struct Texts {
+    bytes: Vec<u8>,
+    offsets: Vec<i32>,
+}
+
+impl Default for Texts {
+    fn default() -> Self { Self { bytes: Vec::new(), offsets: vec![0] } }
+}
+
+impl Keys for Texts {
+    type Key<'k> = &'k [u8];
+    type Cell = HashedPlace;
+    #[inline]
+    fn hash(key: &[u8]) -> u32 { slot_hash(bytes_hash(key)) }
+    #[inline]
+    fn cell(hash: u32, place: Place) -> HashedPlace { HashedPlace { hash, place } }
+    #[inline]
+    fn group(cell: HashedPlace) -> Place { cell.place }
+    #[inline]
+    fn is(&self, cell: HashedPlace, hash: u32, key: &[u8]) -> bool {
+        cell.hash == hash && self.key(cell.place.number()) == key
+    }
+    #[inline]
+    fn hash_of(&self, cell: HashedPlace) -> u32 { cell.hash }
+    #[inline]
+    fn key(&self, group: usize) -> &[u8] { &self.bytes[self.offsets[group] as usize..self.offsets[group + 1] as usize] }
+    fn push(&mut self, key: Option<&[u8]>) -> Result<()> {
+        let text = key.unwrap_or(&[]);
+        let end = self.bytes.len().checked_add(text.len()).and_then(|end| i32::try_from(end).ok())
+            .ok_or_else(agg_size_error)?;
+        self.bytes.extend_from_slice(text);
+        self.offsets.push(end);
+        Ok(())
+    }
+    fn retained_bytes(&self) -> usize {
+        self.bytes.capacity().saturating_add(self.offsets.capacity().saturating_mul(size_of::<i32>()))
+    }
+}
+
+/// One key column of a grouping by several, with its NULL cells.
 enum KeyStore {
-    I64 { values: Vec<i64>, present: Vec<bool> },
-    Bool(Vec<Option<bool>>),
-    Utf8 { bytes: Vec<u8>, offsets: Vec<i32>, present: Vec<bool> },
+    Integers { cells: Integers, present: Vec<bool> },
+    Bools(Vec<Option<bool>>),
+    Texts { cells: Texts, present: Vec<bool> },
 }
 
 impl KeyStore {
     /// `None` for a kind that this table does not group.
     fn new(kind: KeyKind) -> Option<Self> {
         match kind {
-            KeyKind::I64 | KeyKind::Instant(_) => Some(Self::I64 { values: Vec::new(), present: Vec::new() }),
-            KeyKind::Bool => Some(Self::Bool(Vec::new())),
-            KeyKind::Utf8 => Some(Self::Utf8 { bytes: Vec::new(), offsets: vec![0], present: Vec::new() }),
+            KeyKind::I64 | KeyKind::Instant(_) => Some(Self::Integers { cells: Integers::default(), present: Vec::new() }),
+            KeyKind::Bool => Some(Self::Bools(Vec::new())),
+            KeyKind::Utf8 => Some(Self::Texts { cells: Texts::default(), present: Vec::new() }),
             KeyKind::Binary => None,
         }
     }
@@ -46,35 +127,31 @@ impl KeyStore {
     #[inline]
     fn cell(&self, group: usize) -> KeyCell<'_> {
         match self {
-            Self::I64 { values, present } if present[group] => KeyCell::I64(values[group]),
-            Self::Bool(values) => values[group].map_or(KeyCell::Null, KeyCell::Bool),
-            Self::Utf8 { bytes, offsets, present } if present[group] =>
-                KeyCell::Bytes(&bytes[offsets[group] as usize..offsets[group + 1] as usize]),
-            Self::I64 { .. } | Self::Utf8 { .. } => KeyCell::Null,
+            Self::Integers { cells, present } if present[group] => KeyCell::I64(cells.key(group)),
+            Self::Bools(cells) => cells[group].map_or(KeyCell::Null, KeyCell::Bool),
+            Self::Texts { cells, present } if present[group] => KeyCell::Bytes(cells.key(group)),
+            Self::Integers { .. } | Self::Texts { .. } => KeyCell::Null,
         }
     }
 
     fn push(&mut self, cell: KeyCell<'_>) -> Result<()> {
         match (self, cell) {
-            (Self::I64 { values, present }, KeyCell::I64(value)) => {
-                values.push(value);
+            (Self::Integers { cells, present }, KeyCell::I64(value)) => {
+                cells.push(Some(value))?;
                 present.push(true);
             }
-            (Self::I64 { values, present }, KeyCell::Null) => {
-                values.push(0);
+            (Self::Integers { cells, present }, KeyCell::Null) => {
+                cells.push(None)?;
                 present.push(false);
             }
-            (Self::Bool(values), KeyCell::Bool(value)) => values.push(Some(value)),
-            (Self::Bool(values), KeyCell::Null) => values.push(None),
-            (Self::Utf8 { bytes, offsets, present }, KeyCell::Bytes(text)) => {
-                let end = bytes.len().checked_add(text.len()).and_then(|end| i32::try_from(end).ok())
-                    .ok_or_else(agg_size_error)?;
-                bytes.extend_from_slice(text);
-                offsets.push(end);
+            (Self::Bools(cells), KeyCell::Bool(value)) => cells.push(Some(value)),
+            (Self::Bools(cells), KeyCell::Null) => cells.push(None),
+            (Self::Texts { cells, present }, KeyCell::Bytes(text)) => {
+                cells.push(Some(text))?;
                 present.push(true);
             }
-            (Self::Utf8 { offsets, present, .. }, KeyCell::Null) => {
-                offsets.push(offsets[offsets.len() - 1]);
+            (Self::Texts { cells, present }, KeyCell::Null) => {
+                cells.push(None)?;
                 present.push(false);
             }
             _ => unreachable!("a key column is bound by its kind"),
@@ -84,19 +161,16 @@ impl KeyStore {
 
     fn retained_bytes(&self) -> usize {
         match self {
-            Self::I64 { values, present } => values.capacity().saturating_mul(size_of::<i64>())
-                .saturating_add(present.capacity()),
-            Self::Bool(values) => values.capacity().saturating_mul(size_of::<Option<bool>>()),
-            Self::Utf8 { bytes, offsets, present } => bytes.capacity()
-                .saturating_add(offsets.capacity().saturating_mul(size_of::<i32>()))
-                .saturating_add(present.capacity()),
+            Self::Integers { cells, present } => cells.retained_bytes().saturating_add(present.capacity()),
+            Self::Bools(cells) => cells.capacity().saturating_mul(size_of::<Option<bool>>()),
+            Self::Texts { cells, present } => cells.retained_bytes().saturating_add(present.capacity()),
         }
     }
 
     fn into_column(self, name: &str, declared: &LogicalType) -> Result<Column> {
         let base = without_nullability(declared);
         let (array, has_nulls): (ArrayRef, bool) = match self {
-            Self::I64 { values, present } => {
+            Self::Integers { cells: Integers(values), present } => {
                 let nulls = some_null(NullBuffer::from(present));
                 let has_nulls = nulls.is_some();
                 let array: ArrayRef = match base {
@@ -106,13 +180,13 @@ impl KeyStore {
                 };
                 (array, has_nulls)
             }
-            Self::Bool(values) => {
+            Self::Bools(values) => {
                 let nulls = some_null(values.iter().map(Option::is_some).collect());
                 let has_nulls = nulls.is_some();
                 let bits: BooleanBuffer = values.iter().map(|value| *value == Some(true)).collect();
                 (Arc::new(BooleanArray::new(bits, nulls)), has_nulls)
             }
-            Self::Utf8 { bytes, offsets, present } => {
+            Self::Texts { cells: Texts { bytes, offsets }, present } => {
                 let nulls = some_null(NullBuffer::from(present));
                 let has_nulls = nulls.is_some();
                 let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
@@ -123,6 +197,172 @@ impl KeyStore {
         let field = Arc::new(rtdb_columnar::to_field(name, &logical)?);
         Ok(Column::Arrow { array, field, logical: Some(logical) })
     }
+}
+
+/// The key of a row over several columns. A NULL cell is a part like any other.
+#[derive(Clone, Copy)]
+enum RowKey<'k> {
+    Batch(&'k [KeyColumn<'k>], usize),
+    Held(&'k [KeyStore], usize),
+}
+
+impl<'k> RowKey<'k> {
+    #[inline]
+    fn cell(self, column: usize) -> KeyCell<'k> {
+        match self {
+            Self::Batch(columns, row) => columns[column].cell(row),
+            Self::Held(columns, group) => columns[column].cell(group),
+        }
+    }
+
+    fn width(self) -> usize {
+        match self {
+            Self::Batch(columns, _) => columns.len(),
+            Self::Held(columns, _) => columns.len(),
+        }
+    }
+}
+
+struct Rows(Vec<KeyStore>);
+
+impl Keys for Rows {
+    type Key<'k> = RowKey<'k>;
+    type Cell = HashedPlace;
+    #[inline]
+    fn hash(key: RowKey<'_>) -> u32 {
+        slot_hash((0..key.width()).fold(0, |hash, column| joined_hash(hash, key.cell(column).hash())))
+    }
+    #[inline]
+    fn cell(hash: u32, place: Place) -> HashedPlace { HashedPlace { hash, place } }
+    #[inline]
+    fn group(cell: HashedPlace) -> Place { cell.place }
+    #[inline]
+    fn is(&self, cell: HashedPlace, hash: u32, key: RowKey<'_>) -> bool {
+        cell.hash == hash
+            && self.0.iter().enumerate().all(|(column, held)| held.cell(cell.place.number()) == key.cell(column))
+    }
+    #[inline]
+    fn hash_of(&self, cell: HashedPlace) -> u32 { cell.hash }
+    fn key(&self, group: usize) -> RowKey<'_> { RowKey::Held(&self.0, group) }
+    fn push(&mut self, key: Option<RowKey<'_>>) -> Result<()> {
+        let key = key.expect("a key of several columns is never NULL as a whole");
+        self.0.iter_mut().enumerate().try_for_each(|(column, held)| held.push(key.cell(column)))
+    }
+    fn retained_bytes(&self) -> usize { self.0.iter().map(KeyStore::retained_bytes).fold(0, usize::saturating_add) }
+}
+
+/// Numbers keys in the order in which it takes them.
+trait Numbering {
+    type Key<'k>: Copy;
+    /// Where the search for a new key ended.
+    type Free;
+    fn len(&self) -> usize;
+    fn find(&self, key: Self::Key<'_>) -> std::result::Result<Place, Self::Free>;
+    /// Takes `key` as the next group, after [`Self::find`] has not found it.
+    fn insert(&mut self, free: Self::Free, key: Self::Key<'_>, memory: &Arc<MemoryBudget>) -> Result<usize>;
+
+    fn place(&mut self, key: Self::Key<'_>, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        match self.find(key) {
+            Ok(group) => Ok(group.number()),
+            Err(free) => self.insert(free, key, memory),
+        }
+    }
+}
+
+/// The place of the next of `len` groups.
+fn next_group(len: usize) -> Result<Place> {
+    if len >= i32::MAX as usize {
+        return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
+    }
+    Place::new(len).ok_or_else(agg_size_error)
+}
+
+/// The groups of keys of one type. The NULL group needs no slot.
+struct Groups<K: Keys> {
+    keys: K,
+    null: Option<Place>,
+    len: usize,
+    slots: SlotTable<K::Cell>,
+}
+
+impl<K: Keys> Groups<K> {
+    fn new(keys: K) -> Self { Self { keys, null: None, len: 0, slots: SlotTable::new() } }
+
+    fn retained_bytes(&self) -> usize {
+        self.keys.retained_bytes().saturating_add(self.slots.slots().saturating_mul(size_of::<Option<K::Cell>>()))
+    }
+
+    fn key(&self, group: usize) -> Option<K::Key<'_>> {
+        (self.null.map(Place::number) != Some(group)).then(|| self.keys.key(group))
+    }
+
+    fn present(&self) -> Vec<bool> { (0..self.len).map(|group| self.null.map(Place::number) != Some(group)).collect() }
+}
+
+impl<K: Keys> Numbering for Groups<K> {
+    type Key<'k> = Option<K::Key<'k>>;
+    /// `None` for the NULL key.
+    type Free = Option<Vacancy>;
+
+    fn len(&self) -> usize { self.len }
+
+    #[inline]
+    fn find(&self, key: Option<K::Key<'_>>) -> std::result::Result<Place, Option<Vacancy>> {
+        let Some(key) = key else { return self.null.ok_or(None) };
+        let hash = K::hash(key);
+        self.slots.find(hash, |cell| self.keys.is(cell, hash, key)).map(K::group).map_err(Some)
+    }
+
+    fn insert(&mut self, free: Option<Vacancy>, key: Option<K::Key<'_>>, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        let group = next_group(self.len)?;
+        self.keys.push(key)?;
+        self.len += 1;
+        match free {
+            None => self.null = Some(group),
+            Some(vacancy) => {
+                let cell = K::cell(vacancy.hash(), group);
+                self.slots.store(vacancy, cell);
+                if self.slots.crowded() {
+                    let _wide = memory.reserve(self.slots.slots().saturating_mul(2 * size_of::<Option<K::Cell>>()))?;
+                    self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;
+                }
+            }
+        }
+        Ok(group.number())
+    }
+}
+
+/// The at most three groups of a boolean key, found by the key itself.
+#[derive(Default)]
+struct BoolGroups {
+    /// The groups of false, true and NULL.
+    groups: [Option<Place>; 3],
+    keys: Vec<Option<bool>>,
+}
+
+impl Numbering for BoolGroups {
+    type Key<'k> = Option<bool>;
+    type Free = ();
+
+    fn len(&self) -> usize { self.keys.len() }
+
+    #[inline]
+    fn find(&self, key: Option<bool>) -> std::result::Result<Place, ()> { self.groups[key.map_or(2, usize::from)].ok_or(()) }
+
+    fn insert(&mut self, (): (), key: Option<bool>, _: &Arc<MemoryBudget>) -> Result<usize> {
+        let group = next_group(self.keys.len())?;
+        self.keys.push(key);
+        self.groups[key.map_or(2, usize::from)] = Some(group);
+        Ok(group.number())
+    }
+}
+
+/// The groups of each key type, chosen when the table is made.
+enum KeyGroups {
+    Integers(Groups<Integers>),
+    Bools(BoolGroups),
+    Texts(Groups<Texts>),
+    Rows(Groups<Rows>),
 }
 
 fn some_null(nulls: NullBuffer) -> Option<NullBuffer> { (nulls.null_count() > 0).then_some(nulls) }
@@ -142,9 +382,7 @@ fn instants(unit: TimeUnit, values: Vec<i64>, nulls: Option<NullBuffer>, zone: &
 /// Distinct keys, numbered in first-seen order and charged to a [`MemoryBudget`].
 pub(crate) struct GroupTable {
     kinds: Vec<KeyKind>,
-    columns: Vec<KeyStore>,
-    len: usize,
-    slots: SlotTable,
+    groups: KeyGroups,
     memory: Arc<MemoryBudget>,
     reservation: Arc<MemoryReservation>,
 }
@@ -162,20 +400,26 @@ impl GroupTable {
     pub(crate) fn new_empty_like(&self) -> Option<Self> { Self::of_kinds(self.kinds.clone(), &self.memory) }
 
     fn of_kinds(kinds: Vec<KeyKind>, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let columns = kinds.iter().copied().map(KeyStore::new).collect::<Option<Vec<_>>>()?;
-        let slots = SlotTable::new();
-        let reservation = memory.try_reserve(Self::bytes(&columns, &slots))?;
-        Some(Self { kinds, columns, len: 0, slots, memory: Arc::clone(memory), reservation })
+        let groups = match kinds.as_slice() {
+            [KeyKind::I64 | KeyKind::Instant(_)] => KeyGroups::Integers(Groups::new(Integers::default())),
+            [KeyKind::Bool] => KeyGroups::Bools(BoolGroups::default()),
+            [KeyKind::Utf8] => KeyGroups::Texts(Groups::new(Texts::default())),
+            kinds => KeyGroups::Rows(Groups::new(Rows(kinds.iter().copied().map(KeyStore::new).collect::<Option<_>>()?))),
+        };
+        let reservation = memory.try_reserve(groups.retained_bytes())?;
+        Some(Self { kinds, groups, memory: Arc::clone(memory), reservation })
     }
 
-    pub(crate) fn len(&self) -> usize { self.len }
-
-    pub(crate) fn retained_bytes(&self) -> usize { Self::bytes(&self.columns, &self.slots) }
-
-    fn bytes(columns: &[KeyStore], slots: &SlotTable) -> usize {
-        columns.iter().map(KeyStore::retained_bytes).fold(256, usize::saturating_add)
-            .saturating_add(slots.cells().saturating_mul(size_of::<Cell>()))
+    pub(crate) fn len(&self) -> usize {
+        match &self.groups {
+            KeyGroups::Integers(groups) => groups.len(),
+            KeyGroups::Bools(groups) => groups.len(),
+            KeyGroups::Texts(groups) => groups.len(),
+            KeyGroups::Rows(groups) => groups.len(),
+        }
     }
+
+    pub(crate) fn retained_bytes(&self) -> usize { self.groups.retained_bytes() }
 
     pub(crate) fn sync_reservation(&mut self) -> Result<()> {
         let bytes = self.retained_bytes();
@@ -199,39 +443,15 @@ impl GroupTable {
         self.bind(batch, positions).is_some()
     }
 
-    /// The group of the key whose cell in key column `c` is `key(c)`, or where the table takes it.
-    #[inline]
-    fn search<'k>(&self, key: impl Fn(usize) -> KeyCell<'k>) -> std::result::Result<u32, Vacancy> {
-        let hash = (0..self.columns.len()).fold(0, |hash, column| joined_hash(hash, key(column).hash()));
-        self.slots.find(slot_hash(hash), |group| {
-            self.columns.iter().enumerate().all(|(column, held)| held.cell(group as usize) == key(column))
-        })
-    }
-
-    fn insert<'k>(&mut self, vacancy: Vacancy, key: impl Fn(usize) -> KeyCell<'k>) -> Result<usize> {
-        let group = self.len;
-        if group >= i32::MAX as usize {
-            return Err(invalid(
-                crate::errors::GROUP_COUNT,
-                "Aggregate group count exceeds the reference vector limit",
-            ));
-        }
-        for (column, held) in self.columns.iter_mut().enumerate() { held.push(key(column))?; }
-        self.slots.store(vacancy, group as u32);
-        self.len += 1;
-        if self.slots.crowded() {
-            let _wide = self.memory.reserve(self.slots.cells().saturating_mul(2 * size_of::<Cell>()))?;
-            self.slots = self.slots.doubled().ok_or_else(agg_size_error)?;
-        }
-        Ok(group)
-    }
-
     /// The number here of group `group` of a table with the same key kinds.
     pub(crate) fn insert_from_table(&mut self, source: &Self, group: usize) -> Result<usize> {
-        let key = |column: usize| source.columns[column].cell(group);
-        match self.search(key) {
-            Ok(found) => Ok(found as usize),
-            Err(vacancy) => self.insert(vacancy, key),
+        let memory = &self.memory;
+        match (&mut self.groups, &source.groups) {
+            (KeyGroups::Integers(groups), KeyGroups::Integers(source)) => groups.place(source.key(group), memory),
+            (KeyGroups::Bools(groups), KeyGroups::Bools(source)) => groups.place(source.keys[group], memory),
+            (KeyGroups::Texts(groups), KeyGroups::Texts(source)) => groups.place(source.key(group), memory),
+            (KeyGroups::Rows(groups), KeyGroups::Rows(source)) => groups.place(source.key(group), memory),
+            _ => unreachable!("tables of one grouping have the same key kinds"),
         }
     }
 
@@ -245,36 +465,47 @@ impl GroupTable {
         admit: impl FnMut(usize, usize, bool) -> Result<bool>,
     ) -> Result<bool> {
         let Some(bound) = self.bind(batch, positions) else { return Ok(false) };
-        match bound.as_slice() {
-            [only] => self.admit_rows(batch.len, |_, row| only.cell(row), work, admit)?,
-            columns => self.admit_rows(batch.len, |column, row| columns[column].cell(row), work, admit)?,
+        let (rows, memory) = (batch.len, &self.memory);
+        match (&mut self.groups, bound.as_slice()) {
+            (KeyGroups::Integers(groups), &[KeyColumn::I64(values, None)]) => {
+                let values = &values[..rows];
+                admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)?
+            }
+            (KeyGroups::Integers(groups), &[KeyColumn::I64(values, Some(nulls))]) => {
+                let values = &values[..rows];
+                admit_rows(groups, rows, |row| nulls.is_valid(row).then(|| values[row]), memory, work, admit)?
+            }
+            (KeyGroups::Integers(groups), &[_]) => admit_rows(groups, rows, |_| None, memory, work, admit)?,
+            (KeyGroups::Bools(groups), &[column]) => admit_rows(groups, rows, |row| match column.cell(row) {
+                KeyCell::Bool(value) => Some(value),
+                _ => None,
+            }, memory, work, admit)?,
+            (KeyGroups::Texts(groups), &[KeyColumn::Utf8(texts)]) => match texts.nulls() {
+                None => admit_rows(groups, rows, |row| Some(texts.value(row).as_bytes()), memory, work, admit)?,
+                Some(nulls) => admit_rows(
+                    groups, rows, |row| nulls.is_valid(row).then(|| texts.value(row).as_bytes()), memory, work, admit,
+                )?,
+            },
+            (KeyGroups::Texts(groups), &[_]) => admit_rows(groups, rows, |_| None, memory, work, admit)?,
+            (KeyGroups::Rows(groups), columns) =>
+                admit_rows(groups, rows, |row| Some(RowKey::Batch(columns, row)), memory, work, admit)?,
+            _ => unreachable!("a table of one key binds one column"),
         }
         self.sync_reservation()?;
         Ok(true)
     }
 
-    fn admit_rows<'k>(
-        &mut self,
-        rows: usize,
-        cell: impl Fn(usize, usize) -> KeyCell<'k>,
-        work: &impl BatchWork,
-        mut admit: impl FnMut(usize, usize, bool) -> Result<bool>,
-    ) -> Result<()> {
-        for row in 0..rows {
-            work.check_cancelled_at(row)?;
-            let key = |column: usize| cell(column, row);
-            match self.search(key) {
-                Ok(group) => { admit(row, group as usize, false)?; }
-                Err(vacancy) => if admit(row, self.len, true)? { self.insert(vacancy, key)?; },
-            }
-        }
-        Ok(())
-    }
-
     /// The keys of the groups, by group number.
     pub(crate) fn into_group_keys(self, key_schema: &rtdb_plan::Schema) -> Result<Option<ColumnBatch>> {
-        if self.len == 0 { return Ok(None); }
-        let columns = self.columns.into_iter().zip(key_schema.fields())
+        let len = self.len();
+        if len == 0 { return Ok(None); }
+        let stores = match self.groups {
+            KeyGroups::Integers(groups) => vec![KeyStore::Integers { present: groups.present(), cells: groups.keys }],
+            KeyGroups::Bools(groups) => vec![KeyStore::Bools(groups.keys)],
+            KeyGroups::Texts(groups) => vec![KeyStore::Texts { present: groups.present(), cells: groups.keys }],
+            KeyGroups::Rows(groups) => groups.keys.0,
+        };
+        let columns = stores.into_iter().zip(key_schema.fields())
             .map(|(column, field)| column.into_column(&field.name, &field.data_type))
             .collect::<Result<Vec<_>>>()?;
         let mut bytes = columns.len().saturating_mul(size_of::<Column>()).saturating_add(256);
@@ -283,13 +514,44 @@ impl GroupTable {
         }
         let charge = self.memory.reserve(bytes)?;
         drop(self.reservation);
-        ColumnBatch::settled(columns, self.len, charge).map(Some)
+        ColumnBatch::settled(columns, len, charge).map(Some)
     }
+}
+
+impl KeyGroups {
+    fn retained_bytes(&self) -> usize {
+        256usize.saturating_add(match self {
+            Self::Integers(groups) => groups.retained_bytes(),
+            Self::Bools(groups) => groups.keys.capacity().saturating_mul(size_of::<Option<bool>>()),
+            Self::Texts(groups) => groups.retained_bytes(),
+            Self::Rows(groups) => groups.retained_bytes(),
+        })
+    }
+}
+
+/// The one loop that groups the rows of a batch, compiled for each key type and each way to read a key.
+fn admit_rows<'k, G: Numbering>(
+    groups: &mut G,
+    rows: usize,
+    key: impl Fn(usize) -> G::Key<'k>,
+    memory: &Arc<MemoryBudget>,
+    work: &impl BatchWork,
+    mut admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+) -> Result<()> {
+    for row in 0..rows {
+        work.check_cancelled_at(row)?;
+        let key = key(row);
+        match groups.find(key) {
+            Ok(group) => { admit(row, group.number(), false)?; }
+            Err(free) => if admit(row, groups.len(), true)? { groups.insert(free, key, memory)?; },
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use arrow_array::{Array, Int64Array};
+    use arrow_array::Int64Array;
     use rtdb_plan::{ColumnId, Field, Schema};
     use rtdb_value::value::Value;
 
@@ -327,14 +589,19 @@ mod tests {
     fn groups_keep_their_first_seen_numbers_through_growth_and_a_merge() {
         let memory = MemoryBudget::new(64 << 20);
         let work = Work(Arc::clone(&memory));
-        let schema = schema(&[LogicalType::Scalar(ScalarType::I64).maybe(), LogicalType::Scalar(ScalarType::Utf8).maybe()]);
+        let schema = schema(&[
+            LogicalType::Scalar(ScalarType::I64).maybe(), LogicalType::Scalar(ScalarType::Utf8).maybe(),
+            LogicalType::Scalar(ScalarType::Bool).maybe(), LogicalType::Scalar(ScalarType::I64),
+        ]);
         let numbers: Vec<Option<i64>> = (0..4000).map(|row| (row % 7 != 0).then_some(row % 500)).collect();
         let texts: Vec<Option<String>> = (0..4000).map(|row| (row % 5 != 0).then(|| format!("t{}", row % 3))).collect();
         let page = batch(&schema, vec![
             Arc::new(Int64Array::from(numbers.clone())), Arc::new(StringArray::from(texts.clone())),
+            Arc::new(BooleanArray::from((0..4000).map(|row| (row % 11 != 0).then_some(row % 2 == 0)).collect::<Vec<_>>())),
+            Arc::new(Int64Array::from((0..4000).map(|row| row % 700).collect::<Vec<i64>>())),
         ], &memory);
 
-        for positions in [&[0][..], &[1], &[0, 1]] {
+        for positions in [&[0][..], &[1], &[2], &[3], &[0, 1], &[2, 0, 3]] {
             let keys = Schema::new(positions.iter().map(|&at| schema.fields()[at].clone()).collect()).unwrap();
             let mut expected: Vec<Vec<Value>> = Vec::new();
             let mut wanted = Vec::new();

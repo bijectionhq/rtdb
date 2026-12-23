@@ -1,38 +1,28 @@
-//! A table that finds a small number, a place, by the hash of the key that the place stands for.
+//! A table that finds a small value, a cell, by the hash of the key that the cell stands for.
 //!
-//! The owner keeps the keys. [`SlotTable`] keeps the pairs of hash and place, and [`SlotTable::find`] asks the owner
-//! whether a place holds the wanted key, only for a place stored under the wanted hash. It answers with that place, or
-//! it says that no such place is stored and gives the [`Vacancy`] where one can go. A `Vacancy` comes only from a search.
+//! The owner keeps the keys and chooses what a cell holds. [`SlotTable::find`] asks the owner whether a cell it meets is
+//! the wanted one. It answers with that cell, or it says that no stored cell under the hash is, and gives the
+//! [`Vacancy`] where one can go. A `Vacancy` comes only from a search. A cell that holds the hash, or the key, is refused
+//! without another read; a cell that holds a place alone is the smallest. The table is compiled for each kind of cell.
 //!
-//! A pair stands at the first free cell from its home on, where the home is read from the hash. No pair is ever taken
-//! out, so a search can stop at the first vacant cell. A grown table moves the pairs without the keys.
-//! `verification/verus/slot_table` mounts this file.
+//! A cell stands at the first free slot from its home on, where the home is read from the hash. No cell is ever taken
+//! out, so a search can stop at the first free slot. `verification/verus/slot_table` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The place of a cell that holds no pair.
-const VACANT: u32 = u32::MAX;
-
-/// The cells of a new table.
+/// The slots of a new table.
 const FIRST_SIZE: usize = 64;
 
-/// One pair, or none where the place is [`VACANT`].
-#[derive(Clone, Copy)]
-pub struct Cell {
-    hash: u32,
-    place: u32,
-}
-
-/// Places by hash.
-pub struct SlotTable {
-    cells: Vec<Cell>,
+/// Cells by hash. A `C` with a value that no cell has costs no room for a free slot.
+pub struct SlotTable<C> {
+    cells: Vec<Option<C>>,
     held: usize,
 }
 
-/// The free cell where a search for a hash ended.
+/// The free slot where a search for a hash ended.
 pub struct Vacancy {
     at: usize,
     hash: u32,
@@ -41,7 +31,7 @@ pub struct Vacancy {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The most cells whose homes a hash can tell apart.
+/// The most slots whose homes a hash can tell apart.
 pub open spec fn most() -> int { 0x1_0000_0000 }
 
 /// Where the search for a hash starts.
@@ -55,49 +45,48 @@ pub open spec fn on_the_way(from: int, at: int, to: int) -> bool {
 /// The cells from `from` to `at`.
 pub open spec fn steps(from: int, at: int, size: int) -> int { if from <= at { at - from } else { at + size - from } }
 
-spec fn taken(cells: Seq<Cell>, at: int) -> bool { cells[at].place != VACANT }
+spec fn taken<C>(cells: Seq<Option<C>>, at: int) -> bool { cells[at] is Some }
 
-/// Every cell from `from` to `to` holds a pair.
-spec fn full_between(cells: Seq<Cell>, from: int, to: int) -> bool {
+/// Every slot from `from` to `to` is taken.
+spec fn full_between<C>(cells: Seq<Option<C>>, from: int, to: int) -> bool {
     forall|at: int| 0 <= at < cells.len() && on_the_way(from, at, to) ==> #[trigger] taken(cells, at)
 }
 
-/// No vacant cell stands before a pair on its way from home.
-spec fn reached(cells: Seq<Cell>) -> bool {
+/// No free slot stands before a cell on its way from home. `of` is the hash that a cell stands under.
+spec fn reached<C>(of: spec_fn(C) -> u32, cells: Seq<Option<C>>) -> bool {
     forall|at: int| 0 <= at < cells.len() && #[trigger] taken(cells, at)
-        ==> full_between(cells, home(cells[at].hash, cells.len() as int), at)
+        ==> full_between(cells, home(of(cells[at]->0), cells.len() as int), at)
 }
 
-/// How many of the first `to` cells hold a pair.
-spec fn count(cells: Seq<Cell>, to: nat) -> nat
+/// How many of the first `to` slots are taken.
+spec fn count<C>(cells: Seq<Option<C>>, to: nat) -> nat
     decreases to,
 {
     if to == 0 { 0 } else { count(cells, (to - 1) as nat) + if taken(cells, to - 1) { 1nat } else { 0 } }
 }
 
-spec fn stored(cells: Seq<Cell>, to: int, hash: u32, place: u32) -> bool {
-    exists|at: int| 0 <= at < to && #[trigger] taken(cells, at) && cells[at].hash == hash && cells[at].place == place
+spec fn stored<C>(cells: Seq<Option<C>>, to: int, cell: C) -> bool {
+    exists|at: int| 0 <= at < to && #[trigger] taken(cells, at) && cells[at]->0 == cell
 }
 
-impl SlotTable {
-    /// A search in this table ends, and it meets every pair stored under its hash.
-    pub closed spec fn sound(&self) -> bool {
+impl<C> SlotTable<C> {
+    /// A search in this table ends, and it meets every cell stored under its hash, where `of` gives a cell's hash.
+    pub closed spec fn sound(&self, of: spec_fn(C) -> u32) -> bool {
         &&& 0 < self.cells@.len() <= most()
-        &&& reached(self.cells@)
+        &&& reached(of, self.cells@)
         &&& self.held == count(self.cells@, self.cells@.len())
         &&& self.held < self.cells@.len()
     }
 
-    /// `place` is stored under `hash`.
-    pub closed spec fn holds(&self, hash: u32, place: u32) -> bool {
-        stored(self.cells@, self.cells@.len() as int, hash, place)
-    }
+    /// `cell` is stored.
+    pub closed spec fn holds(&self, cell: C) -> bool { stored(self.cells@, self.cells@.len() as int, cell) }
 
     pub closed spec fn size(&self) -> nat { self.cells@.len() }
 
+    /// How many cells are stored.
     pub closed spec fn pairs(&self) -> nat { self.held as nat }
 
-    /// `vacancy` is where this table takes a new pair under the hash of `vacancy`.
+    /// `vacancy` is where this table takes a new cell under the hash of `vacancy`.
     pub closed spec fn takes(&self, vacancy: Vacancy) -> bool {
         &&& vacancy.at < self.cells@.len()
         &&& !taken(self.cells@, vacancy.at as int)
@@ -109,7 +98,7 @@ impl Vacancy {
     pub closed spec fn under(&self) -> u32 { self.hash }
 }
 
-proof fn counted(cells: Seq<Cell>, to: nat)
+proof fn counted<C>(cells: Seq<Option<C>>, to: nat)
     requires to <= cells.len(),
     ensures
         count(cells, to) <= to,
@@ -122,18 +111,18 @@ proof fn counted(cells: Seq<Cell>, to: nat)
     }
 }
 
-proof fn counted_one_more(cells: Seq<Cell>, at: int, cell: Cell, to: nat)
-    requires 0 <= at < cells.len(), !taken(cells, at), cell.place != VACANT, to <= cells.len(),
-    ensures count(cells.update(at, cell), to) == count(cells, to) + if at < to { 1nat } else { 0 },
+proof fn counted_one_more<C>(cells: Seq<Option<C>>, at: int, cell: C, to: nat)
+    requires 0 <= at < cells.len(), !taken(cells, at), to <= cells.len(),
+    ensures count(cells.update(at, Some(cell)), to) == count(cells, to) + if at < to { 1nat } else { 0 },
     decreases to,
 {
     if to > 0 {
         counted_one_more(cells, at, cell, (to - 1) as nat);
-        if to - 1 != at { assert(cells.update(at, cell)[to - 1] == cells[to - 1]); }
+        if to - 1 != at { assert(cells.update(at, Some(cell))[to - 1] == cells[to - 1]); }
     }
 }
 
-proof fn counted_none(cells: Seq<Cell>, to: nat)
+proof fn counted_none<C>(cells: Seq<Option<C>>, to: nat)
     requires to <= cells.len(), forall|at: int| 0 <= at < to ==> !#[trigger] taken(cells, at),
     ensures count(cells, to) == 0,
     decreases to,
@@ -142,7 +131,7 @@ proof fn counted_none(cells: Seq<Cell>, to: nat)
 }
 
 /// A walk that has met only pairs has not met every cell.
-proof fn a_walk_ends(cells: Seq<Cell>, from: int, at: int)
+proof fn a_walk_ends<C>(cells: Seq<Option<C>>, from: int, at: int)
     requires
         0 <= from < cells.len(), 0 <= at < cells.len(),
         full_between(cells, from, at), taken(cells, at),
@@ -158,7 +147,7 @@ proof fn a_walk_ends(cells: Seq<Cell>, from: int, at: int)
 }
 
 /// A pair that is reached from the home where a walk started stands on that walk, before its vacant end.
-proof fn a_vacant_cell_ends_the_search(cells: Seq<Cell>, from: int, end: int, at: int)
+proof fn a_vacant_cell_ends_the_search<C>(cells: Seq<Option<C>>, from: int, end: int, at: int)
     requires
         0 <= from < cells.len(), 0 <= end < cells.len(), 0 <= at < cells.len(),
         !taken(cells, end), taken(cells, at), full_between(cells, from, at),
@@ -195,48 +184,58 @@ fn after(at: usize, size: usize) -> usize { if at + 1 == size { 0 } else { at + 
 #[cfg_attr(verus_keep_ghost, verus_spec(cells =>
     ensures cells@.len() == size, forall|at: int| 0 <= at < size ==> !#[trigger] taken(cells@, at),
 ))]
-fn vacant_cells(size: usize) -> Vec<Cell> {
-    let mut cells: Vec<Cell> = Vec::with_capacity(size);
+fn vacant_cells<C>(size: usize) -> Vec<Option<C>> {
+    let mut cells: Vec<Option<C>> = Vec::with_capacity(size);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant cells@.len() <= size, forall|at: int| 0 <= at < cells@.len() ==> !#[trigger] taken(cells@, at),
         decreases size - cells@.len(),
     ))]
-    while cells.len() < size { cells.push(Cell { hash: 0, place: VACANT }); }
+    while cells.len() < size { cells.push(None); }
     cells
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl SlotTable {
+impl Vacancy {
+    /// The hash that was searched for.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(hash => ensures hash == self.under()))]
+    pub fn hash(&self) -> u32 { self.hash }
+}
+
+/// How many slots hold `cells` cells and stay less than six tenths full, or `None` when a hash can not tell that many
+/// homes apart.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out matches Some(size) ==> 0 < size <= most() && cells + 1 < size,
+))]
+pub fn size_for(cells: u32) -> Option<usize> {
+    let mut size = FIRST_SIZE;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant FIRST_SIZE <= size <= most(),
+        decreases most() - size,
+    ))]
+    while size as u64 * 6 <= cells as u64 * 10 {
+        if size as u64 > 0x8000_0000 { return None; }
+        let Some(more) = size.checked_mul(2) else { return None; };
+        size = more;
+    }
+    Some(size)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<C: Copy> SlotTable<C> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.sound(), out.pairs() == 0, forall|hash: u32, place: u32| !#[trigger] out.holds(hash, place),
+        ensures
+            forall|of: spec_fn(C) -> u32| #[trigger] out.sound(of), out.pairs() == 0,
+            forall|cell: C| !#[trigger] out.holds(cell),
     ))]
     pub fn new() -> Self { Self::sized(FIRST_SIZE) }
 
-    /// How many cells hold `pairs` pairs and stay less than six tenths full, or `None` when a hash can not tell that
-    /// many homes apart.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out matches Some(size) ==> 0 < size <= most() && pairs + 1 < size,
-    ))]
-    pub fn size_for(pairs: u32) -> Option<usize> {
-        let mut size = FIRST_SIZE;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant FIRST_SIZE <= size <= most(),
-            decreases most() - size,
-        ))]
-        while size as u64 * 6 <= pairs as u64 * 10 {
-            if size as u64 > 0x8000_0000 { return None; }
-            let Some(more) = size.checked_mul(2) else { return None; };
-            size = more;
-        }
-        Some(size)
-    }
-
-    /// An empty table of `size` cells.
+    /// An empty table of `size` slots.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires 0 < size <= most(),
         ensures
-            out.sound(), out.pairs() == 0, out.size() == size,
-            forall|hash: u32, place: u32| !#[trigger] out.holds(hash, place),
+            forall|of: spec_fn(C) -> u32| #[trigger] out.sound(of), out.pairs() == 0, out.size() == size,
+            forall|cell: C| !#[trigger] out.holds(cell),
     ))]
     pub fn sized(size: usize) -> Self {
         let cells = vacant_cells(size);
@@ -245,56 +244,61 @@ impl SlotTable {
         Self { cells, held: 0 }
     }
 
-    /// The place stored under `hash` that `same` accepts, or the vacancy for one when `same` accepts none of them.
+    /// The stored cell that `same` accepts, or the vacancy for one when `same` accepts none that is stored under `hash`.
+    /// A walk also meets cells of other hashes, so `same` must tell a wanted cell from every other one.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(), forall|place: u32| #[trigger] call_requires(same, (place,)),
+        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        requires self.sound(of), forall|cell: C| #[trigger] call_requires(same, (cell,)),
         ensures
-            out matches Ok(place) ==> self.holds(hash, place) && call_ensures(same, (place,), true),
+            out matches Ok(cell) ==> self.holds(cell) && call_ensures(same, (cell,), true),
             out matches Err(vacancy) ==> {
                 &&& self.takes(vacancy) && vacancy.under() == hash
-                &&& forall|place: u32| #[trigger] self.holds(hash, place) ==> call_ensures(same, (place,), false)
+                &&& forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash ==> call_ensures(same, (cell,), false)
             },
     ))]
-    pub fn find(&self, hash: u32, same: impl Fn(u32) -> bool) -> Result<u32, Vacancy> {
+    pub fn find<S: Fn(C) -> bool>(&self, hash: u32, same: S) -> Result<C, Vacancy> {
         let size = self.cells.len();
         let mut at = home_of(hash, size);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost from = at as int; }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
-                forall|place: u32| #[trigger] call_requires(same, (place,)),
+                self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
+                forall|cell: C| #[trigger] call_requires(same, (cell,)),
                 full_between(self.cells@, from, at as int),
                 forall|met: int| 0 <= met < size && on_the_way(from, met, at as int) && #[trigger] taken(self.cells@, met)
-                    && self.cells@[met].hash == hash ==> call_ensures(same, (self.cells@[met].place,), false),
+                    ==> call_ensures(same, (self.cells@[met]->0,), false),
+            ensures !taken(self.cells@, at as int),
             decreases size - steps(from, at as int, size as int),
         ))]
-        while self.cells[at].place != VACANT {
-            let cell = self.cells[at];
+        loop {
+            let Some(cell) = self.cells[at] else { break };
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(taken(self.cells@, at as int));
                 a_walk_ends(self.cells@, from, at as int);
             }
-            if cell.hash == hash && same(cell.place) { return Ok(cell.place); }
+            if same(cell) { return Ok(cell); }
             at = after(at, size);
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(!taken(self.cells@, at as int));
-            assert forall|place: u32| #[trigger] self.holds(hash, place) implies call_ensures(same, (place,), false) by {
+            assert forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash
+                implies call_ensures(same, (cell,), false) by {
                 let met = choose|met: int| 0 <= met < size && #[trigger] taken(self.cells@, met)
-                    && self.cells@[met].hash == hash && self.cells@[met].place == place;
+                    && self.cells@[met]->0 == cell;
                 a_vacant_cell_ends_the_search(self.cells@, from, at as int, met);
             }
         }
         Err(Vacancy { at, hash })
     }
 
-    /// The first vacant cell for `hash`, whatever is stored under it.
+    /// The first free slot for `hash`, whatever is stored under it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(),
+        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        requires self.sound(of),
         ensures self.takes(out), out.under() == hash,
     ))]
     fn vacancy(&self, hash: u32) -> Vacancy {
@@ -304,11 +308,11 @@ impl SlotTable {
         proof_decl! { let ghost from = at as int; }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
+                self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
                 full_between(self.cells@, from, at as int),
             decreases size - steps(from, at as int, size as int),
         ))]
-        while self.cells[at].place != VACANT {
+        while self.cells[at].is_some() {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(taken(self.cells@, at as int));
@@ -319,46 +323,44 @@ impl SlotTable {
         Vacancy { at, hash }
     }
 
-    /// Stores `place` where the search for its key ended. The table stays large enough while the owner grows a
-    /// [`Self::crowded`] one before the next pair.
+    /// Stores `cell` where the search for its key ended. The table stays large enough while the owner grows a
+    /// [`Self::crowded`] one before the next cell.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires old(self).sound(), old(self).takes(vacancy), place != u32::MAX, old(self).pairs() + 1 < old(self).size(),
+        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        requires
+            old(self).sound(of), old(self).takes(vacancy), of(cell) == vacancy.under(),
+            old(self).pairs() + 1 < old(self).size(),
         ensures
-            final(self).sound(), final(self).size() == old(self).size(), final(self).pairs() == old(self).pairs() + 1,
-            forall|hash: u32, other: u32| #[trigger] final(self).holds(hash, other)
-                <==> old(self).holds(hash, other) || hash == vacancy.under() && other == place,
+            final(self).sound(of), final(self).size() == old(self).size(), final(self).pairs() == old(self).pairs() + 1,
+            forall|other: C| #[trigger] final(self).holds(other) <==> old(self).holds(other) || other == cell,
     ))]
-    pub fn store(&mut self, vacancy: Vacancy, place: u32) {
-        let Vacancy { at, hash } = vacancy;
+    pub fn store(&mut self, vacancy: Vacancy, cell: C) {
+        let Vacancy { at, hash: _ } = vacancy;
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = self.cells@; let ghost size = before.len() as int; }
-        let cell = Cell { hash, place };
-        self.cells[at] = cell;
+        self.cells[at] = Some(cell);
         self.held = self.held + 1;
         #[cfg(verus_keep_ghost)]
         proof! {
             let now = self.cells@;
-            assert(now =~= before.update(at as int, cell));
+            assert(now =~= before.update(at as int, Some(cell)));
             counted_one_more(before, at as int, cell, before.len());
             assert forall|met: int| 0 <= met < size implies
                 #[trigger] taken(now, met) == (taken(before, met) || met == at) by {}
             assert forall|met: int| 0 <= met < size && #[trigger] taken(now, met) implies
-                full_between(now, home(now[met].hash, size), met) by {
+                full_between(now, home(of(now[met]->0), size), met) by {
                 if met != at { assert(taken(before, met)); }
-                assert forall|other: int| 0 <= other < size && on_the_way(home(now[met].hash, size), other, met) implies
+                assert forall|other: int| 0 <= other < size && on_the_way(home(of(now[met]->0), size), other, met) implies
                     #[trigger] taken(now, other) by { assert(taken(before, other)); }
             }
-            assert forall|key: u32, other: u32| stored(now, size, key, other)
-                <==> stored(before, size, key, other) || key == hash && other == place by {
-                if stored(now, size, key, other) {
-                    let met = choose|met: int| 0 <= met < size && #[trigger] taken(now, met)
-                        && now[met].hash == key && now[met].place == other;
+            assert forall|other: C| stored(now, size, other) <==> stored(before, size, other) || other == cell by {
+                if stored(now, size, other) {
+                    let met = choose|met: int| 0 <= met < size && #[trigger] taken(now, met) && now[met]->0 == other;
                     if met != at { assert(taken(before, met)); }
                 }
-                if stored(before, size, key, other) {
-                    let met = choose|met: int| 0 <= met < size && #[trigger] taken(before, met)
-                        && before[met].hash == key && before[met].place == other;
+                if stored(before, size, other) {
+                    let met = choose|met: int| 0 <= met < size && #[trigger] taken(before, met) && before[met]->0 == other;
                     assert(taken(now, met));
                 }
                 assert(taken(now, at as int));
@@ -366,27 +368,31 @@ impl SlotTable {
         }
     }
 
-    /// How many cells there are, each a [`Cell`].
+    /// How many slots there are, each an `Option<C>`.
     #[cfg_attr(verus_keep_ghost, verus_spec(size => ensures size == self.size()))]
-    pub fn cells(&self) -> usize { self.cells.len() }
+    pub fn slots(&self) -> usize { self.cells.len() }
 
-    /// Whether seven of ten cells hold a pair, so that the owner has to grow the table.
+    /// Whether seven of ten slots are taken, so that the owner has to grow the table.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(),
+        requires exists|of: spec_fn(C) -> u32| self.sound(of),
         ensures !out && self.size() >= 10 ==> self.pairs() + 1 < self.size(),
     ))]
     pub fn crowded(&self) -> bool { self.held as u64 * 10 >= self.cells.len() as u64 * 7 }
 
-    /// The same pairs in twice the cells, or `None` when a hash can not tell that many homes apart.
+    /// The same cells in twice the slots, or `None` when a hash can not tell that many homes apart. `hash_of` gives the
+    /// hash that a stored cell was searched for with.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(),
+        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        requires
+            self.sound(of), forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
+            forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell),
         ensures out matches Some(wide) ==> {
-            &&& wide.sound() && wide.size() == 2 * self.size() && wide.pairs() == self.pairs()
-            &&& forall|hash: u32, place: u32| #[trigger] wide.holds(hash, place) <==> self.holds(hash, place)
+            &&& wide.sound(of) && wide.size() == 2 * self.size() && wide.pairs() == self.pairs()
+            &&& forall|cell: C| #[trigger] wide.holds(cell) <==> self.holds(cell)
         },
     ))]
-    pub fn doubled(&self) -> Option<Self> {
+    pub fn doubled<H: Fn(C) -> u32>(&self, hash_of: H) -> Option<Self> {
         let size = self.cells.len();
         let Some(room) = size.checked_mul(2) else { return None; };
         if room as u64 > 0x1_0000_0000 { return None; }
@@ -394,32 +400,37 @@ impl SlotTable {
         let mut at = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(), size == self.cells@.len(), at <= size,
-                wide.sound(), wide.size() == 2 * size, wide.pairs() == count(self.cells@, at as nat),
-                forall|hash: u32, place: u32| #[trigger] wide.holds(hash, place)
-                    <==> stored(self.cells@, at as int, hash, place),
+                self.sound(of), size == self.cells@.len(), at <= size,
+                forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
+                forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell)
+                    ==> hash == of(cell),
+                wide.sound(of), wide.size() == 2 * size, wide.pairs() == count(self.cells@, at as nat),
+                forall|cell: C| #[trigger] wide.holds(cell) <==> stored(self.cells@, at as int, cell),
             decreases size - at,
         ))]
         while at < size {
-            let cell = self.cells[at];
             #[cfg(verus_keep_ghost)]
             proof! { counted(self.cells@, at as nat); }
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost before = wide; }
-            if cell.place != VACANT {
-                let vacancy = wide.vacancy(cell.hash);
-                wide.store(vacancy, cell.place);
+            if let Some(cell) = self.cells[at] {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(taken(self.cells@, at as int)); assert(self.holds(cell)); }
+                let hash = hash_of(cell);
+                #[cfg(verus_keep_ghost)]
+                proof_with! { Ghost(of) }
+                let vacancy = wide.vacancy(hash);
+                #[cfg(verus_keep_ghost)]
+                proof_with! { Ghost(of) }
+                wide.store(vacancy, cell);
             }
             #[cfg(verus_keep_ghost)]
             proof! {
                 let cells = self.cells@;
-                assert(taken(cells, at as int) == (cell.place != VACANT));
-                assert forall|hash: u32, place: u32| #[trigger] wide.holds(hash, place)
-                    <==> stored(cells, at + 1, hash, place) by {
-                    assert(before.holds(hash, place) <==> stored(cells, at as int, hash, place));
-                    if stored(cells, at + 1, hash, place) {
-                        let met = choose|met: int| 0 <= met < at + 1 && #[trigger] taken(cells, met)
-                            && cells[met].hash == hash && cells[met].place == place;
+                assert forall|cell: C| #[trigger] wide.holds(cell) <==> stored(cells, at + 1, cell) by {
+                    assert(before.holds(cell) <==> stored(cells, at as int, cell));
+                    if stored(cells, at + 1, cell) {
+                        let met = choose|met: int| 0 <= met < at + 1 && #[trigger] taken(cells, met) && cells[met]->0 == cell;
                         if met < at { assert(taken(cells, met)); }
                     }
                 }
@@ -477,14 +488,16 @@ pub fn slot_hash(wide: u64) -> u32 {
 mod tests {
     use super::*;
 
-    fn filled(keys: &[u64], hash: impl Fn(u64) -> u32) -> (SlotTable, Vec<u64>) {
+    /// Cells are places alone, so the walk meets places of other hashes and growth reads the hash from the key.
+    fn filled(keys: &[u64], hash: impl Fn(u64) -> u32) -> (SlotTable<usize>, Vec<u64>) {
         let mut table = SlotTable::new();
         let mut kept: Vec<u64> = Vec::new();
         for &key in keys {
-            let Err(vacancy) = table.find(hash(key), |place| kept[place as usize] == key) else { continue };
-            table.store(vacancy, kept.len() as u32);
+            let Err(vacancy) = table.find(hash(key), |place: usize| kept[place] == key) else { continue };
+            assert_eq!(vacancy.hash(), hash(key));
+            table.store(vacancy, kept.len());
             kept.push(key);
-            if table.crowded() { table = table.doubled().unwrap(); }
+            if table.crowded() { table = table.doubled(|place: usize| hash(kept[place])).unwrap(); }
         }
         (table, kept)
     }
@@ -497,29 +510,21 @@ mod tests {
             let (table, kept) = filled(&keys, hash);
             assert_eq!(kept, (0..1000).map(|key| key * 7).collect::<Vec<u64>>());
             for (place, &key) in kept.iter().enumerate() {
-                assert_eq!(table.find(hash(key), |place| kept[place as usize] == key).ok(), Some(place as u32));
+                assert_eq!(table.find(hash(key), |place: usize| kept[place] == key).ok(), Some(place));
             }
-            assert!(table.find(hash(1), |place| kept[place as usize] == 1).is_err());
+            assert!(table.find(hash(1), |place: usize| kept[place] == 1).is_err());
         }
     }
 
     #[test]
-    fn a_sized_table_takes_its_pairs_without_growth() {
-        assert_eq!([0, 38, 39, 76, 77].map(|pairs| SlotTable::size_for(pairs).unwrap()), [64, 64, 128, 128, 256]);
-        let mut table = SlotTable::sized(SlotTable::size_for(76).unwrap());
-        for place in 0..76 {
-            let Err(vacancy) = table.find(place % 9, |other| other == place) else { panic!("{place} was not stored") };
-            table.store(vacancy, place);
+    fn a_sized_table_takes_its_cells_without_growth() {
+        assert_eq!([0, 38, 39, 76, 77].map(|cells| size_for(cells).unwrap()), [64, 64, 128, 128, 256]);
+        let mut table = SlotTable::sized(size_for(76).unwrap());
+        for cell in 0..76u32 {
+            let Err(vacancy) = table.find(cell % 9, |other| other == cell) else { panic!("{cell} was not stored") };
+            table.store(vacancy, cell);
             assert!(!table.crowded());
         }
-        for place in 0..76 { assert_eq!(table.find(place % 9, |other| other == place).ok(), Some(place)); }
-    }
-
-    #[test]
-    fn a_search_asks_only_about_places_under_its_hash() {
-        let (table, _) = filled(&(0..40).collect::<Vec<_>>(), |key| key as u32 % 5);
-        let asked = std::cell::RefCell::new(Vec::new());
-        assert!(table.find(3, |place| { asked.borrow_mut().push(place); false }).is_err());
-        assert_eq!(asked.into_inner(), (0..8).map(|step| 3 + 5 * step).collect::<Vec<u32>>());
+        for cell in 0..76u32 { assert_eq!(table.find(cell % 9, |other| other == cell).ok(), Some(cell)); }
     }
 }

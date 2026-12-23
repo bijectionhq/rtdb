@@ -15,13 +15,14 @@ use {
     rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
 use crate::expression_execution::ExpressionExecution;
+use crate::flat_keys::KeyColumn;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_sides::{self, KeyFamily, Kept};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
-use crate::vectorized_join::{BoundProbe, FlatJoinIndex};
+use crate::vectorized_join::{BoundProbe, EqualRows, FlatJoinIndex};
 use crate::keys::combine_cell_hash;
 use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
@@ -662,18 +663,17 @@ impl Spec {
         if let TableIndex::Flat(flat) = &table.index {
             if probe.len == 0 { return Ok(Vec::new()); }
             if let Some(bound) = flat.bind(&table.batches, &probe, self.probe_keys[0]) {
-                return match self.kind {
-                    JoinKind::Inner => self.probe_flat_inner(bound, &probe),
-                    JoinKind::Semi | JoinKind::Anti => Ok(match self.probe_flat_members(bound, &probe)? {
-                        Some(kept) => kept,
-                        None => vec![probe],
+                let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
+                // Each way to read the key gets a loop of its own.
+                let joined = match bound.column() {
+                    KeyColumn::I64(keys, None) =>
+                        self.probe_flat(bound, unmatched, &probe, |row| bound.find_word(keys[row] as u64)),
+                    KeyColumn::I64(keys, Some(nulls)) => self.probe_flat(bound, unmatched, &probe, |row| {
+                        if nulls.is_valid(row) { bound.find_word(keys[row] as u64) } else { None }
                     }),
-                    JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single => {
-                        let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
-                        self.probe_flat_outer(bound, unmatched, &probe)
-                    }
-                    _ => unreachable!("JoinKind::Cross does not use BatchJoin"),
-                };
+                    _ => self.probe_flat(bound, unmatched, &probe, |row| bound.find(row)),
+                }?;
+                return Ok(joined.unwrap_or_else(|| vec![probe]));
             }
             // The probe batch has another key type or layout, so this and every later batch use the general index.
             table.index = TableIndex::General(self.build_general_index(&table.batches, table.rows)?);
@@ -1014,14 +1014,30 @@ impl Spec {
         })
     }
 
-    fn probe_flat_inner(&self, bound: BoundProbe<'_>, probe: &ColumnBatch) -> Result<Vec<ColumnBatch>> {
+    /// Joins a probe batch, where `find` gives the build rows of a probe row. `None` when the batch itself is the answer.
+    fn probe_flat<'a>(
+        &self, bound: BoundProbe<'a>, unmatched: Option<&[AtomicU8]>, probe: &ColumnBatch,
+        find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
+    ) -> Result<Option<Vec<ColumnBatch>>> {
+        match self.kind {
+            JoinKind::Inner => self.probe_flat_inner(bound, probe, find).map(Some),
+            JoinKind::Semi | JoinKind::Anti => self.probe_flat_members(bound, probe, find),
+            JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single =>
+                self.probe_flat_outer(bound, unmatched, probe, find).map(Some),
+            _ => unreachable!("JoinKind::Cross does not use BatchJoin"),
+        }
+    }
+
+    fn probe_flat_inner<'a>(
+        &self, bound: BoundProbe<'a>, probe: &ColumnBatch, find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
+    ) -> Result<Vec<ColumnBatch>> {
         if bound.all_null() { return Ok(Vec::new()); }
         if self.count_only {
             let counts = self.probe_ranges(probe.len, |range, work| {
                 let mut total = 0usize;
                 for row in range {
                     work.check_cancelled_at(row)?;
-                    if let Some(found) = bound.find(row) { total = total.checked_add(found.count()).ok_or_else(size_error)?; }
+                    if let Some(found) = find(row) { total = total.checked_add(found.count()).ok_or_else(size_error)?; }
                 }
                 Ok(total)
             })?;
@@ -1036,7 +1052,7 @@ impl Spec {
             let mut runs = ProbeRuns::new();
             for row in range {
                 work.check_cancelled_at(row)?;
-                if let Some(found) = bound.find(row) {
+                if let Some(found) = find(row) {
                     for (_, position) in found.rows() { build.push(position, memory)?; }
                 }
                 runs.end_row(row, build.rows.len(), memory)?;
@@ -1049,14 +1065,16 @@ impl Spec {
     }
 
     /// The probe rows that a semi or anti join keeps, or `None` when the probe batch itself is the answer.
-    fn probe_flat_members(&self, bound: BoundProbe<'_>, probe: &ColumnBatch) -> Result<Option<Vec<ColumnBatch>>> {
+    fn probe_flat_members<'a>(
+        &self, bound: BoundProbe<'a>, probe: &ColumnBatch, find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
+    ) -> Result<Option<Vec<ColumnBatch>>> {
         let semi = self.kind == JoinKind::Semi;
         let width = self.widths[1];
         let members = |range: Range<usize>, work: &dyn BatchWork| -> Result<KeptRows> {
             let mut kept = KeptRows::new();
             for row in range {
                 work.check_cancelled_at(row)?;
-                if join_sides::keeps_member(semi, bound.find(row).is_some()) { kept.keep(row, work)?; }
+                if join_sides::keeps_member(semi, find(row).is_some()) { kept.keep(row, work)?; }
             }
             Ok(kept)
         };
@@ -1070,7 +1088,10 @@ impl Spec {
         Ok(Some(outputs.into_iter().flatten().collect()))
     }
 
-    fn probe_flat_outer(&self, bound: BoundProbe<'_>, unmatched: Option<&[AtomicU8]>, probe: &ColumnBatch) -> Result<Vec<ColumnBatch>> {
+    fn probe_flat_outer<'a>(
+        &self, bound: BoundProbe<'a>, unmatched: Option<&[AtomicU8]>, probe: &ColumnBatch,
+        find: impl Fn(usize) -> Option<EqualRows<'a>> + Sync,
+    ) -> Result<Vec<ColumnBatch>> {
         let (widths, swapped) = (self.widths, self.swapped);
         let preserves_probe = self.preserves_probe();
         let single = self.kind == JoinKind::Single;
@@ -1080,7 +1101,7 @@ impl Spec {
             let mut runs = ProbeRuns::new();
             for row in range {
                 work.check_cancelled_at(row)?;
-                let found = bound.find(row);
+                let found = find(row);
                 if let Some(found) = found {
                     if single && found.count() > 1 { return Err(crate::cardinality_violation()); }
                     for (ordinal, position) in found.rows() {
@@ -1273,7 +1294,7 @@ fn gather_matches_with(
     ColumnBatch::settled(columns, count, reservation).map(Some)
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE, "Join output exceeds addressable memory") }
+pub(crate) fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE, "Join output exceeds addressable memory") }
 
 #[test]
 fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {

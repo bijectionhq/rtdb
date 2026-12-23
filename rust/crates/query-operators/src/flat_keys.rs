@@ -4,6 +4,8 @@
 //! columns of one [`KeyKind`] hold equal keys exactly where their cells are equal. A column of any other layout does not
 //! bind, and its reader takes the general path.
 
+use std::num::NonZeroU32;
+
 use arrow_array::types::{
     ArrowPrimitiveType, Int64Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
     TimestampSecondType,
@@ -62,6 +64,31 @@ impl KeyCell<'_> {
         }
     }
 }
+
+/// The number of a group or of a build row, in four bytes with room for "none".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place(NonZeroU32);
+
+impl Place {
+    /// `None` for a number that does not fit.
+    #[inline]
+    pub(crate) fn new(number: usize) -> Option<Self> {
+        u32::try_from(number).ok()?.checked_add(1).and_then(NonZeroU32::new).map(Self)
+    }
+
+    #[inline]
+    pub(crate) fn number(self) -> usize { (self.0.get() - 1) as usize }
+}
+
+/// A place with the hash of its key, for a key that is long to compare or to hash again.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HashedPlace {
+    pub(crate) hash: u32,
+    pub(crate) place: Place,
+}
+
+// A free slot of a table takes no more room than a taken one.
+const _: () = assert!(size_of::<Option<Place>>() == 4 && size_of::<Option<HashedPlace>>() == 8);
 
 /// The key cells of one column.
 #[derive(Clone, Copy)]

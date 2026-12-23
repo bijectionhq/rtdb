@@ -1,8 +1,9 @@
 //! The index of an equi-join on one flat key column.
 //!
 //! [`FlatJoinIndex`] numbers the build rows in input order and links the rows of one key in that order. The first row of
-//! a key stands for the key in a [`SlotTable`]. A row whose key is NULL has a number, so that an outer join can track it,
-//! but no link and no place: a join key written `=` never matches NULL.
+//! a key stands for the key in a [`SlotTable`], with the key itself where it is a word, so that a probe reads one slot.
+//! A row whose key is NULL has a number, so that an outer join can track it, but no link and no slot: a join key written
+//! `=` never matches NULL.
 
 use std::sync::Arc;
 
@@ -11,8 +12,8 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::Result;
 
-use crate::flat_keys::{KeyCell, KeyColumn, KeyKind};
-use crate::slot_table::{Cell, SlotTable, bytes_hash, slot_hash, word_hash};
+use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
+use crate::slot_table::{SlotTable, Vacancy, bytes_hash, size_for, slot_hash, word_hash};
 
 /// No further row has the key.
 const LAST: u32 = u32::MAX;
@@ -20,12 +21,27 @@ const LAST: u32 = u32::MAX;
 /// What the index keeps for a build row.
 #[derive(Clone, Copy)]
 struct Link {
-    /// The key itself where it fits a word, else its hash.
-    word: u64,
     /// The next row with the same key.
     next: u32,
     /// How many rows have the key, at its first row only.
     count: u32,
+}
+
+/// A key that is a word, and its first build row.
+#[derive(Clone, Copy)]
+struct WordKey {
+    word: u64,
+    first: Place,
+}
+
+// A free slot takes no more room than a taken one.
+const _: () = assert!(size_of::<Option<WordKey>>() == 16);
+
+/// The first build row of each key.
+enum FirstRows {
+    Words(SlotTable<WordKey>),
+    /// Text or binary keys, which stay in the build batches.
+    Bytes(SlotTable<HashedPlace>),
 }
 
 /// The build rows of a join by their flat key.
@@ -34,22 +50,8 @@ pub(crate) struct FlatJoinIndex {
     key: usize,
     positions: Vec<(u32, u32)>,
     links: Vec<Link>,
-    slots: SlotTable,
+    firsts: FirstRows,
     _reservation: Arc<MemoryReservation>,
-}
-
-/// The hash and the word of a key, or `None` for NULL, which no key equals.
-#[inline]
-fn hashed(cell: KeyCell<'_>) -> Option<(u32, u64)> {
-    match cell {
-        KeyCell::Null => None,
-        KeyCell::I64(value) => Some((slot_hash(word_hash(value as u64)), value as u64)),
-        KeyCell::Bool(value) => Some((slot_hash(word_hash(u64::from(value))), u64::from(value))),
-        KeyCell::Bytes(bytes) => {
-            let hash = bytes_hash(bytes);
-            Some((slot_hash(hash), hash))
-        }
-    }
 }
 
 impl FlatJoinIndex {
@@ -62,9 +64,11 @@ impl FlatJoinIndex {
         let Some(Some(kind)) = kinds.next() else { return Ok(None) };
         if kind == KeyKind::Bool || !kinds.all(|other| other == Some(kind)) || rows > i32::MAX as usize { return Ok(None); }
 
-        let Some(size) = SlotTable::size_for(rows as u32) else { return Ok(None) };
+        let Some(size) = size_for(rows as u32) else { return Ok(None) };
+        let is_bytes = matches!(kind, KeyKind::Utf8 | KeyKind::Binary);
+        let slot = if is_bytes { size_of::<Option<HashedPlace>>() } else { size_of::<Option<WordKey>>() };
         let Some(bytes) = rows.checked_mul(size_of::<(u32, u32)>() + size_of::<Link>())
-            .and_then(|bytes| bytes.checked_add(size.checked_mul(size_of::<Cell>())?))
+            .and_then(|bytes| bytes.checked_add(size.checked_mul(slot)?))
             .and_then(|bytes| bytes.checked_add(256)) else { return Ok(None) };
         let memory = work.memory();
         let Some(reservation) = memory.try_reserve(bytes) else { return Ok(None) };
@@ -75,7 +79,7 @@ impl FlatJoinIndex {
             key,
             positions: Vec::with_capacity(rows),
             links: Vec::with_capacity(rows),
-            slots: SlotTable::sized(size),
+            firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
         };
         // The last row so far of each key, at the key's first row.
@@ -87,48 +91,67 @@ impl FlatJoinIndex {
                 work.check_cancelled_at(ordinal)?;
                 index.positions.push((page as u32, row as u32));
                 let cell = column.cell(row);
-                let Some((hash, word)) = hashed(cell) else {
-                    index.links.push(Link { word: 0, next: LAST, count: 0 });
-                    continue;
-                };
-                index.links.push(Link { word, next: LAST, count: 1 });
-                match index.slots.find(hash, |first| index.has_key(batches, first, word, cell)) {
-                    Ok(first) => {
-                        let first = first as usize;
-                        index.links[ends[first] as usize].next = ordinal as u32;
-                        index.links[first].count += 1;
-                        ends[first] = ordinal as u32;
-                    }
-                    Err(vacancy) => {
-                        index.slots.store(vacancy, ordinal as u32);
-                        ends[ordinal] = ordinal as u32;
-                    }
+                index.links.push(Link { next: LAST, count: u32::from(cell != KeyCell::Null) });
+                let Some(first) = index.first_of(batches, cell, ordinal)? else { continue };
+                if first != ordinal {
+                    index.links[ends[first] as usize].next = ordinal as u32;
+                    index.links[first].count += 1;
                 }
+                ends[first] = ordinal as u32;
             }
         }
         Ok(Some(index))
     }
 
-    /// Whether build row `ordinal` has the key `cell`, whose word is `word`.
-    #[inline]
-    fn has_key(&self, batches: &[ColumnBatch], ordinal: u32, word: u64, cell: KeyCell<'_>) -> bool {
-        self.links[ordinal as usize].word == word && match cell {
-            KeyCell::Bytes(bytes) => self.held_bytes(batches, ordinal) == bytes,
-            KeyCell::Null | KeyCell::I64(_) | KeyCell::Bool(_) => true,
+    /// The first build row with the key of build row `ordinal`, which may be that row. `None` for a NULL key.
+    fn first_of(&mut self, batches: &[ColumnBatch], cell: KeyCell<'_>, ordinal: usize) -> Result<Option<usize>> {
+        let found = match cell {
+            KeyCell::Null => return Ok(None),
+            KeyCell::Bytes(bytes) => self.find_bytes(batches, bytes),
+            KeyCell::I64(value) => self.find_word(value as u64),
+            KeyCell::Bool(value) => self.find_word(u64::from(value)),
+        };
+        let vacancy = match found {
+            Ok(first) => return Ok(Some(first.number())),
+            Err(vacancy) => vacancy,
+        };
+        let first = Place::new(ordinal).ok_or_else(crate::batch_join::size_error)?;
+        match (&mut self.firsts, cell) {
+            (FirstRows::Words(slots), KeyCell::I64(value)) => slots.store(vacancy, WordKey { word: value as u64, first }),
+            (FirstRows::Words(slots), KeyCell::Bool(value)) => slots.store(vacancy, WordKey { word: u64::from(value), first }),
+            (FirstRows::Bytes(slots), _) => {
+                let hash = vacancy.hash();
+                slots.store(vacancy, HashedPlace { hash, place: first });
+            }
+            (FirstRows::Words(_), _) => unreachable!("verified build key"),
         }
+        Ok(Some(ordinal))
+    }
+
+    #[inline]
+    fn find_word(&self, word: u64) -> std::result::Result<Place, Vacancy> {
+        let FirstRows::Words(slots) = &self.firsts else { unreachable!("verified build key") };
+        slots.find(slot_hash(word_hash(word)), |key| key.word == word).map(|key| key.first)
+    }
+
+    #[inline]
+    fn find_bytes(&self, batches: &[ColumnBatch], bytes: &[u8]) -> std::result::Result<Place, Vacancy> {
+        let FirstRows::Bytes(slots) = &self.firsts else { unreachable!("verified build key") };
+        let hash = slot_hash(bytes_hash(bytes));
+        slots.find(hash, |key| key.hash == hash && self.held_bytes(batches, key.place) == bytes).map(|key| key.place)
     }
 
     /// The text or binary key of build row `ordinal`, whose column was bound when the index was built.
     #[inline]
-    fn held_bytes<'b>(&self, batches: &'b [ColumnBatch], ordinal: u32) -> &'b [u8] {
-        let (page, row) = self.position(ordinal);
+    fn held_bytes<'b>(&self, batches: &'b [ColumnBatch], ordinal: Place) -> &'b [u8] {
+        let (page, row) = self.position(ordinal.number());
         let Column::Arrow { array, .. } = &batches[page].columns[self.key] else { unreachable!("verified build key") };
         if self.kind == KeyKind::Binary { array.as_binary::<i32>().value(row) } else { array.as_string::<i32>().value(row).as_bytes() }
     }
 
     #[inline]
-    fn position(&self, ordinal: u32) -> (usize, usize) {
-        let (page, row) = self.positions[ordinal as usize];
+    fn position(&self, ordinal: usize) -> (usize, usize) {
+        let (page, row) = self.positions[ordinal];
         (page as usize, row as usize)
     }
 
@@ -150,16 +173,28 @@ pub(crate) struct BoundProbe<'a> {
 impl<'a> BoundProbe<'a> {
     pub(crate) fn batches(self) -> &'a [ColumnBatch] { self.batches }
 
+    /// The key column of the probe batch.
+    pub(crate) fn column(self) -> KeyColumn<'a> { self.column }
+
     /// Every probe key is NULL, so none matches.
     pub(crate) fn all_null(self) -> bool { matches!(self.column, KeyColumn::Nulls) }
+
+    /// The build rows with a word key, or `None` when there are none.
+    #[inline]
+    pub(crate) fn find_word(self, word: u64) -> Option<EqualRows<'a>> {
+        Some(EqualRows { index: self.index, first: self.index.find_word(word).ok()? })
+    }
 
     /// The build rows whose key equals that of probe row `row`, or `None` when there are none.
     #[inline]
     pub(crate) fn find(self, row: usize) -> Option<EqualRows<'a>> {
-        let cell = self.column.cell(row);
-        let (hash, word) = hashed(cell)?;
-        let first = self.index.slots.find(hash, |first| self.index.has_key(self.batches, first, word, cell)).ok()?;
-        Some(EqualRows { index: self.index, first })
+        match self.column.cell(row) {
+            KeyCell::Null => None,
+            KeyCell::I64(value) => self.find_word(value as u64),
+            KeyCell::Bool(value) => self.find_word(u64::from(value)),
+            KeyCell::Bytes(bytes) =>
+                Some(EqualRows { index: self.index, first: self.index.find_bytes(self.batches, bytes).ok()? }),
+        }
     }
 }
 
@@ -167,19 +202,19 @@ impl<'a> BoundProbe<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct EqualRows<'a> {
     index: &'a FlatJoinIndex,
-    first: u32,
+    first: Place,
 }
 
 impl<'a> EqualRows<'a> {
     /// How many there are, at least one.
-    pub(crate) fn count(self) -> usize { self.index.links[self.first as usize].count as usize }
+    pub(crate) fn count(self) -> usize { self.index.links[self.first.number()].count as usize }
 
     /// Their numbers and positions in input order.
     #[inline]
     pub(crate) fn rows(self) -> impl Iterator<Item = (usize, (usize, usize))> + use<'a> {
         let index = self.index;
-        std::iter::successors(Some(self.first), move |&row| {
-            Some(index.links[row as usize].next).filter(|&next| next != LAST)
-        }).map(move |row| (row as usize, index.position(row)))
+        std::iter::successors(Some(self.first.number()), move |&row| {
+            Some(index.links[row].next).filter(|&next| next != LAST).map(|next| next as usize)
+        }).map(move |row| (row, index.position(row)))
     }
 }
