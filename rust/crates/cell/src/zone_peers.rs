@@ -48,7 +48,11 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_contract::effects::En
         file.write_all(id.as_uuid().hyphenated().to_string().as_bytes()).map_err(io)?;
         file.sync_all().map_err(io)?;
     }
-    std::fs::rename(&staged, &path).map_err(io)?;
+    // The name points at the whole id, because the file was synced before. A crash that loses the name is a cache started
+    // anew: the next start draws another id, and this node's place in the ranks moves once. No record needs the old id.
+    #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "a lost cache lifetime only costs its place in the ranks"))]
+    let named = std::fs::rename(&staged, &path);
+    named.map_err(io)?;
     Ok(id)
 }
 
