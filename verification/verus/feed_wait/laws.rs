@@ -1,6 +1,7 @@
 //! An idle feed misses no version.
 
 use super::feed_wait::{FeedWait, Window};
+use super::watched::{Gaps, Look, WatchChange};
 use vstd::prelude::*;
 
 verus! {
@@ -50,6 +51,51 @@ fn every_new_version_is_looked_at(
         i += 1;
     }
     Ghost(windows)
+}
+
+/// The registrations of a posting that no withdrawal has answered yet.
+pub open spec fn standing(changes: Seq<WatchChange>) -> int
+    decreases changes.len(),
+{
+    if changes.len() == 0 { 0 } else {
+        standing(changes.drop_last()) + if changes.last() is Register { 1int } else { -1int }
+    }
+}
+
+/// FEED-WAIT-2: whatever the order of registrations and withdrawals, a posting stands exactly while a registration does.
+/// So no feed that detaches takes the wake of another one with it.
+fn a_posting_stands_while_a_registration_does(changes: &Vec<WatchChange>) -> (out: Option<usize>)
+    ensures out matches Some(count) ==> count == standing(changes@),
+{
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < changes.len()
+        invariant i <= changes@.len(), count == standing(changes@.take(i as int)),
+        decreases changes@.len() - i,
+    {
+        proof {
+            let next = changes@.take(i + 1);
+            assert(next.drop_last() =~= changes@.take(i as int));
+            assert(next.last() == changes@[i as int]);
+        }
+        match changes[i].counted(count) {
+            Some(next) => { count = next; }
+            None => { return None; }
+        }
+        i += 1;
+    }
+    assert(changes@.take(i as int) =~= changes@);
+    Some(count)
+}
+
+/// FEED-WAIT-3: a feed never sleeps past a new version whose addresses may leave a change out.
+fn an_uncertain_version_goes_back_to_the_page(wait: &mut FeedWait, applied: u64, gaps: Gaps) -> (out: Look)
+    ensures
+        old(wait).looked_through() < applied && gaps.may_miss(old(wait).looked_through()) ==> out is Judge,
+        old(wait).looked_through() < applied ==> !(out is Nothing),
+{
+    let window = wait.look(applied);
+    gaps.look(window.after, window.through)
 }
 
 }

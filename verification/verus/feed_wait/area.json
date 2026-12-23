@@ -1,7 +1,8 @@
 {
-  "summary": "An idle change feed looks at each version that its head reaches, from the earlier of its two cursors on, and goes back to its page at a restore, a raised floor, its end, and a history that its witnesses have to be judged on again.",
+  "summary": "An idle change feed looks at each version that its head reaches, from the earlier of its two cursors on, and goes back to its page at a restore, a raised floor, its end, and a history that its witnesses have to be judged on again. A posting stands exactly while a registration of it does, and new versions whose signed addresses may leave a change out always send the feed back.",
   "caller_sources": [
-    "rust/crates/database/src/serving.rs"
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/read_progress.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,7 +12,12 @@
     "proof::feed_wait::FeedWait::must_judge": "rust/crates/database/src/serving/feed_wait.rs",
     "proof::feed_wait::FeedWait::has_crossed": "rust/crates/database/src/serving/feed_wait.rs",
     "proof::feed_wait::FeedWait::look": "rust/crates/database/src/serving/feed_wait.rs",
-    "proof::laws::every_new_version_is_looked_at": "verification/verus/feed_wait/laws.rs"
+    "proof::laws::every_new_version_is_looked_at": "verification/verus/feed_wait/laws.rs",
+    "proof::watched::WatchChange::counted": "rust/crates/database/src/read_progress/watched.rs",
+    "proof::watched::Gaps::uncertain": "rust/crates/database/src/read_progress/watched.rs",
+    "proof::watched::Gaps::look": "rust/crates/database/src/read_progress/watched.rs",
+    "proof::laws::a_posting_stands_while_a_registration_does": "verification/verus/feed_wait/laws.rs",
+    "proof::laws::an_uncertain_version_goes_back_to_the_page": "verification/verus/feed_wait/laws.rs"
   },
   "controls": {
     "a_wait_skips_the_witness_cursor": {
@@ -78,6 +84,40 @@
         {
           "file": "rust/crates/database/src/serving/feed_wait.rs",
           "function": "must_judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawal_ends_the_posting_of_another": {
+      "defect": "A withdrawal drops a posting that another feed still holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "find": "if count > 0 { Some(count - 1) }",
+          "replace": "if count > 0 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsigned_change_leaves_the_feed_asleep": {
+      "defect": "A change that signed no address is looked for among the addresses.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "find": "        self.erased || self.restored || after < self.floor || !self.signed\n    }\n\n    #[cfg_attr",
+          "replace": "        self.erased || self.restored || after < self.floor\n    }\n\n    #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watched.rs",
+          "function": "uncertain",
           "category": "postcondition not satisfied"
         }
       ]

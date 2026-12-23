@@ -1,3 +1,5 @@
+mod watched;
+
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
 
 use logkeeper_contract::Lsn;
@@ -12,6 +14,8 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::replica::AppliedHead;
+pub use watched::WatchChange;
+use watched::{Gaps, Look};
 
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
 
@@ -114,18 +118,10 @@ pub struct InflightBasis {
     masks: Arc<LineageErasures>,
 }
 
-/// A registration contributes each of its postings once. Only its owner
-/// removes it, including when a witness detaches before its rows drain.
-#[derive(Clone, Copy)]
-pub enum WatchChange { Register, Withdraw }
-
 impl WatchChange {
     #[allow(clippy::expect_used, reason = "A count that lost a registration would leave a live feed asleep with no error.")]
     fn count(self, count: &mut usize) {
-        *count = match self {
-            Self::Register => count.checked_add(1).expect("feed registration count fits in memory"),
-            Self::Withdraw => count.checked_sub(1).expect("withdrawing a live posting"),
-        };
+        *count = self.counted(*count).expect("a feed withdraws only a live posting, and its registrations fit in memory");
     }
 
     fn post<K: Ord>(self, postings: &mut BTreeMap<K, usize>, key: K) {
@@ -250,9 +246,10 @@ impl AppliedFeedWatch<'_> {
     /// Inspect writer receipts in this newly applied window. Unknown locations are table-wide.
     pub(crate) fn touched(&self, head: &HeadState, after: u64, through: u64) -> bool {
         use rtdb_value::coord::Version;
-        if through <= after { return false; }
-        if activity_uncertain(head, after) {
-            return true;
+        match gaps(head, after).look(after, through) {
+            Look::Nothing => return false,
+            Look::Judge => return true,
+            Look::Addresses => {}
         }
         let index = head.meta.index();
         index.changed_tables_after(Version(after)).any(|table| {
@@ -282,14 +279,17 @@ fn series_touches<'a>(
         })
 }
 
-/// Whether the signed row addresses above `after` can miss a change to a row.
-pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool {
-    // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
-    head.has_erase_above(after)
-        || head.meta.restored_after(after)
-        || head.meta.floor_version().0 > after
-        || head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Whole
+fn gaps(head: &HeadState, after: u64) -> Gaps {
+    Gaps {
+        erased: head.has_erase_above(after),
+        restored: head.meta.restored_after(after),
+        floor: head.meta.floor_version().0,
+        signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole,
+    }
 }
+
+/// Whether the signed row addresses above `after` can miss a change to a row.
+pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool { gaps(head, after).uncertain(after) }
 
 /// An applied touch without any row material.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -316,10 +316,13 @@ impl FeedActivity {
 
     pub(crate) fn add_applied(&mut self, head: &HeadState, after: u64, through: u64) {
         use rtdb_value::coord::Version;
-        if through <= after { return; }
-        if activity_uncertain(head, after) {
-            self.require_judgment();
-            return;
+        match gaps(head, after).look(after, through) {
+            Look::Nothing => return,
+            Look::Judge => {
+                self.require_judgment();
+                return;
+            }
+            Look::Addresses => {}
         }
         let index = head.meta.index();
         self.touches.extend(index.changed_tables_after(Version(after)).cloned().map(FeedTouch::Table));

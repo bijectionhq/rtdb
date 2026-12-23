@@ -126,7 +126,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "a window from before the first signed version is judged from the rows": "\\|\\|\\s*head\\.meta\\.index\\(\\)\\.address_coverage\\(rtdb_value::coord::Version\\(after\\.saturating_add\\(1\\)\\)\\) != AddressCoverage::Whole"
+        "a window from before the first signed version is judged from the rows": "signed: head\\.meta\\.index\\(\\)\\.address_coverage\\(rtdb_value::coord::Version\\(after\\.saturating_add\\(1\\)\\)\\) == AddressCoverage::Whole"
       }
     },
     {

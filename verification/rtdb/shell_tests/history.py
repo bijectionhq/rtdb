@@ -1607,7 +1607,7 @@ class HistoryShellTests(ShellCase):
              "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {",
              ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing {",)),
             ("a window from before the first signed version is judged from the rows",
-             "|| head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Whole", ("|| head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Missing",)),
+             "signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole", ("signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Missing",)),
             ("an admission starts the signed line after the head and the inherited cut",
              "RowAddressHistory::begun(head, self.inherited_version())?", ("RowAddressHistory::begun(Version(0), Version(0))?",)),
             ("every opened head checks where its line is signed from",
