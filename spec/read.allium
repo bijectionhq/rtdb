@@ -2267,6 +2267,7 @@ entity CutView {
 ---- Rules
 
 -- A delegated scan opens its table and transaction records at the fragment's admitted cut.
+-- Its request carries no index claim, and the serving node reads the whole prefix.
 -- The serving node compares the exact batch position and time even after its records flush.
 -- Before publishing any batch of this prefix, a decline or ordinary unavailability can select the original confined partition.
 -- Erasure under the view, retired basis, other definite failures and malformed replies terminate that fragment.

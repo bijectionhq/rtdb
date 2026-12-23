@@ -77,12 +77,6 @@ impl ScanAccess {
         }
     }
 
-    pub fn clear_points(&mut self) {
-        if let Self::Points { claim, .. } = self {
-            *self = Self::Full { claim: claim.take() };
-        }
-    }
-
     pub fn claim(&self) -> Option<&crate::AccessClaim> {
         match self {
             Self::Full { claim } | Self::Points { claim, .. } => claim.as_ref(),

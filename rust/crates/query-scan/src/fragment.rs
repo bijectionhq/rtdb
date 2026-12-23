@@ -87,6 +87,7 @@ pub struct FragmentOrigin {
 
 /// One slice of a scan, as a node other than the coordinator evaluates it: the table's rows under `prefix`, resolved within
 /// `bounds` over the snapshot whose latest transaction is `basis`, projected to the scan's columns and filtered only when every conjunct evaluates alike on any node.
+/// It carries no index claim: a claim is planned and read by one node, and its bytes are not a wire format.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScanFragment {
     pub scan: Scan,
@@ -121,7 +122,7 @@ impl ScanFragment {
         if !scan.predicates.iter().all(portable) {
             scan.predicates.clear();
         }
-        scan.access.clear_points();
+        scan.access = rtdb_plan::ScanAccess::default();
         // The wire bounds are limited by the coordinator's admitted transaction head.
         let t_cut = basis.system_time;
         let upper = Timestamp(t_cut.0.saturating_add(1));
@@ -228,11 +229,15 @@ mod tests {
     }
 
     fn fragment(predicates: Vec<rtdb_plan::Expr>) -> ScanFragment {
+        fragment_through(rtdb_plan::ScanAccess::default(), predicates)
+    }
+
+    fn fragment_through(access: rtdb_plan::ScanAccess, predicates: Vec<rtdb_plan::Expr>) -> ScanFragment {
         use rtdb_plan::{QualifiedTable, TableBinding};
         let scan = Scan {
             table: TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("public", "docs") }, None, Default::default()),
             columns: Vec::new(), valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
-            clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(), includes_expired: false,
+            clamp_valid_time: false, access, predicates, nullness: Default::default(), includes_expired: false,
         };
         ScanFragment::of(
             &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(1) },
@@ -287,6 +292,20 @@ mod tests {
         assert_eq!(decoded.scan.predicates[6], original.scan.predicates[6]);
         drop(bytes);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_fragment_carries_neither_the_points_nor_the_index_claim_of_its_scan() {
+        let claim = Some(rtdb_plan::AccessClaim {
+            kind: rtdb_format::derived::KindId::literal("sql-ordered"), declaration_name: "by_age".into(), declaration_generation: 1,
+            shape: rtdb_plan::ClaimShape::Narrow, cost: 30, payload: vec![2, 9, 9],
+        });
+        for access in [
+            rtdb_plan::ScanAccess::Full { claim: claim.clone() },
+            rtdb_plan::ScanAccess::Points { iids: [Iid([1; 16])].into(), claim },
+        ] {
+            assert_eq!(fragment_through(access, Vec::new()).scan.access, rtdb_plan::ScanAccess::default());
+        }
     }
 
     #[test]
