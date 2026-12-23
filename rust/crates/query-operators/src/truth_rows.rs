@@ -17,6 +17,8 @@ use rtdb_value::key_order::reversed;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::truth::{conjunction, disjunction, holds, lane, membership, negation, passes};
 #[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// SQL truth of `len` rows. Without known words every row is known.
@@ -126,25 +128,6 @@ proof fn every_row_is_known(row: u64)
         requires row < 64u64;
 }
 
-proof fn marked(word: u64, i: u64, j: u64)
-    requires i < 64, j < 64,
-    ensures ((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64),
-{
-    assert(((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires i < 64u64, j < 64u64;
-}
-
-proof fn kept_below(word: u64, kept: u64, dropped: u64, j: u64)
-    requires 0 < kept < 64, kept + dropped == 64, j < 64,
-    ensures ((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-        <==> (j < kept && (word >> j) & 1u64 == 1u64),
-{
-    assert(add(kept, dropped) == 64u64);
-    assert(((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-        <==> (j < kept && (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires 0u64 < kept, kept < 64u64, dropped < 64u64, add(kept, dropped) == 64u64, j < 64u64;
-}
-
 /// A word moved up by `by` keeps what stood, and its bit `j - by` arrives at `j`.
 proof fn moved_up(under: u64, word: u64, by: u64, j: u64)
     requires by < 64, j < 64,
@@ -227,7 +210,7 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
             assert forall|j: int| 0 <= j < 64 implies
                 #[trigger] held(word, j) == (j < row + 1 && means(j as usize)) by {
                 assert(held(before, j) == (j < row && means(j as usize)));
-                marked(before, place, j as u64);
+                word_bits::marked(before, place, j as u64);
             }
         }
         row += 1;
@@ -657,7 +640,7 @@ impl TruthRows {
             assert forall|at: int| 0 <= at < 64 * value@.len() implies
                 #[trigger] bit(value@, at) == (at < len && bit(answers, at)) by {
                 if spare != 0 && at / 64 == answers.len() - 1 {
-                    kept_below(answers[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
+                    word_bits::kept_below(answers[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
                 }
             }
             assert forall|at: int| 0 <= at < len implies #[trigger] bit(value@, at) == passes(test, self.rows()[at]) by {

@@ -8,6 +8,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use crate::tens::{tens, tens_rise};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
@@ -28,12 +30,6 @@ pub enum WholePart {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn tens(power: nat) -> int
-    decreases power,
-{
-    if power == 0 { 1 } else { 10 * tens((power - 1) as nat) }
-}
 
 pub open spec fn truncated(dividend: int, divisor: int) -> int {
     if dividend < 0 { -((-dividend) / divisor) } else { dividend / divisor }
@@ -71,19 +67,6 @@ pub open spec fn is_nearest(coefficient: int, scale: int, whole: int) -> bool {
         &&& rounds(size(coefficient), tens(scale as nat), size(whole))
         &&& whole < 0 ==> coefficient < 0
         &&& whole > 0 ==> coefficient > 0
-    }
-}
-
-pub proof fn tens_rise(low: nat, high: nat)
-    requires low <= high,
-    ensures 1 <= tens(low) <= tens(high),
-    decreases high,
-{
-    if high == 0 {
-    } else if low == high {
-        tens_rise((low - 1) as nat, (high - 1) as nat);
-    } else {
-        tens_rise(low, (high - 1) as nat);
     }
 }
 

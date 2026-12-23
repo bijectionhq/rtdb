@@ -6,6 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits::{self, narrow, no_bit_of_zero, one};
+#[cfg(verus_keep_ghost)]
 use vstd::{
     prelude::*,
     std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros},
@@ -30,9 +32,6 @@ pub(super) struct BitReader<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Bit `at` of `word`, counted from the lowest.
-pub open spec fn one(word: u64, at: int) -> bool { (word >> (at as u64)) & 1u64 == 1u64 }
-
 /// Bit `at` of a stream of bytes.
 pub open spec fn bit(bytes: Seq<u8>, at: int) -> bool { one(bytes[at / 8] as u64, 7 - at % 8) }
 
@@ -44,9 +43,6 @@ pub open spec fn stream(bytes: Seq<u8>) -> Seq<bool> {
 pub open spec fn bits_of(value: u64, count: int) -> Seq<bool> {
     Seq::new(count as nat, |k: int| one(value, count - 1 - k))
 }
-
-/// `value` has no bit past its low `count`.
-pub open spec fn narrow(value: u64, count: int) -> bool { count >= 64 || value >> (count as u64) == 0 }
 
 impl BitWriter {
     spec fn end(self) -> int {
@@ -101,13 +97,6 @@ proof fn placed_piece(byte: u64, value: u64, low: u64, take: u64, gap: u64, at: 
     }
 }
 
-proof fn no_bit_of_zero(at: u64)
-    requires at < 64,
-    ensures !one(0, at as int),
-{
-    assert((0u64 >> at) & 1u64 != 1u64) by (bit_vector);
-}
-
 /// The `take` bits of `byte` above its lowest `gap`.
 proof fn taken_piece(byte: u64, gap: u64, take: u64, at: u64)
     requires 1 <= take <= 8, gap + take <= 8, at < take,
@@ -146,23 +135,11 @@ pub proof fn same_value(a: u64, b: u64, count: int)
     requires 0 <= count <= 64, narrow(a, count), narrow(b, count), bits_of(a, count) == bits_of(b, count),
     ensures a == b,
 {
-    let differ = a ^ b;
-    if differ != 0 {
-        axiom_u64_trailing_zeros(differ);
-        let at = u64_trailing_zeros(differ) as u64;
-        assert((a >> at) & 1u64 == 1u64 <==> (b >> at) & 1u64 != 1u64) by (bit_vector)
-            requires differ == a ^ b, (differ >> at) & 1u64 == 1u64;
-        if at < count {
-            let k = count - 1 - at;
-            assert(bits_of(a, count)[k] == one(a, at as int));
-            assert(bits_of(b, count)[k] == one(b, at as int));
-        } else {
-            let count = count as u64;
-            assert((a >> at) & 1u64 != 1u64 && (b >> at) & 1u64 != 1u64) by (bit_vector)
-                requires a >> count == 0, b >> count == 0, count <= at, at < 64;
-        }
+    assert forall|k: int| 0 <= k < count implies #[trigger] one(a, k) == one(b, k) by {
+        assert(bits_of(a, count)[count - 1 - k] == one(a, k));
+        assert(bits_of(b, count)[count - 1 - k] == one(b, k));
     }
-    assert(a == b) by (bit_vector) requires a ^ b == 0;
+    word_bits::same_value(a, b, count);
 }
 
 }

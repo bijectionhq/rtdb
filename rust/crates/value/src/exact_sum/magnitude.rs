@@ -1,6 +1,6 @@
 //! A number in 64-bit limbs, the lowest first: its sign, its highest and lowest bit, and any 64 bits of it.
 //!
-//! The Verus area is `exact_sum`. `state::low` gives the value.
+//! The Verus area is `exact_sum`. `limbs::low` gives the value.
 
 #![allow(unexpected_cfgs)]
 
@@ -16,8 +16,10 @@ use super::state::{take_limb, LIMBS};
 #[cfg(verus_keep_ghost)]
 use super::{
     nearest::{normal, rounds, steps},
-    state::{base, low, low_is_below_its_place, one_more_limb, place, place_is_a_power, signed},
+    state::{one_more_limb, place_is_a_power, signed},
 };
+#[cfg(verus_keep_ghost)]
+use crate::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
 #[cfg(verus_keep_ghost)]
 use crate::float_bits::{scale, scale_pow2};
 
@@ -116,7 +118,7 @@ pub(super) fn negated<const N: usize>(limbs: [u64; N]) -> [u64; N] {
         borrow = next;
         #[cfg(verus_keep_ghost)]
         proof! {
-            super::state::low_reads_its_limbs(out@, before, i as nat);
+            low_reads_its_limbs(out@, before, i as nat);
             one_more_limb(
                 low(before, i as nat), limb as int, 0, limbs@[i as int] as int, held, if next { 1int } else { 0int }, -1,
                 place(i as nat), 0, low(limbs@, i as nat),

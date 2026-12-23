@@ -1,6 +1,7 @@
 // What a page of a series relies on: a group of codes reads back as it was packed.
 
-use crate::bit_lanes::{bit, bits_of, eight, narrow, one, same_value, stream, Carry};
+use crate::bit_lanes::{bit, bits_of, eight, stream, Carry};
+use crate::word_bits::{narrow, one, same_value};
 use vstd::prelude::*;
 
 verus! {

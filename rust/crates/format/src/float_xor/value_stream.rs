@@ -8,7 +8,9 @@
 
 use super::{bit_stream::{BitReader, BitWriter}, window_step::{Coded, Window, kept, opened, step}};
 #[cfg(verus_keep_ghost)]
-use super::{bit_stream::{bit, bits_of, narrow, same_value, stream}, window_step::{coded, coded_is_whole, open_sized, sized, width}};
+use rtdb_value::word_bits::narrow;
+#[cfg(verus_keep_ghost)]
+use super::{bit_stream::{bit, bits_of, same_value, stream}, window_step::{coded, coded_is_whole, open_sized, sized, width}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -67,6 +67,7 @@ pub mod labels;
 pub mod lapse;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod lex;
+pub mod limbs;
 pub mod lex_native;
 pub mod relay;
 #[cfg(feature = "arrow")]
@@ -107,6 +108,7 @@ pub mod sql_time;
 pub mod submessage;
 pub mod sum_total;
 pub mod temporal_text;
+pub mod tens;
 pub mod tighter_limit;
 pub mod time;
 pub mod timestamp;
@@ -119,6 +121,7 @@ pub mod value;
 pub mod whole_part;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod varint;
+pub mod word_bits;
 pub mod zone;
 pub mod unit_digest;
 

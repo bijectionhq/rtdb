@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 use rtdb_value::whole_part::nearest_whole;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::whole_part::{rounds, size, tens, tens_rise};
+use rtdb_value::{tens::{tens, tens_rise}, whole_part::{rounds, size}};
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Unscaled {

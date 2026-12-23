@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/value/src/limbs.rs"]
+pub mod limbs;
+
 #[path = "../../../rust/crates/value/src/truth.rs"]
 pub mod truth;
 

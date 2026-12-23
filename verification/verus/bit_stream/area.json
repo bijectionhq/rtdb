@@ -8,7 +8,7 @@
   ],
   "required_functions": {
     "proof::bit_stream::placed_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
-    "proof::bit_stream::no_bit_of_zero": "rust/crates/format/src/float_xor/bit_stream.rs",
+    "proof::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
     "proof::bit_stream::taken_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_is_narrow": "rust/crates/format/src/float_xor/bit_stream.rs",

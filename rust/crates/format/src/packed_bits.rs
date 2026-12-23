@@ -7,6 +7,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::word_bits;
+#[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros}};
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
@@ -44,26 +46,6 @@ impl PackedBits {
         requires self.well(),
         ensures one_form(self.packed(), self.size()),
     {}
-}
-
-proof fn marked_word(word: u64, i: u64, j: u64)
-    requires i < 64, j < 64,
-    ensures ((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64),
-{
-    assert(((word | (1u64 << i)) >> j) & 1u64 == 1u64 <==> (i == j || (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires i < 64u64, j < 64u64;
-}
-
-proof fn masked_word(word: u64, kept: u64, dropped: u64, j: u64)
-    requires 0 < kept < 64, kept + dropped == 64, j < 64,
-    ensures
-        ((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-            <==> (j < kept && (word >> j) & 1u64 == 1u64),
-{
-    assert(add(kept, dropped) == 64u64);
-    assert(((word & (0xffff_ffff_ffff_ffffu64 >> dropped)) >> j) & 1u64 == 1u64
-        <==> (j < kept && (word >> j) & 1u64 == 1u64)) by (bit_vector)
-        requires 0u64 < kept, kept < 64u64, dropped < 64u64, add(kept, dropped) == 64u64, j < 64u64;
 }
 
 proof fn empty_tail(word: u64, kept: u64, j: u64)
@@ -162,7 +144,7 @@ impl PackedBits {
             assert forall|at: int| 0 <= at < 64 * kept@.len() implies
                 #[trigger] bit(kept@, at) == (at < len && bit(words@, at)) by {
                 if spare != 0 && at / 64 == words@.len() - 1 {
-                    masked_word(words@[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
+                    word_bits::kept_below(words@[at / 64], spare, (64 - spare) as u64, (at % 64) as u64);
                 }
             }
         }
@@ -229,7 +211,7 @@ impl PackedBits {
             assert forall|other: int| 0 <= other < 64 * self.words@.len() implies
                 #[trigger] bit(self.words@, other) == (other == at || bit(old(self).words@, other)) by {
                 if other / 64 == at as int / 64 {
-                    marked_word(word, (at % 64) as u64, (other % 64) as u64);
+                    word_bits::marked(word, (at % 64) as u64, (other % 64) as u64);
                 }
             }
         }

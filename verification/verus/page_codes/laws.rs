@@ -1,6 +1,6 @@
 // What a stored series page relies on.
 
-use crate::{bit_lanes::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
+use crate::{word_bits::narrow, page_codes::{above, apart_of, code_rows, coded, exceptions_of, gap, lists, names, raised, rows_of, width_of, wrapped}};
 use crate::{code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, pack, packs, unpack}, field};
 use crate::float_frame::{
     one_form, one_reading, page_parts, proper, proper_page, read_decimal, read_page, stored_page, stores, tag_of,

@@ -7,10 +7,9 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{
-    prelude::*,
-    std_specs::bits::{axiom_u64_trailing_zeros, u64_trailing_zeros},
-};
+use rtdb_value::word_bits::{narrow, no_bit_of_zero, one};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// The bits that do not fill a byte yet.
 pub(super) struct Carry {
@@ -21,9 +20,6 @@ pub(super) struct Carry {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Bit `at` of `word`, counted from the lowest.
-pub open spec fn one(word: u64, at: int) -> bool { (word >> (at as u64)) & 1u64 == 1u64 }
-
 spec fn wide(word: u128, at: int) -> bool { (word >> (at as u128)) & 1u128 == 1u128 }
 
 /// Bit `at` of a stream of bytes.
@@ -33,9 +29,6 @@ pub open spec fn stream(bytes: Seq<u8>) -> Seq<bool> { Seq::new(8 * bytes.len(),
 
 /// The low `count` bits of `value`, lowest first.
 pub open spec fn bits_of(value: u64, count: int) -> Seq<bool> { Seq::new(count as nat, |k: int| one(value, k)) }
-
-/// `value` has no bit past its low `count`.
-pub open spec fn narrow(value: u64, count: int) -> bool { count >= 64 || value >> (count as u64) == 0 }
 
 spec fn low(word: u128, count: int) -> Seq<bool> { Seq::new(count as nat, |k: int| wide(word, k)) }
 
@@ -107,13 +100,6 @@ proof fn no_bit_past(word: u128, used: u32, at: u32)
     assert((word >> a) & 1u128 != 1u128) by (bit_vector) requires word >> u == 0, u <= a, a < 72;
 }
 
-pub proof fn no_bit_of_zero(at: u64)
-    requires at < 64,
-    ensures !one(0, at as int),
-{
-    assert((0u64 >> at) & 1u64 != 1u64) by (bit_vector);
-}
-
 /// Eight bytes as one word, the first lowest.
 spec fn word_of(b: Seq<u64>) -> u64 {
     b[0] | (b[1] << 8u64) | (b[2] << 16u64) | (b[3] << 24u64) | (b[4] << 32u64) | (b[5] << 40u64) | (b[6] << 48u64)
@@ -174,28 +160,6 @@ proof fn byte_of(b: Seq<u64>, word: u64, at: u64, rest: u64)
             at < 8, rest < 8, p == add(mul(8, at), rest),
             at == 0 ==> byte == b0, at == 1 ==> byte == b1, at == 2 ==> byte == b2, at == 3 ==> byte == b3,
             at == 4 ==> byte == b4, at == 5 ==> byte == b5, at == 6 ==> byte == b6, at == 7 ==> byte == b7;
-}
-
-/// A value is known by its bits.
-pub proof fn same_value(a: u64, b: u64, count: int)
-    requires 0 <= count <= 64, narrow(a, count), narrow(b, count), forall|k: int| 0 <= k < count ==> one(a, k) == one(b, k),
-    ensures a == b,
-{
-    let differ = a ^ b;
-    if differ != 0 {
-        axiom_u64_trailing_zeros(differ);
-        let at = u64_trailing_zeros(differ) as u64;
-        assert((a >> at) & 1u64 == 1u64 <==> (b >> at) & 1u64 != 1u64) by (bit_vector)
-            requires differ == a ^ b, (differ >> at) & 1u64 == 1u64;
-        if at < count {
-            assert(one(a, at as int) == one(b, at as int));
-        } else {
-            let count = count as u64;
-            assert((a >> at) & 1u64 != 1u64 && (b >> at) & 1u64 != 1u64) by (bit_vector)
-                requires a >> count == 0, b >> count == 0, count <= at, at < 64;
-        }
-    }
-    assert(a == b) by (bit_vector) requires a ^ b == 0;
 }
 
 }

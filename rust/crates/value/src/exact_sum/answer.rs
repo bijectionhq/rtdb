@@ -17,8 +17,10 @@ use super::wide::{of, of_limbs};
 #[cfg(verus_keep_ghost)]
 use super::{
     nearest::rounds,
-    state::{a_state_holds_its_totals, a_sum_holds_its_totals, low_is_below_its_place, place, place_is_a_power, signed, Tally, LIMBS, UNIT},
+    state::{a_state_holds_its_totals, a_sum_holds_its_totals, place_is_a_power, signed, Tally, LIMBS, UNIT},
 };
+#[cfg(verus_keep_ghost)]
+use crate::limbs::{low_is_below_its_place, place};
 use crate::sum_total::integer_total;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -12,6 +12,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::{limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place}, tens::{tens, tens_rise}};
+#[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
 
 /// The highest bit of a limb.
@@ -32,22 +34,6 @@ pub(super) struct Signed384 {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn base() -> int { 0x1_0000_0000_0000_0000 }
-
-/// The weight of limb `n`.
-pub open spec fn place(n: nat) -> int
-    decreases n,
-{
-    if n == 0 { 1 } else { place((n - 1) as nat) * base() }
-}
-
-/// The value of the first `n` limbs.
-pub open spec fn low(limbs: Seq<u64>, n: nat) -> int
-    decreases n,
-{
-    if n == 0 { 0 } else { low(limbs, (n - 1) as nat) + limbs[n - 1] * place((n - 1) as nat) }
-}
-
 /// The limbs from `n` up, as a number of their own.
 pub open spec fn high(limbs: Seq<u64>, n: nat) -> int
     decreases 6 - n,
@@ -61,12 +47,6 @@ pub open spec fn whole(limbs: Seq<u64>) -> int { low(limbs, 6) }
 /// 384 signed bits hold the number.
 pub open spec fn fits(number: int) -> bool { -place(6) <= 2 * number < place(6) }
 
-pub open spec fn tens(n: nat) -> int
-    decreases n,
-{
-    if n == 0 { 1 } else { 10 * tens((n - 1) as nat) }
-}
-
 /// What a carry is worth at a limb of weight `unit`.
 pub open spec fn carried(carry: bool, unit: int) -> int { if carry { unit } else { 0 } }
 
@@ -74,28 +54,6 @@ impl Signed384 {
     pub(super) open spec fn number(self) -> int {
         if 2 * whole(self.limbs@) < place(6) { whole(self.limbs@) } else { whole(self.limbs@) - place(6) }
     }
-}
-
-proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
-    requires n <= limbs.len(),
-    ensures 0 <= low(limbs, n) < place(n),
-    decreases n,
-{
-    if n > 0 {
-        let before = (n - 1) as nat;
-        low_is_below_its_place(limbs, before);
-        assert(0 <= limbs[n - 1] * place(before) <= (base() - 1) * place(before)) by (nonlinear_arith)
-            requires 0 <= limbs[n - 1] <= base() - 1, place(before) > 0;
-        assert((base() - 1) * place(before) + place(before) == place(before) * base()) by (nonlinear_arith);
-    }
-}
-
-proof fn low_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
-    requires n <= left.len(), n <= right.len(), forall|i: int| 0 <= i < n ==> left[i] == right[i],
-    ensures low(left, n) == low(right, n),
-    decreases n,
-{
-    if n > 0 { low_reads_its_limbs(left, right, (n - 1) as nat); }
 }
 
 proof fn high_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
@@ -159,14 +117,6 @@ proof fn one_more_limb(sum: int, next: bool, a: int, b: int, carry: bool, unit: 
     assert((a + b + kept) * unit == a * unit + b * unit + kept * unit) by (nonlinear_arith);
     assert(base() * unit == unit * base()) by (nonlinear_arith);
     assert(0 * unit == 0 && 1 * unit == unit);
-}
-
-proof fn tens_grow(a: nat, b: nat)
-    requires a <= b,
-    ensures 1 <= tens(a) <= tens(b),
-    decreases b,
-{
-    if a < b { tens_grow(a, (b - 1) as nat); } else if b > 0 { tens_grow((a - 1) as nat, (b - 1) as nat); }
 }
 
 proof fn tens_add(a: nat, b: nat)
@@ -419,13 +369,13 @@ fn ten_to(n: u8) -> u64 {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(tens(18) == 1_000_000_000_000_000_000) by (compute);
-            tens_grow(i as nat + 1, 18);
+            tens_rise(i as nat + 1, 18);
         }
         out *= 10;
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { tens_grow(0, n as nat); }
+    proof! { tens_rise(0, n as nat); }
     out
 }
 
@@ -455,7 +405,7 @@ fn raised(limbs: [u64; 6], places: u8) -> Option<[u64; 6]> {
             tens_add(step as nat, rest);
             assert(step as nat + rest == left as nat);
             assert(was * (factor * tens(rest)) == (was * factor) * tens(rest)) by (nonlinear_arith);
-            tens_grow(0, rest);
+            tens_rise(0, rest);
             assert(was * factor >= place(6) ==> (was * factor) * tens(rest) >= place(6)) by (nonlinear_arith)
                 requires tens(rest) >= 1, place(6) > 0;
         }
@@ -504,7 +454,7 @@ fn term(unscaled: i128, weight: i64, places: u8) -> Option<Signed384> {
         two_limbs(limbs@);
         assert(whole(limbs@) == digits);
         let (size, power) = (digits * copies, tens(places as nat));
-        tens_grow(0, places as nat);
+        tens_rise(0, places as nat);
         let (a, b) = (if unscaled < 0 { -1int } else { 1int }, if weight < 0 { -1int } else { 1int });
         assert(unscaled == a * digits && weight == b * copies);
         assert((a * digits) * (b * copies) == (a * b) * (digits * copies)) by (nonlinear_arith);

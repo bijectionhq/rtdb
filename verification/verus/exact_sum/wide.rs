@@ -2,7 +2,7 @@
 
 use vstd::{arithmetic::power2::pow2, prelude::*};
 use crate::nearest::{steps, Rest};
-use crate::state::{base, low};
+use crate::limbs::{base, low};
 
 verus! {
 

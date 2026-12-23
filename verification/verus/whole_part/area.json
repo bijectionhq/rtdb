@@ -10,7 +10,7 @@
   ],
   "required_functions": {
     "proof::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
-    "proof::whole_part::tens_rise": "rust/crates/value/src/whole_part.rs",
+    "proof::tens::tens_rise": "rust/crates/value/src/tens.rs",
     "proof::whole_part::a_fraction_alone": "rust/crates/value/src/whole_part.rs",
     "proof::whole_part::past_the_integers": "rust/crates/value/src/whole_part.rs",
     "proof::whole_part::nearest_whole": "rust/crates/value/src/whole_part.rs",
