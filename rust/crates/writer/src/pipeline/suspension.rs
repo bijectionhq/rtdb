@@ -87,7 +87,8 @@ impl WriterCore {
 impl SeatLifecycle<'_> {
     /// Under a decided suspension, reads the segments this writer rolled past, and lets them drop once a root covers them
     /// if they hold nothing but erasure. A segment that could not be read stays until a later drop reads it, and one that
-    /// holds another record stays as the evidence of it.
+    /// holds another record stays as the evidence of it. A kept segment keeps its key, so it raises an incident once an open
+    /// erase is near its deadline.
     pub(super) async fn release_read_segments(&mut self) -> Result<()> {
         let through = match self.database.db_log.seat() {
             Some(seat) => {
@@ -98,15 +99,33 @@ impl SeatLifecycle<'_> {
             None => return Ok(()),
         };
         if through <= self.database.drop_limit()? { return Ok(()); }
-        if let Some(SuspendedReading::Erasure) = self.database.write_view().read_suspended(through).await? {
-            let through = through.0;
-            self.database.seat.segments_read = self.database.seat.segments_read.max(through);
+        let reading = self.database.write_view().read_suspended(through).await?;
+        match reading {
+            Some(SuspendedReading::Erasure) => {
+                let through = through.0;
+                self.database.seat.segments_read = self.database.seat.segments_read.max(through);
+                Ok(())
+            }
+            Some(SuspendedReading::NonErase { .. } | SuspendedReading::Unread) => {
+                self.database.write_view().page_kept_records(through).await
+            }
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
 impl WriteView<'_> {
+    /// Raises an incident where this suspended writer keeps the records through `end` near the deadline of an erase it holds
+    /// open. Only the drop of their segment destroys the key that still opens the erased plaintext.
+    async fn page_kept_records(&self, end: Lsn) -> Result<()> {
+        let Some(erase_by) = self.database.require_prefix()?.transactions.head().meta.earliest_erase_by(u64::MAX) else {
+            return Ok(());
+        };
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        self.database.options.reclaim.page_kept_suspension(&time, self.database.options.database, end.0, erase_by).await;
+        Ok(())
+    }
+
     /// Reads the records through `through` that lie past both the suspension's fence and what this writer released;
     /// `None` under no decided suspension.
     async fn read_suspended(&self, through: Lsn) -> Result<Option<SuspendedReading>> {
@@ -135,8 +154,11 @@ impl WriteView<'_> {
         match self.read_suspended(end).await? {
             None | Some(SuspendedReading::Erasure) => Ok(None),
             Some(SuspendedReading::NonErase { position }) => Ok(Some(position)),
-            Some(SuspendedReading::Unread) => Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
-                "The records past the suspension's fence could not be read; park again once the log answers")),
+            Some(SuspendedReading::Unread) => {
+                self.page_kept_records(end).await?;
+                Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
+                    "The records past the suspension's fence could not be read; park again once the log answers"))
+            }
         }
     }
 

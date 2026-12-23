@@ -190,10 +190,6 @@ impl DomainCollection {
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
         self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
     }
-
-    pub async fn page_unread_suspension(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
-        self.reach.page_unread_suspension(&self.erasure(opener), time, db, end, erase_by).await;
-    }
 }
 
 #[async_trait::async_trait]
@@ -221,6 +217,9 @@ impl DomainReclaim for DomainCollection {
         self.erasure_for(floor).owe_root(issuer, database, root, masked).await
     }
 
+    async fn page_kept_suspension(&self, floor: &ParkedFloor, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) {
+        self.reach.page_kept_suspension(&self.erasure_for(floor), time, database, end, erase_by).await;
+    }
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reach.behind().of(database)
@@ -312,6 +311,9 @@ impl DomainReclaim for ReadOnlyReclaim {
     async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
     }
+
+    /// A read follower holds no writer seat, so it keeps no segment.
+    async fn page_kept_suspension(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
 }
 
 impl SuccessorSource for ReadOnlyReclaim {

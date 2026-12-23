@@ -394,7 +394,7 @@ impl ByReachability {
         Collector::over(storage, time.clone()).page_unfinished_drop(db, deadline).await;
     }
 
-    pub async fn page_unread_suspension(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+    pub async fn page_kept_suspension(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
         super::erasure::raise_if_suspended_segment_late(storage.incidents(), time, db, end, erase_by).await;
     }
 

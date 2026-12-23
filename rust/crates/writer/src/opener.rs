@@ -646,6 +646,12 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.owe_root(&self.parked_floor(), issuer, database, root, masked).await
     }
 
+    async fn page_kept_suspension(
+        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+    ) {
+        self.reclaim.page_kept_suspension(&self.parked_floor(), time, database, end, erase_by).await;
+    }
+
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> {
         self.reclaim.erasure_behind(database)
     }
@@ -738,6 +744,12 @@ mod tests {
         }
 
         async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
+            unreachable!()
+        }
+
+        async fn page_kept_suspension(
+            &self, _: &ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
+        ) {
             unreachable!()
         }
     }

@@ -460,6 +460,13 @@ impl DomainReclaim for DomainCollection {
         erasure_storage(floor, self.registers.clone(), self.objects.clone()).owe_root(issuer, database, root, masked).await
     }
 
+    async fn page_kept_suspension(
+        &self, floor: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+    ) {
+        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
+        self.reach.page_kept_suspension(&storage, time, database, end, erase_by).await;
+    }
+
     async fn dispose_ended(
         &self, floor: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
@@ -511,6 +518,12 @@ impl DomainReclaim for FixtureCollection {
         &self, _: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
     ) -> Result<()> {
         self.0.owe_root(issuer, database, root, masked).await
+    }
+
+    async fn page_kept_suspension(
+        &self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+    ) {
+        ByReachability::without_retirement().page_kept_suspension(&self.0, time, database, end, erase_by).await;
     }
 
     async fn dispose_ended(

@@ -187,6 +187,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.
 * **Disposal and reopen.** RTDB `writer/src/pipeline/flush.rs` (`drop_prepared_segments`) rechecks the seat, root and protected predecessor boundary for rolled segments.
   `suspension.rs` (`release_read_segments`, `drop_limit`) reads the segments that a suspended writer rolled past before they may drop, and keeps that read frontier separately from reader release.
+  Where it keeps a segment, it asks the domain's reclaim port (`WriterReclaim::page_kept_suspension`) to raise an incident near the earliest deadline of an open erase.
   `CollectionRecords::drop_journalled_segment` checks predecessor coverage and keeper admission and awaits the writer's preparation callback before registering a sender.
   Only the collection ledger can construct the prepared send or switch to retry under an existing registration.
   Logkeeper `src/log/maintenance.rs` (`drop_segment`) retires the key before best-effort ciphertext removal.

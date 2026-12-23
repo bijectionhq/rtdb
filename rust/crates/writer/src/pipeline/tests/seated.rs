@@ -398,6 +398,27 @@ async fn a_suspended_writer_keeps_a_rolled_segment_that_holds_more_than_erasure(
 }
 
 #[tokio::test]
+async fn a_kept_segment_of_a_suspended_writer_raises_an_incident_once_an_open_erase_is_near_its_deadline() {
+    use rtdb_erasure::incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    first.apply_transaction(&super::erase(2, 1)).await.unwrap();
+    let (s1, mut second) = rolled_under(&cell, &log, &handle, first, suspended_at(0)).await;
+    let erase_by = second.require_prefix().unwrap().transactions.head().meta.earliest_erase_by(u64::MAX).expect("the erase is open");
+
+    second.seat_lifecycle().release_read_segments().await.unwrap();
+    assert_eq!(cell.incidents.count(SUSPENDED_SEGMENT_UNREAD_TOTAL), 0, "the deadline is far");
+    log.set_time(erase_by.0);
+    second.seat_lifecycle().release_read_segments().await.unwrap();
+    assert_eq!(cell.incidents.count(SUSPENDED_SEGMENT_UNREAD_TOTAL), 1, "the kept key still opens the erased row");
+    assert!(log.holds_key(s1.id));
+}
+
+#[tokio::test]
 async fn a_suspended_park_names_the_first_record_past_its_fence_that_is_not_erasure() {
     let cell = Cell::new();
     let log = Mem::new();
@@ -5689,6 +5710,12 @@ impl crate::reclaim::WriterReclaim for RefusedJobs {
 
     async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
         self.0.owe_root(issuer, database, root, masked).await
+    }
+
+    async fn page_kept_suspension(
+        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+    ) {
+        self.0.page_kept_suspension(time, database, end, erase_by).await;
     }
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { self.0.erasure_behind(database) }

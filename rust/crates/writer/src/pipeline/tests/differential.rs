@@ -237,6 +237,7 @@ impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
     ) -> Result<()> { Ok(()) }
     async fn run_erasures(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
     async fn owe_root(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
+    async fn page_kept_suspension(&self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::KeeperTime, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp) {}
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {

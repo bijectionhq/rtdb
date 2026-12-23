@@ -49,6 +49,12 @@ pub trait WriterReclaim: Send + Sync {
     /// pass is due for the database, and no receipt or clean birth passes it. The root stays unpublished on an error.
     async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()>;
 
+    /// Raises an incident where the suspended `database` keeps its records through `end` within the margin of `erase_by`, the
+    /// earliest deadline of the erases it holds open.
+    async fn page_kept_suspension(
+        &self, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+    );
+
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11), which its writer's admission reads and its
     /// removal job writes: the database's own, so a throttle never reaches another database.
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
@@ -82,6 +88,12 @@ pub trait DomainReclaim: SuccessorSource {
     async fn owe_root(
         &self, floor: &crate::parked_floor::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
     ) -> Result<()>;
+
+    /// [`WriterReclaim::page_kept_suspension`].
+    async fn page_kept_suspension(
+        &self, floor: &crate::parked_floor::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64,
+        erase_by: rtdb_value::timestamp::Timestamp,
+    );
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11). A domain that runs no removal job keeps no
     /// standing, so every database of it is on track and none is throttled.

@@ -641,8 +641,8 @@ pub enum ErasureIncident {
     /// A dropped database is kept because part of its log is not certified, or because a fence instance it issued can no
     /// longer be settled, or a lost one because nobody decided about legal holds. `wait` says why, and what ends the wait or that nothing in RTDB can.
     DisposalWaits { database: Uuid, wait: super::collection::disposal_evidence::UnreadWait },
-    /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
-    /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
+    /// A suspended `database` keeps its records through `end`, because it could not read them or because one of them commits
+    /// more than erasure, within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
     /// The drop of `segment` is still owed although no retry has needed its last record, of time `committed`, for longer than
     /// the margin of the collection. The archive keeps its packs from there on, since they alone describe the segment once
@@ -778,7 +778,7 @@ impl ErasureIncident {
             }
             Self::SuspendedSegmentUnread { database, end, erase_by } => {
                 tracing::error!(metric = IncidentKind::SuspendedSegmentUnread.metric(), %database, end, erase_by = erase_by.0,
-                    "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
+                    "A suspended database keeps a log segment that it could not read or that holds more than erasure, so the segment's key lives within the margin of an open erase's deadline");
                 (IncidentKind::SuspendedSegmentUnread, Some(*database))
             }
             Self::SegmentUndropped { database, segment, committed } => {
@@ -966,9 +966,9 @@ mod member_due_tests {
     }
 }
 
-/// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
-/// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
-/// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
+/// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database` keeps its segment ending at `end`
+/// within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open: its drop,
+/// which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
 pub(super) async fn raise_if_suspended_segment_late(
     incidents: &dyn rtdb_observe::IncidentSink, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
 ) -> bool {

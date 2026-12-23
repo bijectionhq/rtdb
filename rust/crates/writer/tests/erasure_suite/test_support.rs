@@ -115,6 +115,13 @@ impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
     ) -> rtdb_value::error::Result<()> {
         erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES).owe_root(issuer, database, root, masked).await
     }
+
+    async fn page_kept_suspension(
+        &self, floor: &ParkedFloor, time: &rtdb_log::KeeperTime, database: uuid::Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+    ) {
+        let erasure = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
+        self.reach.page_kept_suspension(&erasure, time, database, end, erase_by).await;
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for TestCollection {
