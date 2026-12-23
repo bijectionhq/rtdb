@@ -1,5 +1,5 @@
 {
-  "summary": "What the census counts of one key over valid time. A write counts exactly in its valid time from now on, and at every other instant the timeline counts what it did, whichever edges it drops because nothing changes there. Time that passes changes nothing.",
+  "summary": "What the census counts of one key over valid time. A write counts exactly in its valid time from now on, and at every other instant the timeline counts what it did, whichever edges it drops because nothing changes there. Time that passes changes nothing. A mask takes the versions that it covers out of every instant and moves no other, and a recount measures each instant again.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/census/timeline.rs"
   ],
@@ -15,7 +15,11 @@
     "proof::laws::only_what_came_counts": "verification/verus/timeline_overwrite/laws.rs",
     "proof::laws::a_write_at_one_instant": "verification/verus/timeline_overwrite/laws.rs",
     "proof::laws::a_write_counts_exactly_in_its_valid_time": "verification/verus/timeline_overwrite/laws.rs",
-    "proof::laws::time_that_passes_changes_nothing": "verification/verus/timeline_overwrite/laws.rs"
+    "proof::laws::time_that_passes_changes_nothing": "verification/verus/timeline_overwrite/laws.rs",
+    "proof::restated::masks_every_instant": "rust/crates/fold-persisted/src/census/restated.rs",
+    "proof::restated::restated": "rust/crates/fold-persisted/src/census/restated.rs",
+    "proof::restated::masked": "rust/crates/fold-persisted/src/census/restated.rs",
+    "proof::laws::a_recount_measures_every_instant": "verification/verus/timeline_overwrite/laws.rs"
   },
   "controls": {
     "the_old_version_does_not_resume": {
@@ -65,6 +69,57 @@
         {
           "file": "rust/crates/fold-persisted/src/census/overwrite.rs",
           "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_version_counts_later": {
+      "defect": "An erased version that starts to count at a later time is counted from there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "                Some(held) => if covered(held) { None } else { Some(held) },",
+          "replace": "                Some(held) => if _start == 0 && covered(held) { None } else { Some(held) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "function": "masked",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "an_edge_is_dropped_where_a_version_ends": {
+      "defect": "A version that ends is counted on, because its edge is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "        let kept = !same(version, previous);",
+          "replace": "        let kept = same(version, previous);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "function": "restated",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_change_is_left_out": {
+      "defect": "The last version of a timeline never counts once an erase masks another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "find": "    while next < changes.len() {",
+          "replace": "    while next + 1 < changes.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/restated.rs",
+          "function": "restated",
           "category": "postcondition not satisfied"
         }
       ]

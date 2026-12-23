@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{RowSize, overwrite};
+use super::{RowSize, overwrite, restated};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Contribution {
@@ -102,21 +102,11 @@ impl RowTimeline {
                 .find(|(interval, _)| interval.contains(time))
                 .map_or(0, |(_, bytes)| *bytes)
         };
-        if let Some(contribution) = &mut self.current {
-            contribution.size.index_bytes = lookup(at);
-        }
-        let mut previous = self.current;
-        let mut compacted = BTreeMap::new();
-        for (time, mut entry) in std::mem::take(&mut self.changes) {
-            if let Some(contribution) = &mut entry {
-                contribution.size.index_bytes = lookup(time);
-            }
-            if entry != previous {
-                compacted.insert(time, entry);
-                previous = entry;
-            }
-        }
-        self.changes = compacted;
+        let measured = |time: i64, version: Option<Contribution>| version.map(|version| Contribution {
+            size: RowSize { index_bytes: lookup(Timestamp(time)), ..version.size }, ..version
+        });
+        self.current = measured(at.0, self.current);
+        self.set_changes(restated::restated(self.current, &self.listed_changes(), measured, |a, b| a == b));
         Ok(())
     }
 
@@ -130,28 +120,20 @@ impl RowTimeline {
         self.current == other.current && self.changes == other.changes
     }
 
+    /// Takes the versions that `covered` names out of every valid time, and says whether there was one.
     pub(super) fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {
-        let mut changed = false;
-        if self.current.is_some_and(&covered) {
-            self.current = None;
-            changed = true;
-        }
-        let mut previous = self.current;
-        let mut next = BTreeMap::new();
-        for (at, value) in std::mem::take(&mut self.changes) {
-            let value = match value {
-                Some(contribution) if covered(contribution) => {
-                    changed = true;
-                    None
-                }
-                other => other,
-            };
-            if value != previous {
-                next.insert(at, value);
-                previous = value;
-            }
-        }
-        self.changes = next;
+        let changed = self.holds(&covered);
+        let (current, changes) = restated::masked(self.current, &self.listed_changes(), covered, |a, b| a == b);
+        self.current = current;
+        self.set_changes(changes);
         changed
+    }
+
+    fn listed_changes(&self) -> Vec<(i64, Option<Contribution>)> {
+        self.changes.iter().map(|(time, version)| (time.0, *version)).collect()
+    }
+
+    fn set_changes(&mut self, changes: Vec<(i64, Option<Contribution>)>) {
+        self.changes = changes.into_iter().map(|(time, version)| (Timestamp(time), version)).collect();
     }
 }

@@ -3,6 +3,8 @@ mod fold;
 mod live;
 mod overwrite;
 mod register;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod restated;
 mod timeline;
 
 pub use counted::{CensusEvent, census_counts, predates_generation};

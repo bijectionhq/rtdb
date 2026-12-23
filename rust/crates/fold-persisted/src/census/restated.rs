@@ -1,0 +1,190 @@
+//! A timeline whose versions are all restated: some are masked, or each is measured again.
+//!
+//! An erase masks a version at every valid time that it counts at, also at the later ones. A version that the mask leaves
+//! out goes on being counted, and one that it misses does not go away. The changes keep their order, and an edge at which
+//! nothing changes any more is dropped. The Verus area `timeline_overwrite` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What becomes of a version that starts to count at an instant.
+pub(super) type Restating<V> = spec_fn(int, V) -> V;
+
+/// The versions that a mask covers.
+pub(super) type Erased<W> = spec_fn(W) -> bool;
+
+/// Each change starts after the one before it.
+pub(super) open spec fn rises<V>(changes: Seq<(i64, V)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < changes.len() ==> (#[trigger] changes[i]).0 < (#[trigger] changes[j]).0
+}
+
+/// What counts at `at`: the version of the last change up to `at`, or the current one before every change.
+pub(super) open spec fn counts<V>(current: V, changes: Seq<(i64, V)>, at: int) -> V
+    decreases changes.len(),
+{
+    if changes.len() == 0 {
+        current
+    } else if changes.last().0 <= at {
+        changes.last().1
+    } else {
+        counts(current, changes.drop_last(), at)
+    }
+}
+
+/// [`counts`] with the version of each change restated for the start of the change.
+pub(super) open spec fn restates<V>(current: V, changes: Seq<(i64, V)>, to: Restating<V>, at: int) -> V
+    decreases changes.len(),
+{
+    if changes.len() == 0 {
+        current
+    } else if changes.last().0 <= at {
+        to(changes.last().0 as int, changes.last().1)
+    } else {
+        restates(current, changes.drop_last(), to, at)
+    }
+}
+
+/// What is left of a version under a mask that covers the versions of `erased`.
+pub(super) open spec fn left<W>(version: Option<W>, erased: Erased<W>) -> Option<W> {
+    match version { Some(held) => if erased(held) { None } else { Some(held) }, None => None }
+}
+
+/// A mask that is applied to each change is applied to what counts at each instant.
+proof fn masks_every_instant<W>(
+    current: Option<W>, changes: Seq<(i64, Option<W>)>, erased: Erased<W>, to: Restating<Option<W>>, at: int,
+)
+    requires forall|start: int, version: Option<W>| #[trigger] to(start, version) == left(version, erased),
+    ensures restates(left(current, erased), changes, to, at) == left(counts(current, changes, at), erased),
+    decreases changes.len(),
+{
+    if changes.len() > 0 && changes.last().0 > at { masks_every_instant(current, changes.drop_last(), erased, to, at); }
+}
+
+}
+
+/// The changes with each version restated for its start, for a timeline whose restated current version is `current`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(to): Ghost<Restating<V>>
+    requires
+        rises(changes@),
+        forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version)),
+        forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new) ==> new == to(start as int, version),
+        forall|a: V, b: V| #[trigger] call_requires(same, (a, b)),
+        forall|a: V, b: V, equal: bool| #[trigger] call_ensures(same, (a, b), equal) ==> equal == (a == b),
+    ensures
+        rises(out@),
+        forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@, to, at),
+))]
+pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool>(
+    current: V, changes: &[(i64, V)], restate: Restate, same: Same,
+) -> Vec<(i64, V)> {
+    let mut out: Vec<(i64, V)> = Vec::new();
+    let mut previous = current;
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= changes@.len(),
+            rises(changes@), rises(out@),
+            out@.len() == 0 ==> previous == current,
+            out@.len() > 0 ==> next > 0 && out@.last().0 <= changes@[next - 1].0 && out@.last().1 == previous,
+            forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@.take(next as int), to, at),
+            forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version)),
+            forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new) ==> new == to(start as int, version),
+            forall|a: V, b: V| #[trigger] call_requires(same, (a, b)),
+            forall|a: V, b: V, equal: bool| #[trigger] call_ensures(same, (a, b), equal) ==> equal == (a == b),
+        decreases changes@.len() - next,
+    ))]
+    while next < changes.len() {
+        let (start, version) = changes[next];
+        let version = restate(start, version);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost held = out@; }
+        let kept = !same(version, previous);
+        if kept {
+            out.push((start, version));
+            previous = version;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let seen = changes@.take(next as int + 1);
+            assert(seen.drop_last() =~= changes@.take(next as int));
+            assert(seen.last() == changes@[next as int]);
+            if next > 0 { assert(changes@[next - 1].0 < changes@[next as int].0); }
+            if kept { assert(out@.drop_last() =~= held); }
+            assert forall|at: int| #[trigger] counts(current, out@, at) == restates(current, seen, to, at) by {
+                assert(counts(current, held, at) == restates(current, changes@.take(next as int), to, at));
+            }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(changes@.take(next as int) =~= changes@); }
+    out
+}
+
+/// The current version and the changes of a timeline under a mask: what the mask covers counts at no instant, and at every
+/// instant at which another version counted, or none, the timeline counts what it did.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(erased): Ghost<Erased<W>>
+    requires
+        rises(changes@),
+        forall|version: W| #[trigger] call_requires(covered, (version,)),
+        forall|version: W, held: bool| #[trigger] call_ensures(covered, (version,), held) ==> held == erased(version),
+        forall|a: Option<W>, b: Option<W>| #[trigger] call_requires(same, (a, b)),
+        forall|a: Option<W>, b: Option<W>, equal: bool| #[trigger] call_ensures(same, (a, b), equal) ==> equal == (a == b),
+    ensures
+        rises(out.1@),
+        forall|at: int| #[trigger] counts(out.0, out.1@, at) == left(counts(current, changes@, at), erased),
+))]
+pub(super) fn masked<W: Copy, Covered: Fn(W) -> bool, Same: Fn(Option<W>, Option<W>) -> bool>(
+    current: Option<W>, changes: &[(i64, Option<W>)], covered: Covered, same: Same,
+) -> (Option<W>, Vec<(i64, Option<W>)>) {
+    let mask = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(new => ensures new == left(version, erased)))]
+        |_start: i64, version: Option<W>| -> Option<W> {
+            match version {
+                Some(held) => if covered(held) { None } else { Some(held) },
+                None => None,
+            }
+        }
+    };
+    let current_left = mask(0, current);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost to = |start: int, version: Option<W>| left(version, erased); }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(to) }
+    let out = restated(current_left, changes, mask, same);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| #[trigger] counts(current_left, out@, at) == left(counts(current, changes@, at), erased) by {
+            masks_every_instant(current, changes@, erased, to, at);
+        }
+    }
+    (current_left, out)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mask_hides_a_version_at_every_instant_and_moves_no_other() {
+        let same = |a, b| a == b;
+        let changes = [(3, Some('b')), (5, Some('a')), (7, None), (9, Some('b')), (11, Some('c'))];
+        assert_eq!(masked(Some('a'), &changes, |held| held == 'a', same), (None, vec![(3, Some('b')), (5, None), (9, Some('b')), (11, Some('c'))]));
+        assert_eq!(masked(Some('a'), &changes, |held| held == 'b', same), (Some('a'), vec![(3, None), (5, Some('a')), (7, None), (11, Some('c'))]));
+        assert_eq!(masked(Some('a'), &changes, |_| false, same), (Some('a'), changes.to_vec()));
+        assert_eq!(masked(Some('a'), &changes, |_| true, same), (None, vec![]));
+    }
+
+    #[test]
+    fn a_restated_version_starts_where_it_did() {
+        let changes = [(3, 1), (5, 2), (7, 9)];
+        assert_eq!(restated(0, &changes, |start, held| if start < 6 { 0 } else { held }, |a, b| a == b), vec![(7, 9)]);
+    }
+}

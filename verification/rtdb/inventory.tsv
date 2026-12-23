@@ -4064,6 +4064,13 @@ verification/verus/owed_end/laws.rs	-	verus	keep	r-w1-core	whether the samples o
 verification/verus/owed_end/laws.rs	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 verification/verus/owed_end/proof.rs	-	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
 verification/verus/owed_end/proof.rs	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
+rust/crates/fold-persisted/src/census/restated.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/area.json	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/area.json	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/laws.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/laws.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/proof.rs	-	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
+verification/verus/timeline_overwrite/proof.rs	timeline_overwrite	verus	keep	r-w2-fold	what the census counts of a key at each valid time after an erase or a recount	design	active
 rust/crates/writer/src/pipeline/fences.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
 verification/verus/fence_premise/laws.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active

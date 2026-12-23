@@ -2,6 +2,7 @@
 //! everywhere else.
 
 use crate::overwrite::{edges, window, Edges};
+use crate::restated::{counts, restates, rises};
 use vstd::prelude::*;
 
 verus! {
@@ -201,6 +202,42 @@ proof fn time_that_passes_changes_nothing<V>(current: V, changes: Changes<V>, ti
         assert(new(k) == Some(v));
         assert forall|i: int| k < i <= t implies #[trigger] new(i) is None by { assert(changes(i) is None); }
         assert(quiet(new, k, t));
+    }
+}
+
+/// No change starts after `from` up to `to`.
+pub(crate) open spec fn still<V>(changes: Seq<(i64, V)>, from: int, to: int) -> bool {
+    forall|i: int| 0 <= i < changes.len() ==> !(from < (#[trigger] changes[i]).0 <= to)
+}
+
+/// TIMELINE-OVERWRITE-4: a timeline that is measured again counts at `at` the version that it did, with the measure of `at`.
+/// The measure may change only where a change starts: a recount first enters an edge at the start of each of its segments,
+/// and `at` lies in one of them.
+proof fn a_recount_measures_every_instant<V>(now: int, current: V, changes: Seq<(i64, V)>, to: spec_fn(int, V) -> V, at: int)
+    requires
+        now <= at, rises(changes),
+        forall|i: int| 0 <= i < changes.len() ==> now < (#[trigger] changes[i]).0,
+        forall|start: int, version: V| now <= start <= at && still(changes, start, at) ==> #[trigger] to(start, version) == to(at, version),
+    ensures restates(to(now, current), changes, to, at) == to(at, counts(current, changes, at)),
+    decreases changes.len(),
+{
+    if changes.len() == 0 {
+        assert(still(changes, now, at));
+    } else if changes.last().0 <= at {
+        let start = changes.last().0 as int;
+        assert(changes[changes.len() - 1] == changes.last());
+        assert(still(changes, start, at));
+        assert(to(start, changes.last().1) == to(at, changes.last().1));
+    } else {
+        let before = changes.drop_last();
+        assert forall|start: int, version: V| now <= start <= at && still(before, start, at)
+            implies #[trigger] to(start, version) == to(at, version) by {
+            assert forall|i: int| 0 <= i < changes.len() implies !(start < (#[trigger] changes[i]).0 <= at) by {
+                if i < before.len() { assert(before[i] == changes[i]); }
+            }
+            assert(still(changes, start, at));
+        }
+        a_recount_measures_every_instant(now, current, before, to, at);
     }
 }
 
