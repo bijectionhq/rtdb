@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
     "rust/crates/index/src/section.rs",
-    "rust/crates/index-witness/src/footprint.rs",
+    "rust/crates/index-witness/src/cover.rs",
     "rust/crates/typed-memory/src/memory/source.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/predecessor.rs",

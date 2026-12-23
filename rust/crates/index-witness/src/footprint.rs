@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use rtdb_text::score::stability::{TextStability, TextStatistics};
-use rtdb_value::index_key::{KeyRange, KeySpan, ordered_place, prefix_range, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
-use crate::cover::{contains, encloses, merged, paired};
+use crate::cover::{contains, encloses, merged, paired, sharing};
 use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
@@ -43,8 +43,8 @@ impl Footprint {
 
     pub fn ranges_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
         let overlaps = move |ranges: &'a [KeyRange]| {
-            let start = ranges.partition_point(|(start, end)| !KeySpan::new(start, end).reaches(&range.0));
-            ranges.iter().skip(start).take_while(move |(start, _)| KeySpan::of(range).reaches(start))
+            let (start, end) = sharing(ranges, range);
+            ranges.iter().take(end).skip(start)
         };
         overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
     }

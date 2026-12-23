@@ -461,6 +461,69 @@ pub(crate) fn contains(ranges: &[Range], key: &[u8]) -> bool {
     held
 }
 
+/// The places `[start, end)` of the separated list `ranges` whose ranges can share a key with `range`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures separated(ranges@) ==> forall|i: int, key: Seq<u8>|
+        0 <= i < ranges@.len() && #[trigger] lies_in(ranges@[i], key) && lies_in(*range, key) ==> out.0 <= i < out.1,
+))]
+pub(crate) fn sharing(ranges: &[Range], range: &Range) -> (usize, usize) {
+    let ends = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(ended => ensures ended == !ends_above(held.1@, range.0@)))]
+        |held: &Range| -> bool { !KeySpan::of(held).reaches(range.0.as_slice()) }
+    };
+    let starts = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(started => ensures started == ends_above(range.1@, held.0@)))]
+        |held: &Range| -> bool { KeySpan::of(range).reaches(held.0.as_slice()) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost ended = |held: Range| !ends_above(held.1@, range.0@);
+        let ghost started = |held: Range| ends_above(range.1@, held.0@);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if separated(ranges@) {
+            assert forall|i: int, j: int| 0 <= i < j < ranges@.len() && ended(#[trigger] ranges@[j]) implies
+                ended(#[trigger] ranges@[i]) by {
+                let (left, right) = (ranges@[i], ranges@[j]);
+                assert(ahead(left, right) && open(right));
+                lex::transitive(left.1@, right.0@, right.1@);
+                three(left.1@, right.1@, range.0@);
+                lex::order(left.1@, right.1@);
+            }
+            assert(cut::descends(ranges@, ended, 0, ranges@.len() as int));
+            assert forall|i: int, j: int| 0 <= i < j < ranges@.len() && started(#[trigger] ranges@[j]) implies
+                started(#[trigger] ranges@[i]) by {
+                let (left, right) = (ranges@[i], ranges@[j]);
+                assert(ahead(left, right) && open(left));
+                lex::transitive(left.0@, left.1@, right.0@);
+                if range.1@.len() > 0 { lex::transitive(left.0@, right.0@, range.1@); }
+            }
+            assert(cut::descends(ranges@, started, 0, ranges@.len() as int));
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(ended) }
+    let first = cut::partition_point(ranges, ends);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(started) }
+    let end = cut::partition_point(ranges, starts);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if separated(ranges@) {
+            assert forall|i: int, key: Seq<u8>| 0 <= i < ranges@.len() && #[trigger] lies_in(ranges@[i], key) && lies_in(*range, key)
+                implies first <= i < end by {
+                let held = ranges@[i];
+                three(range.0@, key, held.1@);
+                three(held.0@, key, range.1@);
+                if i < first { assert(ended(held)); }
+                if end <= i { assert(!started(held)); }
+            }
+        }
+    }
+    (first, end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +551,11 @@ mod tests {
                         let held = input.iter().any(|range| KeySpan::of(range).holds(key.as_bytes()));
                         assert_eq!(contains(&exact, key.as_bytes()), held, "{key} in {input:?}");
                         assert!(!held || contains(&pairs, key.as_bytes()), "{key} in {pairs:?}");
+                        let (start, end) = sharing(&exact, first);
+                        for (at, range) in exact.iter().enumerate() {
+                            let shared = KeySpan::of(range).holds(key.as_bytes()) && KeySpan::of(first).holds(key.as_bytes());
+                            assert!(!shared || (start..end).contains(&at), "{key} in {range:?} and {first:?}");
+                        }
                     }
                 }
             }

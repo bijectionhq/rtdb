@@ -1,6 +1,6 @@
 //! Laws of the ranges of a footprint, over the functions that build, widen and ask it.
 
-use crate::{cover::{contains, covers, descending, merged, paired, reversed, separated}, span::lies_in};
+use crate::{cover::{contains, covers, descending, merged, paired, reversed, separated, sharing}, span::lies_in};
 use vstd::prelude::*;
 
 verus! {
@@ -36,6 +36,16 @@ fn a_smaller_footprint_finds_no_less<F: Fn(&Range, &Range) -> bool>(back: Vec<Ra
     let smaller = paired(back, joins);
     let found = contains(&smaller, key);
     assert(found);
+}
+
+/// READ-COVER-4: a changed key of a stored part that the read used lies in one of the ranges for which the part is opened.
+fn a_changed_key_of_a_part_is_loaded(ranges: &[Range], part: &Range, at: Ghost<int>, key: &[u8])
+    requires
+        separated(ranges@), 0 <= at@ < ranges@.len(),
+        lies_in(ranges@[at@], key@), lies_in(*part, key@),
+{
+    let (first, end) = sharing(ranges, part);
+    assert(first <= at@ < end);
 }
 
 }

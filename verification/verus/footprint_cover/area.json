@@ -1,5 +1,5 @@
 {
-  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection.",
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a stored part are one run of the list.",
   "caller_sources": [
     "rust/crates/index-witness/src/footprint.rs"
   ],
@@ -13,7 +13,9 @@
     "proof::cover::contains": "rust/crates/index-witness/src/cover.rs",
     "proof::laws::a_key_that_was_read_is_found": "verification/verus/footprint_cover/laws.rs",
     "proof::laws::a_key_that_was_not_read_is_not_found": "verification/verus/footprint_cover/laws.rs",
-    "proof::laws::a_smaller_footprint_finds_no_less": "verification/verus/footprint_cover/laws.rs"
+    "proof::laws::a_smaller_footprint_finds_no_less": "verification/verus/footprint_cover/laws.rs",
+    "proof::cover::sharing": "rust/crates/index-witness/src/cover.rs",
+    "proof::laws::a_changed_key_of_a_part_is_loaded": "verification/verus/footprint_cover/laws.rs"
   },
   "controls": {
     "a_union_keeps_the_nearer_end": {
@@ -97,6 +99,23 @@
         {
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_shared_range_is_left_out": {
+      "defect": "The changes of a stored part are not loaded for the last range of a footprint that meets it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "    (first, end)\n}",
+          "replace": "    (first, if end > 0 { end - 1 } else { 0 })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "sharing",
           "category": "postcondition not satisfied"
         }
       ]
