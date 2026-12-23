@@ -6,6 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::sequence::{rank, rank_of_prefix};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub struct UnionPlaces {
@@ -15,21 +17,6 @@ pub struct UnionPlaces {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// How many of the first `count` rows take `leg`.
-pub open spec fn rank(legs: Seq<int>, leg: int, count: int) -> nat
-    decreases count,
-{
-    if count <= 0 { 0 } else { rank(legs, leg, count - 1) + if legs[count - 1] == leg { 1nat } else { 0nat } }
-}
-
-proof fn rank_of_prefix(legs: Seq<int>, next: int, leg: int, count: int)
-    requires 0 <= count <= legs.len(),
-    ensures rank(legs.push(next), leg, count) == rank(legs, leg, count),
-    decreases count,
-{
-    if count > 0 { rank_of_prefix(legs, next, leg, count - 1); }
-}
 
 impl UnionPlaces {
     pub closed spec fn legs(self) -> int { self.held.len() as int }

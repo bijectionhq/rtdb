@@ -23,6 +23,7 @@ pub mod canonical;
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
+pub mod comparison;
 pub mod compat;
 pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -105,6 +106,7 @@ pub mod retry_identity;
 pub mod scalar_order;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
+pub mod sequence;
 pub mod settle;
 pub mod slice_bound;
 pub mod spatial_geometry;

@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::comparison::{comparison, same};
+#[cfg(verus_keep_ghost)]
 use vstd::{
-    laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties}, laws_eq::obeys_eq_spec_properties, pervasive::cloned, prelude::*,
-    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
+    laws_cmp::obeys_cmp, pervasive::cloned, prelude::*, std_specs::{btree::*, cmp::PartialEqSpec},
 };
 
 #[cfg(verus_keep_ghost)]
@@ -171,9 +172,6 @@ pub(crate) fn project<T: Clone + PartialEq, U>(items: &[T], failed: &[(usize, U)
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// The key's own comparison. Equal strings may still differ in capacity or address.
-    pub(crate) open spec fn same<K: Ord>(a: K, b: K) -> bool { a.cmp_spec(&b) is Equal }
-
     pub(crate) open spec fn distinct<K: Ord>(keys: Seq<K>) -> bool {
         forall|i: int, j: int| 0 <= i < j < keys.len() ==> !same(#[trigger] keys[i], #[trigger] keys[j])
     }
@@ -194,25 +192,6 @@ verus! {
 
     pub(crate) open spec fn crossed_at<K: Ord>(keys: Seq<K>, crossed: Seq<&K>, q: int) -> bool {
         exists|j: int| 0 <= j < crossed.len() && same(*#[trigger] crossed[j], keys[q])
-    }
-
-    pub(crate) proof fn comparison<K: Ord>()
-        requires obeys_cmp::<K>(),
-        ensures
-            forall|a: K| #[trigger] same(a, a),
-            forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),
-            forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),
-    {
-        reveal(obeys_cmp_ord);
-        reveal(obeys_cmp_partial_ord);
-        reveal(obeys_eq_spec_properties);
-        reveal(obeys_partial_cmp_spec_properties);
-        assert forall|a: K, b: K| #[trigger] same(a, b) == a.eq_spec(&b) by {
-            assert(a.partial_cmp_spec(&b) == Some(a.cmp_spec(&b)));
-        }
-        assert forall|a: K| #[trigger] same(a, a) by {
-            assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
-        }
     }
 
     pub(crate) open spec fn names<T: PartialEq, K: Ord>(items: Seq<T>, keys: Seq<K>, crossed: Seq<&K>, selected: Seq<T>) -> bool {

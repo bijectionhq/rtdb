@@ -5,37 +5,21 @@
 
 use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::comparison::{comparison, same};
+#[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::{btree::*, cmp::*}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn same<K: Ord>(x: K, y: K) -> bool { x.cmp_spec(&y) is Equal }
-
     pub(super) open spec fn member<K: Ord>(s: Set<K>, key: K) -> bool {
         exists|k: K| #[trigger] s.contains(k) && same(key, k)
-    }
-
-    proof fn order<K: Ord>()
-        requires obeys_cmp::<K>(),
-        ensures
-            forall|a: K| #[trigger] same(a, a),
-            forall|a: K, b: K| #[trigger] same(a, b) ==> same(b, a),
-            forall|a: K, b: K, c: K| #[trigger] same(a, b) && #[trigger] same(b, c) ==> same(a, c),
-    {
-        reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
-        reveal(vstd::laws_cmp::obeys_cmp_ord);
-        reveal(vstd::laws_cmp::obeys_partial_cmp_spec_properties);
-        reveal(vstd::laws_eq::obeys_eq_spec_properties);
-        assert forall|a: K| #[trigger] same(a, a) by {
-            assert(a.partial_cmp_spec(&a) == Some(a.cmp_spec(&a)));
-        }
     }
 
     proof fn congruent<K: Ord>(s: Set<K>, a: K, b: K)
         requires obeys_cmp::<K>(), same(a, b),
         ensures member(s, a) == member(s, b),
     {
-        order::<K>();
+        comparison::<K>();
         if member(s, a) {
             let k = choose|k: K| #[trigger] s.contains(k) && same(a, k);
             assert(same(b, k));
@@ -92,7 +76,7 @@ verus! {
     {
         broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
         reveal(vstd::laws_cmp::obeys_cmp_ord);
-        order::<K>();
+        comparison::<K>();
         if result {
             let k = choose|k: K| #[trigger] before@.contains(k) && same(*key, k) && after@ == before@.remove(k);
             assert forall|q: K| #[trigger] member(after@, q) == (member(before@, q) && !same(q, *key)) by {

@@ -38,7 +38,7 @@
     "rust/crates/blob/src/object/reading.rs"
   ],
   "required_functions": {
-    "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
     "proof::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",

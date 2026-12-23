@@ -6,6 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::sequence::{rank, rank_of_prefix};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The legs in tag order. A page without a put layout has no put leg, and its redacted leg takes the put's tag.
@@ -39,27 +41,12 @@ pub open spec fn tag_of(leg: Leg, has_put: bool) -> Option<i8> {
     }
 }
 
-/// How many of the first `count` events take `leg`.
-pub open spec fn rank(rows: Seq<Leg>, leg: Leg, count: int) -> nat
-    decreases count,
-{
-    if count <= 0 { 0 } else { rank(rows, leg, count - 1) + if rows[count - 1] == leg { 1nat } else { 0nat } }
-}
-
 pub proof fn rank_grows(rows: Seq<Leg>, leg: Leg, i: int, j: int)
     requires 0 <= i <= j <= rows.len(),
     ensures rank(rows, leg, i) <= rank(rows, leg, j),
     decreases j - i,
 {
     if i < j { rank_grows(rows, leg, i, j - 1); }
-}
-
-proof fn rank_of_prefix(rows: Seq<Leg>, next: Leg, leg: Leg, count: int)
-    requires 0 <= count <= rows.len(),
-    ensures rank(rows.push(next), leg, count) == rank(rows, leg, count),
-    decreases count,
-{
-    if count > 0 { rank_of_prefix(rows, next, leg, count - 1); }
 }
 
 }

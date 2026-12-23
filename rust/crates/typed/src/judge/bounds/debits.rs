@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::prefix::{Crossing, Prefix};
 use crate::submit::BoundDisposition;
 #[cfg(verus_keep_ghost)]
-use super::prefix::{Step, balance, bounded, crosses, first_at};
+use super::prefix::{Step, balance, balance_prefix, bounded, crosses, first_at};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -152,14 +152,6 @@ verus! {
         decreases n,
     {
         if n > 0 { level_prefix(ops, group, exposure, n - 1); }
-    }
-
-    proof fn balance_prefix<S>(steps: Seq<Step<S>>, step: Step<S>, n: int)
-        requires 0 <= n <= steps.len(),
-        ensures balance(steps.push(step), n) == balance(steps, n),
-        decreases n,
-    {
-        if n > 0 { balance_prefix(steps, step, n - 1); }
     }
 
     /// The history's first crossing is the operations' first overrun, and its opening and final balance are theirs.

@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/sequence.rs"]
+pub mod sequence;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 

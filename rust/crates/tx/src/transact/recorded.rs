@@ -7,6 +7,8 @@
 use rtdb_value::{submessage, varint};
 
 #[cfg(verus_keep_ghost)]
+use rtdb_value::sequence::{exact_word, word};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -44,18 +46,6 @@ pub(super) open spec fn prefix(stamp: Stamp) -> Seq<u8> {
     submessage::bytes(10, stamp.key) +
         submessage::bytes(18, cut(stamp.database, stamp.position)) +
         number(24, varint::encoded_signed(stamp.time))
-}
-
-spec fn word(input: Seq<u8>) -> [u8; 16] {
-    choose|db: [u8; 16]| db@ == input
-}
-
-proof fn exact_word(input: Seq<u8>, db: [u8; 16])
-    requires db@ == input,
-    ensures word(input) == db,
-{
-    assert(exists|w: [u8; 16]| w@ == input);
-    assert(word(input) =~= db);
 }
 
 pub(super) open spec fn integer(input: Seq<u8>, tag: u8) -> Option<(u64, Seq<u8>)> {

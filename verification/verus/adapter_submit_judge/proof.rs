@@ -12,6 +12,8 @@ mod filter { pub(crate) use crate::instants; }
 mod unchanged;
 
 extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/comparison.rs"]
+pub mod comparison;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]

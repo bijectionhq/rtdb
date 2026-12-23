@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use crate::model::Value;
 #[cfg(verus_keep_ghost)]
-use crate::fit::{comparison, holds, same};
+use crate::fit::holds;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 

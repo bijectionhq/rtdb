@@ -906,12 +906,12 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
             let history = histories.open();
             active.enter(key, history);
             proof {
-                crate::fit::comparison::<K>();
-                assert(crate::fit::same(k, k));
+                rtdb_value::comparison::comparison::<K>();
+                assert(rtdb_value::comparison::same(k, k));
                 assert forall|j: int| 0 <= j < shares@.len() implies active.opens(all[all.len() - 1 - j], #[trigger] shares@[j] as int) by {
                     let (other, g) = (all[all.len() - 1 - j], shares@[j] as int);
                     assert(before.opens(other, g));
-                    if crate::fit::same(k, other) { assert(crate::fit::same(other, k)); before.respects(other, k, g); }
+                    if rtdb_value::comparison::same(k, other) { assert(rtdb_value::comparison::same(other, k)); before.respects(other, k, g); }
                 }
             }
             history
@@ -919,7 +919,7 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
         shares.push(group);
     }
     assert forall|i: int, j: int| 0 <= i < shares@.len() && 0 <= j < shares@.len() implies
-        (#[trigger] shares@[i] == #[trigger] shares@[j]) == crate::fit::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
+        (#[trigger] shares@[i] == #[trigger] shares@[j]) == rtdb_value::comparison::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
         active.one_group(histories.count() as int, all[all.len() - 1 - i], all[all.len() - 1 - j], shares@[i] as int, shares@[j] as int);
     }
 }
@@ -1120,30 +1120,30 @@ pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
         g += 1;
     }
     assert forall|q: int| 0 <= q < all.len() implies #[trigger] crate::fit::crossed_at(all, crossed@, q)
-        == exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+        == exists|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
             && overrun(ops, group, exposures@[group] as int) by {
         if crate::fit::crossed_at(all, crossed@, q) {
-            let j = choose|j: int| 0 <= j < crossed@.len() && crate::fit::same(*#[trigger] crossed@[j], all[q]);
-            assert(crate::fit::same(groups@[from[j]], all[q]));
+            let j = choose|j: int| 0 <= j < crossed@.len() && rtdb_value::comparison::same(*#[trigger] crossed@[j], all[q]);
+            assert(rtdb_value::comparison::same(groups@[from[j]], all[q]));
         }
-        if exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+        if exists|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
             && overrun(ops, group, exposures@[group] as int) {
-            let group = choose|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+            let group = choose|group: int| 0 <= group < groups@.len() && rtdb_value::comparison::same(#[trigger] groups@[group], all[q])
                 && overrun(ops, group, exposures@[group] as int);
             assert(from.contains(group));
             let j = choose|j: int| 0 <= j < from.len() && from[j] == group;
-            assert(crate::fit::same(*crossed@[j], all[q]));
+            assert(rtdb_value::comparison::same(*crossed@[j], all[q]));
         }
     }
     let Some(selected) = crate::fit::denied(items, &index, crossed.as_slice()) else { return };
     // The receipt is the requested groups the writes overrun, in request order.
     assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
         && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
-            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
+            && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
         let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
             && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
         assert forall|q: int| 0 <= q < items@.len() implies #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
-            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
+            && rtdb_value::comparison::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
             assert(at.contains(q) == crate::fit::crossed_at(all, crossed@, q));
         }
     }

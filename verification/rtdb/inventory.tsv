@@ -7801,3 +7801,9 @@ verification/verus/backfill_span/proof.rs	backfill_span	verus	keep	r-w4-query	wh
 rust/crates/format/src/trie/metadata.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
 rust/crates/query-scan/src/partition.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
 rust/crates/format/src/trie/reach_step.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
+rust/crates/value/src/comparison.rs	adapter_submit_judge	verus	keep	pass-A	Lemma library (no Lean rule): keys that compare equal are one class (adapter_submit_judge)	design	active
+rust/crates/value/src/comparison.rs	page_reach	verus	keep	r-w3-reclaim	Lemma library (no Lean rule): keys that compare equal are one class (page_reach)	design	active
+rust/crates/value/src/sequence.rs	codec	verus	keep	r-w2-fold	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (codec)	design	active
+rust/crates/value/src/sequence.rs	event_page	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (event_page)	design	active
+rust/crates/value/src/sequence.rs	receipt_visibility	verus	keep	r-w1-core	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (receipt_visibility)	design	active
+rust/crates/value/src/sequence.rs	value_columns	verus	keep	r-w4-query	Lemma library (no Lean rule): rank in a sequence, and the array that holds given bytes (value_columns)	design	active
