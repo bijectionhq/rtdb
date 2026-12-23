@@ -5669,7 +5669,7 @@ class TransactionShellTests(ShellCase):
             ("bounds-parents-placed-iid", "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 §2.7.2)",
              "return &BOUND_PARENT;", ("return &HOME;",)),
             ("bounds-parents-placed-iid", "a checkpoint rejects a row whose IID is legacy (R87 §2.7.2)",
-             "iid != event.iid) || event.iid.0[..4] != prefix", ("iid == event.iid) || event.iid.0[..4] != prefix",)),
+             "|(_, versions)| !versions.is_empty())", ("|(_, versions)| versions.is_empty())",)),
             ("bounds-parents-placed-iid", "a retained put refuses to replay without the authored placed IID (R87 §2.7.2)",
              "if !tx.row_addresses().is_some_and(|addresses| addresses.has_keyed_iid(table, iid)) {", ("if false {",)),
             ("bounds-parents-placed-iid", "opening checks the checkpoint before replaying its rows (R87 §2.7.2)",

@@ -2334,7 +2334,9 @@ rule RefuseIncompatibleDefinition {
 -- A bound uses its recorded parent identifier and ends with the definition that declares it.
 -- An empty account is deleted.
 -- An inherited root carrying the retired unplaced bound-parent layout refuses as unsupported.
--- An open judges the parent rows of the bounds a fixed number at a time, so the memory it needs does not grow with their number or their versions.
+-- An open looks for parent rows of the bounds outside their place, where alone a row written before the table was placed can lie.
+-- It does not compare the rest of a placed row's IID with the row's key.
+-- It reads no file whose recorded IIDs all lie inside the place, so neither its memory nor its reads grow with the number of the bounds or of their versions.
 -- The minting prefix uses the declared row's logical cell.
 
 -- Bound addresses encode the declared tuple of typed identities in order, preserving signed zeros and identifying all NaNs at each width.

@@ -21,7 +21,7 @@
         "rust/crates/tx/src/typed/bound_places.rs"
       ],
       "require": {
-        "a checkpoint rejects a row whose IID is legacy (R87 \u00a72.7.2)": "if expected\\.is_some_and\\(\\|iid\\| iid != event\\.iid\\) \\|\\| event\\.iid\\.0\\[\\.\\.4\\] != prefix \\{\\s*return Err\\(legacy_unplaced_bounds\\(\\)\\);",
+        "a checkpoint rejects a row whose IID is legacy (R87 \u00a72.7.2)": "if step\\.histories\\.iter\\(\\)\\.any\\(\\|\\(_, versions\\)\\| !versions\\.is_empty\\(\\)\\) \\{ return Err\\(legacy_unplaced_bounds\\(\\)\\); \\}",
         "a retained put refuses to replay without the authored placed IID (R87 \u00a72.7.2)": "if !tx\\.row_addresses\\(\\)\\.is_some_and\\(\\|addresses\\| addresses\\.has_keyed_iid\\(table, iid\\)\\) \\{\\s*return Err\\(legacy_unplaced_bounds\\(\\)\\);"
       }
     },

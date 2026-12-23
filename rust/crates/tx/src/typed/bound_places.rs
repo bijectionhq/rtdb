@@ -7,7 +7,7 @@ use rtdb_domain::cell::CellRange;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_typed::{bound::{BOUND_PLACE, bounds_table}, model::ID};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{Place, TableRef}, time::EventHeader, timestamp::Timestamp, value::Value as Stored,
+    error::{Anomaly, Result}, id::Place, timestamp::Timestamp, value::Value as Stored,
 };
 
 use crate::record_effect::Effect;
@@ -23,13 +23,22 @@ pub(crate) fn legacy_unplaced_bounds() -> Anomaly {
         .with_context("reason", "legacy-unplaced-bounds".into())
 }
 
-/// How many parent rows one step of the opening check holds.
+/// How many rows outside the place one step of the opening check holds.
 const OPENING_ROWS: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+
+/// The cells where no parent row may lie: all but those of the place of `sys.bounds`.
+fn cells_outside(place: Place) -> Vec<CellRange> {
+    let Some(own) = CellRange::of_place(place) else { return vec![CellRange::ALL]; };
+    let below = (own.start > 0).then_some(CellRange { start: 0, end: Some(own.start) });
+    let above = own.end.map(|start| CellRange { start, end: None });
+    below.into_iter().chain(above).collect()
+}
 
 /// A durable parent row must already carry its placed IID. Opening never rekeys a legacy checkpoint (R87 §2.7.2).
 ///
-/// Every version of a row has the row's IID, so the check walks the rows in the order of their IIDs and holds one step of
-/// them: what an open needs does not grow with the number of bounds or of their versions.
+/// A legacy row carries the IID that it has at `Home`, whose first four bytes are a hash of its key and not the place. So the
+/// check looks for rows outside the place only. The catalog records those four bytes of the first and the last IID of every
+/// file, so an open reads no file that holds placed bounds alone, however many versions of them it holds.
 pub async fn check_opening_bounds(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<()> {
@@ -37,35 +46,16 @@ pub async fn check_opening_bounds(
     let table = bounds_table().table.table_ref();
     if !head.snapshot().contains_table(&table) { return Ok(()); }
     let head = head.make_resident(std::slice::from_ref(&table)).await?;
-    let mut rest = Some(CellRange::ALL);
-    while let Some(cells) = rest {
-        let mut admission = rtdb_catalog::Admission::read(memory)?;
-        let step = seek_iid_window(
-            &head, buffers, &table, head.cut(), Timestamp::MIN, cells, OPENING_ROWS, &mut admission,
-            |event| {
-                let key = super::cells::event_binary(event, ID).ok_or_else(legacy_unplaced_bounds)?;
-                check_parent_event(&head, &table, event.header(), Some(key)).map(Some)
-            },
-            |_| 0,
-        ).await?;
-        for (_, events) in &step.histories {
-            for event in events { check_parent_event(&head, &table, event.header, None)?; }
+    for outside in cells_outside(super::placer::declared_place(&head, &table, BOUND_PLACE)) {
+        let mut rest = Some(outside);
+        while let Some(cells) = rest {
+            let mut admission = rtdb_catalog::Admission::read(memory)?;
+            let step = seek_iid_window(
+                &head, buffers, &table, head.cut(), Timestamp::MIN, cells, OPENING_ROWS, &mut admission, |_| Ok(Some(())), |_| 0,
+            ).await?;
+            if step.histories.iter().any(|(_, versions)| !versions.is_empty()) { return Err(legacy_unplaced_bounds()); }
+            rest = step.next.map(|next| CellRange::new(next, outside.end)).transpose()?;
         }
-        rest = step.next.map(|next| CellRange::new(next, None)).transpose()?;
-    }
-    Ok(())
-}
-
-/// `key` is the storage key that a put names. A version without a document is judged by its place alone.
-fn check_parent_event(head: &HeadState, table: &TableRef, event: EventHeader, key: Option<&[u8]>) -> Result<()> {
-    let expected = key.map(|key| {
-        super::placer::row_iid(head.snapshot().lineage_keys(), head.snapshot().placement(table), table, key)
-    }).transpose()?;
-    let Place::At(prefix) = super::placer::declared_place(head, table, BOUND_PLACE) else {
-        return Err(legacy_unplaced_bounds());
-    };
-    if expected.is_some_and(|iid| iid != event.iid) || event.iid.0[..4] != prefix {
-        return Err(legacy_unplaced_bounds());
     }
     Ok(())
 }

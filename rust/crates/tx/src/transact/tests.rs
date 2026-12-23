@@ -1389,8 +1389,75 @@ async fn bounds_that_outgrow_the_memory_of_the_node_open_and_a_legacy_row_among_
     Ok(())
 }
 
+/// A flushed file holds the versions of one row in one page, so a page of them can outgrow the node.
+#[tokio::test]
+async fn many_versions_of_few_bounds_open_from_the_live_index_and_from_files_that_no_open_reads() -> Result<()> {
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_catalog::{CatalogEvent, PublishRecord, TableCatalog, proto::publication, publish::Publication};
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_format::{IidPrefixRange, table_keys::TrieKey};
+    use rtdb_value::{coord::{Lsn, Version as Through}, id::Iid, object::{ObjectName, ObjectRef, ObjectSpace}};
 
+    const VERSIONS: u64 = 1500;
+    let store = rtdb_unit_store::memory::writer();
+    let building = MemoryBudget::new(1 << 29);
+    let lineage = rtdb_keys::memory::lineage_keys();
+    let empty = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([7; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&building)), rtdb_format::trie::TrieConfig::default(), lineage.clone());
+    let table = rtdb_typed::bound::bounds_table().table.table_ref();
+    let bound = rtdb_typed::bound::BoundKey {
+        table: rtdb_typed::model::TableName::new("app", "seats").unwrap(), index: "by_label".into(), scope: Vec::new(),
+    };
+    let keys = [1, 2].map(|generation| bound.clone().begun(generation).parent_key());
+    let cut = |version: u64| Cut { basis: Basis::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+    let node = MemoryBudget::new(512 << 10);
 
+    let mut head = empty.clone();
+    for version in 1..=VERSIONS {
+        let at = cut(version);
+        let mut tx = TransactionBuffer::new(head.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&building))?;
+        for key in &keys {
+            tx.put_byte_key(table.clone(), StructFields::from([("_id".into(), Value::Binary(key.clone()))]), Interval::ALL)?;
+        }
+        head = HeadState::from_parts((**head.catalog()).clone(), Arc::new(head.meta.advance(at)?), head.live().apply(&tx.stage()?)?, lineage.clone())?;
+    }
+    crate::typed::bound_places::check_opening_bounds(&head, &buffers, &node).await?;
+
+    let registry = TableCatalog::default().with_entries_for([table.clone()])?;
+    let registered = empty.catalog().with_allocations_of(&registry)?;
+    let bare = HeadState::from_parts(registered, Arc::new(empty.meta.advance(cut(VERSIONS))?), empty.live().clone(), lineage.clone())?;
+    let mut space = [0; 32];
+    (space[22], space[24]) = (0x41, 0x81);
+    let object = |seq: u64| ObjectName { space: ObjectSpace::from_bytes(space), seq };
+    // The store holds neither object of the file, so an open that reads the file fails.
+    let holding = |first: Iid, last: Iid| -> Result<HeadState> {
+        let output = ObjectRef { name: object(10), digest: [10; 32] };
+        let physical = |name: ObjectName, digest: [u8; 32]| publication::PhysicalObject {
+            sealed: None, name: Some(name.into()), sha256: Some(digest.to_vec()), length: Some(1 << 30), version: None,
+        };
+        let descriptor = publication::File {
+            data: Some(physical(output.name, output.digest)), metadata: Some(physical(object(110), [1; 32])),
+            trie_key: Some(TrieKey::l0(Through(VERSIONS))?.to_string()),
+            summary: Some(publication::Summary::default().with_iid_prefixes(Some(IidPrefixRange::covering(first, last)))),
+            ..Default::default()
+        };
+        let publication = Publication {
+            table_oid: registry.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Through(0), Through(VERSIONS))),
+            outputs: vec![output], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        };
+        bare.step(Through(VERSIONS + 1), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor])?))
+    };
+    let [first, last] = {
+        let mut iids = keys.clone().map(|key| crate::typed::placer::row_iid(&lineage, bare.snapshot().placement(&table), &table, &key).unwrap());
+        iids.sort();
+        iids
+    };
+    crate::typed::bound_places::check_opening_bounds(&holding(first, last)?, &buffers, &node).await?;
+    assert!(crate::typed::bound_places::check_opening_bounds(&holding(Iid::MIN, last)?, &buffers, &node).await.is_err(),
+        "a file that reaches outside the place is read");
+    Ok(())
+}
 
 /// One record's held copy of the row `r1` at `place`, keyed `key`, with its unit posting (its own source columns), its changes
 /// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
