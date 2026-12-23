@@ -313,7 +313,7 @@ mod tests {
     fn atoms_round_trip_and_order_as_values_inside_their_family() {
         let families: Vec<Vec<Atom>> = vec![
             vec![Scalar::Bool(false), Scalar::Bool(true)],
-            [i128::MIN, i128::from(i64::MIN) - 1, -(1 << 64), -5, -1, 0, 42, (1 << 64) - 1, 1 << 64, i128::MAX]
+            [i128::MIN, -(1 << 64), i128::from(i64::MIN) - 1, -5, -1, 0, 42, (1 << 64) - 1, 1 << 64, i128::MAX]
                 .map(Scalar::Integer).to_vec(),
             [f64::NEG_INFINITY, -10.5, -0.0, 0.0, 2.25, f64::INFINITY, f64::NAN]
                 .map(|value| Scalar::FloatOrder(float_order(value))).to_vec(),

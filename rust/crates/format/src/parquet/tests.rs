@@ -540,6 +540,37 @@ fn a_run_end_column_keeps_the_type_of_its_values() {
 }
 
 #[test]
+fn runs_inside_lists_maps_and_structs_are_written_as_plain_values() {
+    let uri = |path: &str| Value::Uri(format!("https://bijection.dev/{path}"));
+    let runs = LogicalType::Scalar(ScalarType::Uri).maybe().run_end_encoded(RunEndWidth::I32).unwrap();
+    let items = || vec![uri("cold"), uri("cold"), Value::Null, uri("warm")];
+    let entry = LogicalType::Struct(StructFields::from([
+        ("key".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("value".into(), runs.clone()),
+    ]));
+    for (ty, value) in [
+        (LogicalType::list(runs.clone()), Value::list(items())),
+        (
+            LogicalType::List { kind: ListKind::FixedSizeList(4), element: Box::new(runs.clone()) },
+            Value::FixedSizeList(items().into()),
+        ),
+        (
+            LogicalType::List { kind: ListKind::Map { sorted: false }, element: Box::new(entry) },
+            Value::Map { entries: (0..).map(Value::I64).zip(items()).collect(), sorted: false },
+        ),
+        (
+            LogicalType::list(LogicalType::Struct(StructFields::from([("link".into(), runs)]))),
+            Value::list(items().into_iter().map(|item| Value::Struct(StructFields::from([("link".into(), item)]))).collect()),
+        ),
+    ] {
+        let batch = amount_batch(ty, value);
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+        assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
+    }
+}
+
+#[test]
 fn a_fixed_size_list_of_width_zero_keeps_its_rows() {
     for element in [
         LogicalType::Scalar(ScalarType::I64),

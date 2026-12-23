@@ -588,6 +588,17 @@ fn logical_field_to_physical(field: &Field) -> Result<Field> {
     }
 }
 
+/// Whether an array of this type holds runs at any depth, which the normalized field no longer names.
+fn holds_runs(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::RunEndEncoded(_, _) => true,
+        DataType::Struct(children) => children.iter().any(|child| holds_runs(child.data_type())),
+        DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _) => holds_runs(child.data_type()),
+        DataType::Union(legs, _) => legs.iter().any(|(_, leg)| holds_runs(leg.data_type())),
+        _ => false,
+    }
+}
+
 fn needs_array_transform(field: &Field) -> bool {
     let child_needs = |child: &FieldRef| {
         needs_array_transform(child) || (!child.is_nullable() && child.data_type() == &DataType::Null)
@@ -669,7 +680,7 @@ fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<
         let expanded = expand_run_end_array(array)?;
         return logical_array_to_physical(logical_field, &expanded);
     }
-    if !needs_array_transform(logical_field) {
+    if !needs_array_transform(logical_field) && !holds_runs(array.data_type()) {
         return Ok(Arc::clone(array));
     }
     match logical_field.data_type() {

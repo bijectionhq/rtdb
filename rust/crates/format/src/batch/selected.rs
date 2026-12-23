@@ -1102,7 +1102,7 @@ mod tests {
         let target = to_field("v", &logical).unwrap();
         let event = ArrowOnly(PutColumn::Stored(&field, &ranges, 0));
         let error = column(&[&event], &target, &logical, None, || Ok(())).unwrap_err();
-        assert_eq!(error.code, rtdb_columnar::errors::COLUMN_TYPE_MISMATCH);
+        assert_eq!(error.code, rtdb_columnar::errors::TIMESTAMP_RANGE);
     }
 
     #[test]

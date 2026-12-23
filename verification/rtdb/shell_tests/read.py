@@ -1002,7 +1002,7 @@ class ReadShellTests(ShellCase):
             ("an unsigned value is keyed at the width SQL reads", "Self::Integer((*value as i64).into())", ("Self::Integer(i128::from(*value))",)),
             ("a named id reaches every id SQL finds equal to it", "Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())", ("Some(ids)",)),
             ("both zeros and every spelling of a URI share a join hash", "ScalarKey::Float(f64::from_bits(bits)).hash()", ("ScalarKey::Float(value).hash()", "ScalarKey::Float(f64::from_bits(float_bits::canonical(value.to_bits()))).hash()")),
-            ("both zeros and every spelling of a URI share a join hash", "uri.java_hash_code() as u32", ("ScalarKey::Text(text).hash()",)),
+            ("both zeros and every spelling of a URI share a join hash", "fnv(uri.form())", ("ScalarKey::Text(text).hash()",)),
             ("a date-time hashes as the instant the session zone places it at", "self.placed(|zone| OrderKey::from_value(value, zone)),",
              ("rtdb_columnar::hash_value(value, 0)? as u32,",)),
             ("a date-time hashes the normal form that decides its equality", "key.time_place()", ("key.stored_place()",)),
