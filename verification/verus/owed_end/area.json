@@ -1,0 +1,86 @@
+{
+  "summary": "Whether the samples that a head holds of one start of an instant series are those that its retained edits left. At most one sample below the floor is unsealed, never one that an edit of the floor displaced, and each sample ends at the next edit that reaches its start.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::owed_end::settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+    "proof::owed_end::ends_with": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+    "proof::laws::at_most_one_settled_sample_is_unsealed": "verification/verus/owed_end/laws.rs",
+    "proof::laws::each_sample_ends_at_the_next_edit": "verification/verus/owed_end/laws.rs"
+  },
+  "controls": {
+    "a_displaced_sample_stays_open": {
+      "defect": "A head that shows a sample which an edit of the floor displaced is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "if displaced || owed.is_some()",
+          "replace": "if owed.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_samples_of_a_start_stay_open": {
+      "defect": "A head that shows two samples of one start at one cut is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "if displaced || owed.is_some()",
+          "replace": "if displaced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_that_no_edit_put_is_taken": {
+      "defect": "A sample of the floor that differs from its edit is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "if written && !end.is_sealed()",
+          "replace": "if !end.is_sealed()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_ends_at_any_edit": {
+      "defect": "A sample whose mask names another version than the edit that displaced it is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "find": "Some(end) => end.is_at(at), None",
+          "replace": "Some(end) => !end.is_sealed(), None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs",
+          "function": "ends_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

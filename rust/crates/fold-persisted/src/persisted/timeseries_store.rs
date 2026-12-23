@@ -50,6 +50,9 @@ use super::page_reader::ZoneMapPruningStats;
 mod block_dates;
 use block_dates::{MaskRefusal, mask_refusal, origin_fits};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod owed_end;
+use owed_end::{Settled, Unsettled, ends_with, settled};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -999,14 +1002,14 @@ impl PersistedTimeSeriesStore {
         outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<()> {
         let anchor = reduce_ops(history.remove(&floor).unwrap_or_default());
-        let settled = self.blocks.iter().take_while(|block| block.created_at <= floor).count();
-        let mut live = self.settled_ends(floor, settled, anchor, outside, undone)?;
-        let mut blocks = self.blocks.iter().skip(settled);
+        let count = self.blocks.iter().take_while(|block| block.created_at <= floor).count();
+        let mut live = self.settled_ends(floor, count, anchor, outside, undone)?;
+        let mut blocks = self.blocks.iter().skip(count);
         for (at, ops) in history {
             let change = reduce_ops(ops);
             for (lo, hi) in change.displaced() {
                 while let Some((&start, &end)) = live.range(lo..=hi).next() {
-                    if !end.is_at(at) {
+                    if !ends_with(Some(end), at) {
                         return Err(invalid("Transaction mask differs from its first displacing edit"));
                     }
                     live.remove(&start);
@@ -1022,16 +1025,16 @@ impl PersistedTimeSeriesStore {
         Ok(())
     }
 
-    /// The end of each start that the first `settled` blocks, made at or below the floor, show at the floor.
+    /// The end of each start that the first `count` blocks, made at or below the floor, show at the floor.
     /// The floor has already absorbed its own displacements, but its Puts still
     /// have feed evidence and can share a block with much older starts.
     fn settled_ends(
-        &self, floor: Version, settled: usize, mut anchor: Reduction,
+        &self, floor: Version, count: usize, mut anchor: Reduction,
         outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<BTreeMap<i64, SlotEnd>> {
         let mut live = BTreeMap::<i64, SlotEnd>::new();
         let mut prior = 0u64;
-        for (index, block) in self.blocks.iter().enumerate().take(settled) {
+        for (index, block) in self.blocks.iter().enumerate().take(count) {
             if outside(block.created_at) {
                 return Err(invalid("Settled transaction creation outside selected history"));
             }
@@ -1039,24 +1042,22 @@ impl PersistedTimeSeriesStore {
             let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
             let decoded = (crossing || block.created_at == floor).then(|| block.sample_block(held_by_the_head)).transpose()?;
             for (slot, &start) in self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.starts.iter().enumerate() {
-                let end = ends.of(slot);
-                let sealed = end.is_sealed();
+                let mut sample = None;
                 if let Some(columns) = &decoded {
                     let (origin, row) = PersistedTimeSeriesBlock::versioned_at(columns, slot, block.created_at)?;
                     if outside(origin) {
                         return Err(invalid("Packed transaction sample belongs to an undone version"));
                     }
                     if origin == floor {
-                        if sealed || anchor.append.remove(&start).as_ref() != Some(&row) {
-                            return Err(invalid("Packed floor sample differs from its creating edit"));
-                        }
-                        live.insert(start, end);
-                        continue;
+                        sample = Some(Settled::AtFloor { written: anchor.append.remove(&start).as_ref() == Some(&row) });
                     }
                 }
-                if !sealed && (anchor.masks(start) || live.insert(start, end).is_some()) {
-                    return Err(invalid("Missing sealed displacement of a retained start"));
-                }
+                let sample = sample.unwrap_or_else(|| Settled::Older { displaced: anchor.masks(start) });
+                let owed = settled(live.remove(&start), sample, ends.of(slot)).map_err(|unsettled| invalid(match unsettled {
+                    Unsettled::NotWritten => "Packed floor sample differs from its creating edit",
+                    Unsettled::NotSealed => "Missing sealed displacement of a retained start",
+                }))?;
+                if let Some(end) = owed { live.insert(start, end); }
             }
             prior = block.created_at.0;
         }
