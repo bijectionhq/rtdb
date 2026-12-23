@@ -59,6 +59,7 @@ mod judgment;
 mod live_verdict;
 mod lowering;
 mod page_step;
+mod part_room;
 mod predecessor;
 mod replay;
 

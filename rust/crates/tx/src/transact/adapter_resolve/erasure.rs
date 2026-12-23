@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_row, lower_onto, lowered}, part_room::versions_that_fit};
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
 /// rows each table's unit index names for them: the exact versions an erase by unit masks. A dropped table and an earlier
@@ -189,14 +189,9 @@ impl PartRoom {
         use rtdb_typed::erase::parts::{VERSION_BYTES, row_bytes};
         let units: BTreeSet<Vec<u8>> = versions.values().flatten().cloned().collect();
         let row = row_bytes(key, &units);
-        let room = self.budget.saturating_sub(self.spent).saturating_sub(row) / VERSION_BYTES;
-        let room = match usize::try_from(room).unwrap_or(usize::MAX) {
-            0 if self.spent != 0 => return None,
-            room => room.max(1),
-        };
         // A long history does not start in a part that others filled: only a row no part holds whole is split.
-        if room < versions.len() && self.spent != 0 { return None; }
-        let whole = room >= versions.len();
+        let room = versions_that_fit(self.budget, self.spent, row, VERSION_BYTES, versions.len())?;
+        let whole = room == versions.len();
         let kept: BTreeSet<Vec<u8>> = versions.values().skip(room).flatten().cloned().collect();
         let named: BTreeSet<VersionAt> = versions.into_keys().take(room).collect();
         self.spent = self.spent.saturating_add(row).saturating_add(VERSION_BYTES * named.len() as u64);

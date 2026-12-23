@@ -1,0 +1,65 @@
+{
+  "summary": "How many versions of one row a part of an erase names: at least one, no more than the row has, all of them unless the part is empty, and within the part's bytes but for the one version that an empty part always takes.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
+  },
+  "controls": {
+    "an_empty_part_names_nothing": {
+      "defect": "An empty part names no version, so the erase never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "if room == 0 { return Some(1); }",
+          "replace": "if room == 0 { return Some(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "versions_that_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filled_part_splits_a_row": {
+      "defect": "A part that holds other rows takes the start of a long history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "        if spent != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "versions_that_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_costs_nothing": {
+      "defect": "A part does not count what naming the row takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": ".saturating_sub(spent).saturating_sub(row)",
+          "replace": ".saturating_sub(spent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "versions_that_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
