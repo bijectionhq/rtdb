@@ -817,22 +817,22 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<PlannedJoinOrder> {
+        let at = self.replica_cut(read, until)?;
+        self.plan_join_order_cut(at, request, scope, cancellation, report).await
+    }
+
+    /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
+    fn replica_cut(&self, read: ReplicaRead, until: logkeeper_contract::effects::Tick) -> Result<TypedCut> {
         let min_cut = MinCut { position: read.applied_through(), until };
-        let at = match read.cut() {
+        Ok(match read.cut() {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
             ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
             ReplicaCut::Certified(basis) => {
-                if basis.database_id() != self.database_id() {
-                    return Err(Anomaly::from_code(
-                        rtdb_fold_persisted::errors::FOREIGN_BASIS,
-                        "The read index belongs to another database",
-                    ));
-                }
+                rtdb_fold_persisted::history::require_database(self.database_id(), basis)?;
                 self.handle.push_certified(basis.position())?;
                 TypedCut::CertifiedApplied(min_cut)
             }
-        };
-        self.plan_join_order_cut(at, request, scope, cancellation, report).await
+        })
     }
 
     async fn plan_join_order_cut(
@@ -1040,18 +1040,7 @@ impl HostedDatabase {
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        let min_cut = MinCut { position: read.applied_through(), until };
-        let at = match read.cut() {
-            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
-            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
-            ReplicaCut::Certified(basis) => {
-                if basis.database_id() != self.database_id() {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The read index belongs to another database"));
-                }
-                self.handle.push_certified(basis.position())?;
-                TypedCut::CertifiedApplied(min_cut)
-            }
-        };
+        let at = self.replica_cut(read, until)?;
         self.typed_read_with_epochs(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
     }
 

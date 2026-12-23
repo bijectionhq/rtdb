@@ -9,6 +9,7 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
+use rtdb_fold_persisted::history::require_database;
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, erase_notice};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
@@ -379,12 +380,7 @@ pub const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
 
 pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &ReaderScope) -> Result<ChangePage> {
     let database_id = source.head.cut().basis.database_id();
-    let position = |basis: Basis| {
-        if basis.database_id() != database_id {
-            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
-        }
-        Ok(basis.position())
-    };
+    let position = |basis: Basis| require_database(database_id, basis).map(|()| basis.position());
     request.require_limit()?;
     let after = request.after.map(position).transpose()?.unwrap_or(source.floor);
     if after < source.floor {

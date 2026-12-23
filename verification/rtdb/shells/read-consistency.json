@@ -119,7 +119,8 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica<'a>\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*self\\.handle\\.push_certified\\(basis\\.position\\(\\)\\)\\?;\\s*TypedCut::CertifiedApplied\\(min_cut\\)\\s+\\}\\s+\\};\\s+self\\.typed_read_with_epochs\\(queries,\\s+&\\[\\],\\s+at,"
+        "a replica read keeps its own bound and a certified one names this database": "fn replica_cut\\([^\\n]*\\{\\s*let min_cut = MinCut \\{ position: read\\.applied_through\\(\\), until \\};\\s*Ok\\(match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*rtdb_fold_persisted::history::require_database\\(self\\.database_id\\(\\), basis\\)\\?;\\s*self\\.handle\\.push_certified\\(basis\\.position\\(\\)\\)\\?;\\s*TypedCut::CertifiedApplied\\(min_cut\\)\\s*\\}\\s*\\}\\)",
+        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica<'a>\\(.*?let at = self\\.replica_cut\\(read, until\\)\\?;\\s+self\\.typed_read_with_epochs\\(queries,\\s+&\\[\\],\\s+at,"
       }
     },
     {

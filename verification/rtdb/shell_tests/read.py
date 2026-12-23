@@ -1233,13 +1233,8 @@ class ReadShellTests(ShellCase):
              (("| TypedCut::ExactApplied(MinCut { position, .. })\n"
                "                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => None,"),)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("\"The read index belongs to another database\",\n"
-              "                    ));\n"
-              "                }\n"
-              "                self.handle.push_certified(basis.position())?;"),
-             (("\"The read index belongs to another database\",\n"
-               "                    ));\n"
-               "                }"),)),
+             "        let at = self.replica_cut(read, until)?;\n        self.plan_join_order_cut(",
+             ("        let at = TypedCut::Head;\n        self.plan_join_order_cut(",)),
             ("the certified read is bound to the peer basis before it is opened",
              ("\"The certified follower did not admit the join plan\", RefusalEffect::NotApplied));\n"
               "        };\n"

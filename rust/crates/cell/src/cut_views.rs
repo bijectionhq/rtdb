@@ -179,14 +179,7 @@ impl CutViews {
         basis: Option<rtdb_value::coord::Cut>,
         reader_scope: ReaderScope,
     ) -> Result<BasisRead> {
-        if let Some(cut) = basis
-            && cut.database_id() != db_id.0
-        {
-            return Err(Anomaly::from_code(
-                rtdb_database::errors::FOREIGN_BASIS,
-                "The basis belongs to another database id",
-            ));
-        }
+        basis.map_or(Ok(()), |cut| rtdb_fold_persisted::history::require_database(db_id.0, cut))?;
         let view = self.open_cut_view(db_id, HeadSelector::Latest).await?;
         let handle = view.handle();
         // Retired before ahead: a cut below the floor in force refuses `cut-retired` even when it is also above the

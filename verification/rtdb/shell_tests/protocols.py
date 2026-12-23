@@ -2011,23 +2011,18 @@ class ProtocolsShellTests(ShellCase):
                "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
                "                    TypedCut::AtLeast(min_cut) => {"),)),
             ("a replica read answers at its own bound, never at the replica's head",
-             "        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",
-             ("        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(_) => TypedCut::Head,\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));", "        let at = match read.cut() {\n            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),\n            ReplicaCut::Exact(position) => TypedCut::Exact(position),\n            ReplicaCut::Certified(basis) => {\n                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));")),
-            ("a replica read answers at its own bound, never at the replica's head",
-             ("\"The read index belongs to another database\"));\n"
-              "                }\n"
-              "                self.handle.push_certified(basis.position())?;\n"
-              "                TypedCut::CertifiedApplied(min_cut)"),
-             (("\"The read index belongs to another database\"));\n"
-               "                }\n"
-               "                self.handle.push_certified(basis.position())?;\n"
-               "                TypedCut::AtLeast(min_cut)"), ("\"The read index belongs to another database\"));\n"
-               "                }\n"
-               "                self.handle.push_certified(basis.position())?;\n"
-               "                TypedCut::Head"),)),
-            ("a replica read answers at its own bound, never at the replica's head",
-             "                if basis.database_id() != self.database_id() {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",
-             ("                if false {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, \"The read index belongs to another database\"));",)),
+             "        let at = self.replica_cut(read, until)?;\n        self.typed_read_with_epochs(",
+             ("        let at = TypedCut::Head;\n        self.typed_read_with_epochs(",)),
+            ("a replica read keeps its own bound and a certified one names this database",
+             "ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),",
+             ("ReplicaCut::Exact(_) => TypedCut::Head,", "ReplicaCut::Exact(position) => TypedCut::Exact(position),")),
+            ("a replica read keeps its own bound and a certified one names this database",
+             "                TypedCut::CertifiedApplied(min_cut)\n",
+             ("                TypedCut::AtLeast(min_cut)\n", "                TypedCut::Head\n")),
+            ("a replica read keeps its own bound and a certified one names this database",
+             "                rtdb_fold_persisted::history::require_database(self.database_id(), basis)?;\n", ("",)),
+            ("a replica read keeps its own bound and a certified one names this database",
+             "                self.handle.push_certified(basis.position())?;\n", ("",)),
             ("the catalog path for writer-scoped reads continues to route to the writer",
              "        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {\n            return self.at_writer(admitted, name, request.writer_epoch).await;\n",
              ("        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {\n            return self.reader_anywhere(admitted, name, request.writer_epoch).await;\n",)),
