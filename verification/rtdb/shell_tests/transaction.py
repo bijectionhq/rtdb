@@ -7,6 +7,16 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_the_sent_reply_names_the_cut_of_its_own_record(self):
+        for law, before, after in (
+            ("a recorded outcome takes its cut from the proved step", "let head = self.reply_cut(head)?;", ""),
+            ("a submit reply is built from the cut of its own receipt", "time: Some(receipt.system_time),\n    };", "time: None,\n    };"),
+            ("a SQL result names the version and the time of its receipt",
+             "receipt.basis.version().transaction_key(receipt.system_time)", "receipt.basis.version().transaction_key(Timestamp(0))"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("seal-evidence", law, before, (after,))
+
     def test_ordered_erasure_replay_mutants(self):
         law = "ordered replay consumes one erasure at each original erase ordinal"
         for original, mutant in (

@@ -41,6 +41,8 @@ mod transaction_api {
 
 #[path = "../../../rust/crates/typed/src/submit/evidence.rs"]
 mod submission_evidence;
+#[path = "../../../rust/crates/typed/src/submit/reply_cut.rs"]
+mod reply_cut;
 #[path = "../../../rust/crates/tx/src/model/receipt.rs"]
 mod receipt;
 
@@ -1009,6 +1011,63 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
         }
     }
     answer
+}
+
+/// **The reply sent for a first write names the cut of the record that this write appended, and only once that record is
+/// durable.** From the judged entries to the reply, over the production functions in the order they run. The pending decision
+/// owns the receipt, which promotion checks for each row of a group. The log settled the entry at the reply's own position,
+/// the sending seat still held the group and the writer's acknowledged end reached the group's end. The reply then names that
+/// position, never the group's, the time of the staged write, and the cut that the decision's evidence states. The key a SQL
+/// session reports is that of the staged write.
+fn the_sent_reply_names_its_own_record<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+    cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
+    first: PacketsHeldNow, current: Option<WriterEpoch>, segment: u128, base: Lsn,
+    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
+    serving: Option<WriterEpoch>, acknowledged: Lsn,
+    receipt: receipt::Receipt, owner: &TxKey, pending: coord::TimedCut, write: position::TransactionKey,
+    namespace: Option<[u8; 32]>, stands: reply_cut::Stands<coord::TimedCut>,
+) -> (out: Option<(coord::TimedCut, Option<position::TransactionKey>)>)
+    requires acknowledged::reads(settled@, read, model@),
+    ensures
+        out matches Some((reply, sql)) ==> {
+            let i = reply.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
+            &&& reply.basis.database == cut.database
+            &&& 0 <= i < frames@.len() && head == cut.through
+            &&& frames@[i].write.opened().1.0 == reply.basis.version.0
+            &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit)
+            &&& second.owner() == cut.database && second.tenure() == cut.epoch && second.at() == cut.through
+            &&& serving == Some(cut.epoch)
+            &&& reply == pending && reply.system_time == write.system_time
+            &&& !(stands is Unrecorded) && (stands matches reply_cut::Stands::At(stated) ==> stated == reply)
+            &&& sql == Some(write)
+        },
+{
+    let ghost original = receipt;
+    if !owner.matches_staged(pending, write, &receipt, namespace) { return None; }
+    let answer = match answered_is_judged(cut, head, frames, tail, settled, read, model, first, current, segment, base,
+        rolled, full, second, serving, acknowledged, receipt)
+    {
+        Some(answer) => answer,
+        None => return None,
+    };
+    let sent = answer.into_receipt();
+    assert(sent == original);
+    let same = |a: &coord::TimedCut, b: &coord::TimedCut| -> (yes: bool)
+        ensures yes == (*a == *b),
+    {
+        a.basis.database.same(b.basis.database) && a.basis.version.0 == b.basis.version.0
+            && a.system_time.0 == b.system_time.0
+    };
+    let sql = sent.basis.version().transaction_key(sent.system_time);
+    assert(sql == Some(write)) by {
+        assert(sent.basis.version.0 as int == write.tx_id.0 as int);
+        assert(sent.basis.version.0 as i64 == write.tx_id.0);
+    }
+    match reply_cut::named(stands, sent.timed_cut(), same) {
+        Some(reply) => Some((reply, sql)),
+        None => None,
+    }
 }
 
 /// A decision that appended nothing is answered only at a cut of the acknowledged database at or below its end, and never as a replay. What

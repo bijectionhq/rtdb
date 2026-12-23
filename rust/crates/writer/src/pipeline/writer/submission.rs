@@ -2321,9 +2321,10 @@ mod tests {
         for (i, mut reply) in replies.into_iter().enumerate() {
             let receipt = reply.try_recv().unwrap().unwrap().0;
             match receipt.adapter {
-                Some(Evidence::Applied { .. }) => {
+                Some(Evidence::Applied { head, .. }) => {
                     assert_eq!(i, accepted.len());
-                    accepted.push(receipt.basis);
+                    assert_eq!((head.cut.through, head.time), (receipt.basis.version(), Some(receipt.system_time)));
+                    accepted.push((receipt.basis, receipt.system_time));
                 }
                 Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })) if guarded => {}
                 Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 })) if !guarded => {}
@@ -2333,9 +2334,9 @@ mod tests {
         assert_eq!(accepted.len(), if guarded { 1 } else { balance as usize });
         let view = writer.write_view();
         let mut seal = None;
-        for (i, cut) in accepted.iter().copied().enumerate() {
-            assert_eq!(cut.position(), accepted[0].position() + i as u64);
-            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
+        for (i, (cut, time)) in accepted.iter().copied().enumerate() {
+            assert_eq!(cut.position(), accepted[0].0.position() + i as u64, "a reply names its own write, not its group");
+            let frame = view.original_home_frame(cut, view.cut_lsn(cut.version()).unwrap(), HomeFrameLookup::Acknowledged, Some(time))
                 .await.unwrap().unwrap();
             assert_eq!(seal.get_or_insert_with(|| frame.witness.clone()), &frame.witness);
         }

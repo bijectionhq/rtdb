@@ -14,6 +14,7 @@ mod instant;
 mod label_ceiling;
 pub mod reaction;
 mod recorded;
+mod reply_cut;
 mod stored;
 
 use disclosure::{RestsOn, tells_of_rows};
@@ -2021,20 +2022,24 @@ impl Evidence {
 
     /// The enclosing receipt supplies the original head, never the retry's
     /// current head. Applied evidence must agree before it can be projected.
-    pub fn matches_recorded_head(&self, original: Head) -> bool {
-        match self {
-            Self::Applied { head, .. } => *head == original,
-            Self::Refused(_) => true,
-            Self::Validated { .. } | Self::Unrecorded(_) => false,
-        }
+    pub fn matches_recorded_head(&self, original: Head) -> bool { self.reply_cut(original).is_some() }
+
+    /// The cut a reply names for this evidence, held by the record at `record` ([`reply_cut::named`]).
+    fn reply_cut(&self, record: Head) -> Option<Head> {
+        let stands = match self {
+            Self::Applied { head, .. } => reply_cut::Stands::At(*head),
+            Self::Refused(_) => reply_cut::Stands::Silent,
+            Self::Validated { .. } | Self::Unrecorded(_) => reply_cut::Stands::Unrecorded,
+        };
+        reply_cut::named(stands, record, Head::eq)
     }
 
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
-        if !self.matches_recorded_head(head) { return None; }
+        let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
-                head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+            Self::Applied { head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
+                head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
                 fences: fences.clone(),

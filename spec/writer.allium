@@ -1033,6 +1033,9 @@ rule GroupCommitQueuedWrites {
     -- An acknowledged submit opens its frame from the writer's bounded memory of acknowledged records, under a seal the writer signs once its commit covers the batch.
     -- When the record is no longer held there, the reply can wait for its batch to become visible to keeper reads after the commit beacon.
     -- Its reply carries its own frame's inclusion proof under that seal (`Applied.frame`): the frame opens at log position seal.previous_last + 1 + its batch index, and its header carries the submit's version and commit time, so each submit of a group proves its own frame, not its neighbours'.
+    -- The reply to a first write names the version and the time of the record that this write appended, never those of its group, and is sent only once that record is durable (Verus retained_watch_ack, the_sent_reply_names_its_own_record).
+    -- A reply answered from the receipt of an earlier attempt under the same key names the version and the time of that attempt's record.
+    -- The reply to a caller under a label scope names the version its scope can see in place of the record's own, and keeps the time.
     -- The reply's seal and frame are the Exact evidence a read at the submit's cut returns, live or from the seal archive after the segment drops, and a retry returns the same.
     -- An adapter lookup of a cut's Exact seal returns the seal carried by that same verified frame.
     -- An erase or a validation-only write stays alone, decided and appended between groups.

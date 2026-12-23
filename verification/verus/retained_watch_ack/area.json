@@ -122,6 +122,8 @@
     "proof::staged::BoundRows::as_slice": "rust/crates/tx/src/replay/staged.rs",
     "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
     "proof::answered_is_judged": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::reply_cut::named": "rust/crates/typed/src/submit/reply_cut.rs",
+    "proof::the_sent_reply_names_its_own_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failed_append_answers": "verification/verus/retained_watch_ack/proof.rs",
     "proof::failure::AttemptFailureKind::is_definite": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
@@ -4380,6 +4382,70 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
           "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_with_the_cut_of_another_write": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "if same(&stated, &record) { Some(record) } else { None }",
+          "replace": "Some(stated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_to_an_answer_that_no_record_holds": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "Stands::Unrecorded => None,",
+          "replace": "Stands::Unrecorded => Some(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_contract_forgets_the_stated_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reply_cut.rs",
+          "find": "        out matches Some(cut) ==> (stands matches Stands::At(stated) ==> stated == cut),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reply_without_its_own_pending_decision": {
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "    if !owner.matches_staged(pending, write, &receipt, namespace) { return None; }\n    let answer",
+          "replace": "    let answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1186,6 +1186,7 @@ mod tests {
             receipt.replayed = true;
             let Ok(SubmitResult::Applied(replay)) = receipt_submit(database, &receipt) else { panic!("expected an applied replay") };
             assert!(!applied.replayed);
+            assert_eq!(applied.cut, Some(submit_cut_to_wire(database, head)), "the reply names the cut of its record");
             assert_eq!(replay, proto::Applied { replayed: true, ..applied.clone() }, "a replay repeats the decision and says so");
             receipt.system_time = Timestamp(201);
             assert!(receipt_submit(database, &receipt).is_err());

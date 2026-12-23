@@ -288,6 +288,30 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "a recorded outcome takes its cut from the proved step": "let head = self\\.reply_cut\\(head\\)\\?;\\s*match self \\{\\s*Self::Applied \\{ head: _, [^}]*\\} => Some\\(Recorded::Applied \\{\\s*head, branch: \\*branch, batch_digest: \\*batch_digest,[\\s\\S]*?Self::Refused\\(cause\\) => Some\\(Recorded::Refused \\{ head, cause: cause\\.clone\\(\\) \\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "a submit reply is built from the cut of its own receipt": "through: receipt\\.basis\\.version\\(\\),\\s*\\},\\s*time: Some\\(receipt\\.system_time\\),\\s*\\};[\\s\\S]*?evidence\\.recorded\\(applied\\)\\.map\\(\\|recorded\\| complete_submit\\(database, recorded\\)\\)\\.ok_or_else\\(unavailable\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/connection/write_retry.rs"
+      ],
+      "require": {
+        "a SQL result names the version and the time of its receipt": "fn tx_key\\(receipt: &Receipt\\) -> Result<TransactionKey> \\{\\s*receipt\\.basis\\.version\\(\\)\\.transaction_key\\(receipt\\.system_time\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
