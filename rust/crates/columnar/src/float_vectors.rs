@@ -7,7 +7,7 @@ use arrow_schema::{DataType, UnionFields};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
-use crate::size_error;
+use crate::{size_error, values::layout_error};
 
 pub struct PackedFloatColumn {
     pub array: ArrayRef,
@@ -73,31 +73,35 @@ pub fn pack_float_vectors(
         let view = value.list_view();
         let len = view.map_or(width.unwrap_or(0) as usize, |view| view.len());
         (0..len).map(move |index| {
-            view.map_or(FloatComponent::Null, |view| view.typed_float(index).expect("checked float list"))
+            view.map_or(Ok(FloatComponent::Null), |view| view.typed_float(index).ok_or_else(layout_error))
         })
     });
     let child: ArrayRef = match item.data_type() {
         DataType::Float32 => {
             let mut builder = Float32Builder::with_capacity(count);
-            builder.extend(components.map(|component| match component {
-                FloatComponent::F32(value) => Some(value),
-                FloatComponent::Null => None,
-                _ => unreachable!("checked float width"),
-            }));
+            for component in components {
+                builder.append_option(match component? {
+                    FloatComponent::F32(value) => Some(value),
+                    FloatComponent::Null => None,
+                    _ => return Err(layout_error()),
+                });
+            }
             Arc::new(builder.finish())
         }
         DataType::Float64 => {
             let mut builder = Float64Builder::with_capacity(count);
-            builder.extend(components.map(|component| match component {
-                FloatComponent::F64(value) => Some(value),
-                FloatComponent::Null => None,
-                _ => unreachable!("checked float width"),
-            }));
+            for component in components {
+                builder.append_option(match component? {
+                    FloatComponent::F64(value) => Some(value),
+                    FloatComponent::Null => None,
+                    _ => return Err(layout_error()),
+                });
+            }
             Arc::new(builder.finish())
         }
         DataType::Union(fields, _) => dense_child(fields, components, count)?,
         DataType::Null => Arc::new(NullArray::new(count)),
-        _ => unreachable!("checked float layout"),
+        _ => return Err(layout_error()),
     };
     let nulls = cells.clone().any(Value::is_null)
         .then(|| NullBuffer::from(cells.clone().map(|value| !value.is_null()).collect::<Vec<_>>()));
@@ -127,26 +131,26 @@ pub fn pack_float_vectors(
         arrow_array::make_array(data)
     };
     let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
-    let custody = Arc::get_mut(&mut reservation).expect("the evaluated column owns its array");
+    let custody = crate::memory::sole_charge(&mut reservation)?;
     if retained > custody.bytes() { custody.grow_to(retained)?; } else { custody.shrink_to(retained)?; }
     Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
 }
 
 fn dense_child(
-    fields: &UnionFields, components: impl Iterator<Item = FloatComponent>, count: usize,
+    fields: &UnionFields, components: impl Iterator<Item = Result<FloatComponent>>, count: usize,
 ) -> Result<ArrayRef> {
     let id = |ty: &DataType| fields.iter().find_map(|(id, field)| (field.data_type() == ty).then_some(id));
-    let f32_id = id(&DataType::Float32).expect("checked float union");
-    let f64_id = id(&DataType::Float64).expect("checked float union");
+    let f32_id = id(&DataType::Float32).ok_or_else(layout_error)?;
+    let f64_id = id(&DataType::Float64).ok_or_else(layout_error)?;
     let null_id = id(&DataType::Null);
-    let padding_id = fields.iter().next().expect("checked float union").0;
+    let padding_id = fields.iter().next().ok_or_else(layout_error)?.0;
     let mut f32s = Float32Builder::with_capacity(count);
     let mut f64s = Float64Builder::with_capacity(count);
     let mut nulls = 0;
     let mut tags = Vec::with_capacity(count);
     let mut offsets = Vec::with_capacity(count);
     for component in components {
-        let (tag, offset) = match component {
+        let (tag, offset) = match component? {
             FloatComponent::F32(value) => {
                 f32s.append_value(value);
                 (f32_id, f32s.len() - 1)
@@ -174,14 +178,14 @@ fn dense_child(
         tags.push(tag);
         offsets.push(i32::try_from(offset).map_err(|_| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
     }
-    let children = fields.iter().map(|(_, field)| -> ArrayRef {
-        match field.data_type() {
+    let children = fields.iter().map(|(_, field)| -> Result<ArrayRef> {
+        Ok(match field.data_type() {
             DataType::Float32 => Arc::new(f32s.finish()),
             DataType::Float64 => Arc::new(f64s.finish()),
             DataType::Null => Arc::new(NullArray::new(nulls)),
-            _ => unreachable!("checked float union"),
-        }
-    }).collect();
+            _ => return Err(layout_error()),
+        })
+    }).collect::<Result<Vec<_>>>()?;
     Ok(Arc::new(UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(arrow_error)?))
 }
 

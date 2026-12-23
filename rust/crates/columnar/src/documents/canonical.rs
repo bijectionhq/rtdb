@@ -113,5 +113,6 @@ fn clean_packed_null(cell: ArrowCell<'_>) -> bool {
     let data = array.to_data();
     let start = (row + data.offset()) * width;
     // A single row-writer chunk can retain the original bytes of a packed numeric null.
-    data.buffers()[0].as_slice()[start..start + width].iter().all(|byte| *byte == 0)
+    data.buffers().first().and_then(|values| values.as_slice().get(start..start + width))
+        .is_some_and(|cell| cell.iter().all(|byte| *byte == 0))
 }

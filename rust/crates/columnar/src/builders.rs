@@ -33,6 +33,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::funded::{FundedAllocation, FundedColumn, builder_overflow};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bit_run;
 use bit_run::Filled;
 
@@ -467,11 +468,12 @@ where
         })
     }
 
-    fn ensure_initial_offset(&mut self) -> Result<()> {
-        if self.offsets.is_empty() {
-            try_push(&mut self.offsets, T::Offset::usize_as(0))?;
-        }
-        Ok(())
+    /// The offset of the next cell, after writing the leading zero of a new builder.
+    fn ensure_initial_offset(&mut self) -> Result<T::Offset> {
+        if let Some(&last) = self.offsets.last() { return Ok(last); }
+        let first = T::Offset::usize_as(0);
+        try_push(&mut self.offsets, first)?;
+        Ok(first)
     }
 
     pub fn append_value(&mut self, value: impl AsRef<T::Native>) -> Result<()> {
@@ -494,8 +496,7 @@ where
     }
 
     pub fn append_null(&mut self) -> Result<()> {
-        self.ensure_initial_offset()?;
-        let current = *self.offsets.last().expect("offsets initialized with zero");
+        let current = self.ensure_initial_offset()?;
         try_push(&mut self.offsets, current)?;
         self.nulls.append(false)
     }
@@ -504,8 +505,7 @@ where
         if count == 0 {
             return Ok(());
         }
-        self.ensure_initial_offset()?;
-        let current = *self.offsets.last().expect("offsets initialized with zero");
+        let current = self.ensure_initial_offset()?;
         let new_len = self.offsets.len().checked_add(count).ok_or_else(builder_overflow)?;
         try_resize(&mut self.offsets, new_len, current)?;
         self.nulls.append_n(count, false)

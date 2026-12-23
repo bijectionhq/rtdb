@@ -10,6 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::{OrderedSet, StructFields}, value::Value};
 
 use super::{canonical, canonical_float_field, compatible_float_cell, copy_float_cells, float_field};
+use crate::memory::sole_charge;
 use crate::{ArrowCell, copy_funded_column_refs, from_field, struct_field_cell, to_field};
 
 /// One page of documents the normaliser shapes.
@@ -125,7 +126,7 @@ fn mixed_document_struct(lists: &[DocumentPage<'_>], length: usize, memory: &Arc
                     DocumentPage::Rows(_) => None,
                 };
                 (0..list.len()).map(move |row| match list {
-                    DocumentPage::Rows(documents) => documents.rows[row].get(name).map_or(WriterCell::Null, WriterCell::of),
+                    DocumentPage::Rows(documents) => documents.rows.get(row).and_then(|row| row.get(name)).map_or(WriterCell::Null, WriterCell::of),
                     DocumentPage::Arrow { .. } => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
                 })
             }));
@@ -242,10 +243,9 @@ pub(super) fn document_column<'a>(page: &'a StructArray, name: &str) -> Option<(
 
 fn align_document_column(page: &StructArray, field: &Field, selection: Option<&Arc<MemoryBudget>>, scratch: &mut Vec<Arc<MemoryReservation>>) -> Result<ArrayRef> {
     let union = matches!(field.data_type(), DataType::Union(..));
-    match document_column(page, field.name()) {
-        Some((source, column)) if source.data_type() == field.data_type() => Ok(Arc::clone(column)),
-        Some((source, column)) if selection.is_some() && source.data_type() != &DataType::Null => {
-            let selection = selection.expect("selected source layout has an allocation budget");
+    match (document_column(page, field.name()), selection) {
+        (Some((source, column)), _) if source.data_type() == field.data_type() => Ok(Arc::clone(column)),
+        (Some((source, column)), Some(selection)) if source.data_type() != &DataType::Null => {
             let base = source.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
             let bound = (0..column.len()).try_fold(base, |bytes, row| {
                 crate::estimate_copy_cell_bytes(source, column.as_ref(), row)?.checked_mul(2)
@@ -257,10 +257,10 @@ fn align_document_column(page: &StructArray, field: &Field, selection: Option<&A
             scratch.push(selection.reserve(crate::arrow_relayout_bound(column.as_ref(), source, field)?)?);
             crate::relayout_arrow_column(column, source, field).map(|(_, column)| column)
         }
-        Some((source, column)) if source.data_type() != &DataType::Null || union => {
+        (Some((source, column)), _) if source.data_type() != &DataType::Null || union => {
             crate::relayout_arrow_column(Arc::clone(column), source, field).map(|(_, column)| column)
         }
-        None if union => {
+        (None, _) if union => {
             let null = Field::new(field.name(), DataType::Null, true);
             let array = Arc::new(arrow_array::NullArray::new(page.len()));
             crate::relayout_arrow_column(array, &null, field).map(|(_, column)| column)
@@ -415,8 +415,8 @@ fn canonical_cells(
     } else {
         let missing = if ty == LogicalType::Nothing { &Value::Undefined } else { &Value::Null };
         crate::copy_evaluated_cells(&ty, cells.len(), memory,
-            |row| cells[row].map_or(Ok(0), DocumentCell::bound),
-            |row| cells[row].map_or_else(|| Ok(missing.clone()), |cell| cell.value().map(Cow::into_owned)),
+            |row| cell_at(cells, row)?.map_or(Ok(0), DocumentCell::bound),
+            |row| cell_at(cells, row)?.map_or_else(|| Ok(missing.clone()), |cell| cell.value().map(Cow::into_owned)),
         )?
     };
     let column = bounded_column(memory, array.get_array_memory_size(), || Ok(array))?;
@@ -440,7 +440,7 @@ fn copy_document_floats(
         }
     }
     let (values, _rows) = crate::copy_evaluated_cells(ty, row_values.len(), memory,
-        |row| row_values[row].retained_bytes(), |row| Ok(row_values[row].clone()))?;
+        |row| cell_at(&row_values, row)?.retained_bytes(), |row| Ok(Value::clone(cell_at(&row_values, row)?)))?;
     let mut next_row = 0;
     let picks = cells.iter().map(|cell| match cell {
         None => None,
@@ -494,9 +494,9 @@ pub fn canonical_document_struct(
                         cells.extend(std::iter::repeat_with(|| None).take(list.len()));
                     }
                 }
-                (None, DocumentPage::Rows(_)) => unreachable!("row documents retain their submitted layout"),
+                (None, DocumentPage::Rows(_)) => return Err(invalid("Row documents retain their submitted layout")),
             }
-            for cell in cells[start..].iter().flatten() {
+            for cell in cells.iter().skip(start).flatten() {
                 let actual = cell.observed_type(memory)?;
                 if ty != actual { ty = ty.join(&actual); }
                 present = present.checked_add(1).ok_or_else(overflow)?;
@@ -579,15 +579,14 @@ fn gather_document_column(
     let null = estimate_null_copy_cell_bytes(field)?;
     let bound = picks.iter().try_fold(4096usize, |size, pick| {
         let cell = match pick {
-            Some((page, row)) => estimate_copy_cell_bytes(field, inputs[*page], *row)?,
+            Some((page, row)) => estimate_copy_cell_bytes(field, *cell_at(&inputs, *page)?, *row)?,
             None => null,
         };
         size.checked_add(cell.checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
     })?;
     let mut scratch = memory.reserve(bound)?;
     let array = copy_nullable_cells(&inputs, &picks)?;
-    Arc::get_mut(&mut scratch).expect("The document gather owns its output")
-        .shrink_to(array.get_array_memory_size())?;
+    sole_charge(&mut scratch)?.shrink_to(array.get_array_memory_size())?;
     Ok(Some((array, scratch)))
 }
 
@@ -638,7 +637,7 @@ fn coalesce_submitted_numeric_lists(
     drop(inputs);
     drop(columns);
     drop(selection);
-    Arc::get_mut(&mut reservation).expect("Coalescing owns the column reservation").shrink_to(array.get_array_memory_size())?;
+    sole_charge(&mut reservation)?.shrink_to(array.get_array_memory_size())?;
     Ok(Some((array, reservation)))
 }
 
@@ -648,6 +647,7 @@ enum WriterCell<'a> { Undefined, Null, Value(&'a Value), ArrowStruct(&'a StructA
 
 impl<'a> WriterCell<'a> {
     fn of(value: &'a Value) -> Self { match value { Value::Null => Self::Null, Value::Undefined => Self::Undefined, value => Self::Value(value) } }
+    #[allow(clippy::expect_used, clippy::unreachable, reason = "Arrow checked the column against its field and each tag against its legs when it built the page.")]
     fn arrow(field: &Field, array: &'a dyn Array, row: usize) -> Self {
         if field.data_type() == &DataType::Null {
             return if field.is_nullable() { Self::Null } else { Self::Undefined };
@@ -695,7 +695,7 @@ fn backfilled_nullability(ty: LogicalType, cells: &[WriterCell<'_>]) -> LogicalT
         let child_cells = match first {
             None => return (name, child),
             Some(first) => {
-                let parent_nullable = cells[..first].iter().any(|cell| matches!(cell, WriterCell::Null));
+                let parent_nullable = cells.iter().take(first).any(|cell| matches!(cell, WriterCell::Null));
                 cells.iter().enumerate().map(|(row, cell)| match (row < first, cell) {
                     (_, WriterCell::Value(Value::Struct(_)) | WriterCell::ArrowStruct(..)) => cell.field(&name).unwrap_or(WriterCell::Null),
                     (true, WriterCell::Undefined) if !parent_nullable => WriterCell::Null,
@@ -718,6 +718,7 @@ fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce()
 }
 
 
+fn cell_at<T>(cells: &[T], row: usize) -> Result<&T> { cells.get(row).ok_or_else(|| invalid("Document cell is outside its column")) }
 fn overflow() -> Anomaly { invalid("Transaction allocation exceeds address space") }
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_SOURCE_TRANSACTION, message) }
 

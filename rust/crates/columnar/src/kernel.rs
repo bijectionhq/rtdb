@@ -205,7 +205,7 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
     if matches!(data.data_type(), DataType::RunEndEncoded(..)) {
         let run_bound = arrow_array::downcast_run_array! {
             array => { run_take_bound(array, indices, overhead) }
-            _ => unreachable!(),
+            _ => Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type")),
         }?;
         if let Some(run_bound) = run_bound {
             return mul_bound(sum_bound(bound, run_bound)?, 2);
@@ -409,7 +409,7 @@ pub fn select_batch(
                 .array()
                 .as_any()
                 .downcast_ref::<UInt32Array>()
-                .expect("FundedUInt32Builder produces UInt32Array");
+                .ok_or_else(|| Anomaly::from_code(crate::errors::ARROW_ARRAY_TYPE, "Selection indices are not unsigned 32-bit integers"))?;
             take_batch(batch, idx_array, budget)
         }
     }

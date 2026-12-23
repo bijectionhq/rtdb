@@ -18,7 +18,8 @@ impl MessagePrefix {
     pub fn new(continuation: bool, metadata_length: i32) -> Self {
         let mut bytes = END_OF_STREAM;
         let extent = if continuation { 8 } else { 4 };
-        bytes[extent - 4..extent].copy_from_slice(&metadata_length.to_le_bytes());
+        let length = metadata_length.to_le_bytes();
+        if continuation { bytes[4..].copy_from_slice(&length) } else { bytes[..4].copy_from_slice(&length) }
         Self { bytes, extent, metadata_length }
     }
 
@@ -32,7 +33,7 @@ impl MessagePrefix {
         Ok((Self::new(continuation, padded), framed - unpadded))
     }
 
-    pub fn bytes(&self) -> &[u8] { &self.bytes[..self.extent] }
+    pub fn bytes(&self) -> &[u8] { if self.has_continuation() { &self.bytes } else { &self.bytes[..4] } }
 
     pub fn has_continuation(&self) -> bool { self.extent == 8 }
 }

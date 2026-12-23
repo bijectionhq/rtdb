@@ -636,7 +636,7 @@ pub fn repack_scalar_list(
         cells.push(slot);
     }
     let copied = crate::copy_nullable_cells(&inputs, &cells)?;
-    let output = to_field("value", &LogicalType::Scalar(ScalarList::supported_type(representative).unwrap()))?;
+    let output = to_field("value", &LogicalType::Scalar(ScalarList::supported_type(representative).ok_or_else(layout_error)?))?;
     Ok(ListValue::from_scalar_arrow(Arc::new(output.with_nullable(copied.null_count() != 0)), copied))
 }
 
@@ -646,6 +646,7 @@ struct ScalarListLeg<'a> {
     picks: Vec<(usize, usize)>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "Each row records the leg and the pick that it was pushed as.")]
 fn repack_mixed_scalar_list(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ListValue>> {
@@ -661,7 +662,7 @@ fn repack_mixed_scalar_list(
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
         let raw_type = if cell.is_null()? { LogicalType::Null }
-            else { ScalarList::leaf_type(cell.field).expect("validated selected scalar") };
+            else { ScalarList::leaf_type(cell.field).ok_or_else(layout_error)? };
         let ty = if signed { crate::execution_type(&raw_type) } else { raw_type.clone() };
         let tag = legs.iter().position(|leg| leg.ty == ty).unwrap_or_else(|| {
             legs.push(ScalarListLeg { ty: ty.clone(), inputs: Vec::new(), picks: Vec::new() });
@@ -680,7 +681,7 @@ fn repack_mixed_scalar_list(
                 let source = Arc::new(to_field("value", &raw_type)?);
                 let mut list = ListValue::from_numeric_arrow(source, make_array(cell.array.to_data())).ok_or_else(layout_error)?;
                 list.admit_signed();
-                Some(list.packed_column().expect("signed numeric child").1)
+                Some(list.packed_column().ok_or_else(layout_error)?.1)
             } else { None };
             leg.inputs.push((cell.array, converted));
             leg.inputs.len() - 1
@@ -713,6 +714,7 @@ fn repack_mixed_scalar_list(
     Ok(ListValue::from_scalar_arrow(output, Arc::new(array)))
 }
 
+#[allow(clippy::indexing_slicing, reason = "A null buffer is as long as its values, and its runs of valid slots ascend.")]
 fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     array: &arrow_array::PrimitiveArray<T>,
 ) -> arrow_array::PrimitiveArray<T> {
@@ -732,6 +734,7 @@ fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     arrow_array::PrimitiveArray::new(values.into(), nulls)
 }
 
+#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127 that name a field, and each table has a slot for each id.")]
 fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
     let length = values.len();
     i32::try_from(length).map_err(|_| layout_error())?;

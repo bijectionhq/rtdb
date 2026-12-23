@@ -157,7 +157,7 @@ pub fn entity_id_array<'a>(ids: impl IntoIterator<Item = EntityIdRef<'a>>) -> Re
 /// Builds the dense identity union from fallibly read cells in row order.
 pub fn try_entity_id_array<'a>(ids: impl IntoIterator<Item = Result<EntityIdRef<'a>>>) -> Result<ArrayRef> {
     let field = to_field("_id", &entity_id_type())?;
-    let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { unreachable!() };
+    let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid()); };
     let types = fields.iter().map(|(tag, field)| Ok((tag, from_field(field)?))).collect::<Result<Vec<_>>>()?;
     let tag = |scalar| {
         let logical = LogicalType::Scalar(scalar);

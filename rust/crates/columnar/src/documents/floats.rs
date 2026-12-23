@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::{allocation::allocation_overflow as overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-use crate::ArrowCell;
+use crate::{ArrowCell, memory::sole_charge};
 
 pub fn canonical_float_field(field: &Field) -> bool {
     float_field(field) && unambiguous_field(field)
@@ -87,14 +87,14 @@ pub fn copy_float_cells<'a>(
             Some(cell) => crate::estimate_copy_cell_bytes(cell.field, cell.array, cell.row)?,
             None => crate::estimate_null_copy_cell_bytes(target)?,
         };
-        let lease = Arc::get_mut(&mut charge).expect("The document column owns its reservation");
+        let lease = sole_charge(&mut charge)?;
         let bound = cell_bytes.checked_mul(4).and_then(|cell| lease.bytes().checked_add(cell)).ok_or_else(overflow)?;
         lease.grow_to(bound)?;
         picks.push(cell.map_or(FloatCell::Null, FloatCell::Arrow));
     }
     let array = gather_float_layout(target, &picks)?;
     drop(picks);
-    Arc::get_mut(&mut charge).expect("The document column owns its reservation").shrink_to(array.get_array_memory_size())?;
+    sole_charge(&mut charge)?.shrink_to(array.get_array_memory_size())?;
     Ok((array, charge))
 }
 
@@ -154,8 +154,9 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayR
                     })
                 }.ok_or_else(mismatch)?;
                 tags.push(id);
-                offsets.push(i32::try_from(groups[index].len()).map_err(|_| overflow())?);
-                groups[index].push(cell.map_or(input, FloatCell::Arrow));
+                let group = groups.get_mut(index).ok_or_else(mismatch)?;
+                offsets.push(i32::try_from(group.len()).map_err(|_| overflow())?);
+                group.push(cell.map_or(input, FloatCell::Arrow));
             }
             let children = legs.iter().zip(&groups).map(|((_, field), cells)| gather_float_layout(field, cells)).collect::<Result<Vec<_>>>()?;
             Ok(Arc::new(UnionArray::try_new(legs.clone(), tags.into(), Some(offsets.into()), children)

@@ -135,13 +135,13 @@ pub fn copy_evaluated_funded_column(
         let col = copy_funded_column(ty, &values, memory)?;
         try_push(&mut columns, col)?;
     }
-    match columns.len() {
-        0 => copy_funded_column(ty, &[], memory),
-        1 => Ok(columns.pop().expect("The evaluated column has one chunk")),
-        _ => {
-            let refs = columns.iter().collect::<Vec<_>>();
-            crate::kernel::concat(&refs, memory)
-        }
+    if columns.len() > 1 {
+        let refs = columns.iter().collect::<Vec<_>>();
+        return crate::kernel::concat(&refs, memory);
+    }
+    match columns.pop() {
+        Some(column) => Ok(column),
+        None => copy_funded_column(ty, &[], memory),
     }
 }
 
@@ -919,8 +919,11 @@ fn build_union(
         let offset = places.place(leg).ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
         })?;
-        union_builder.append_dense(ids[leg], offset)?;
-        children[leg].push(value);
+        let (Some(&id), Some(child)) = (ids.get(leg), children.get_mut(leg)) else {
+            return Err(Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"));
+        };
+        union_builder.append_dense(id, offset)?;
+        child.push(value);
     }
     let child_cols = legs
         .iter()
@@ -941,8 +944,10 @@ fn build_runs(
 ) -> Result<FundedColumn> {
     let mut distinct = Vec::new();
     let mut runs = crate::RunEnds::new();
-    for (index, value) in values.iter().map(Borrow::borrow).enumerate() {
-        if runs.row(index > 0 && same_representation(values[index - 1].borrow(), value)) { distinct.push(value); }
+    let mut previous: Option<&Value> = None;
+    for value in values.iter().map(Borrow::borrow) {
+        if runs.row(previous.is_some_and(|previous| same_representation(previous, value))) { distinct.push(value); }
+        previous = Some(value);
     }
     let ends = runs.ends();
     let child = build_in(value_type, &distinct, check_precision, credit, memory)?;

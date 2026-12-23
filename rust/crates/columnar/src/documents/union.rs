@@ -10,6 +10,7 @@ use rtdb_budget::allocation::allocation_overflow as overflow;
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
+#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127, and each source and target is a position found in its own list.")]
 pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     let union = input.as_union();
     let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None); };
@@ -117,6 +118,7 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
 
 type Child = (i8, Field, ArrayRef, LogicalType, String);
 
+#[allow(clippy::indexing_slicing, reason = "`normalize` picks one of the sources or the slot after them for nulls, and each position names a pushed array.")]
 fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     if picks.is_empty() { return Ok(arrow_array::new_empty_array(target.data_type())); }
     let mut arrays = Vec::new();
@@ -145,9 +147,9 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
         }
         *source = positions[*source];
     }
-    if arrays.len() == 1 && reservations.is_empty() && picks.len() == arrays[0].len()
+    if let [array] = arrays.as_slice() && reservations.is_empty() && picks.len() == array.len()
         && picks.iter().enumerate().all(|(index, &(_, row))| index == row) {
-        return Ok(arrays.pop().expect("one active union child"));
+        return Ok(Arc::clone(array));
     }
     let base = target.size().checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
     let bound = picks.iter().try_fold(base, |bytes, &(source, row)| {
@@ -158,7 +160,7 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
     let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
     let output = copy_selected_cells(&arrays, picks)?;
     let retained = output.get_array_memory_size();
-    let owner = Arc::get_mut(&mut reservation).expect("A canonical union child owns its reservation");
+    let owner = crate::memory::sole_charge(&mut reservation)?;
     if retained > owner.bytes() { owner.grow_to(retained)?; } else { owner.shrink_to(retained)?; }
     Ok(Arc::clone(FundedColumn::admit_transport(output, reservation, None)?.array()))
 }

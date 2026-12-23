@@ -151,7 +151,7 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
             let (field, values) = match field.data_type() {
                 DataType::List(child) => (child, array.as_list::<i32>().value(row)),
                 DataType::FixedSizeList(child, _) => (child, array.as_fixed_size_list().value(row)),
-                _ => unreachable!(),
+                _ => return Err(layout()),
             };
             let mut follows_layout = matches!(physical, LogicalType::List { kind: stored, .. } if stored == kind);
             for row in 0..values.len() { follows_layout &= present_as(element, field, values.as_ref(), row)?.1; }
@@ -461,7 +461,7 @@ impl ReadPlan {
                 Present
             }
             Self::Invalid(error) => return Err(error.clone()),
-            Self::Bottom | Self::Union(_) | Self::Run(_) => unreachable!(),
+            Self::Bottom | Self::Union(_) | Self::Run(_) => return Err(layout()),
         })
     }
 }
@@ -521,8 +521,8 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
         }
         DataType::List(child) => {
             let list = array.as_list::<i32>();
-            let offsets = list.value_offsets();
-            for index in offsets[row]..offsets[row + 1] {
+            let [start, end] = crate::layout::offset_pair(list.value_offsets(), row).ok_or_else(layout)?;
+            for index in start..end {
                 check_cell(child, list.values().as_ref(), index as usize, false)?;
             }
         }
@@ -540,8 +540,8 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
         }
         DataType::Map(child, _) => {
             let map = array.as_map();
-            let offsets = map.value_offsets();
-            for index in offsets[row]..offsets[row + 1] {
+            let [start, end] = crate::layout::offset_pair(map.value_offsets(), row).ok_or_else(layout)?;
+            for index in start..end {
                 check_cell(child, map.entries(), index as usize, false)?;
             }
         }

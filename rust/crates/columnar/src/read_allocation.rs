@@ -77,8 +77,7 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         }
         DataType::List(child) => {
             let values = cast::<ListArray>(array)?;
-            let start = usize::try_from(values.value_offsets()[row]).map_err(|_| layout())?;
-            let end = usize::try_from(values.value_offsets()[row + 1]).map_err(|_| layout())?;
+            let (start, end) = offsets(values.value_offsets(), row)?;
             range(child, values.values().as_ref(), start, end, copy)?
         }
         DataType::FixedSizeList(child, length) => {
@@ -89,8 +88,7 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         }
         DataType::Map(child, _) => {
             let values = cast::<MapArray>(array)?;
-            let start = usize::try_from(values.value_offsets()[row]).map_err(|_| layout())?;
-            let end = usize::try_from(values.value_offsets()[row + 1]).map_err(|_| layout())?;
+            let (start, end) = offsets(values.value_offsets(), row)?;
             add(range(child, values.entries(), start, end, copy)?, mul(end.checked_sub(start).ok_or_else(layout)?, mul(std::mem::size_of::<Value>(), 4)?)?)?
         }
         _ => 0,
@@ -172,14 +170,15 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     match field.data_type() {
         DataType::Struct(fields) => {
             for (index, field) in fields.iter().enumerate() {
-                if fields[..index].iter().any(|previous| previous.name() == field.name()) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, "Repeated struct field")); }
+                if fields.iter().take(index).any(|previous| previous.name() == field.name()) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, "Repeated struct field")); }
                 child(field, in_union)?;
             }
         }
         DataType::List(field) | DataType::FixedSizeList(field, _) => child(field, in_union)?,
         DataType::Map(field, _) => {
             let DataType::Struct(fields) = field.data_type() else { return Err(layout()); };
-            if field.is_nullable() || fields.len() != 2 || fields[0].name() != "key" || fields[0].is_nullable() || fields[1].name() != "value" { return Err(layout()); }
+            let [key, value] = fields.iter().as_slice() else { return Err(layout()); };
+            if field.is_nullable() || key.name() != "key" || key.is_nullable() || value.name() != "value" { return Err(layout()); }
             child(field, in_union)?;
         }
         DataType::Union(fields, UnionMode::Dense) => for (_, field) in fields.iter() { child(field, true)?; },
@@ -199,6 +198,10 @@ fn map_node() -> Result<usize> { add(mul(add(std::mem::size_of::<Value>(), std::
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ALLOCATION_BOUND, "Arrow cell allocation bound exceeds address space") }
+fn offsets(offsets: &[i32], row: usize) -> Result<(usize, usize)> {
+    let [start, end] = crate::layout::offset_pair(offsets, row).ok_or_else(layout)?;
+    Ok((usize::try_from(start).map_err(|_| layout())?, usize::try_from(end).map_err(|_| layout())?))
+}
 fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
 
 #[test]

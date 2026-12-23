@@ -402,12 +402,12 @@ impl<'a> ArrowCell<'a> {
             match field.data_type() {
                 DataType::List(element) => {
                     let list = array.as_any().downcast_ref::<ListArray>()?;
-                    let offsets = list.value_offsets();
+                    let [from, to] = crate::layout::offset_pair(list.value_offsets(), row)?;
                     (
                         element,
                         list.values().as_ref(),
-                        offsets[row] as usize,
-                        offsets[row + 1] as usize,
+                        from as usize,
+                        to as usize,
                     )
                 }
                 DataType::FixedSizeList(element, width) => {
@@ -418,12 +418,12 @@ impl<'a> ArrowCell<'a> {
                 }
                 DataType::Map(element, _) => {
                     let map = array.as_map();
-                    let offsets = map.value_offsets();
+                    let [from, to] = crate::layout::offset_pair(map.value_offsets(), row)?;
                     (
                         element,
                         map.entries(),
-                        offsets[row] as usize,
-                        offsets[row + 1] as usize,
+                        from as usize,
+                        to as usize,
                     )
                 }
                 _ => return None,

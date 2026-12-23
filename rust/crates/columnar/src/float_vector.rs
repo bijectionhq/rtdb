@@ -115,6 +115,7 @@ impl<'a> FloatVector<'a> {
         self.range.clone().map(|row| self.component(row))
     }
 
+    #[allow(clippy::expect_used, reason = "`arrow` read every one of these cells before it built the vector, and a component must not turn null.")]
     fn component(&self, row: usize) -> Component {
         let values = match &self.values {
             FloatValues::Packed(values) => *values,
@@ -270,7 +271,7 @@ pub fn relayout<'a>(
         .and_then(|size| size.checked_add(4096))
         .ok_or_else(size_error)?;
     let Ok(mut scratch) = memory.reserve(bound) else { return Ok(None); };
-    let charge = Arc::get_mut(&mut scratch).expect("A vector gather owns its scratch");
+    let charge = crate::memory::sole_charge(&mut scratch)?;
     let row_bytes = len
         .checked_mul(4 * std::mem::size_of::<OutputRow<'_>>())
         .ok_or_else(size_error)?;
@@ -336,8 +337,9 @@ impl<'a, 'f> OutputGather<'a, 'f> {
             });
             let Some((index, (id, _))) = leg else { return Ok(None); };
             ids.push(id);
-            offsets.push(i32::try_from(legs[index].len()).map_err(|_| size_error())?);
-            legs[index].push(row);
+            let Some(leg) = legs.get_mut(index) else { return Ok(None); };
+            offsets.push(i32::try_from(leg.len()).map_err(|_| size_error())?);
+            leg.push(row);
         }
         Ok(Some(Self::Union { fields, ids, offsets, legs }))
     }

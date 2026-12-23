@@ -190,7 +190,8 @@ pub(crate) fn scalar_reader_accepts(scalar: &ScalarType, data_type: &DataType) -
 
 fn validate_map_entries(field: &Field) -> Result<()> {
     match field.data_type() {
-        DataType::Struct(children) if !field.is_nullable() && children.len() == 2 && children[0].name() == "key" && children[1].name() == "value" && !children[0].is_nullable() => Ok(()),
+        DataType::Struct(children) if !field.is_nullable() && matches!(children.iter().as_slice(),
+            [key, value] if key.name() == "key" && value.name() == "value" && !key.is_nullable()) => Ok(()),
         _ => Err(Anomaly::from_code(crate::errors::MAP_ENTRIES, "Map entries must be a non-null struct with a non-null key followed by value")),
     }
 }
@@ -289,7 +290,9 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
         Float16 => ScalarType::F16, Float32 => ScalarType::F32, Float64 => ScalarType::F64,
         Utf8 => ScalarType::Utf8, Binary => ScalarType::Binary, FixedSizeBinary(n) => ScalarType::FixedSizeBinary(*n),
         Decimal32(_, _) | Decimal64(_, _) | Decimal128(_, _) | Decimal256(_, _) => {
-            let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.expect("decimal field");
+            let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width")
+            })?;
             ScalarType::Decimal { precision: parameters.precision, scale: parameters.scale, bit_width: parameters.bit_width }
         }
         Date32 => ScalarType::DateDay, Date64 => ScalarType::DateMilli,

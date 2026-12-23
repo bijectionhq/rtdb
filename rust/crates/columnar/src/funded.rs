@@ -79,6 +79,7 @@ impl FundedAllocation {
     }
 
     /// As [`Self::from_vec`], attaching typed custody to the frozen allocation.
+    #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
     pub fn from_vec_with_custody<T>(
         vec: FundedVec<T>,
         custody: Option<Arc<dyn FundedCustody>>,
@@ -110,6 +111,7 @@ impl FundedAllocation {
     /// Freezes a 64-byte aligned `BudgetAlloc`-backed vector of [`AlignedBlock64`] blocks into one
     /// Arrow [`Buffer`] of `byte_len` bytes and its sole [`FundedAllocation`] owner without copying.
     /// Empty lengths release the vector immediately and return an aligned empty buffer with no owner.
+    #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
     pub fn from_aligned_blocks(
         blocks: FundedVec<AlignedBlock64>,
         byte_len: usize,
@@ -512,6 +514,7 @@ impl FundedColumn {
     ///
     /// Returns `(column, residual)` where `residual` is `Some(grant)` (shrunk to descriptor bytes)
     /// when no new buffers were allocated; callers attach `residual` to the batch's page reservation.
+    #[allow(clippy::expect_used, reason = "Each buffer that is not shared was collected above, so the group of new buffers has an owner.")]
     pub fn admit_relayout(
         array: ArrayRef,
         mut grant: Arc<MemoryReservation>,
@@ -943,7 +946,7 @@ impl FundedBatch {
             return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Replacement column is outside batch bounds or row count"));
         }
         let mut columns = self.columns.clone();
-        columns[index] = column;
+        if let Some(slot) = columns.get_mut(index) { *slot = column; }
         let mut batch = Self::from_columns(Arc::clone(&self.schema), columns, self.num_rows())?;
         batch.schema_reservation = self.schema_reservation.clone();
         Ok(batch)

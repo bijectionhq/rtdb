@@ -9,6 +9,7 @@ use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value};
 
+use crate::memory::sole_charge;
 use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, from_field};
 use super::{DocumentPage, RowDocuments, compatible_document_field, compatible_float_cell, contains_fixed_size_list, normalized_document_array, normalized_field};
 
@@ -42,10 +43,10 @@ impl DocumentBuilder {
         let mut cell = self.reservation.budget().reserve(reader.read_allocation_bound(array, row)?)?;
         let Value::Struct(mut document) = reader.read(array, row)? else { return Ok(false); };
         document.retain(|_, value| !matches!(value, Value::Undefined));
-        let cell = Arc::get_mut(&mut cell).expect("The decoded document owns its charge");
+        let cell = sole_charge(&mut cell)?;
         cell.shrink_to(Value::document_retained_bytes(&document)?)?;
 
-        let lease = Arc::get_mut(&mut self.reservation).expect("The builder owns its rows");
+        let lease = sole_charge(&mut self.reservation)?;
         if self.rows.len() == self.rows.capacity() {
             let old = self.rows.capacity();
             let capacity = old.checked_mul(2).ok_or_else(overflow)?.max(4);
@@ -65,7 +66,7 @@ impl DocumentBuilder {
         let mut names = BTreeSet::new();
         let mut columns = Vec::new();
         let mut layout = reservation.budget().reserve(128)?;
-        let layout_charge = Arc::get_mut(&mut layout).expect("The builder owns its layout");
+        let layout_charge = sole_charge(&mut layout)?;
         for name in rows.iter().flat_map(|row| row.keys()) {
             if names.contains(name) { continue; }
             let bytes = name.len().checked_add(256).and_then(|bytes| layout_charge.bytes().checked_add(bytes)).ok_or_else(overflow)?;
@@ -79,7 +80,7 @@ impl DocumentBuilder {
             |bytes, name| bytes.checked_add(name.capacity()).ok_or_else(overflow),
         )?;
         layout_charge.shrink_to(bytes)?;
-        Arc::get_mut(&mut reservation).expect("The builder owns its rows").absorb(layout_charge)?;
+        sole_charge(&mut reservation)?.absorb(layout_charge)?;
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
         Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
     }
@@ -112,7 +113,7 @@ impl DecodedDocumentLayout {
             bytes.checked_add(type_bytes).and_then(|bytes| bytes.checked_add(name.capacity()))
                 .and_then(|bytes| bytes.checked_add(column.capacity())).ok_or_else(overflow)
         })?;
-        let lease = Arc::get_mut(&mut reservation).expect("Document layout owns its reservation");
+        let lease = sole_charge(&mut reservation)?;
         if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
         Ok(Arc::new(Self { physical: fields.clone(), columns, types, _reservation: reservation }))
     }
@@ -195,7 +196,9 @@ impl Documents {
         let mut rows = Vec::with_capacity(array.len());
         for row in 0..array.len() {
             if array.is_null(row) { return Err(Anomaly::from_code(crate::errors::INVALID_IPC, "Document is not a struct")); }
-            let explicit = presence.map(|rows| &rows[row]);
+            let explicit = presence.map(|rows| rows.get(row).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::DOCUMENT_PRESENCE, "Document presence must cover every row")
+            })).transpose()?;
             let preserve_null = |field: &arrow_schema::Field| explicit.is_some() || !omit_nulls || field.name() == "_id";
             let children = || array.fields().iter().zip(array.columns()).zip(&readers).filter(|((field, column), _)| {
                 explicit.map_or_else(
@@ -208,7 +211,7 @@ impl Documents {
                 bytes.checked_add(value).and_then(|bytes| bytes.checked_add(field.name().len()))
                     .and_then(|bytes| bytes.checked_add(entry)).ok_or_else(overflow)
             })?;
-            let reservation = Arc::get_mut(&mut reservation).expect("document decoding owns its reservation");
+            let reservation = sole_charge(&mut reservation)?;
             reservation.grow_to(retained.checked_add(temporary).ok_or_else(overflow)?)?;
             let mut document = StructFields::new();
             for ((field, column), reader) in children() {
@@ -475,7 +478,7 @@ impl ArrowDocuments {
 
     /// Combines ordered document pages into the payload of one source operation.
     pub fn coalesce_pages(mut pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if pages.len() == 1 { return Ok(pages.pop().expect("The document group has one page")); }
+        if pages.len() == 1 && let Some(page) = pages.pop() { return Ok(page); }
         let metadata = memory.reserve(4096)?;
         let length = pages.iter().map(Self::row_count).try_fold(0, next_document_offset)? as usize;
         let arrays = pages.iter().map(Self::array).collect::<Vec<_>>();
@@ -536,7 +539,8 @@ impl ArrowDocuments {
             let column = self.array.column(*index);
             if column.data_type() != &DataType::Null && column.is_valid(row) {
                 if let Some(id) = reader.borrow_entity_id(column.as_ref(), row) { return Ok(visit(id)); }
-                let _scratch = memory.reserve(crate::estimate_read_cell_bytes(&self.array.fields()[*index], column.as_ref(), row)?)?;
+                let field = self.array.fields().get(*index).ok_or_else(|| invalid_documents("Document column is outside its page"))?;
+                let _scratch = memory.reserve(crate::estimate_read_cell_bytes(field, column.as_ref(), row)?)?;
                 if let Some(id) = reader.read_entity_id(column.as_ref(), row)? { return Ok(visit(id)); }
             }
         }
@@ -545,7 +549,8 @@ impl ArrowDocuments {
         }
         let slice = self.array.slice(row, 1);
         let rows = Documents::read_arrow(&slice, Arc::clone(&self.layout), false, memory)?;
-        document_id(&rows.rows()[0], memory).map(|id| visit((&id).into()))
+        let document = rows.rows().first().ok_or_else(|| invalid_documents("Document row is outside its page"))?;
+        document_id(document, memory).map(|id| visit((&id).into()))
     }
 
     pub(crate) fn missing_float_document_id(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Anomaly>> {
@@ -616,7 +621,7 @@ impl ArrowDocuments {
         let cells = self.array.fields().iter().zip(self.array.columns())
             .map(|(field, array)| ArrowCell { field, array: array.as_ref(), row });
         let mut scratch = memory.reserve(4096)?;
-        let lease = Arc::get_mut(&mut scratch).expect("Missing ID context owns its reservation");
+        let lease = sole_charge(&mut scratch)?;
         let mut document = serde_json::Map::new();
         let mut found_float = false;
         for cell in cells {
@@ -629,8 +634,8 @@ impl ArrowDocuments {
 
     /// The value of `column` in `row`: `None` where the documents have no such column or `row` holds it null.
     pub fn value_at(&self, row: usize, column: &str, memory: &Arc<MemoryBudget>) -> Result<Option<Value>> {
-        let Some(index) = self.array.fields().iter().position(|field| field.name() == column) else { return Ok(None) };
-        let (field, array) = (&self.array.fields()[index], self.array.column(index));
+        let mut columns = self.array.fields().iter().zip(self.array.columns());
+        let Some((field, array)) = columns.find(|(field, _)| field.name() == column) else { return Ok(None) };
         if array.data_type() == &DataType::Null || array.is_null(row) { return Ok(None); }
         let _scratch = memory.reserve(crate::estimate_read_cell_bytes(field, array.as_ref(), row)?)?;
         crate::read_value(field, array.as_ref(), row).map(Some)
@@ -664,8 +669,8 @@ fn ingest_type(field: &arrow_schema::Field, array: &dyn Array, mode: IngestMode)
         DataType::List(field) if array.null_count() == 0 => {
             let array = array.as_list::<i32>();
             let offsets = array.value_offsets();
-            let start = offsets[0] as usize;
-            let end = offsets[array.len()] as usize;
+            let (Some(&start), Some(&end)) = (offsets.first(), offsets.last()) else { return Ok(None); };
+            let (start, end) = (start as usize, end as usize);
             let values = array.values().slice(start, end - start);
             let Some(element) = ingest_type(field, values.as_ref(), mode)? else { return Ok(None); };
             LogicalType::List { kind: ListKind::List, element: Box::new(element) }
@@ -783,7 +788,7 @@ fn canonical_mutation_scalar(array: &dyn Array) -> bool {
             let offsets = offsets.typed_data::<i32>();
             offsets.len().checked_sub(1) == Some(len) && offsets.first() == Some(&0)
                 && offsets.last().and_then(|&end| usize::try_from(end).ok()) == Some(values.len())
-                && null_rows().all(|row| offsets[row] == offsets[row + 1])
+                && null_rows().all(|row| crate::layout::offset_pair(offsets, row).is_some_and(|[start, end]| start == end))
         }
         (ty, [values]) => {
             let width = match ty {
@@ -791,7 +796,7 @@ fn canonical_mutation_scalar(array: &dyn Array) -> bool {
                 ty => ty.primitive_width(),
             };
             width.is_some_and(|width| len.checked_mul(width) == Some(values.len())
-                && null_rows().all(|row| values[row * width..(row + 1) * width].iter().all(|&byte| byte == 0)))
+                && null_rows().all(|row| values.get(row * width..(row + 1) * width).is_some_and(|cell| cell.iter().all(|&byte| byte == 0))))
         }
         _ => false,
     }
@@ -842,7 +847,7 @@ fn copy_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<Memor
     let column = crate::copy_nullable_cells(&sources, &cells)?;
     drop(sources);
     drop(cells);
-    Arc::get_mut(&mut reservation).expect("argument selection owns its reservation").shrink_to(column.get_array_memory_size())?;
+    sole_charge(&mut reservation)?.shrink_to(column.get_array_memory_size())?;
     Ok(Arc::clone(FundedColumn::admit_transport(column, reservation, None)?.array()))
 }
 

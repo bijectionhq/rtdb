@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[doc(hidden)]
 pub mod builders;
@@ -11,6 +12,7 @@ mod entity_id;
 mod execution;
 pub mod funded;
 mod iid;
+#[allow(clippy::indexing_slicing, reason = "A cell names one of the arrays it is copied from and a row of it: each caller takes its cells from those arrays.")]
 mod interleave;
 pub mod ipc;
 pub mod kernel;
@@ -22,6 +24,7 @@ mod run_ends;
 pub mod arguments;
 mod schema;
 mod text;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod union_places;
 mod values;
 mod values_funded;

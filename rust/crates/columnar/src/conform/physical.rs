@@ -23,7 +23,7 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
     }
     if let DataType::RunEndEncoded(ends, values) = target.data_type() {
         if let DataType::RunEndEncoded(source_ends, source_values) = source.data_type() {
-            let source_child = &data.child_data()[1];
+            let source_child = child_at(data, 1)?;
             if source_ends.data_type() == ends.data_type() {
                 return additional_bytes(source_child, source_values, values, event);
             }
@@ -50,8 +50,8 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
                 DataType::Union(sources, UnionMode::Dense) => {
                     let matches = match_union_legs(sources, targets)?;
                     targets.iter().try_fold(0, |bytes, (id, target)| {
-                        let Some((index, _, source)) = matches[id as usize] else { return Ok(bytes) };
-                        super::add(bytes, additional_bytes(&data.child_data()[index], source, target, event)?)
+                        let Some((index, _, source)) = leg_at(&matches, id) else { return Ok(bytes) };
+                        super::add(bytes, additional_bytes(child_at(data, index)?, source, target, event)?)
                     })?
                 }
                 _ => match plain_union_leg(source, targets, data.null_count() > 0)? {
@@ -71,32 +71,36 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
         }
         (DataType::Null, _) => null_bytes(target, estimate_null_copy_cell_bytes(target)?),
         (DataType::Struct(source), DataType::Struct(target)) => target.iter().try_fold(0, |bytes, field| {
-            let extra = match source.iter().position(|original| original.name() == field.name()) {
-                Some(index) => additional_bytes(&data.child_data()[index], &source[index], field, event)?,
+            let extra = match source.iter().enumerate().find(|(_, original)| original.name() == field.name()) {
+                Some((index, original)) => additional_bytes(child_at(data, index)?, original, field, event)?,
                 None => null_bytes(field, estimate_null_copy_cell_bytes(field)?)?,
             };
             super::add(bytes, extra)
         }),
         (DataType::List(source), DataType::List(target)) if source.data_type() != target.data_type() => {
-            let (child, rebase) = list_child_span(data);
+            let (child, rebase) = list_child_span(data)?;
             let offsets = rebase.map_or(Ok(0), |(_, offsets)| super::multiply(offsets.len(), size_of::<i32>()))?;
             super::add(offsets, additional_bytes(&child, source, target, event)?)
         }
         (DataType::List(source), DataType::List(target))
         | (DataType::FixedSizeList(source, _), DataType::FixedSizeList(target, _))
-        | (DataType::Map(source, _), DataType::Map(target, _)) => additional_bytes(&data.child_data()[0], source, target, event),
+        | (DataType::Map(source, _), DataType::Map(target, _)) => additional_bytes(child_at(data, 0)?, source, target, event),
         _ => Ok(0),
     }
 }
 
-fn list_child_span(data: &ArrayData) -> (ArrayData, Option<(i32, &[i32])>) {
-    let child = &data.child_data()[0];
+/// The child of `data` that its type declares at `index`.
+fn child_at(data: &ArrayData, index: usize) -> Result<&ArrayData> {
+    data.child_data().get(index).ok_or_else(incompatible)
+}
+
+fn list_child_span(data: &ArrayData) -> Result<(ArrayData, Option<(i32, &[i32])>)> {
+    let child = child_at(data, 0)?;
     let offsets = data.buffer::<i32>(0);
-    if offsets.is_empty() { return (child.slice(0, 0), None); }
-    let offsets = &offsets[..=data.len()];
-    let start = offsets[0];
-    let end = offsets[data.len()];
-    (child.slice(start as usize, (end - start) as usize), (start != 0).then_some((start, offsets)))
+    if offsets.is_empty() { return Ok((child.slice(0, 0), None)); }
+    let offsets = offsets.get(..=data.len()).ok_or_else(incompatible)?;
+    let (Some(&start), Some(&end)) = (offsets.first(), offsets.last()) else { return Err(incompatible()); };
+    Ok((child.slice(start as usize, (end - start) as usize), (start != 0).then_some((start, offsets))))
 }
 
 pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, memory: &Arc<MemoryBudget>) -> Result<(Field, ArrayRef, Arc<MemoryReservation>)> {
@@ -104,7 +108,7 @@ pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, 
     let scratch = std::cell::RefCell::new(memory.reserve(bound)?);
     let reserve = |bytes| {
         let mut scratch = scratch.borrow_mut();
-        let grant = Arc::get_mut(&mut scratch).expect("Result relayout owns the construction reservation");
+        let grant = crate::memory::sole_charge(&mut scratch)?;
         grant.grow_to(super::add(grant.bytes(), bytes)?)
     };
     let (field, array) = relayout_in(Arc::clone(array), source, target, false, Some(&reserve)).map_err(RelayoutError::into_anomaly)?;
@@ -224,7 +228,7 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
         if let DataType::RunEndEncoded(_, source_values) = source.data_type() {
             let data = array.to_data();
             let runs = selected_runs(&data)?;
-            let (field, child) = relayout_in(make_array(data.child_data()[1].slice(runs.start, runs.len())), source_values, values, event, result)?;
+            let (field, child) = relayout_in(make_array(child_at(&data, 1)?.slice(runs.start, runs.len())), source_values, values, event, result)?;
             let width = match ends.data_type() {
                 DataType::Int16 => RunEndWidth::I16,
                 DataType::Int32 => RunEndWidth::I32,
@@ -282,8 +286,8 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
     let data_type = match (source.data_type(), target.data_type()) {
         (DataType::Struct(source_fields), DataType::Struct(target_fields)) => {
             let fields = target_fields.iter().map(|target| {
-                let (field, child) = match source_fields.iter().position(|source| source.name() == target.name()) {
-                    Some(index) => relayout_in(make_array(data.child_data()[index].clone()), &source_fields[index], target, event, result)?,
+                let (field, child) = match source_fields.iter().enumerate().find(|(_, source)| source.name() == target.name()) {
+                    Some((index, source)) => relayout_in(make_array(child_at(&data, index)?.clone()), source, target, event, result)?,
                     None => {
                         let null = Field::new(target.name(), DataType::Null, true);
                         relayout_in(Arc::new(NullArray::new(data.len())), &null, target, event, result)?
@@ -296,9 +300,9 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
         }
         (DataType::List(source), DataType::List(target)) => {
             let child = if source.data_type() == target.data_type() {
-                data.child_data()[0].clone()
+                child_at(&data, 0)?.clone()
             } else {
-                let (child, rebase) = list_child_span(&data);
+                let (child, rebase) = list_child_span(&data)?;
                 list_offsets = rebase.map(|(start, offsets)| {
                     Buffer::from_vec(offsets.iter().map(|offset| offset - start).collect::<Vec<i32>>())
                 });
@@ -309,18 +313,18 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
             DataType::List(Arc::new(field))
         }
         (DataType::FixedSizeList(source, count), DataType::FixedSizeList(target, target_count)) if count == target_count => {
-            let (field, child) = relayout_in(make_array(data.child_data()[0].clone()), source, target, event, result)?;
+            let (field, child) = relayout_in(make_array(child_at(&data, 0)?.clone()), source, target, event, result)?;
             children.push(child.to_data());
             DataType::FixedSizeList(Arc::new(field), *count)
         }
         (DataType::Map(source, sorted), DataType::Map(target, target_sorted)) if sorted == target_sorted => {
-            let (field, child) = relayout_in(make_array(data.child_data()[0].clone()), source, target, event, result)?;
+            let (field, child) = relayout_in(make_array(child_at(&data, 0)?.clone()), source, target, event, result)?;
             children.push(child.to_data());
             DataType::Map(Arc::new(field), *sorted)
         }
         (DataType::RunEndEncoded(source_ends, source_values), DataType::RunEndEncoded(target_ends, target_values)) => {
-            let (ends, ends_array) = relayout_in(make_array(data.child_data()[0].clone()), source_ends, target_ends, event, result)?;
-            let (values, values_array) = relayout_in(make_array(data.child_data()[1].clone()), source_values, target_values, event, result)?;
+            let (ends, ends_array) = relayout_in(make_array(child_at(&data, 0)?.clone()), source_ends, target_ends, event, result)?;
+            let (values, values_array) = relayout_in(make_array(child_at(&data, 1)?.clone()), source_values, target_values, event, result)?;
             children.extend([ends_array.to_data(), values_array.to_data()]);
             DataType::RunEndEncoded(Arc::new(ends), Arc::new(values))
         }
@@ -385,7 +389,7 @@ fn gather_result_union(
                 })
                 .ok_or_else(incompatible)?
         };
-        let (id, _, output) = &mut legs[leg];
+        let (id, _, output) = legs.get_mut(leg).ok_or_else(incompatible)?;
         if absent && targets.is_some() && output.target.data_type() != &DataType::Null
             && output.target.data_type() != cell.field.data_type()
         {
@@ -396,7 +400,8 @@ fn gather_result_union(
         output.push(cell, absent);
     }
     if targets.is_none() {
-        return legs.pop().expect("plain output has one leg").2.finish(reserve);
+        let (_, _, leg) = legs.pop().ok_or_else(incompatible)?;
+        return leg.finish(reserve);
     }
     if typed_null_bytes > 0 { reserve(super::multiply(typed_null_bytes, 4)?)?; }
     let mut fields = Vec::with_capacity(legs.len());
@@ -465,7 +470,7 @@ impl<'a> ResultLeg<'a> {
 
 fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
     fn select<T: ArrowNativeType>(ends: &ArrayData, start: usize, end: usize) -> Result<Range<usize>> {
-        let values = &ends.buffer::<T>(0)[..ends.len()];
+        let values = ends.buffer::<T>(0).get(..ends.len()).ok_or_else(incompatible)?;
         let first = values.partition_point(|run_end| run_end.as_usize() <= start);
         let last = values.partition_point(|run_end| run_end.as_usize() < end);
         if last >= values.len() { return Err(incompatible()); }
@@ -473,7 +478,7 @@ fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
     }
 
     if data.is_empty() { return Ok(0..0); }
-    let ends = &data.child_data()[0];
+    let ends = child_at(data, 0)?;
     let start = data.offset();
     let end = super::add(start, data.len())?;
     match ends.data_type() {
@@ -485,17 +490,18 @@ fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
 }
 
 fn rebase_run_ends(data: &ArrayData, runs: Range<usize>) -> Result<Vec<usize>> {
-    fn rebase<T: ArrowNativeType>(ends: &ArrayData, runs: Range<usize>, start: usize, end: usize) -> Vec<usize> {
-        ends.buffer::<T>(0)[runs].iter().map(|run_end| run_end.as_usize().min(end) - start).collect()
+    fn rebase<T: ArrowNativeType>(ends: &ArrayData, runs: Range<usize>, start: usize, end: usize) -> Result<Vec<usize>> {
+        let ends = ends.buffer::<T>(0).get(runs).ok_or_else(incompatible)?;
+        Ok(ends.iter().map(|run_end| run_end.as_usize().min(end) - start).collect())
     }
 
-    let ends = &data.child_data()[0];
+    let ends = child_at(data, 0)?;
     let start = data.offset();
     let end = super::add(start, data.len())?;
     match ends.data_type() {
-        DataType::Int16 => Ok(rebase::<i16>(ends, runs, start, end)),
-        DataType::Int32 => Ok(rebase::<i32>(ends, runs, start, end)),
-        DataType::Int64 => Ok(rebase::<i64>(ends, runs, start, end)),
+        DataType::Int16 => rebase::<i16>(ends, runs, start, end),
+        DataType::Int32 => rebase::<i32>(ends, runs, start, end),
+        DataType::Int64 => rebase::<i64>(ends, runs, start, end),
         _ => Err(incompatible()),
     }
 }
@@ -531,7 +537,7 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     let mut null_id = None;
     for (target_id, target_field) in targets.iter() {
         let (source_field, child) = if let Some(matches) = &matches {
-            if let Some((_, source_id, field)) = matches[target_id as usize] {
+            if let Some((_, source_id, field)) = leg_at(matches, target_id) {
                 mappings.push((source_id, target_id));
                 (field.as_ref().clone(), Arc::clone(canonical.ok_or(RelayoutError::Incompatible)?.child(source_id)))
             } else { (target_field.as_ref().clone(), arrow_array::new_empty_array(target_field.data_type())) }
@@ -596,6 +602,11 @@ fn plain_union_leg<'a>(source: &Field, targets: &'a UnionFields, has_nulls: bool
     Ok(leg.map(|leg| (leg, inline_nulls)))
 }
 
+fn leg_at<'a>(legs: &[Option<UnionLeg<'a>>; 128], id: i8) -> Option<UnionLeg<'a>> {
+    legs.get(usize::try_from(id).ok()?).copied().flatten()
+}
+
+#[allow(clippy::indexing_slicing, reason = "Arrow admits no union field with a type id outside 0 to 127.")]
 fn match_union_legs<'a>(sources: &'a UnionFields, targets: &UnionFields) -> Result<[Option<UnionLeg<'a>>; 128]> {
     let mut matches = [None; 128];
     let mut used = [false; 128];

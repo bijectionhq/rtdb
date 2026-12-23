@@ -4,6 +4,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
+use crate::memory::sole_charge;
 use crate::{FundedBatch, FundedColumn, from_field, leg_name};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
@@ -125,8 +126,8 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
     let mut fields = Vec::with_capacity(declared.fields().len());
     let mut columns: Vec<FundedColumn> = Vec::with_capacity(declared.fields().len());
     for (field, position) in declared.fields().iter().zip(positions) {
-        let input = position.map(|position| (source.field(position), &batch.columns()[position]));
-        let output = Arc::get_mut(&mut output).expect("Conformance owns the output reservation");
+        let input = position.map(|position| -> Result<_> { Ok((source.field(position), batch.column(position)?)) }).transpose()?;
+        let output = sole_charge(&mut output)?;
         if let Some((source_field, column)) = input && source_field == field.as_ref() {
             fields.push(field.as_ref().clone());
             columns.push(column.clone());
@@ -163,15 +164,13 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
             false,
         )?;
         if let Some(mut residual) = residual {
-            output.absorb(Arc::get_mut(&mut residual).expect("conformance residual has a single owner"))?;
+            output.absorb(sole_charge(&mut residual)?)?;
         }
         fields.push(physical);
         columns.push(column);
     }
     let schema = Arc::new(Schema::new(fields).with_metadata(declared.metadata().clone()));
-    Arc::get_mut(&mut output)
-        .expect("Conformance owns the output reservation")
-        .absorb(Arc::get_mut(&mut schema_charge).expect("Conformance owns the schema reservation"))?;
+    sole_charge(&mut output)?.absorb(sole_charge(&mut schema_charge)?)?;
     let batch = FundedBatch::from_columns(schema, columns, batch.num_rows())?
         .with_schema_reservation(output);
     Ok(DeclaredBatch { batch, declared: declaration })

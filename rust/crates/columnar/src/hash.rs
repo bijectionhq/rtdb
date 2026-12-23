@@ -7,6 +7,7 @@ use crate::{EXTENSION_NAME_KEY, ExtensionType, read_value};
 use rtdb_value::murmur3::murmur3_32;
 
 /// XXHash32 with the same unsigned wraparound and seed as `xtdb.util.Hasher.Xx`.
+#[allow(clippy::indexing_slicing, reason = "Each lane is read only while the loop has checked that its bytes remain.")]
 pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {
     const P1: u32 = 0x9e37_79b1;
     const P2: u32 = 0x85eb_ca77;
@@ -112,7 +113,7 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
             hash_bytes(&bytes, seed) as i32
         }
         Value::List(_) | Value::FixedSizeList(_) => {
-            let values = value.list_view().unwrap();
+            let values = value.list_view().ok_or_else(layout_error)?;
             if let rtdb_value::list_value::ListView::F32(array) = values {
                 array.iter().fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(f64::from(value), seed))))
             } else if let rtdb_value::list_value::ListView::F64(array) = values {
@@ -157,7 +158,8 @@ pub fn decimal_cell_as_f64(field: &Field, array: &dyn Array, row: usize) -> Resu
     if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
     let (parameters, bytes) = (crate::ArrowCell { field, array, row }).decimal_coefficient()?.ok_or_else(decimal_width)?;
     let width = usize::from(parameters.bit_width / 8);
-    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&bytes[bytes.len() - width..], parameters.scale))
+    let bytes = bytes.get(bytes.len() - width..).ok_or_else(decimal_width)?;
+    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(bytes, parameters.scale))
 }
 
 fn scalar_hash_with(
@@ -274,8 +276,8 @@ pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Res
         }
         DataType::List(child) => {
             let list = downcast::<ListArray>(array)?;
-            let offsets = list.value_offsets();
-            let range = offsets[row] as usize..offsets[row + 1] as usize;
+            let [start, end] = crate::layout::offset_pair(list.value_offsets(), row).ok_or_else(layout_error)?;
+            let range = start as usize..end as usize;
             let set = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
             hash_sequence(child, list.values().as_ref(), range, seed, set, xxhash32)
         }
@@ -307,7 +309,7 @@ fn hash_sequence(
         ($ty:ty, $hash:expr) => {{
             let values = downcast::<PrimitiveArray<$ty>>(array)?;
             let start = range.start;
-            Ok(values.values()[range].iter().enumerate().fold(0, |hash, (index, &value)| {
+            Ok(values.values().get(range).ok_or_else(layout_error)?.iter().enumerate().fold(0, |hash, (index, &value)| {
                 add(hash, if values.is_valid(start + index) { $hash(value) } else { 0 })
             }))
         }};

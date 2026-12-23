@@ -38,9 +38,9 @@ impl ArrowCell<'_> {
     pub fn validate_decimal_precision(self) -> Result<()> {
         let Some((parameters, mut coefficient)) = self.decimal_coefficient()? else { return Ok(()); };
         let width = usize::from(parameters.bit_width / 8);
-        let start = coefficient.len() - width;
-        let sign = if coefficient[start] & 0x80 == 0 { 0 } else { 0xff };
-        coefficient[..start].fill(sign);
+        let (padding, digits) = coefficient.split_at_mut(32 - width);
+        let negative = digits.first().is_some_and(|byte| byte & 0x80 != 0);
+        padding.fill(if negative { 0xff } else { 0 });
         if fits_precision(i256::from_be_bytes(coefficient), precision_bound(parameters.precision)) {
             Ok(())
         } else {
