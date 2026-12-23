@@ -157,21 +157,6 @@ impl Node {
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
-    /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
-    /// The caller captures its read context separately.
-    pub async fn wire_await_time(&self, database: &str, principal: &Principal, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        let (database, _) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
-        let now = self.now();
-        let monotonic = self.monotonic();
-        let deadline = tokio::time::Instant::from_std(monotonic.now().saturating_add(timeout).into_std());
-        let driver = database.serving();
-        let feed = driver.feed();
-        crate::await_applied_time(
-            feed.watch_applied(), || async { Ok(driver.query().admit(ReadSelector::latest(), now, cancellation).await?.cut().recorded_time) },
-            time, deadline, monotonic.as_ref(), cancellation, cancelled,
-        ).await
-    }
-
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]

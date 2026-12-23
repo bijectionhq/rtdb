@@ -27,12 +27,3 @@ impl Default for DriverInfo {
         }
     }
 }
-
-/// One table entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableMetadata {
-    pub catalog: String,
-    pub schema: String,
-    pub table: String,
-    pub table_type: &'static str,
-}

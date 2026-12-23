@@ -62,10 +62,6 @@ pub const PREPARED_SESSION_STATEMENT: Code = Code::new(
     "rtdb.node/prepared-session-statement",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const PRESENT_RESERVATION: Code = Code::new(
-    "rtdb.node/present-reservation",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const SESSION_ALLOCATION: Code = Code::new(
     "rtdb.node/session-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -97,10 +93,6 @@ pub const FRAGMENT_DISPATCH: Code = Code::new(
 pub const SHARED_PLAN_SIZE: Code = Code::new(
     "rtdb.query/shared-plan-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
-);
-pub const AWAIT_TX_TIMEOUT: Code = Code::new(
-    "rtdb.session/await-tx-timeout",
-    Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const COMMIT_IN_AUTOCOMMIT: Code = Code::new(
     "rtdb.session/commit-in-autocommit",

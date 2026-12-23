@@ -52,9 +52,4 @@ impl SessionHost {
     pub fn execution_observer(&self) -> Option<Arc<dyn ExecutionObserver>> {
         self.node.execution_observer()
     }
-
-    /// The database holding the node's roles and users.
-    pub fn system_database(&self) -> &str {
-        self.node.system_database()
-    }
 }

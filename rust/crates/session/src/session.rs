@@ -62,12 +62,6 @@ impl Session {
         read.delivery_grant().await
     }
 
-    /// Reserves a fresh system time by awaiting an ordered, fact-free source transaction.
-    /// The key is durable in this database's history. Later transactions in that history have strictly greater system times.
-    pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
-        self.state.reserve_ordered_present().await
-    }
-
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
         let basis = self.state.read_basis().await?;
         self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await

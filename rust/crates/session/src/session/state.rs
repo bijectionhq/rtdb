@@ -974,28 +974,6 @@ impl SessionState {
             _ => Err(Anomaly::from_code(crate::errors::EXECUTE_RESULT, "Synchronous execution returned no transaction result")),
         }
     }
-    pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
-        self.ensure_open()?;
-        if self.settings().default_access() == Some(AccessMode::ReadOnly) || self.is_read_only() {
-            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot reserve an ordered present in a read-only session or transaction"));
-        }
-        if !self.auto_commit || self.txn.is_open() {
-            return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Ordered present reservation requires an idle session in autocommit mode"));
-        }
-        let metadata = UserMetadata::new(
-            Value::Struct(rtdb_value::ordered::StructFields::from([("rtdb_present_reservation".into(), Value::Bool(true))])),
-            self.service.memory(),
-        )?;
-        let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
-        let result = self.submit_to(
-            self.database().to_owned(), SessionWrites::default(), options, CommitMode::Sync, None, None,
-        ).await?;
-        match result {
-            CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
-            CommitResult::Executed(TransactionResult::Aborted { error: Some(error), .. }) => Err((*error).clone()),
-            _ => Err(Anomaly::from_code(crate::errors::PRESENT_RESERVATION, "The ordered present transaction did not commit")),
-        }
-    }
 
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
