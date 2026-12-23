@@ -14,8 +14,8 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LeafPage, head, PAGE_FORMAT, PageCache,
-    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, HeadMemory, LeafPage, head, PAGE_FORMAT, PageCache,
+    PageRef, PageStore, RootSection, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::MaskPage, section_sizes::SectionSizes,
     TopMeta, TopPage, TopSalt, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
@@ -90,6 +90,16 @@ impl RootImage {
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             registers: SectionSizes::default(),
         }
+    }
+
+    /// The bytes that a head opened from this image keeps in memory: its registers, its schema page and its statistics page.
+    fn held_bytes(&self) -> usize {
+        self.head.bytes.len().saturating_add(self.schema_page.bytes.len()).saturating_add(self.stats_page.bytes.len())
+    }
+
+    fn section_sizes(&self) -> SectionSizes {
+        let schema = &self.schema_page;
+        self.registers.clone().with_catalog(schema.bytes.len().saturating_sub(schema.registers.len()), self.stats_page.bytes.len())
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ {
@@ -244,12 +254,24 @@ pub(super) struct CheckedTop {
 }
 
 impl PageStore {
+    /// Has the node pay for `bytes` of the root that is opened, before they are decoded.
+    fn require_memory(&self, bytes: usize, largest: Option<(RootSection, usize)>) -> Result<()> {
+        self.memory.as_ref().map_or(Ok(()), |memory| memory.require(bytes, largest))
+    }
+
     pub(super) async fn checked_top(&self, root: PageRef) -> Result<CheckedTop> {
         let (top, mut weight) = self.read_top(root).await?;
+        // The top page tells the size of the registers before they are read: every page of them but the last is full.
+        let registers_within = match &top.head {
+            TopMeta::Inline(bytes) => bytes.len(),
+            TopMeta::Paged(pages) => pages.len().saturating_mul(head::WIDTH),
+        };
+        self.require_memory(registers_within, None)?;
         let schema_ref = top.schema;
         let (schema_bytes, page) = match schema_ref {
             Some(reference) => {
                 let bytes = self.fetch(reference).await?;
+                self.require_memory(registers_within.saturating_add(bytes.len()), None)?;
                 let page = decode_schema(&bytes)?;
                 (bytes, page)
             }
@@ -348,6 +370,7 @@ impl InstalledImage {
         let (stats_bytes, counted) = match stats_ref {
             Some(reference) => {
                 let bytes = store.fetch(reference).await?;
+                store.require_memory(head.bytes.len().saturating_add(schema_page.bytes.len()).saturating_add(bytes.len()), registers.largest())?;
                 let page: StatsPage = decode(&bytes)?;
                 (bytes, page)
             }
@@ -381,8 +404,22 @@ impl BoundedCatalog {
     pub async fn install(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension,
     ) -> Result<Self> {
-        let store = PageStore { objects: store, names, codec };
+        Self::installed(root, PageStore { objects: store, names, codec, memory: None }, cache).await
+    }
+
+    /// Installs the image as [`BoundedCatalog::install`] does, with `memory` paying for what the opened head keeps of it.
+    /// Refused as busy where the node has no room.
+    pub(crate) async fn install_charged(
+        root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension,
+        memory: Arc<HeadMemory>,
+    ) -> Result<Self> {
+        Self::installed(root, PageStore { objects: store, names, codec, memory: Some(memory) }, cache).await
+    }
+
+    async fn installed(root: ObjectRef, store: PageStore, cache: Arc<PageCache>) -> Result<Self> {
         let image = cache.installed_image(&store, PageRef::from(root)).await?;
+        // An image that the cache held was not charged as it was read, and the registers of any other were taken as full pages.
+        store.require_memory(image.root.held_bytes(), image.root.section_sizes().largest())?;
         let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page)).collect();
         let (sketches, hlls_by_oid) = SketchImages::load(&store, pages, cache.sketch_fetches).await?;
         let mut schema = Arc::clone(&image.schema);
@@ -404,7 +441,7 @@ impl BoundedCatalog {
     pub fn reachable_files(
         root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>, codec: &'static dyn HeadExtension,
     ) -> impl futures::Stream<Item = Result<Arc<publication::File>>> + Send {
-        let store = PageStore { objects: store, names, codec };
+        let store = PageStore { objects: store, names, codec, memory: None };
         let walk = CatalogFileWalk { root: Some(root), tables: Vec::new(), leaf_walk: None, files: Vec::new() };
         futures::stream::try_unfold(walk, move |mut walk| {
             let (store, cache) = (store.clone(), Arc::clone(&cache));
@@ -456,7 +493,7 @@ impl BoundedCatalog {
     ) -> Result<bool>
     where F: Future<Output = Result<bool>> + Send,
     {
-        let store = PageStore { objects: store, names, codec };
+        let store = PageStore { objects: store, names, codec, memory: None };
         let pages = crate::history::StagingPageReader::new(&store.objects);
         let image = cache.installed_image(&store, PageRef::from(root)).await?;
         image.root.staging_image()?.visit_reachable_objects(&pages, &mut visit).await
@@ -715,11 +752,11 @@ impl BoundedCatalog {
     }
 
     /// What this image takes in its root, by section, without the pages of its files, its sketches and its census rows.
-    pub fn section_sizes(&self) -> SectionSizes {
-        let schema = &self.root.schema_page;
-        self.root.registers.clone()
-            .with_catalog(schema.bytes.len().saturating_sub(schema.registers.len()), self.root.stats_page.bytes.len())
-    }
+    pub fn section_sizes(&self) -> SectionSizes { self.root.section_sizes() }
+
+    /// Has the node pay for this image in place of the one that was opened or written before it. `false` where it has no room:
+    /// the charge then stays as it was, and the database serves on beyond it.
+    pub fn follow_memory(&self) -> bool { self.store.memory.as_ref().is_none_or(|memory| memory.hold(self.root.held_bytes())) }
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.

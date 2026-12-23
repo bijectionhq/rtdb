@@ -251,6 +251,7 @@ impl ParkedFloor {
             store: Arc::clone(&store),
             cache: Arc::clone(&self.page_cache),
             memory: Arc::clone(&self.memory),
+            head_memory: Arc::clone(&self.memory),
             erase_reader: Arc::clone(&erasure_reader),
             fold_meta_limits: self.fold_meta_limits,
             lineage_keys,

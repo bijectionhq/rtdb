@@ -3,7 +3,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use crate::catalog::{BoundedCatalog, root_name};
+use crate::catalog::{BoundedCatalog, HeadMemory, root_name};
 use rtdb_catalog::CatalogEvent;
 use crate::head::HeadState;
 use crate::HeadExtension;
@@ -33,6 +33,9 @@ pub struct Catalogs {
     pub cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    /// The execution memory of the whole node, which pays for the root pages that an opened head keeps. They take none of the
+    /// database's fair share of it.
+    pub head_memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The same erase-ledger authority the writer uses when preparing a lineage-mask record.
     pub erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
@@ -47,6 +50,15 @@ pub struct Catalogs {
 impl Catalogs {
     pub fn head_codec(&self) -> &'static dyn HeadExtension {
         self.head_extension
+    }
+
+    /// What pays for one opened head.
+    fn charge(&self) -> Arc<HeadMemory> { HeadMemory::new(self.erase_reader.database(), Arc::clone(&self.head_memory)) }
+
+    /// The catalog of `root`, which the node pays for as long as a head derived from it lives.
+    async fn install(&self, root: ObjectRef) -> Result<BoundedCatalog> {
+        BoundedCatalog::install_charged(root, Arc::clone(&self.store), self.lineage_keys.object_names().clone(), Arc::clone(&self.cache),
+            self.head_codec(), self.charge()).await
     }
 
     pub fn schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
@@ -91,7 +103,7 @@ pub struct ForkPin {
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
     let head = HeadState::empty(database_id(database), DbHead::genesis_with_limits(*database.as_bytes(), catalogs.fold_meta_limits),
         &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone());
-    let catalog = head.catalog().using_head_codec(catalogs.head_codec());
+    let catalog = head.catalog().using_head_codec(catalogs.head_codec()).charged_to(catalogs.charge());
     catalogs.following(head.with_catalog(Arc::new(catalog)))
 }
 
@@ -188,7 +200,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     let flushed = root_publish.frontier.transaction_key(root_publish.t_through)
         .ok_or_else(|| refused(&"a published position exceeds the transaction id range"))?;
     let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(),
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(), catalogs.head_codec(), Some(catalogs.charge()),
         |catalog| catalogs.open_image(catalog)).await
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
@@ -338,9 +350,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let refused = |detail: &str| install_refused(detail);
     let tx_id = fork.frontier.tx_id().ok_or_else(|| refused("the fork's version exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
-    let mut catalog = BoundedCatalog::install(
-        fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
-    ).await?;
+    let mut catalog = catalogs.install(fork.catalog_root()).await?;
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), frontier: fork.frontier, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
@@ -405,9 +415,7 @@ pub async fn open_imported_birth(
     let version = imported.birth_version();
     let flushed = version.transaction_key(publish.t_through)
         .ok_or_else(|| refused(&"the imported cut exceeds the transaction id range"))?;
-    let mut catalog = BoundedCatalog::install(
-        imported.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
-    ).await?;
+    let mut catalog = catalogs.install(imported.catalog_root()).await?;
     if !catalog.matches_publication(publish).map_err(|error| refused(&error))? {
         return Err(refused(&"the imported catalog does not match its publication"));
     }
@@ -796,7 +804,7 @@ mod tests {
             head_extension: &crate::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), CHILD, None)),
-            store, cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
+            store, cache: PageCache::new(memory.scope_with_limit(1 << 20)), head_memory: Arc::clone(&memory), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),
             successors: Arc::new(NoneFollowed),
         }
@@ -1158,6 +1166,34 @@ mod tests {
         let open = Catalogs { head_extension: &crate::BaseHead, ..catalogs };
         let image = open.checkpoint(&before, &parent_meta()).unwrap();
         write_root(&image, &before, Lsn(7), &open.store).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_opened_root_is_charged_to_the_node_until_its_last_head_ends() {
+        let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
+        let pin = pinned(&catalogs, &parent_meta()).await;
+        let object = ObjectRef { name: root_name(database_id(PARENT), pin.root_lsn), digest: pin.root };
+        let node = MemoryBudget::new(64 << 20);
+        for cache in [PageCache::new(MemoryBudget::new(1 << 20)), Arc::clone(&catalogs.cache)] {
+            let charged = Catalogs { head_memory: Arc::clone(&node), cache, ..catalogs.clone() };
+            // The second opening finds the image in the cache.
+            for _ in 0..2 {
+                let opened = charged.install(object).await.unwrap();
+                let held = node.used_bytes();
+                assert!(held > 0);
+                let derived = opened.clone();
+                drop(opened);
+                assert_eq!(node.used_bytes(), held);
+                drop(derived);
+                assert_eq!(node.used_bytes(), 0);
+
+                let small = Catalogs { head_memory: MemoryBudget::new(held - 1), ..charged.clone() };
+                let refused = small.install(object).await.unwrap_err();
+                assert_eq!(refused.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+                assert_eq!(refused.category(), AnomalyCategory::Busy);
+                assert_eq!(small.head_memory.used_bytes(), 0);
+            }
+        }
     }
 
     #[test]

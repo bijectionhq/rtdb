@@ -35,7 +35,8 @@ impl RootSize {
         let refused = written.as_ref().err().filter(|error| error.code == ROOT_PAGE_UNREADABLE).map(|error| format!(
             "{error}. No new root is stored. The database opens from its last root and its log, and it takes writes until its \
              unpublished rows fill their limit."));
-        let detail = refused.into_iter().chain(growing(&sizes)).collect::<Vec<_>>().join(" ");
+        let detail = refused.into_iter().chain(growing(&sizes))
+            .chain(beyond_node(&sizes, image.follow_memory())).collect::<Vec<_>>().join(" ");
         self.sizes.set(sizes);
         if !detail.is_empty() {
             tracing::warn!(metric = ROOT_PAGE_LARGE_TOTAL, database = %self.database, %detail, "The root of a database is large");
@@ -57,6 +58,15 @@ fn growing(sizes: &SectionSizes) -> impl Iterator<Item = String> {
         };
         Some(format!("{part}. The largest section is {} with {most} bytes. {}", section.name(), remedy(section)))
     })
+}
+
+/// The statement for a large root that the node has no room for. A small one passes in silence: it is a full node that
+/// refuses it then, and the next root asks again.
+fn beyond_node(sizes: &SectionSizes, has_room: bool) -> Option<String> {
+    let bytes = RootPage::ALL.into_iter().fold(0, |sum: usize, page| sum.saturating_add(sizes.on(page)));
+    (!has_room && bytes > TOLD_FROM).then(|| format!(
+        "The execution memory of the node has no room for the {bytes} bytes of the root. The database serves on. Once it is closed it \
+         opens only on a node with room for them, so give the nodes more memory before the next restart."))
 }
 
 fn remedy(section: RootSection) -> &'static str {
@@ -94,6 +104,14 @@ mod tests {
         let [page, registers] = told.as_slice() else { panic!("{told:?}") };
         assert!(page.contains("row_addresses") && page.contains("RaiseFloor") && !page.contains("text_counts"), "{page}");
         assert!(registers.contains("text_counts") && registers.contains("Drop the text indexes"), "{registers}");
+    }
+
+    #[test]
+    fn only_a_large_root_without_room_on_the_node_is_told() {
+        let sizes = |bytes| SectionSizes::fixture([(RootSection::TextCounts, bytes), (RootSection::Definitions, 1)]);
+        assert_eq!(beyond_node(&sizes(TOLD_FROM), true), None);
+        assert_eq!(beyond_node(&sizes(TOLD_FROM - 1), false), None);
+        assert!(beyond_node(&sizes(TOLD_FROM), false).unwrap().contains("more memory before the next restart"));
     }
 
     #[test]

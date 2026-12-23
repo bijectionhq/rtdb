@@ -121,6 +121,11 @@ impl SectionSizes {
         self.0.iter().filter(|(section, _)| section.page() == page).fold(0, |sum, (_, &bytes)| sum.saturating_add(bytes))
     }
 
+    /// The section that takes the most of all, `None` while nothing does.
+    pub fn largest(&self) -> Option<(RootSection, usize)> {
+        RootPage::ALL.into_iter().filter_map(|page| self.largest_on(page)).max_by_key(|&(_, bytes)| bytes)
+    }
+
     /// The section that takes the most of `page`, `None` while nothing does.
     pub fn largest_on(&self, page: RootPage) -> Option<(RootSection, usize)> {
         self.0.iter().map(|(&section, &bytes)| (section, bytes))

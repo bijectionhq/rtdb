@@ -11,7 +11,7 @@ pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub(crate) use rtdb_value::canonical::is_encoding;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
-    CatalogFile, PublicationPages, RootPage, RootSection, SectionSizes, TableTries, database_id, page_directory, page_key, root_key,
+    CatalogFile, HeadMemory, PublicationPages, RootPage, RootSection, SectionSizes, TableTries, database_id, page_directory, page_key, root_key,
     root_name, root_ref, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PAGE_AGE, PageCache, reachable_index_pages, reachable_pages, recorded_pages};

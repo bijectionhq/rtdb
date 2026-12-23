@@ -391,7 +391,7 @@ The default holds about 280,000 rows of one version, or 700,000 more versions of
 - An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. An erase that writes copies under a hold ahead of its record needs room for their removal too, and is refused before the first of them. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
 - Reads, new writers and the resolution of a family erase are never refused for room. A fork can neither refuse nor foresee what its ancestors erase, so it reads on above the setting, and only its own new erases are refused. The operator is told all the same.
 
-The ledgers are charged to the memory of the whole node and not to the database's fair share of it.
+The ledgers are charged to the memory of the whole node and not to the database's fair share of it, as the root pages that an opened head keeps are.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
 How a settled erase could need less memory without it is a [proposal](settled-erases-proposal.md).

@@ -63,6 +63,7 @@ mod root;
 mod address;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod head;
+mod head_memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk;
 mod extension;
@@ -84,6 +85,7 @@ use sketch_images::{SketchImages, TopSketch};
 #[cfg(any(test, feature = "test-support"))]
 use sketch_images::SketchPage;
 use masks::MaskPage;
+pub use head_memory::HeadMemory;
 pub use section_sizes::{RootPage, RootSection, SectionSizes};
 pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
@@ -483,9 +485,16 @@ impl BoundedCatalog {
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
     pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
-        Self { store: PageStore { objects: store, names, codec: &crate::BaseHead }, root: RootImage::empty(database_id), schema: Arc::new(schema),
+        Self { store: PageStore { objects: store, names, codec: &crate::BaseHead, memory: None }, root: RootImage::empty(database_id), schema: Arc::new(schema),
             sketches: SketchImages::default(), tables: TopTables::default(), cache,
             successors: Arc::new(NoSuccessors), absorbed: None }
+    }
+
+    /// This catalog, and every one derived from it, with `memory` paying for what its root keeps in memory.
+    pub(crate) fn charged_to(&self, memory: Arc<HeadMemory>) -> Self {
+        let mut next = self.clone();
+        next.store.memory = Some(memory);
+        next
     }
 
     pub(crate) fn using_head_codec(&self, codec: &'static dyn crate::HeadExtension) -> Self {

@@ -254,6 +254,10 @@
 -- A new root of which one page is larger than what every provider gives back in one read, less a sixteenth, is refused before a page of its catalog is stored. The database stays open from its last root and its log.
 -- A root whose schema or statistics page is larger than an eighth of that limit is told to an operator (rtdb_root_page_large_total), and so is a refused one.
 -- The registers beside those pages are split over small pages, so no such limit refuses them. They are told from the same size on, since each node that opens the database holds them in memory.
+-- An opening charges the stored bytes of the registers, the schema page and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
+-- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
+-- Each root that a writer stores moves the charge to its own size. Where the node has no room for the growth the writer serves on, the charge stays as it was, and a large root is told.
+-- What the root decodes to, the reaction checkpoints and the growth between two roots are not charged.
 -- What is told names the largest section of the part and what makes that section smaller.
 -- The size of each section is also a gauge (rtdb_root_section_bytes) under a fixed set of names. It is counted from the bytes that the root was encoded to, and it names no database and no table.
 -- An ordered raise is the way back. It appends one record without rows. Where the root of the unpublished cut is still refused, since that cut was taken before the raise, the writer rolls its segment, and the boundary cut takes the rows at the head after the raise.

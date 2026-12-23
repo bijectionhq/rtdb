@@ -103,7 +103,8 @@ pub struct WriterOptions {
     pub flush_max_age: Duration,
     /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
-    /// The execution memory of the whole node, which pays for the ledgers the database reads under. They take none of the
+    /// The execution memory of the whole node, which pays for the ledgers the database reads under and for the root pages
+    /// that its opened heads keep. They take none of the
     /// database's fair share of it, which a node with many databases makes far smaller than the ledgers may be.
     pub ledger_memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
@@ -438,6 +439,7 @@ impl WriterCore {
             head_extension: options.head_extension,
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
+            head_memory: Arc::clone(&options.ledger_memory),
             erase_reader: Arc::clone(&erasure_reader),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),

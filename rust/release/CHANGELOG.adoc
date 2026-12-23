@@ -1182,6 +1182,15 @@ A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new aler
 The alert names the largest section of the root and what makes it smaller. It now also tells of the parts that have no such limit and only fill the memory of each node, above all the counts of text indexes.
 The new series `rtdb_root_section_bytes` shows the size of each section, in the database of the node where it is largest.
 
+=== A database whose root does not fit the memory of the node is refused alone
+
+The registers, the schema page and the statistics page of a root now count against the execution memory of the node from the moment a database is opened.
+Before, nothing counted them, and one large root could end the process with every database on the node.
+An opening without room is refused with `rtdb/memory-budget-exceeded`. The message names the database and the bytes, and its largest section where the root could be read. It can be tried again, and nothing is quarantined.
+Only more memory on the node helps if the refusal lasts, because nothing makes a root smaller while its database is closed.
+A database that grows while it is open serves on. `RtdbRootPageLarge` then says that the node has no room for its root.
+A node whose databases have large roots has less execution memory left for queries than before.
+
 === Instant series hold at most 64 MiB of a database
 
 A write that puts samples is refused with `LIMIT_KIND_SERIES_BYTES` once the instant series of the database, their retained edits included, take 64 MiB of its root.

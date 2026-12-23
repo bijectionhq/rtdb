@@ -1710,6 +1710,9 @@ impl ErasureReader {
         Self { store, domain, own, marks, memory: None, cache: std::sync::Mutex::new(LedgerCache::default()) }
     }
 
+    /// The database that reads under the ledgers.
+    pub fn database(&self) -> Uuid { self.own }
+
     /// Charges `memory` for the ledgers this reader keeps.
     pub fn charged_to(self, memory: Arc<MemoryBudget>) -> Self { Self { memory: Some(memory), ..self } }
 

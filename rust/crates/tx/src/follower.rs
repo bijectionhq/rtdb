@@ -192,6 +192,7 @@ pub(crate) mod tests {
             erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), Uuid::nil(), None)),
             store,
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),
+            head_memory: Arc::clone(&memory),
             memory,
             fold_meta_limits: HeadLimits::default(),
             lineage_keys: rtdb_keys::memory::lineage_keys(),

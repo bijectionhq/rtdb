@@ -1,0 +1,72 @@
+//! What an opened head takes of the node's execution memory.
+
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
+
+use super::RootSection;
+
+/// Passive: the charge for the registers, the schema page and the statistics page of one opened root. Every catalog derived
+/// from the opened one shares it, and it ends with the last of them. It counts their stored bytes, not what they decode to.
+#[derive(Debug)]
+pub struct HeadMemory {
+    database: Uuid,
+    node: Arc<MemoryBudget>,
+    held: Mutex<Option<Arc<MemoryReservation>>>,
+}
+
+impl HeadMemory {
+    pub fn new(database: Uuid, node: Arc<MemoryBudget>) -> Arc<Self> {
+        Arc::new(Self { database, node, held: Mutex::default() })
+    }
+
+    /// Makes the charge `bytes`. Where the node has no room for them it stays as it was, and the answer is false.
+    pub(super) fn hold(&self, bytes: usize) -> bool {
+        let mut held = self.held.lock();
+        if held.is_none() { *held = self.node.try_reserve(0); }
+        let Some(charge) = held.as_mut().and_then(Arc::get_mut) else { return false };
+        if bytes >= charge.bytes() { charge.grow_to(bytes).is_ok() } else { charge.shrink_to(bytes).is_ok() }
+    }
+
+    /// Makes the charge `bytes`, or refuses the opening that needs them. `largest` is known once the root is read.
+    pub(super) fn require(&self, bytes: usize, largest: Option<(RootSection, usize)>) -> Result<()> {
+        if self.hold(bytes) { return Ok(()); }
+        let most = largest.map(|(section, most)| format!(" The largest section is {} with {most} bytes.", section.name())).unwrap_or_default();
+        Err(Anomaly::from_code(rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, format!(
+            "Database {} does not open on this node. The registers, the schema page and the statistics page of its root take \
+             {bytes} bytes of execution memory, and {} of {} bytes are free.{most} Its records are whole. Nothing makes the root \
+             smaller while the database is closed. If this lasts, only more memory on the node helps.",
+            self.database, self.node.available_bytes(), self.node.limit_bytes())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_charge_follows_the_root_and_ends_with_it() {
+        let node = MemoryBudget::new(100);
+        let memory = HeadMemory::new(Uuid::from_u128(7), Arc::clone(&node));
+        assert!(memory.hold(60) && memory.hold(90) && memory.hold(40));
+        assert_eq!(node.used_bytes(), 40);
+        assert!(!memory.hold(101));
+        assert_eq!(node.used_bytes(), 40, "a root that grew beyond the node keeps what it held");
+        drop(memory);
+        assert_eq!(node.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_refused_opening_names_the_database_the_bytes_and_the_largest_section() {
+        let database = Uuid::from_u128(7);
+        let refused = HeadMemory::new(database, MemoryBudget::new(100)).require(101, Some((RootSection::TextCounts, 77))).unwrap_err();
+        assert_eq!(refused.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+        let said = refused.to_string();
+        for part in [database.to_string().as_str(), "101 bytes", "text_counts with 77 bytes", "only more memory on the node helps"] {
+            assert!(said.contains(part), "{said}");
+        }
+    }
+}

@@ -1566,7 +1566,7 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_ke
         kept.contains(&guess.top_digest(through).unwrap()) || kept.contains(&guess.fold_digest(through).unwrap())
     };
     let page = |root: ObjectRef| {
-        let pages = PageStore { objects: store.clone(), names: names.clone(), codec: &crate::BaseHead };
+        let pages = PageStore { objects: store.clone(), names: names.clone(), codec: &crate::BaseHead, memory: None };
         async move { pages.read_top(PageRef::from(root)).await.map(|(top, _)| top.salt) }
     };
     let salt = page(root).await.unwrap();

@@ -304,17 +304,23 @@ impl HeadState {
 
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
-        Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, |catalog| {
+        Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, None, |catalog| {
             catalog.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
         }).await?.with_limits(HeadLimits::default())
     }
 
+    /// `memory` pays for the image as long as a head derived from this one lives.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn install_with(
         root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys,
-        codec: &'static dyn crate::HeadExtension,
+        codec: &'static dyn crate::HeadExtension, memory: Option<Arc<crate::catalog::HeadMemory>>,
         open_head: impl FnOnce(&BoundedCatalog) -> Result<Option<DbHead>>,
     ) -> Result<Self> {
-        let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache, codec).await?;
+        let (store, names) = (store.clone(), lineage_keys.object_names().clone());
+        let catalog = match memory {
+            Some(memory) => BoundedCatalog::install_charged(root, store, names, cache, codec, memory).await?,
+            None => BoundedCatalog::install(root, store, names, cache, codec).await?,
+        };
         let meta = open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "The catalog root records no head"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
