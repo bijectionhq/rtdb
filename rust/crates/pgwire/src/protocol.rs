@@ -412,6 +412,14 @@ impl ProtocolSession {
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
+    /// Drops the portals that hold rows from before the transaction that begins. Another snapshot gave those rows, and a
+    /// commit does not judge them. A portal that has read nothing stays.
+    fn drop_earlier_reads(&mut self) {
+        let (mut reads, kept): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut self.portals).into_iter()
+            .partition(|(_, portal)| matches!(portal.state, PortalState::Query(_)));
+        self.portals = kept;
+        self.retired.append(&mut reads);
+    }
     async fn commit(&mut self) -> Result<()> {
         let _sample = rtdb_observe::ExecutionSample::new(self.host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
@@ -1042,7 +1050,10 @@ impl ProtocolSession {
                 if matches!(statement.kind(), ControlKind::Commit | ControlKind::Rollback) && self.session.state().status() == TransactionStatus::Idle { self.end_transaction(); }
                 match result? {
                     ControlResult::Command { tag, parameter_status, allocation: _allocation, .. } => {
-                        if matches!(statement.kind(), ControlKind::Begin) { self.implicit = false; }
+                        if matches!(statement.kind(), ControlKind::Begin) {
+                            self.implicit = false;
+                            self.drop_earlier_reads();
+                        }
                         if let Some((name, value)) = parameter_status { writer.parameter(display_parameter(&name), if name == "standard_conforming_strings" { "on" } else { &value }).await?; }
                         if matches!(statement.kind(), ControlKind::DiscardAll) {
                             self.end_transaction();

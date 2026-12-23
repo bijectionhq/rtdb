@@ -280,6 +280,13 @@ It used to stay in the failed transaction.
 `SHOW latest_submitted_tx` gives the time, the outcome and the error of a transaction that was committed with `COMMIT ASYNC`.
 They used to be null.
 
+=== A `BEGIN` closes the portals that read before it
+
+Over the PostgreSQL protocol, a portal that was bound to a query outside a transaction could be executed inside a later one.
+It showed rows of its own older snapshot, and the commit did not check that they still held.
+`BEGIN` now closes such a portal, and its execution is refused as `no such portal`.
+Bind it again inside the transaction.
+
 === Other SQL answers that change
 
 Numbers:

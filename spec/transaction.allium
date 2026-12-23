@@ -1277,6 +1277,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A client CopyFail during pgwire COPY IN discards the input, fails any open transaction and reports Cancelled (57014) once.
 -- Simple COPY reports readiness immediately after that error and extended COPY waits for Sync.
 -- Pgwire Parse registrations and portals belong to the live connection.
+-- A BEGIN releases every pgwire portal whose cursor was opened before it, so no row of another snapshot is shown inside the transaction.
 -- Portable session state (await floors, read points, tickets) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.
 -- Every frontend of a node that seals portable state (Flight SQL tickets, native) seals under that one key through the node's session host.
 -- Flight SQL ends a transaction via EndTransaction with an explicit Commit or Rollback.
