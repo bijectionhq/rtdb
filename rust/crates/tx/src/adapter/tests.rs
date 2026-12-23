@@ -1875,6 +1875,17 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
         assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
     }
 
+    // A put over the held row needs the label that it replaces, and may then change it.
+    let relabel = || labelled(b"c", Some(b"team"));
+    assert_eq!(judged(&by_column, b"team", relabel()).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    let both = rtdb_value::labels::ReaderScope::PublicOnly.for_decision()
+        .with_write_labels(rtdb_value::labels::WriteLabels::Only([b"team".to_vec(), b"other".to_vec()].into()));
+    assert!(matches!(judge_scoped(&by_column, &both, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
+    assert!(matches!(decide_with(&by_column, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
+    let mut ended = view("label");
+    ended.rows.values_mut().flatten().for_each(|row| row.expires = Some(110));
+    assert!(matches!(judged(&ended, b"team", relabel()), Ok(Resolution::Append(_))));
+
     let mut versioned = view("label");
     versioned.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
     let retract = Mutation::Retract { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), from: None, to: None, units: Default::default() };

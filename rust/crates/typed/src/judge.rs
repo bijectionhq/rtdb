@@ -223,6 +223,14 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         self.require_change(column.map_or(Written::Open, |column| Written::Row(row.visibility_label(column))))
     }
 
+    /// The caller may write every live version that `put` replaces: of the `stored` versions at its key, those that overlap
+    /// its valid time. Where the place is the label, they all have the label of `put`, and are not read.
+    fn require_replaced_writes(&self, column: Option<&str>, put: &Row, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
+        if column.is_none_or(|column| column == crate::model::PLACE) || self.visibility.writes_every_label() { return Ok(()); }
+        stored()?.iter().filter(|row| row.live_at(self.time) && row.valid.overlaps(&put.valid))
+            .try_for_each(|row| self.require_row_write(column, row))
+    }
+
     /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.
     fn require_counter_write(&self, column: Option<&str>, place: &[u8], live: Option<&Row>) -> Result<(), Refusal> {
         self.require_change(column.map_or(Written::Open, |column| Written::Row(if column == crate::model::PLACE {
@@ -1617,7 +1625,9 @@ fn materialize<'v, V: Predecessor>(
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
-                judged.require_row_write(overlay.label_column(table), &row)?;
+                let column = overlay.label_column(table);
+                judged.require_row_write(column, &row)?;
+                judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
                 let mut row = row;
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
                     bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;

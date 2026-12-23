@@ -316,6 +316,8 @@ A restricted governed table is cleared only for `DecisionSupport::Labels`, a clo
 The typed judge clears each `Absent` and `Unchanged` predicate and an indexed place set's registry (`AtCommit::clear`, `WrittenKeys`).
 The native decision clears `Version` conditions, count conditions and `Unchanged` claim regions against the rows the request puts (`WrittenRows`).
 SQL clears every partition read through `ReadVisibility::clear_table` in `bind_partition` and text-statistics admission, so a SQL decision read of a restricted governed table refuses at open.
+A typed put is judged on the label of the row that it writes and of each live version that it replaces (`AtCommit::require_replaced_writes`), as the native `authorize_write` judges one.
+A typed write into a table without a visibility declaration asks for no label, while a native write under a label scope is refused there.
 Readable support is closed by construction: a typed row's storage key is `(place, id)` (`Predicate::pinned_keys`, `rtdb_value::place::row_key`), its `_place` label is its place (`Row::visibility_label`), and `TableDef::evolution` refuses a change of placement.
 Within cleared support a guard selects candidates by place, pinned id and time.
 It checks each candidate's visibility before applying the residual filter, so a refusal may reveal existence at an authorized written key without disclosing whether hidden contents match.

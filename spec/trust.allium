@@ -534,7 +534,7 @@ rule DecisionClearance {
     -- Written support: the observation names a closed set of keys, and the same request writes each of them in some arm with a label its own terms fix and the caller may write.
     -- A place label is fixed by the key; a column label is fixed only by a put's literal nonempty binary cell.
     -- Either arm suffices, since a caller that may write a key can always name it in the arm the observation selects.
-    -- Written support is authorised disclosure, not a consequence of the write: a typed Put reads no prior version, so the policy itself grants a caller that may write a key, including under a write-only scope, the existence of an unreadable version at that key through the decision's refusal, and never its content.
+    -- Written support is authorised disclosure, not a consequence of the write: the policy itself grants a caller that may write a key, including under a write-only scope, the existence of an unreadable version at that key through the decision's refusal, and never its content.
     -- Two states equal under the caller's projection that differ only outside cleared support give the same decision reply.
     -- Clearance reads only the request, the scope and the catalog, so the uncleared refusal carries no row-derived context and costs work proportional to the request, never to the rows.
     -- Within cleared support, place, pinned id and temporal bounds select candidates independently of row contents.
@@ -558,7 +558,10 @@ rule TypedWriteStaysInTheWriteScope {
     -- A delete and a retraction are judged on the label of each row that they end.
     -- Where the place is the label, a write is judged on its place before any row is read.
     -- Dropping a labelled table needs a scope that may write every label.
-    -- A put does not read the version that it replaces, so its label is not judged.
+    -- A put is also judged on the label of each live version that it replaces, as a native put is.
+    -- That refusal tells the caller that a version which it may not write is at a key that it named, and nothing of its content.
+    -- Without the refusal the caller would destroy that version.
+    -- A table that declares no label asks for no write label here. A native write under a label scope is refused there.
     -- A missing or empty label is refused to a caller whose write labels are listed.
     when: TypedWriteDecided(write, scope)
     requires: write.table.governed
