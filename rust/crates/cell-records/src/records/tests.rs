@@ -641,21 +641,12 @@ async fn due_report_record_and_typed_receipt_round_trip() {
 }
 
 #[tokio::test]
-async fn control_names_enforce_transitions_paging_and_envelope_format() {
+async fn control_names_enforce_transitions_and_envelope_format() {
     let records = ControlRecords::on(RegisterStore::in_memory());
     let pool = Pool::new("p");
     let db1 = Db(Uuid::from_u128(1));
     let db2 = Db(Uuid::from_u128(2));
     let db3 = Db(Uuid::from_u128(3));
-
-    for name in ["alpha", "beta", "gamma"] {
-        records.put_name(&pool, name, None, &NameRecord::bound(db1)).await.unwrap().applied().unwrap();
-    }
-    let mut expected = ["alpha", "beta", "gamma"];
-    expected.sort_by_key(|name| records.name_key(&pool, name).unwrap());
-    let first = records.name_page(&pool, None, 1).await.unwrap();
-    assert_eq!(first, vec![expected[0]]);
-    assert_eq!(records.name_page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
 
     let old_key = records.name_key(&pool, "old").unwrap();
     let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
@@ -941,7 +932,8 @@ async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_
     let current = records.observe_quarantine(&cell, db1).await.unwrap().unwrap();
     let bound = QuarantineBound { through: 3, seal: vec![2] };
     let status = QuarantineStatus::Accepted { bound, successor: [4; 16] };
-    records.advance_quarantine(&cell, db1, &current, status.clone()).await.unwrap().applied().unwrap();
+    let accepted = QuarantineRecord { status: status.clone(), ..current.value.clone() };
+    records.quarantines().cas(&records.quarantine_key(&cell, db1).unwrap(), Some(&current.tag), &accepted).await.unwrap().applied().unwrap();
     records.record_quarantine(&cell, db1, &incident).await.unwrap();
     assert_eq!(records.quarantine(&cell, db1).await.unwrap().unwrap().status, status);
     records.require_clear_quarantine(&cell, db1).await.unwrap();

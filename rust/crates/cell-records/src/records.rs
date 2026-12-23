@@ -1185,21 +1185,6 @@ impl ControlRecords {
         self.names().read(&key).await
     }
 
-    /// Names in hashed-key order, including dropped names and names that moved.
-    pub async fn name_page(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
-        let prefix = ControlFamily::Name.prefix(pool.as_str(), &[])?;
-        let after = after.map(|name| self.name_key(pool, name)).transpose()?;
-        let keys = self.store.list(prefix.as_str(), after.as_ref().map(RegisterKey::as_str), limit).await?;
-        Ok(keys
-            .into_iter()
-            .filter_map(|key| {
-                key.strip_prefix(prefix.as_str())
-                    .and_then(|suffix| suffix.split_once('/'))
-                    .map(|(_, name)| name.to_owned())
-            })
-            .collect())
-    }
-
     /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only).
     pub async fn put_name(
         &self,

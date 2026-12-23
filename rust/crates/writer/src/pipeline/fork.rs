@@ -478,7 +478,7 @@ impl Forks<'_> {
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// A repeat keeps the edge and adds the root it reads.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
-    /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
+    /// Refuses as [`Forks::cold_fork_point`] does, and [`crate::errors::FORK_UNCHECKED`] when the chosen root's object is
     /// uncheckpointed.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
@@ -574,7 +574,7 @@ impl Forks<'_> {
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
     /// root, whose window the creator can use to choose the child's window before calling [`Forks::shared_birth`].
-    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`crate::errors::FORK_UNCHECKED`] when that root is a
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
@@ -708,10 +708,6 @@ pub struct PinnedRoot {
     pub depth: u32,
     pub window: Duration,
 }
-
-/// The code of a fork whose inherited root carries no checkpoint. A child
-/// cannot be born on it.
-pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")

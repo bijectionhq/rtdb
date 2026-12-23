@@ -28,7 +28,7 @@ pub use pipeline::{
 };
 pub use pipeline::page_cache;
 pub use pipeline::ReadIndex;
-pub use pipeline::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
+pub use pipeline::fork::{ChildBasis, PinnedRoot};
 pub use pipeline::seat::{SeatOccupancy, SeatStatus};
 pub use pipeline::fences::{FenceRegisters, PrincipalRevocationReader};
 pub use pipeline::{CertifyPark, ColdParked, FencedForMove, MoveBasis, MoveCut, ParkControl, ParkImage, Roll};

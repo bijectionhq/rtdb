@@ -2,8 +2,8 @@
 //!
 //! `DatabaseLog::seal_terminal_at` selects the evidence for terminal Ends.
 //! It applies Logkeeper's seal law at the exact predecessor and retains its quorum judgment for Hot loss.
-//! `terminal/<cell>/<db>` and `terminal-seal/<cell>/<db>` supply historical evidence to retained reads and disposal.
-//! The terminal register port opens those records and forgets them after proven disposal.
+//! `terminal/<cell>/<db>` supplies historical evidence to retained reads and disposal.
+//! The terminal register port opens that record. After proven disposal it forgets the record and its `terminal-seal/<cell>/<db>`.
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::{RegisterSpace, Tag};
@@ -11,13 +11,12 @@ use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterStore, Tagged, ch
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
+use crate::terminal_memo::TerminalMemo;
 
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
-const SEAL_REGISTER_FORMAT: u32 = 2;
 
 pub fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
@@ -159,15 +158,6 @@ pub enum TerminalRecord {
     Dropped(TerminalDecision),
 }
 
-/// The evidence retained for a positive-cut terminal decision.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TerminalEvidence {
-    /// The writer seal and its segment genesis, encoded as `WriterSeal::bytes`.
-    Exact(Vec<u8>),
-    /// The decision's parked epoch and chain, with the checkpoint read from the parked-seal register.
-    FenceBacked { writer_epoch: u64, chain: [u8; 32], parked: FenceBacked },
-}
-
 /// A historical drop record of a terminally sealed database, opened by
 /// [`TerminalRegisters::terminal_dropped`] and checked against the End for disposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,11 +209,6 @@ impl TerminalRegisters<'_> {
         Ok(format!("terminal-seal/{cell}/{db}"))
     }
 
-    /// The seal kept for `db`'s decision, if one was.
-    pub async fn terminal_seal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalEvidence>> {
-        Ok(read_at::<TerminalEvidence>(self.store, &Self::terminal_seal_key(cell, db)?, SEAL_REGISTER_FORMAT).await?.map(|kept| kept.value))
-    }
-
     pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {
         self.store.delete(&Self::terminal_key(cell, db)?).await
     }
@@ -236,13 +221,6 @@ impl TerminalRegisters<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_old_terminal_seal_format_is_refused() {
-        let old = br#"{"format":1,"value":{"sealed":[1]}}"#;
-        assert_eq!(decode_envelope::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code.name,
-            "rtdb.directory/format-unsupported");
-    }
 
     #[test]
     fn the_terminal_register_refuses_the_single_successor_format() {

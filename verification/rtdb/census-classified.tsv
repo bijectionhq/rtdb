@@ -1706,7 +1706,6 @@ rust/crates/log/src/terminal_register.rs	read	shell	passes the call to read_at w
 rust/crates/log/src/terminal_register.rs	read_at	shell	one tagged read; decode_envelope decides what the bytes hold
 rust/crates/log/src/terminal_register.rs	terminal	shell	reads the record; check_retention decides; open callees: read_at (this file), check_retention (this file)
 rust/crates/log/src/terminal_register.rs	terminal_dropped	shell	takes the drop of the record that terminal gives; open callees: terminal (this file), dropped (this file)
-rust/crates/log/src/terminal_register.rs	terminal_seal	shell	reads the seal under its key; open callees: read_at (this file)
 rust/crates/log/src/time.rs	advance_online	shell	advance_retained decides the interval; open callees: advance_retained (this file), from_verified_with_policy_and_origin (this file)
 rust/crates/log/src/time.rs	prepare_witness	shell	collects one round of stamps from the members; open callees: stamp_round (this file)
 rust/crates/log/src/time.rs	stamp_rounds	shell	one atomic load
