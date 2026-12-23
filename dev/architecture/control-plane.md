@@ -349,6 +349,7 @@ The certificate's member role authenticates the node identity, and the worker ro
 Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
 The certificate authenticates the Control node.
 Before releasing a framed request, the outbound Control dial compares the selected registration with the live entry in the current roster.
+A node judges an order of Control by the same roster (`peer::control_entries::ControlEntries`), and keeps an entry until the lease that it states ends.
 The route journal and class work still contend on their own ordered resources using the elected process incarnation.
 The publisher reads the exact key of each retained advertisement omitted from a listing, including when the listing reaches a complete final page.
 An unresolved exact key keeps its advertisement in the log without a lease and withholds complete coverage.

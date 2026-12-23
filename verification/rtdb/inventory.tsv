@@ -4045,6 +4045,7 @@ verification/verus/text_reach/laws.rs	-	verus	keep	r-w1-core	How a ranked text r
 verification/verus/text_reach/laws.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
 verification/verus/text_reach/proof.rs	-	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
 verification/verus/text_reach/proof.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
+rust/crates/cell/src/peer/control_entries.rs	peer_admission	verus	keep	r-w1-core	A node takes an order of Control only under a live entry of the Control roster [rtdb-cell]	design	active
 rust/crates/cell-records/src/registers_step.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
 verification/verus/registers_step/area.json	-	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
 verification/verus/registers_step/area.json	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active

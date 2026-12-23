@@ -1,0 +1,70 @@
+//! Which Control processes a node takes orders from. A certificate says that a process may be Control, and only a live entry
+//! of the cell's Control roster says that it still is.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use logkeeper_contract::effects::{Monotonic, WallClock};
+use rtdb_cell_membership::membership::Membership;
+use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
+use rtdb_effects::HeldSince;
+use rtdb_identity::Certified;
+use rtdb_store::register::{Cell, Millis, NodeId};
+use rtdb_value::error::{Anomaly, Result};
+
+/// One entry of the roster as a node read it.
+struct Entry {
+    expires_at: Millis,
+    read: HeldSince,
+    /// What the lease had left at the read.
+    left: Duration,
+}
+
+/// Passive Object: the roster entries that this node has read. An entry is used again until the lease that it states ends,
+/// so an order costs no read, and a Control process that renews no more gives orders for that long and no longer.
+pub struct ControlEntries {
+    monotonic: Arc<dyn Monotonic>,
+    held: parking_lot::Mutex<BTreeMap<NodeId, Entry>>,
+}
+
+impl ControlEntries {
+    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
+        Self { monotonic, held: parking_lot::Mutex::default() }
+    }
+
+    /// Admits an order of `peer` as one of a live Control process of `cell`.
+    pub(crate) async fn require(&self, records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &Certified) -> Result<()> {
+        if !Membership::certified_control(cell, peer) {
+            return Err(super::unauthenticated());
+        }
+        let node = NodeId::new(peer.node.to_string());
+        if self.holds(&node, cell, wall, peer) {
+            return Ok(());
+        }
+        let read = HeldSince::now(&self.monotonic);
+        let now = wall_millis(wall);
+        let lease = Membership::control_lease(records, cell, wall, peer).await.map_err(|error| {
+            tracing::warn!(node = node.as_str(), code = %error.code, "The Control roster could not be read, so an order of Control was refused");
+            unseen("The Control roster cannot be read; retry")
+        })?;
+        let expires_at = lease.ok_or_else(|| unseen("The Control roster holds no live entry of the sender; retry once it is registered"))?;
+        let left = Duration::from_millis(u64::try_from(expires_at.saturating_sub(now)).unwrap_or(0));
+        let mut held = self.held.lock();
+        held.retain(|_, entry| entry.read.elapsed(&self.monotonic) < entry.left);
+        held.insert(node, Entry { expires_at, read, left });
+        Ok(())
+    }
+
+    fn holds(&self, node: &NodeId, cell: &Cell, wall: &dyn WallClock, peer: &Certified) -> bool {
+        self.held.lock().get(node).is_some_and(|entry| {
+            let within_read = entry.read.elapsed(&self.monotonic) < entry.left;
+            Membership::held_entry_admits(cell, peer, entry.expires_at, wall_millis(wall), within_read)
+        })
+    }
+}
+
+fn unseen(message: &str) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::CONTROL_UNSEEN, message) }
+
+#[cfg(test)]
+mod tests;

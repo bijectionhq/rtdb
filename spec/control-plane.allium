@@ -1487,6 +1487,11 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
 -- Only the receiving node's authenticated peer handler may issue a host read authority for a lifecycle request.
 -- It binds one terminal seal from Control or a live member of the same pool, or one fence recovery from Control alone.
+-- A certificate of the control pool alone gives no order. A node takes an act, a read, a fence recovery, a partner recovery and a pool key request of Control only under a live entry of the Control roster for that process.
+-- A node uses an entry that it has read again until the lease that the entry states ends, by its wall clock, and not after the time that the lease had left at the read, measured without the wall clock and counting a suspend.
+-- So a Control process that died or was taken out of the roster can still order until its last renewed lease ends, at most 15 seconds after that renewal, by the clock of the node. The clocks of the two processes may add their difference. An order that was admitted before then runs to its end.
+-- Without a live entry, or while the roster cannot be read, the order is refused CONTROL_UNSEEN. The refusal is retryable, and nothing was done.
+-- A Control process enters, renews and repairs the roster in the registers alone. It needs none of these orders for that, so a lost or empty roster heals when the Control processes that run enter it again.
 -- The local pool desk executes its admitted seal without issuing or consuming peer authority.
 -- The desk records the request and its retry under the grant subject key.
 -- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.

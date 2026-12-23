@@ -88,3 +88,10 @@ pub fn admits(admit: AdmitAs, certificate: Certificate, recorded: Recorded, live
         _ => false,
     }
 }
+
+/// Whether the lease that an entry states still runs: before its end by the wall clock, and before the time that the lease
+/// had left when it was read has passed. So a clock that is set back lengthens no lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now < expires_at && within_read)))]
+pub fn lease_runs(expires_at: i64, now: i64, within_read: bool) -> bool {
+    now < expires_at && within_read
+}

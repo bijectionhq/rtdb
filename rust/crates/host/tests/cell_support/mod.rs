@@ -774,6 +774,7 @@ impl Cell {
             served: logs.of(&pool).await?,
             pool_keks,
             asked: AskedWindows::new(Arc::clone(effects.monotonic())),
+            controls: peer::control_entries::ControlEntries::new(Arc::clone(effects.monotonic())),
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {

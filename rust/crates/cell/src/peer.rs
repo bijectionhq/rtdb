@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 mod ask_step;
 pub mod control_client;
+pub mod control_entries;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;

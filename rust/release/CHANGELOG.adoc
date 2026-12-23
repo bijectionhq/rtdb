@@ -716,6 +716,14 @@ A client of an earlier build reads the new refusal as one without a reason.
 A data node of an earlier build sends no chain, and Control of this release refuses its births and attaches. An earlier Control process does not understand the order of a new node. Clients see `Unavailable` until both are replaced.
 A process of an earlier build refuses the receipt of such an order, because the receipt names the node that brought it.
 
+=== A node takes orders only from a registered Control process
+
+A certificate of the control pool was enough for a node to carry out an act, a read, a recovery or a pool key request.
+Now the process also needs a live entry in the Control roster.
+A Control process that was stopped or taken out of the roster can order for at most 15 more seconds, the length of its lease.
+During the start of a Control process, a node can answer `rtdb.multi/control-unseen`. It has done nothing then, and Control asks again.
+A node needs its read right on the roster for this, which the policies of this release and earlier ones already give.
+
 === RetainedFootprint without a database
 
 A `RetainedFootprint` that names no database now asks whether the caller may read footprints at all.

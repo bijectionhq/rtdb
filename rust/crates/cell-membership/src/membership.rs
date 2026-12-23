@@ -52,7 +52,7 @@ pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 
 use absence_step::{Advertised, ExactNegative};
-use peer_step::{AdmitAs, Certificate, Place, Recorded, admits, may_look_up};
+use peer_step::{AdmitAs, Certificate, Place, Recorded, admits, lease_runs, may_look_up};
 use rounds::{Round, RoundNews, Rounds};
 use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, is_snapshot_fresh, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
 
@@ -1008,14 +1008,35 @@ impl Membership {
     pub async fn admits_control(
         records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
     ) -> Result<bool> {
+        Ok(Self::control_lease(records, cell, wall, peer).await?.is_some())
+    }
+
+    /// Whether the certificate of `peer` lets the entry of a Control process of `cell` admit it at all.
+    pub fn certified_control(cell: &Cell, peer: &rtdb_identity::Certified) -> bool {
+        may_look_up(AdmitAs::Control, place(cell, &Pool::new(rtdb_identity::CONTROL_POOL), peer), certificate(peer))
+    }
+
+    /// Whether an entry of the roster that was read before still admits `peer`. `within_read` says that less time has
+    /// passed since the read than its lease had left then.
+    pub fn held_entry_admits(cell: &Cell, peer: &rtdb_identity::Certified, expires_at: Millis, now: Millis, within_read: bool) -> bool {
+        Self::certified_control(cell, peer)
+            && admits(AdmitAs::Control, certificate(peer), Recorded::Control, lease_runs(expires_at, now, within_read))
+    }
+
+    /// When the lease of `peer`, a Control process of `cell`, ends by the current roster. `None` where no live entry admits it.
+    pub async fn control_lease(
+        records: &ControlRecords, cell: &Cell, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+    ) -> Result<Option<Millis>> {
         let certificate = certificate(peer);
-        if !may_look_up(AdmitAs::Control, place(cell, &Pool::new(rtdb_identity::CONTROL_POOL), peer), certificate) {
-            return Ok(false);
+        if !Self::certified_control(cell, peer) {
+            return Ok(None);
         }
         let node = NodeId::new(peer.node.to_string());
         let members = Self::resolve_control(records, wall, ControlQuery::Exact(&node)).await?;
         let now = rtdb_cell_records::timing::wall_millis(wall);
-        Ok(members.first().is_some_and(|member| admits(AdmitAs::Control, certificate, Recorded::Control, member.live_at(now))))
+        Ok(members.first()
+            .filter(|member| admits(AdmitAs::Control, certificate, Recorded::Control, member.live_at(now)))
+            .map(ControlMember::expires_at))
     }
 
     pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolView>> { self.pools.read().get(pool).cloned() }

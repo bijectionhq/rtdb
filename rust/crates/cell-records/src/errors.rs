@@ -222,6 +222,8 @@ pub const WRITER_MOVING: Code = Code::new("rtdb.multi/writer-moving", Kind::Unav
 pub const WRITER_UNLISTED: Code = Code::new("rtdb.multi/writer-unlisted", Kind::Unavailable(UnavailableKind::Unavailable));
 
 pub const ADAPTER_RELAY: Code = Code::new("rtdb.edge/adapter-relay", Kind::Unavailable(UnavailableKind::Unavailable));
+/// No live entry of the Control roster admits the sender, or the roster cannot be read. Nothing was done.
+pub const CONTROL_UNSEEN: Code = Code::new("rtdb.multi/control-unseen", Kind::Busy(BusyKind::Busy));
 pub const CONTROL_ONLY: Code = Code::new("rtdb.edge/control-only", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// A read follower was sent a request only a writing node or the control process answers.
 pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Unsupported(UnsupportedKind::Unsupported));

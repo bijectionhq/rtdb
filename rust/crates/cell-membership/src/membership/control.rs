@@ -38,6 +38,8 @@ impl ControlMember {
 
     pub fn addr(&self) -> &str { self.member.value.addr() }
 
+    pub fn expires_at(&self) -> Millis { self.member.value.expires_at_millis }
+
     pub fn live_at(&self, now: Millis) -> bool { now < self.member.value.expires_at_millis }
 
     pub fn same_registration(&self, current: &Self) -> bool {

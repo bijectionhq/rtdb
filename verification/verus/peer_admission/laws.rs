@@ -1,5 +1,5 @@
 // Which peers the member records never admit.
-use crate::peer_step::{admits, may_look_up, AdmitAs, Certificate, Place, Recorded};
+use crate::peer_step::{admits, lease_runs, may_look_up, AdmitAs, Certificate, Place, Recorded};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +29,15 @@ pub fn a_peer_is_admitted_as_one_thing(one: AdmitAs, other: AdmitAs, certificate
     let first = admits(one, certificate, recorded, live);
     let second = admits(other, certificate, recorded, live);
     assert(!(first && second));
+}
+
+/// An entry of the roster admits nobody once its lease ended by either clock, whichever says so first.
+pub fn a_held_entry_ends_with_its_lease(certificate: Certificate, recorded: Recorded, expires_at: i64, now: i64, within_read: bool)
+    requires now >= expires_at || !within_read,
+{
+    let runs = lease_runs(expires_at, now, within_read);
+    let out = admits(AdmitAs::Control, certificate, recorded, runs);
+    assert(!out);
 }
 
 }

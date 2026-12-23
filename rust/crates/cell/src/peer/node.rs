@@ -74,6 +74,8 @@ pub struct NodeHandler {
     pub pool_keks: Arc<dyn crate::pool_kek::PoolKeks>,
     /// How much work each other pool asked this node to arm.
     pub asked: peer::pool_dues::AskedWindows,
+    /// The Control processes that this node takes orders from.
+    pub controls: peer::control_entries::ControlEntries,
 }
 
 impl NodeHandler {
@@ -145,6 +147,15 @@ impl Handler for NodeHandler {
         } else {
             false
         };
+        // A node judges the certificate and the roster of Control before it looks at the order itself.
+        let asks_as_control = peer.scope.is_control() && matches!(&request,
+            Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_) | Request::PoolKek(_));
+        if asks_as_control
+            && let Err(error) = self.controls.require(&self.records, self.node.seats().cell(), self.wall.as_ref(), &peer).await
+        {
+            let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
+            return;
+        }
         let mut held = None;
         let answer = match request {
             Request::SealHandoff { db_id, handed, last_writer } if live_member => {
@@ -177,8 +188,8 @@ impl Handler for NodeHandler {
                 }
             }
             Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
-            // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
-            Request::Act(act) if peer.scope.is_control() || live_member => {
+            // A live Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
+            Request::Act(act) if asks_as_control || live_member => {
                 let acts = self.node.acts();
                 let result = match acts.dispatch_for_caller(act).await {
                     Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal)).await,
@@ -190,13 +201,13 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Read(read) if peer.scope.is_control() || live_member => {
+            Request::Read(read) if asks_as_control || live_member => {
                 match self.node.acts().read(read).await {
                     Ok(answer) => Answer::Read(answer),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::FenceRecovery(request) if peer.scope.is_control() => {
+            Request::FenceRecovery(request) if asks_as_control => {
                 let read = HostLifecycleRead::admitted(request);
                 match self.node.seats().recover_fences(read, self.wall.as_ref()).await {
                     Ok(answer) => Answer::FenceRecovery(answer),
@@ -204,7 +215,7 @@ impl Handler for NodeHandler {
                 }
             }
             Request::FenceRecovery(_) => Answer::refused(&peer::unauthenticated()),
-            Request::PartnerRecovery(request) if peer.scope.is_control() => match &self.partner {
+            Request::PartnerRecovery(request) if asks_as_control => match &self.partner {
                 Some(partner) => match partner.answer(request, self.node.residency()).await {
                     Ok(answer) => Answer::PartnerRecovery(answer),
                     Err(error) => Answer::refused(&error),
@@ -214,7 +225,7 @@ impl Handler for NodeHandler {
                 )),
             },
             Request::PartnerRecovery(_) => Answer::refused(&peer::unauthenticated()),
-            Request::PoolKek(request) if peer.scope.is_control() => {
+            Request::PoolKek(request) if asks_as_control => {
                 match self.pool_keks.answer(self.node.pool(), request).await {
                     Ok(answer) => Answer::PoolKek(answer),
                     Err(error) => Answer::refused(&error),
