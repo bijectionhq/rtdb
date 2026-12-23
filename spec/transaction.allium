@@ -369,6 +369,16 @@ entity Transaction {
 -- Both stages enforce current erasure authority when required.
 -- A batch containing unclassified operations is inspected in order at submission.
 -- INSERT and UPDATE RETURNING project the new row image and DELETE RETURNING projects the removed image.
+-- INSERT, INSERT RECORDS and COPY replace the whole row over the valid time they write, so a field that a record omits reads as null there, as an explicit null does.
+-- A field that one nested record or one element of a list omits, and that others of its column hold, can read as null too.
+-- An SQL INSERT is a put: it does not refuse a row that exists, while a document insert refuses one with `rtdb.tx/exists`.
+-- Rows of one SQL INSERT that name one `_id` are put in the input's order, so where their valid times overlap the last one stays, and RETURNING returns each of them.
+-- SQL UPDATE, DELETE and ERASE read a snapshot taken before the statement writes, so WHERE and the right side of every assignment see the row as it was, also for a column that the same statement sets.
+-- UPDATE and DELETE without a valid-time clause cover the statement's current time and later, and each version they select is written only over its part inside the covered range.
+-- UPDATE has no FROM and DELETE has no USING, so no two source rows meet one target version.
+-- An UPDATE writes only versions in which an assigned value is not identical (`===`) to the stored one.
+-- For Float32 and Float64 that test holds `-0.0` and `0.0` for one value and NaN for a new value each time, so an UPDATE to NaN always writes.
+-- An UPDATE of one signed zero to the other therefore leaves the stored sign, while INSERT, COPY and PATCH store the sign they are given.
 -- Returned rows belong to the same staged resolution as the write and reporting them makes that resolution observed.
 -- An update that changes a column-placed row's key deletes its old IID over the put's valid interval before putting the row at its new IID.
 -- Each row keeps the IID it was read at through staging, including when the update returns a projection.
