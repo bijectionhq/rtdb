@@ -1,0 +1,67 @@
+{
+  "summary": "What a read does after an attempt lost a file: it restarts on the newest root, refuses once its restarts are spent, or fails with the attempt's error. The native and the Postgres query paths both count through it. Premise: the kind of an error says what was lost.",
+  "caller_sources": [
+    "rust/crates/session/src/restart.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::step::next": "rust/crates/session/src/restart/step.rs",
+    "proof::laws::a_read_restarts_four_times_at_most": "verification/verus/read_restarts/laws.rs",
+    "proof::laws::another_failure_is_told_at_once": "verification/verus/read_restarts/laws.rs"
+  },
+  "controls": {
+    "an_unreadable_unit_restarts_for_ever": {
+      "defect": "A restart for an unreadable unit is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "missing: held.missing, unreadable: true",
+          "replace": "missing: held.missing, unreadable: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_restart_too_many": {
+      "defect": "A read that spent its restarts takes another.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "held.missing < READ_RESTARTS {",
+          "replace": "held.missing <= READ_RESTARTS {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_failure_restarts": {
+      "defect": "A failure that no newer root cures restarts the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Loss::Other => Next::Fail,",
+          "replace": "Loss::Other => Next::Restart(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

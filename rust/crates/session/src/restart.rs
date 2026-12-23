@@ -9,8 +9,9 @@ use std::future::Future;
 
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
 
-/// How many times one read restarts before it refuses.
-pub const READ_RESTARTS: u32 = 3;
+mod step;
+
+use step::{Loss, Next, Restarted, next};
 
 const RESTARTS_EXHAUSTED: Code = Code::new(
     "rtdb.session/read-restarts-exhausted",
@@ -22,9 +23,18 @@ const ROOT_COLLECTED: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 
+/// What an attempt that failed with `error` lost.
+fn loss(error: &Anomaly) -> Loss {
+    match error.kind {
+        Kind::NotFound(NotFoundKind::MissingObject) => Loss::Missing,
+        Kind::Fault(FaultKind::CorruptObject) => Loss::Unreadable,
+        _ => Loss::Other,
+    }
+}
+
 /// Whether `error` is a file gone from under a read.
 pub fn restarts(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::NotFound(NotFoundKind::MissingObject))
+    loss(error) == Loss::Missing
 }
 
 pub fn restarts_exhausted() -> Anomaly {
@@ -46,18 +56,9 @@ pub fn after_delivery(error: Anomaly) -> Anomaly {
     )
 }
 
-/// Whether `error` is a unit a read could not open, which an erase pass's puncture leaves until the read follows the
-/// unit's successor.
-pub fn unreadable(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Fault(FaultKind::CorruptObject))
-}
-
 /// Passive: one read's restarts so far, for a caller that cannot hand its attempts to [`on_newest_root`].
 #[derive(Debug, Default)]
-pub struct ReadRestarts {
-    missing: u32,
-    unreadable: bool,
-}
+pub struct ReadRestarts(Restarted);
 
 /// Alias kept for existing callers inside the workspace.
 pub type Restarts = ReadRestarts;
@@ -65,25 +66,22 @@ pub type Restarts = ReadRestarts;
 impl ReadRestarts {
     /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
     pub fn retry(&mut self, error: Anomaly) -> Result<()> {
-        if unreadable(&error) && !self.unreadable {
-            tracing::debug!(code = %error.code.name, "A read found a unit unreadable; restarting once on the newest root");
-            self.unreadable = true;
-            return Ok(());
+        match next(self.0, loss(&error)) {
+            Next::Restart(restarted) => {
+                tracing::debug!(code = %error.code.name, "A read lost a file or a unit; restarting on the newest root");
+                self.0 = restarted;
+                Ok(())
+            }
+            Next::Exhausted => {
+                tracing::warn!(code = %error.code.name, "A read lost a file on every root it restarted on");
+                Err(restarts_exhausted())
+            }
+            Next::Fail => Err(error),
         }
-        if !restarts(&error) {
-            return Err(error);
-        }
-        if self.missing == READ_RESTARTS {
-            tracing::warn!(code = %error.code.name, "A read lost a file on every root it restarted on");
-            return Err(restarts_exhausted());
-        }
-        tracing::debug!(code = %error.code.name, "A read lost a file; restarting on the newest root");
-        self.missing += 1;
-        Ok(())
     }
 }
 
-/// Runs `read` until it answers, fails for another reason, or has restarted [`READ_RESTARTS`] times.
+/// Runs `read` until it answers, fails for another reason, or has spent its restarts.
 /// Each attempt selects its own root, so every restart reads the newest; an attempt answers whole or not at all.
 pub async fn on_newest_root<T, F, Fut>(mut read: F) -> Result<T>
 where
@@ -103,7 +101,7 @@ where
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use super::*;
+    use super::{*, step::READ_RESTARTS};
 
     fn missing() -> Anomaly {
         Anomaly::from_code(

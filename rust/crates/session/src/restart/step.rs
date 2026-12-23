@@ -1,0 +1,74 @@
+#![allow(unexpected_cfgs)]
+//! What a read does after an attempt lost a file: it restarts, or it fails.
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How many times one read that finds a file gone restarts before it refuses.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const READ_RESTARTS: u32 = 3;
+
+/// What an attempt failed on.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Loss {
+    /// A file that is gone from under the read.
+    Missing,
+    /// A unit that does not open, as an erase pass leaves it until the read follows the unit's successor.
+    Unreadable,
+    /// Anything else, which a newer root does not cure.
+    Other,
+}
+
+/// The restarts of one read so far.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default))]
+pub(super) struct Restarted {
+    pub(super) missing: u32,
+    pub(super) unreadable: bool,
+}
+
+/// What follows a failed attempt.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(super) enum Next {
+    /// Another attempt, on the newest root.
+    Restart(Restarted),
+    /// The read refuses: it lost a file on every root it had.
+    Exhausted,
+    /// The read fails with the error of the attempt.
+    Fail,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The restarts that `held` counts.
+pub(super) open spec fn count(held: Restarted) -> int { held.missing + if held.unreadable { 1int } else { 0int } }
+
+}
+
+/// Restarts a read that found a file gone up to [`READ_RESTARTS`] times, and one that found a unit unreadable once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Next::Restart(after) ==> !(loss is Other) && count(after) == count(held) + 1
+            && (held.missing <= READ_RESTARTS ==> after.missing <= READ_RESTARTS),
+        out is Exhausted ==> loss is Missing && held.missing >= READ_RESTARTS,
+        loss is Missing ==> !(out is Fail),
+        loss is Unreadable && !held.unreadable ==> out is Restart,
+))]
+pub(super) fn next(held: Restarted, loss: Loss) -> Next {
+    match loss {
+        Loss::Missing => {
+            if held.missing < READ_RESTARTS {
+                Next::Restart(Restarted { missing: held.missing + 1, unreadable: held.unreadable })
+            } else {
+                Next::Exhausted
+            }
+        }
+        Loss::Unreadable => {
+            if held.unreadable { Next::Fail } else { Next::Restart(Restarted { missing: held.missing, unreadable: true }) }
+        }
+        Loss::Other => Next::Fail,
+    }
+}
