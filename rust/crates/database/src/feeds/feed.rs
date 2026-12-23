@@ -7,7 +7,7 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
-use super::adapter_changes::{generation_at, of_generation};
+use super::adapter_changes::{generation_at, of_generation, recorded_position, visibility_at_change};
 use super::batch_order::{Span, superseded};
 use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
@@ -330,8 +330,10 @@ pub struct ChangeSource<'a> {
 }
 
 impl ChangeSource<'_> {
-    pub(super) fn exposes_table(&self, scope: &ReaderScope, table: &TableRef, at: Timestamp) -> bool {
-        let governed = crate::visibility::visibility_at(self.head, table, at).is_some();
+    /// Whether the scope reads every row of the table under the declaration of the change at `time`, which its position tells
+    /// from another one of the same time.
+    pub(super) fn exposes_table(&self, scope: &ReaderScope, table: &TableRef, time: Timestamp, position: Option<u64>) -> bool {
+        let governed = visibility_at_change(self.head, table, time, position).is_some();
         scope.for_table(governed) == RowAccess::All
     }
 
@@ -464,7 +466,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     for batch in order {
         if stop.is_some_and(|stop| batch.cut.basis.position() >= stop.at) { break; }
         let writes: Vec<_> = batch.writes.iter()
-            .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time))
+            .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time, Some(batch.cut.basis.position())))
             .collect();
         if writes.is_empty() && *scope != ReaderScope::Unrestricted { continue; }
         if page.len() == request.limit {
@@ -480,7 +482,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
             let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous)
-                .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
+                .filter(|event| source.exposes_table(scope, &write.table, event.system_from, recorded_position(event))).cloned().collect();
             let mut written = write.event.clone();
             crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);
             append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, request.images)?;

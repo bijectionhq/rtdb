@@ -1307,13 +1307,13 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             admits_reader(scope, &Access { governed })
         };
         let mut visible = match &change {
-            AdapterChange::Put { .. } => readable(head, table, event, scope),
+            AdapterChange::Put { .. } => readable_at(head, table, event, event.system_from, Some(at), scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => admits_marker(),
             AdapterChange::InstantSeries(_) | AdapterChange::ErasedSample | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
-            AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
+            AdapterChange::Delete => readable_address(head, table, key, event.system_from, Some(at), scope),
             AdapterChange::Erase { .. } => {
-                readable_address(head, table, key, event.system_from, recorded_position(event), scope)
-                    || readable_before(head, table, events, event.system_from, recorded_position(event), scope)
+                readable_address(head, table, key, event.system_from, Some(at), scope)
+                    || readable_before(head, table, events, event.system_from, Some(at), scope)
             }
         };
         // The erase that a boundary at the same version names is this one, and its line counts here.
@@ -1658,7 +1658,8 @@ pub(crate) fn valid_slice(interval: Interval) -> ValidTime {
     ValidTime { from: interval.lower().0, to: (interval.upper() != Timestamp::MAX).then_some(interval.upper().0) }
 }
 
-fn visibility_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_value::labels::Visibility> {
+/// The visibility that a change at `time` is judged by. Only an earlier image that records no position is judged by its time.
+pub(super) fn visibility_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_value::labels::Visibility> {
     match position {
         Some(position) => crate::visibility::visibility_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position)),
         None => crate::visibility::visibility_at(head, table, time),
@@ -2138,6 +2139,34 @@ mod tests {
             assert_eq!(held, [(0, 40, Some(Value::I64(1))), (60, 100, Some(Value::I64(1))), (100, 200, Some(Value::I64(2)))]);
             assert_eq!(touches.iter().map(|touch| touch.event_key).collect::<BTreeSet<_>>().len(), receipts);
         }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_table_is_open_from_the_version_of_its_declaration_at_a_clock_tie() -> Result<()> {
+        use rtdb_fold_persisted::meta::BranchTable;
+        use rtdb_value::labels::Visibility;
+
+        let base = CapturedHead::empty_in_memory([1; 16]);
+        let (table, time) = (TableRef::new("app", "inventory"), Timestamp(20));
+        let mut meta = base.fold().meta.as_ref().clone();
+        for (version, visibility) in [(1, Some(Visibility { column: "hold".into() })), (2, None)] {
+            let cut = rtdb_value::coord::TimedCut { basis: Basis::new([1; 16], version), system_time: time };
+            meta = meta.advance(cut)?.define(table.clone(), BranchTable { visibility, ..BranchTable::default() }, Timestamp::MIN)?;
+        }
+        let head = CapturedHead::from(base.fold().clone().with_meta(Arc::new(meta)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            4 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let source = crate::feeds::feed::ChangeSource {
+            head: &head, storage: &storage, memory: &rtdb_budget::memory::MemoryBudget::new(8 << 20), floor: 0,
+        };
+        let scope = ReaderScope::PublicOnly;
+        for (position, open) in [(1, false), (2, true)] {
+            assert_eq!(source.exposes_table(&scope, &table, time, Some(position)), open);
+            assert_eq!(readable_address(&head, &table, &row_key(b"a", b"lamp"), time, Some(position), &scope), open);
+        }
+        Ok(())
     }
 
     #[tokio::test]
