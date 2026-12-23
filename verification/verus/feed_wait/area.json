@@ -1,0 +1,86 @@
+{
+  "summary": "An idle change feed looks at each version that its head reaches, from the earlier of its two cursors on, and goes back to its page at a restore, a raised floor, its end, and a history that its witnesses have to be judged on again.",
+  "caller_sources": [
+    "rust/crates/database/src/serving.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::feed_wait::FeedWait::begin": "rust/crates/database/src/serving/feed_wait.rs",
+    "proof::feed_wait::FeedWait::must_judge": "rust/crates/database/src/serving/feed_wait.rs",
+    "proof::feed_wait::FeedWait::has_crossed": "rust/crates/database/src/serving/feed_wait.rs",
+    "proof::feed_wait::FeedWait::look": "rust/crates/database/src/serving/feed_wait.rs",
+    "proof::laws::every_new_version_is_looked_at": "verification/verus/feed_wait/laws.rs"
+  },
+  "controls": {
+    "a_wait_skips_the_witness_cursor": {
+      "defect": "A wait starts at the row cursor when a witness is behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "            Some(at) if at < observed => at,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_marks_what_it_never_took": {
+      "defect": "A window starts after the head that it was taken for.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "        Window { after, through: applied }\n",
+          "replace": "        Window { after: self.looked, through: applied }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_floor_leaves_the_feed_asleep": {
+      "defect": "A floor above the cursor does not end the wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "self.control || found.restored || ends || floored",
+          "replace": "self.control || found.restored || ends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "has_crossed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regressed_history_is_not_judged": {
+      "defect": "A head below the witness cursor does not end the wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "found.applied < after || found.placed,",
+          "replace": "found.placed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "must_judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

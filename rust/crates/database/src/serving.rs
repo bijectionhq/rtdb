@@ -2,6 +2,7 @@
 
 mod work_gate;
 mod family_member;
+mod feed_wait;
 mod owner_counters;
 pub use owner_counters::CounterCoverage;
 pub use family_member::{
@@ -44,6 +45,7 @@ use crate::{
     read_tokens::ReadTokens,
     transaction::{AnchorRouter, OrderedTransaction},
 };
+use feed_wait::{FeedWait, Found, Window};
 use work_gate::{GateEntry, WritePermit, closing_anomaly};
 
 
@@ -1832,9 +1834,8 @@ impl HostedDatabase {
         cancellation.run_until_cancelled(async {
             let opening = self.applied_head().await?;
             let mut applied = self.handle.watch_applied().await;
-            let control_progress = watch.control_progress();
+            let mut wait = FeedWait::begin(observed, witnessed, through, watch.control_progress());
             let watch = watch.applied(opening.registers().state());
-            let mut scanned = observed.min(witnessed.unwrap_or(observed));
             loop {
                 applied.mark_seen();
                 if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
@@ -1843,26 +1844,25 @@ impl HostedDatabase {
                 let head = self.handle.feed_head().await?;
                 let fold = head.registers().state();
                 let position = head.cut().basis.position();
-                let local = fold.ordering_position().max(position);
+                let found = Found {
+                    applied: fold.ordering_position().max(position), placed: fold.meta.placed(),
+                    floor: head.raised_floor().map(|floor| floor.position), restored: fold.meta.restored_after(observed),
+                };
                 // Let the page report restoration or refuse a regressed witness window.
-                if witnessed.is_some_and(|after| local < after || fold.meta.placed()) {
+                if wait.must_judge(found) {
                     return Ok(FeedAdvance::Applied);
                 }
                 // An unrelated commit can cross a stable witness deadline before its node-clock wake.
                 if let Some(due) = next_premise && due <= self.judged_time(head.registers(), position).await? {
                     return Ok(FeedAdvance::Applied);
                 }
-                if local > observed && (
-                    control_progress || through.is_some_and(|through| local >= through)
-                        || head.raised_floor().is_some_and(|floor| observed < floor.position)
-                        || fold.meta.restored_after(observed)
-                ) {
+                if wait.has_crossed(found) {
                     return Ok(FeedAdvance::Applied);
                 }
-                if watch.touched(fold, scanned, local) || self.applied_router_touches(&watch, fold, scanned, local).await {
+                let Window { after, through } = wait.look(found.applied);
+                if watch.touched(fold, after, through) || self.applied_router_touches(&watch, fold, after, through).await {
                     return Ok(FeedAdvance::Applied);
                 }
-                scanned = scanned.max(local);
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))

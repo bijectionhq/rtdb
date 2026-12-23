@@ -317,7 +317,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "Home applies watched witness changes from the earlier of the witness and row cursors (R43)": "(?s)pub\\s+async\\s+fn\\s+adapter_wait_applied\\(.*?let\\s+mut\\s+applied\\s+=\\s+self\\.handle\\.watch_applied\\(\\)\\.await;.*?let\\s+mut\\s+scanned\\s+=\\s+observed\\.min\\(witnessed\\.unwrap_or\\(observed\\)\\);\\s+loop\\s+\\{\\s+applied\\.mark_seen\\(\\);.*?if\\s+watch\\.touched\\(fold,\\s+scanned,\\s+local\\)\\s+\\|\\|\\s+self\\.applied_router_touches\\(\\&watch,\\s+fold,\\s+scanned,\\s+local\\)\\.await\\s+\\{\\s+return\\s+Ok\\(FeedAdvance::Applied\\);\\s+\\}\\s+scanned\\s+=\\s+scanned\\.max\\(local\\);\\s+applied\\.changed\\(self\\.runtime_now\\(\\)\\s+\\+\\s+Duration::from_secs\\(30\\)\\)\\.await\\?;"
+        "Home applies watched witness changes from the earlier of the witness and row cursors (R43)": "(?s)pub\\s+async\\s+fn\\s+adapter_wait_applied\\(.*?let\\s+mut\\s+applied\\s+=\\s+self\\.handle\\.watch_applied\\(\\)\\.await;.*?let\\s+mut\\s+wait\\s+=\\s+FeedWait::begin\\(observed,\\s+witnessed,\\s+through,\\s+watch\\.control_progress\\(\\)\\);.*?loop\\s+\\{\\s+applied\\.mark_seen\\(\\);.*?let\\s+Window\\s+\\{\\s+after,\\s+through\\s+\\}\\s+=\\s+wait\\.look\\(found\\.applied\\);\\s+if\\s+watch\\.touched\\(fold,\\s+after,\\s+through\\)\\s+\\|\\|\\s+self\\.applied_router_touches\\(\\&watch,\\s+fold,\\s+after,\\s+through\\)\\.await\\s+\\{\\s+return\\s+Ok\\(FeedAdvance::Applied\\);\\s+\\}\\s+applied\\.changed\\(self\\.runtime_now\\(\\)\\s+\\+\\s+Duration::from_secs\\(30\\)\\)\\.await\\?;"
       }
     },
     {
