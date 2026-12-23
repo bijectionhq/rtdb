@@ -1,0 +1,62 @@
+# Who may ask for what
+
+## Peers
+
+Each row is a call between two processes of a cell in which the sender names a principal, a tenant, a pool, a database or a time that the receiver then uses.
+The threat is one compromised data node, or a process that was Control and is no longer.
+A certificate says what a process is.
+A live roster entry says that it is still that now.
+Neither says for whom it acts.
+
+The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, unless a row names another protocol.
+"Live" means a roster entry whose lease has not ended.
+
+### From a data node to Control
+
+| Call | What the sender names | What proves it | Finding |
+|---|---|---|---|
+| `CreatePlaced`, `AttachPlaced` | Principal, audience, order | The caller's signed capability chain, which Control verifies and binds to the order | Closed. Open: a node that holds the chain can withhold the order or repeat it for up to 300 s, and the chain does not bind the pool that Control chooses ([proposal](placement-consent-proposal.md)) |
+| `CreateInstallation` | Pool, account, terms | The pool: certificate and live entry. The account and the terms: nothing | **Open.** The account is the node's word |
+| `ReadReceiptBirth` | The actor and the key it was issued for | Live entry. The actor: nothing | **Open.** A node that knows a key learns which database it is bound to, for any tenant of the cell. It needs the caller's chain on the wire |
+| `BindReceiptBirth` | The actor, the key, the database | Control checks that the database routes to the sender's pool, the feed key, the tenant's access, the horizon and revocations. The actor: nothing | **Open.** A node can bind somebody else's key to a database of its own pool. It needs the caller's chain on the wire |
+| `ClaimRoute` | Name, database, whether the name is vacant | The pool: certificate and live entry. A name that another pool holds is refused | Small, open. A node can take a free name of the cell for a database of its own pool that no caller ordered |
+| `SucceedRoute` | The lost database and its successor | The lost one is in the sender's pool, and that pool's register binds the successor | Sound |
+| `DisposeRegisters` | The register key | The marker is of the sender's pool, and the head proves the drop | Sound |
+| `RotateGrantRoot` | The rotation | The signatures of the rotation itself | Sound |
+| `RegisterReceiptPolicy` | The clock bounds of a node | Certificate alone, because a node sends it before it publishes its entry | Small, open. The bounds join and never shrink, up to `MAX_CLOCK_BOUND_US`, so one node can delay collection in its pool for good |
+| `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. The keepers sign nothing here, so a wrong upper end can still keep a store admission open |
+
+### From Control to a data node
+
+| Call | What the sender names | What proves it | Finding |
+|---|---|---|---|
+| `Act`, `Read` | Principal, database, order | Live entry of the Control process, reused no longer than its lease | Closed. The principal is Control's word, and Control judged it |
+| `FenceRecovery`, `PartnerRecovery`, `PoolKek` | Pool, database, key | The same | Closed |
+| `RootsRotated` | A version of the grant roots | The same | Closed. Before, a former Control could name the highest version and stop all admission |
+| `AppendRoutes` | The pool | The same | Sound |
+| `Maintenance.Apply` | Database, work | Live entry at the open and at each call | Sound |
+| `Read` of the fork time, answered by the node | A keeper time | Control's own clock bounds it from above | Closed upwards, as for `ReclaimReceiptBirths` |
+
+### Between nodes
+
+| Call | What the sender names | What proves it | Finding |
+|---|---|---|---|
+| `Act`, `Read` forwarded in a pool | Caller, the party of a suspension, the origin of a drop | Live entry of the same pool, for acts that follow the pool's writer. Never Create, a pool move or retirement, a declared loss, or the end of a quarantine | **Open.** The record can name somebody else. The effect stays in the pool, whose keys and log the sender holds anyway |
+| `ShipRecoveryImage`, `RefreshParkRecovery` | Database, image | Live entry of the designated pool | Closed. Before, a certificate was enough |
+| `SealHandoff` | The last writer | It must be the sender's own key, with a live entry | Sound |
+| `ProbeKeys`, `Maintain`, `RunScopeJob` | Database | Live entry of the same pool | Sound |
+| `ArmDues` | Asker and family | Published membership, the share, and the receiver's own records | Sound |
+| `KeepServedClaim` | Database, position | A reader of the pool with a live entry | Sound |
+| `OpenServedClaims` | Nothing but its role | Certificate alone, because a reader that starts has no entry yet | Small. It only opens the receiver's own served log |
+| `PeerPort.Mark` | Database, time | The same pool. A reader passes on its certificate | Small. It answers a time and nothing else |
+| Adapter relay (`AdapterOpen`) | The client's proof, connection key and address | The proof is signed. The connection key and the address: the relaying node | **Open.** A node of the pool can use a proof that it was shown on another connection. It needs a binding to the client's channel |
+| Family member page, descendant probe | Principal, request | The pool's signature over the whole chain, the actor and the digest of the request, and the chain is admitted again | Sound |
+| Gossip (`rtdb-membership/4`) | A summary | It is only a hint, and the roster decides | Sound |
+| Jobs (`rtdb-jobs/1`) | Database, root, erase ledgers | Certificate of a member of the same pool, with no roster read | Small. The writer checks what a worker returns. A former member can still give work until its certificate ends |
+| Cache (`rtdb-cache/1`) | Object | The same | Small, for the same time. Read in outline only |
+
+### From an ingress
+
+| Call | What the sender names | What proves it | Finding |
+|---|---|---|---|
+| `rtdb-pool-http2/1` | The client's connection key | Ingress certificate of the cell, with no live check | **Open, by design.** The ingress ends the client's TLS, so its word is all there is |

@@ -1,0 +1,93 @@
+# Moving to Logkeeper's verifier of kept evidence
+
+**These are notes for the next pin move. Nothing here is built, and the pin has not moved.**
+They were read against Logkeeper `c102c2244`.
+[The proposal](logkeeper-retired-ca-proposal.md) says why the split exists, and [Which evidence still needs a former CA](ca-census-proposal.md) says what rests on an old CA.
+
+## What changes
+
+`IdentityVerifier` stays for what is asked for now.
+The new `EvidenceVerifier` judges what was kept, and may accept a retired CA for a signature that states a time up to its retirement.
+`EvidenceVerifier::now()` gives the fresh judge, and no way leads back.
+`Log::new`, `ServedLog::open` and the checks of kept evidence take the new trait, so our build breaks at the pin move.
+`SegmentReads::read_sealed` and `SignKind::Tenure` are new too and break exhaustive implementations and matches.
+
+- `EvidenceVerifier` in `deploy/src/providers/evidence.rs` implements the new trait and no longer implements `IdentityVerifier`. Its `now()` is the verifier of the live anchors alone.
+- `PoolLog`, `DatabaseLog`, `LogkeeperLogs`, `ParentRoots`, `KeeperTenures`, `Revocations` and the provider ports hold `Arc<dyn EvidenceVerifier>`.
+- `verifier.replication()` becomes `verifier.now().replication()`. It judges no signature.
+
+**Two mistakes are possible, and they are not alike.**
+Fresh evidence under the full verifier lets a retired CA act today, and nothing refuses it.
+Kept evidence under `now()` refuses an honest database after a CA is retired, which is loud.
+The compiler finds neither where a check of Logkeeper exists in one form only, so those places are marked below.
+
+## Call sites
+
+Paths are below `rust/crates`.
+**Look** marks a place where the answer is not obvious.
+
+| File | What is judged | Kind |
+|---|---|---|
+| `log/src/time.rs` (`fresh_stamps`, `witness_settle_round`) | A stamp round with our nonce | FRESH |
+| `log/src/segment_log.rs` (`sample_idle_time`, `project_idle_beacon`, `frame_idle_beacon`, `seal_plain`) | The rounds of an idle beacon that is being sealed | FRESH |
+| `log/src/segment_log.rs` (`open_verified`) | The same rounds in a frame that is read back | KEPT. **Look** 1 |
+| `history/src/frame_header.rs`, `frame_header/idle.rs` (`derive_idle_witness`) | One function for the two rows above | both. **Look** 1 |
+| `history/src/certificate.rs` (`judge`, `verify_single_log_owner_cut`), `writer/src/pipeline/cut_evidence/home_archive.rs` | The idle rounds of a stored frame | KEPT. **Look** 1 |
+| `log/src/seat.rs` (`send_on`), `writer/src/pipeline/restore.rs` (`land`) | `Appended::verify` and `resolve_verified`: the binding of the standing segment, and the votes of this reply | both, and Logkeeper separates them: pass the full verifier |
+| `log/src/seat.rs` (`install_settled`, `settlement_agrees`) | Installed cuts and the settlement of an append | KEPT |
+| `log/src/database_scope.rs` (`fenced_end`) | A fence certificate, from two sources | both. **Look** 2 |
+| `log/src/database_scope.rs` (`restore_end`), `log/src/parked_root.rs` (`RecoveredEnd::of`), `writer/src/pipeline/adapter_submit.rs` (`adapter_handoff`), `writer/src/pipeline/park.rs`, `cell/src/lifecycle/pool_heads.rs` (`fenced_tail`, `drop_disputed`) | The fence that we asked for one line earlier, through `fenced_end` | FRESH. The binding of the segment is KEPT |
+| `log/src/recovery_history/segments.rs` (`ship_predecessor`), called from `writer/src/pipeline/writer.rs` | The fence that the installed successor carries, through `fenced_end` | KEPT. **Look** 2 |
+| `log/src/database_scope.rs` (`checked_quorum_fence`) | The binding of the segment, then the fence that keepers just answered | KEPT, then FRESH. **Look** 2 |
+| `log/src/parked_root.rs` (`keep_end`) | The fence of this restore, inside a checkpoint | FRESH. **Look** 3 |
+| `log/src/parked_root.rs` (`kept_end`), `log/src/scoped_head.rs` (`park_on_receipt`) | The end that a restore's receipt keeps | KEPT. **Look** 3 |
+| `log/src/given_up.rs`, `log/src/database_scope.rs` (`hidden_restore`) | A loss certificate over the replies of this round | FRESH. **Look** 4 |
+| `cell/src/decide.rs` (`certified_loss`), `cell/src/lifecycle/seats/loss.rs` | The certificate of the loss that this call just declared | FRESH. **Look** 4 |
+| `log/src/lost_end.rs` (`checked_segment`), `log/src/database_scope.rs` (`loss_record`) | A loss that the head records | KEPT. **Look** 4 |
+| `log/src/database_scope/keeper_release.rs` (`gave_up`, `released_by`) | A keeper's signed statement that it stores nothing | FRESH. **Look** 5 |
+| `keys/src/family_head/recovery/witness/tenure.rs` (`record`) | The tenure of our own open segment, with stamps of this moment | FRESH. **Look** 6 |
+| `keys/src/family_head/recovery/witness/tenure.rs` (`tenure`, and `keeps` in `record`) | Recorded tenure evidence | KEPT. **Look** 6 |
+| `cell-membership/src/membership.rs` (`HotWriter::bound`) | The binding of the writer that a `Hot` head names | KEPT. **Look** 7 |
+| `adapter-api/src/evidence/reply.rs`, `cut.rs`, `history/src/writer_evidence.rs`, `history/src/certificate.rs` (`CertifiedSegment::decode`, `verify_writer`) | The writer binding behind a reply to a client | KEPT. **Look** 8 |
+| `history/src/commit_proof.rs`, `writer/src/pipeline/cut_evidence.rs` (`held_votes`) | Votes that were kept, and the binding of a successor | KEPT. In a client, **Look** 8 |
+| `log/src/database_scope.rs` (`check_head`, `sealed_read_basis`, `probe_parked_retirement`, `retirement_after_description`, `complete_walk`, `name_checkpoint`, `authorize_pre_barrier_retirement`) | Heads, carried checkpoints, walks and key retirement | KEPT |
+| `log/src/database_scope/terminal_segments.rs`, `reclaim-ledger/src/collection.rs` (`admit_drop`) | Admission of ended keys and of a drop, from heads and carried ends | KEPT |
+| `log/src/segment_continuity.rs`, `log/src/segment_log/commitment.rs`, `log/src/fence_backed.rs` | Links, bindings and fences of standing segments | KEPT |
+| `cell-records/src/seal_history.rs`, `pool-feed/src/lib.rs`, `fold-persisted/src/durable_roots/fetch.rs` | Walks and heads as read | KEPT |
+| `writer/src/recovery.rs`, `writer/src/pipeline/writer/recovery.rs`, `flush.rs` (`advance`, `boundary_checkpoint`), `fork/boundary.rs` | Replay base, predecessors, boundaries | KEPT |
+| `cell/src/head_access.rs`, `head_evidence.rs`, `lifecycle/incident.rs`, `lifecycle/seats/quarantine.rs`, `lifecycle/seats/wake.rs` | Births, parked ends, disputes and heads as read | KEPT |
+| `erasure/src/passes/collection.rs` (`ship_recovery_checkpoint`), `collection/history_floor.rs` | The checkpoint of the registered root, a head | KEPT |
+| `history/src/audit.rs`, `adapter-server/src/protocol/seal_evidence.rs` (`verify_terminal_fence`, `verify_parked_fence`) | Receipts and parked ends, judged offline | KEPT |
+| `log/src/served.rs`, `log/src/keeper/tier.rs`, `host/src/{logkeeper_logs,providers,process,follower}.rs`, `deploy/src/providers.rs`, `deploy/src/providers/{keepers,recovery}.rs` | Nothing: they build or pass the verifier | full verifier |
+
+`LocalSingleKeeperVerifier::new` in `log/src/keeper/tier.rs` stays, because one local keeper has no retired CA.
+Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-ledger/src/collection.rs`, `adapter-server/src/verbs/lifecycle.rs`, `adapter-server/src/protocol/seal_evidence/tests.rs` and `deploy/src/providers/registers/iam_parity.rs` need a `NoneRetired` around them.
+
+## Where it is not obvious
+
+1. **Idle rounds.** One function derives the time when a beacon is sealed and when its frame is read years later. Logkeeper has `Stamps::check_kept`, but `offline_bounds` and `append_lower_bound` exist for fresh rounds only. With `now()` everywhere, a frame with an idle witness of a retired CA does not open, and replay refuses it as `Corrupted`. Ask Logkeeper for the kept form of both. **No CA may be retired before that.** The sealing calls stay fresh.
+2. **`fenced_end`.** Most callers pass a fence of this moment, and `ship_predecessor` passes a carried one. Make two functions, one for each kind, and give the fresh one `&dyn IdentityVerifier` for the fence. The binding of an open segment is kept even in the fresh one, because the segment can be older than the retirement.
+3. **`keep_end`.** It wraps a fence of this moment in a checkpoint, and `Checkpoint::verify_evidence` exists for kept evidence only. The compiler therefore accepts the full verifier here. Judge the certificate with the fresh `fenced_end` first.
+4. **Declared loss.** `LossCertificate::verify` is fresh and `verify_recorded` is kept. `certified_loss` reads a head, which looks kept, but the round was made by this call. `checked_segment` calls `verify` today and must move to `verify_recorded`, with its own comparison of segment, members and round.
+5. **Signed drops.** A drop settles a duty to a keeper and deletes evidence of it. It is always asked for, even if the segment is years old.
+6. **Tenures.** `TenureEvidence::verify` takes the full verifier only, and a tenure names the key whose signature certifies a recovery family. `record` must use a verifier without the list, or a retired CA makes a signer of today. Its writer binding can be older than the retirement: then `record` refuses until the segment rolls, so roll the open segments before the CA leaves the bundle.
+7. **The writer of a `Hot` head.** The binding is old evidence, but it decides whose advertisement a node believes now. It must be kept, or a writer with a long segment is lost at the retirement. The write access to the head register protects it.
+8. **A client that checks a reply.** The segment can be old, so the binding is kept. But here the evidence comes from the node that is under suspicion, not from a register. Whoever holds the leaked key of a retired CA and a node can show a client a whole invented segment. A client should have no list unless it reads history of that age, and it must get one apart from the replies.
+
+## Where the list comes from
+
+The list is `deployment.cloud.retiredTrust`, each entry with `caPem` and `retiredAt`, and `recoveryPartner.sourceRetiredTrust` for the evidence of a source cell.
+Terraform writes them from `retired_ca_pem` (`aws/terraform/rtdb-cell`).
+Both must be empty today, and the process refuses to start otherwise (`no_retired_ca` in `deploy/src/deployment.rs`).
+Whoever may apply the cell's deployment may change the list, the same people who may change the trust bundle.
+No verb, no operator right and no Control order changes it, and none should: an entry widens what counts as proof.
+Each process reads it at its start.
+Keepers have their own list in their own configuration, so both sides change in one rollout.
+The refusal goes away only after the whole table above is moved and note 1 is settled.
+
+## The limit
+
+No signature binds the time that it states.
+Whoever holds the leaked key of a retired CA can state any time up to the retirement, and the list then accepts it.
+The write access to the registers and buckets protects kept evidence, and not the list.
+If the key of a CA leaked, do not put that CA on the list as if it had only aged.
