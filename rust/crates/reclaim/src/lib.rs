@@ -46,7 +46,7 @@ pub use history::{Refusal, check_history_floor};
 pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step};
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
 pub use physical::{
-    AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan,
+    DeadlineVerdict, IncidentKind, PuncturePlan,
     classify_deadline_incident, judge_deadline, needs_masking, retirement_deadline,
 };
 pub use birth_release::BirthReleaseCheck;

@@ -1807,6 +1807,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.
 -- Binding admission applies the maximum of the commit time and retired-through timestamp against the proposal horizon.
 -- Clean audit reads checkpoint in sealed AuditedBatch records so repeated passes and status reads avoid per-file object reads.
+-- The verdict that a replaced or hidden object is punctured is a clean read too, because a puncture is final.
+-- So each pass spends its page budget only on objects that no earlier pass read clean, and an audit of any size ends after finitely many passes.
 -- Exact reads check retirement on both sides of the object read and refuse EraseRetired for retired entries.
 -- The committed ledger view excludes the retired prefix even during an interrupted sweep.
 -- Closure removal settles the recovery-history tombstone before claiming deletion.

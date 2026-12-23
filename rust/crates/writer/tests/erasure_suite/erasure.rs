@@ -2909,6 +2909,33 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
         "a patch page whose read the budget left undone is patched again, not left holding the second erase's row");
 }
 
+/// The files, the objects that their patches replaced and the pages are more than one pass may read.
+#[tokio::test]
+async fn an_audit_larger_than_its_budget_ends_after_enough_passes() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for row in 1..=3u8 {
+        writer.transact(put(row, i64::from(row), "row")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+    }
+    cell.at(2_000);
+    writer.transact(erase(4, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+
+    let one = cell.erasure_auditing(1);
+    let collector = Collector::over(&one, cell.keeper_time(DATABASE));
+    let mut unfinished = 0;
+    while let Err(error) = collector.run_erasures(DATABASE).await {
+        assert_eq!(error.code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED, "{error:?}");
+        unfinished += 1;
+        assert!(unfinished < 64, "each pass reads something that no pass before it read");
+    }
+    assert!(unfinished > 1, "one pass could not read it all");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
+}
+
 #[tokio::test]
 async fn a_second_erase_reaching_a_page_an_earlier_erase_patched_patches_its_patch_page() {
     let cell = Cell::new();

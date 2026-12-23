@@ -1,9 +1,8 @@
-//! Pure physical-erasure decisions: puncture scope, erase plan, deadline judgement, audit verdict, and
-//! incident classification (Pass D §2, §3.4, §5.12, N24).
+//! Pure physical-erasure decisions: puncture scope, erase plan, deadline judgement and incident classification
+//! (Pass D §2, §3.4, §5.12, N24).
 
 use std::collections::BTreeSet;
 
-use rtdb_blob::key::ObjectKey;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::evidence::Witness;
@@ -38,13 +37,6 @@ pub fn judge_deadline(erase_by: Timestamp, witness: Option<Witness>) -> Deadline
     } else {
         DeadlineVerdict::Unjudged
     }
-}
-
-/// Pure audit verdict for one physical erase entry (Pass D §2, §3.4).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum AuditVerdict {
-    Clean,
-    Unpunctured { object: ObjectKey },
 }
 
 /// The anomaly code recorded for a physical-erasure incident.

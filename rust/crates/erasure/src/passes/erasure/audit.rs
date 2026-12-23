@@ -1,4 +1,3 @@
-use rtdb_reclaim::AuditVerdict;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -133,13 +132,6 @@ impl<'a> ContentAudit<'a> {
         self.remaining > 0
     }
 
-    /// Charges one page read to the pass's budget, where any is left.
-    fn charge(&mut self) -> bool {
-        let admitted = self.admit();
-        self.remaining = self.remaining.saturating_sub(1);
-        admitted
-    }
-
     fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
         self.remaining = self.remaining.saturating_sub(pages.max(1));
         if holds {
@@ -174,6 +166,20 @@ impl<'a> ContentAudit<'a> {
     fn known(&self, name: &str) -> Option<Read> {
         if self.clean.contains(name) || self.pending.contains(name) { return Some(Read::Clean) }
         self.held.contains(name).then_some(Read::Holds)
+    }
+
+    /// Whether `object` still opens, read from its first byte. A punctured object opens for no reader again, so its verdict
+    /// is kept like any clean read, and a later pass resumes past it. An object that is absent refuses the audit rather
+    /// than pass for punctured.
+    async fn opens(&mut self, store: &UnitStore, object: &ObjectKey) -> Result<Read> {
+        let name = format!("punctured:{}", rtdb_value::ordered_hex::hex_bytes(&rtdb_store::sha256(object.as_str().as_bytes())));
+        if let Some(known) = self.known(&name) { return Ok(known) }
+        if !self.admit() { return Ok(Read::Unread) }
+        match store.read_object(object, ObjectRead::Range(0..1)).await {
+            Ok(_) => Ok(self.settle(name, true, 1)),
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(self.settle(name, false, 1)),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Whether `file`'s data object holds a version at or below `t_e` of a subject of `table` on a page that still
@@ -369,8 +375,8 @@ impl<'a> ErasureAudit<'a> {
                         let descriptor = &file.descriptor;
                         if let Some(view) = followed.get(&file.meta.object.name) {
                             for (object, _) in erased.hidden_artefacts(table, descriptor, view)? {
-                                if scope.may_puncture(&object) && !held.contains(&object) && content.charge()
-                                    && let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await?
+                                if scope.may_puncture(&object) && !held.contains(&object)
+                                    && content.opens(self.storage.store(), &object).await? == Read::Holds
                                 {
                                     held.insert(object);
                                 }
@@ -380,10 +386,7 @@ impl<'a> ErasureAudit<'a> {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
                             if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
-                            if !content.charge() { break; }
-                            if let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await? {
-                                leftover.insert(object);
-                            }
+                            if content.opens(self.storage.store(), &object).await? == Read::Holds { leftover.insert(object); }
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if scope.may_puncture(&key) {
@@ -392,13 +395,11 @@ impl<'a> ErasureAudit<'a> {
                                 files.insert(key.clone());
                             }
                         }
-                        if !replaced.insert((key, file.meta.object.name)) || !content.charge() { continue; }
+                        // The walk of the links is not charged: no pass can skip it, because a later erase adds links.
+                        if !replaced.insert((key, file.meta.object.name)) { continue; }
                         for object in self.replaced_by(erased.issuer, descriptor).await?.objects {
                             if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
-                            if !content.charge() { break; }
-                            if let AuditVerdict::Unpunctured { object } = self.audit_puncture(object).await? {
-                                leftover.insert(object);
-                            }
+                            if content.opens(self.storage.store(), &object).await? == Read::Holds { leftover.insert(object); }
                         }
                     }
                     for file in tries.files() {
@@ -479,16 +480,6 @@ impl<'a> ErasureAudit<'a> {
             }
         }
         Ok(replaced)
-    }
-
-    /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
-    /// absent refuses the audit rather than pass for punctured.
-    async fn audit_puncture(&self, object: ObjectKey) -> Result<AuditVerdict> {
-        match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
-            Ok(_) => Ok(AuditVerdict::Unpunctured { object }),
-            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(AuditVerdict::Clean),
-            Err(error) => Err(error.into()),
-        }
     }
 }
 
