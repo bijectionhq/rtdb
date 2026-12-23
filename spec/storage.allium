@@ -456,6 +456,7 @@ entity PublicationReceipt {
 -- Closing admission prohibits late attachment, and an unarmed entry can account only for a payload-free allocation.
 -- The staging register is the only durable home of a fork upload's native handle.
 -- A staged upload token can be completed, aborted or checked only through its own namespace and space.
+-- An abort or a check whose answer names another object than the token refuses as corrupt, and never reads as an upload that did not complete.
 -- Read admission checks every held cutoff against its own clock and preserves the cutoff kind on expiry.
 -- A read context preserves every active cancellation signal and releases each scoped overlay with its own guard.
 -- An attached upload keeps its custody during drain until the provider outcome is established.

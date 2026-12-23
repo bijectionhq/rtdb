@@ -24,6 +24,16 @@ fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
     Some(meta)
 }
 
+/// The metadata of the object that `token` completed, under its key in the mount. A store that names another object
+/// contradicts the upload: read as no completion, it would leave the caller to give up an object that exists.
+fn own_completion(prefix: &ObjectKey, token: &ObjectKey, meta: BlobMeta) -> Result<BlobMeta> {
+    let contradicts = || Error::CorruptUnit {
+        key: token.to_string(), reason: "completion metadata names another object than the staged upload".into(),
+    };
+    if meta.key != *token { return Err(contradicts()); }
+    unqualify_meta(prefix, meta).ok_or_else(contradicts)
+}
+
 #[derive(Clone)]
 struct MountedSpace {
     store: Arc<dyn BlobStore>,
@@ -94,7 +104,7 @@ impl MountedSpace {
         Ok(match self.store.abort(token).await? {
             AbortOutcome::Revoked => AbortOutcome::Revoked,
             AbortOutcome::AlreadyEnded { completed } => AbortOutcome::AlreadyEnded {
-                completed: completed.and_then(|meta| unqualify_meta(&self.prefix, meta)),
+                completed: completed.map(|meta| own_completion(&self.prefix, token.key(), meta)).transpose()?,
             },
             AbortOutcome::Unconfirmed => AbortOutcome::Unconfirmed,
         })
@@ -102,10 +112,7 @@ impl MountedSpace {
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
         self.check_upload_token(token)?;
-        let Some(meta) = self.store.completed(token).await? else {
-            return Ok(None);
-        };
-        Ok(unqualify_meta(&self.prefix, meta))
+        self.store.completed(token).await?.map(|meta| own_completion(&self.prefix, token.key(), meta)).transpose()
     }
 
     async fn read(
@@ -916,6 +923,22 @@ mod tests {
             let (_, unrelated) = store.open_with_retirement(&sibling).unwrap();
             assert!(!unrelated.covers_registers(&opened.registers));
             assert!(!unrelated.covers_leases(&opened.leases));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_completion_that_names_another_object_is_corrupt_and_never_absent() {
+        let store = MemoryBlobStore::new("shared");
+        let (opened, _) = store.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (key, bytes) = (ObjectKey::new("object").unwrap(), Bytes::from_static(b"content"));
+        let token = opened.units.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
+        opened.units.complete_staged(&token, sha256(&bytes), bytes.len() as u64).await.unwrap();
+        let meta = store.completed(&token).await.unwrap().unwrap();
+        let prefix = opened.units.prefix();
+        assert_eq!(own_completion(prefix, token.key(), meta.clone()).unwrap().key, key);
+        for other in ["units/other", "immutable/object"] {
+            let named = BlobMeta { key: ObjectKey::new(other).unwrap(), ..meta.clone() };
+            assert!(matches!(own_completion(prefix, token.key(), named), Err(Error::CorruptUnit { .. })));
         }
     }
 
