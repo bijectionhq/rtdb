@@ -228,7 +228,7 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
         newer = opened(entry)?;
         if newer.is_some_and(|marker| marker >= retirement.marker) { return Err(invalid()); }
     }
-    let ascending = floors.targets.windows(2).all(|pair| pair[0] < pair[1]);
+    let ascending = floors.targets.iter().is_sorted_by(|before, after| before < after);
     if !ascending || floors.targets.iter().any(|target| target.len() != 16 || target.as_ref() == database_id) {
         return Err(invalid());
     }
@@ -280,11 +280,11 @@ pub(crate) fn logical_census_reply(
                 Some(Contents::Groups(groups)) if groups.ungrouped.as_ref().is_some_and(valid_totals)
                     && groups.groups.len() + groups.counters.len() <= rtdb_format::census::MAX_CENSUS_ENTRIES
                     && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(valid_totals))
-                    && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name)
+                    && groups.groups.iter().is_sorted_by(|before, after| before.name < after.name)
                     && groups.counters.iter().all(|counter| !counter.name.is_empty()
                         && counter.moment.len() == 16
                         && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
-                    && groups.counters.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
+                    && groups.counters.iter().is_sorted_by(|before, after| before.name < after.name) => Ok(()),
                 _ => Err(invalid()),
             }
         }
@@ -367,7 +367,7 @@ pub(crate) fn head_evidence(
             }
             _ => return Err(invalid()),
         }
-        let placed = evidence.scope.as_ref().expect("validated scope");
+        let placed = evidence.scope.as_ref().ok_or_else(invalid)?;
         if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
             || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
         { return Err(invalid()); }

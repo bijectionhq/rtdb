@@ -54,7 +54,7 @@ struct OwnerAuthority {
 impl OwnerAuthority {
     fn database(&self) -> DatabaseId { DatabaseId::from(self.binding.database) }
 
-    fn name(&self) -> &str { self.binding.name.as_deref().expect("an owner feed has a published name") }
+    fn name(&self) -> Reply<&str> { self.binding.name.as_deref().ok_or(Reason::Internal(Empty {})) }
 
     fn require_route_pool(&self, authorized_pool: &str) -> Reply<()> {
         if self.binding.pool != authorized_pool {
@@ -79,7 +79,7 @@ impl OwnerAuthority {
 
     fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
         let scope = match principal.capability() {
-            None => principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?,
+            None => principal.authorize_scoped(self.name()?, Right::Read).map_err(|error| refusal(&error))?,
             // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
             Some(capability) => self.reader_permit(capability, owner_pool, now)?.into_reader_scope(),
         };
@@ -90,7 +90,7 @@ impl OwnerAuthority {
     /// Mints the release of one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
     fn release_reader(&self, principal: &Principal, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
         let Some(capability) = principal.capability() else {
-            let read = principal.configured_read(self.name()).map_err(|error| refusal(&error))?;
+            let read = principal.configured_read(self.name()?).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_feed_visibility(read.reader_scope())?;
             return Ok(read.into_answer_release());
         };
@@ -279,7 +279,7 @@ impl OwnerFeedPort {
 
 
     async fn require_current_route(&self) -> Reply<()> {
-        let route = self.heads.owner_authority(&self.opener, self.authority.database(), Some(self.authority.name())).await?;
+        let route = self.heads.owner_authority(&self.opener, self.authority.database(), Some(self.authority.name()?)).await?;
         if route != self.authority {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -300,7 +300,7 @@ impl OwnerFeedPort {
     async fn current_binding(&self, principal: &Principal) -> Reply<OwnerAuthority> {
         let now = self.wall.now();
         principal.revalidate(Timestamp(now.as_micros())).await.map_err(|error| refusal(&error))?;
-        let binding = self.heads.owner_authority(principal, self.authority.database(), Some(self.authority.name())).await?;
+        let binding = self.heads.owner_authority(principal, self.authority.database(), Some(self.authority.name()?)).await?;
         if binding != self.authority {
             return Err(Reason::Forbidden(Empty {}));
         }

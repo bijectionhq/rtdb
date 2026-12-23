@@ -1796,15 +1796,15 @@ fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_id_order
     let mut pending = PendingInvalidations::default();
     let reply = |id, at| proto::WitnessInvalidated { id, observed: Some(cut(at)), edep_evidence: None };
     for (id, at) in [(7, 3), (2, 4), (5, 4), (6, 8)] {
-        pending.insert(reply(id, at));
+        pending.insert(at, reply(id, at));
     }
-    pending.insert(reply(7, 9));
+    pending.insert(9, reply(7, 9));
     assert_eq!(pending.through(), Some(8));
     assert_eq!(pending.remove(&6), Some(reply(6, 8)));
     assert_eq!(pending.through(), Some(4));
     assert!(pending.drain(|_, at| at < 3).is_empty());
     assert_eq!(pending.remove(&5), Some(reply(5, 4)));
-    pending.insert(reply(5, 7));
+    pending.insert(7, reply(5, 7));
     assert_eq!(pending.drain(|_, at| at <= 4).into_keys().collect::<Vec<_>>(), [2, 7]);
     assert_eq!(pending.through(), Some(7));
     assert_eq!(pending.remove(&5), Some(reply(5, 7)));

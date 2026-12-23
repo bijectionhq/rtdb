@@ -291,7 +291,7 @@ impl BoundHeads {
                     .await.map_err(|error| refusal(&error))?;
                 birth_keys.insert(database, key);
             }
-            let Some(birth_key) = birth_keys[&database].as_deref() else { continue };
+            let Some(birth_key) = birth_keys.get(&database).and_then(|key| key.as_deref()) else { continue };
             let target = AccessTarget::FeedOf { id: *database.as_bytes(), birth_key };
             if !capability.rights_on(target, now).map_err(|error| refusal(&error))?.contains(Right::Read) { continue; }
             readable.push(armed);

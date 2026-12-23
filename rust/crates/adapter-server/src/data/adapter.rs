@@ -721,7 +721,7 @@ impl ReadCall {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
@@ -745,7 +745,7 @@ impl ReadCall {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
@@ -768,7 +768,7 @@ impl ReadCall {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().expect("epoch mismatch requires an expectation");
+                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
@@ -829,7 +829,8 @@ impl ReadCall {
             let mut witnesses = Vec::new();
             if !redeems_count && (read.local_sections || speculative.is_none()) {
                 let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
-                for (number, (selection, answer)) in selections.into_iter().zip(&read.answers).enumerate() {
+                let expected = selections.into_iter().zip(counts).zip(complete_aggregates);
+                for (number, (((selection, counted), complete), answer)) in expected.zip(&read.answers).enumerate() {
                     let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
                     let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                     let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
@@ -838,11 +839,11 @@ impl ReadCall {
                     // dynamic place families pins their window together with any membership groups (R86).
                     let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
                     let placed_summary = !read.local_sections && speculative.is_none()
-                        && (counts[number] || aggregate)
+                        && (counted || aggregate)
                         && selection.as_ref().is_some_and(|(selection, _)| {
                             !selection.places.is_empty() || !selection.families.is_empty()
                         });
-                    if complete_aggregates[number] && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
+                    if complete && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
@@ -857,7 +858,7 @@ impl ReadCall {
                     };
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
                     // across the owners, and a requested summary witness requires one of those two forms.
-                    if (indexed_members || placed_summary || complete_aggregates[number]) && witness.is_none() && !recordable {
+                    if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     if matches!(answer.answer, rtdb_typed::query::Answer::EmptyRange { first_occupied: None }) && witness.is_none() {
@@ -887,7 +888,9 @@ impl ReadCall {
                 }
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
-                    let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else { unreachable!() };
+                    let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
+                        return Err(Reason::Internal(proto::Empty {}));
+                    };
                     // record_pages issues one observation for a shared selection.
                     // It already binds every rank input and the combined membership.
                     let shared = records.get(index).is_some_and(Option::is_some);

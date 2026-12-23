@@ -1437,7 +1437,7 @@ class ProtocolsShellTests(ShellCase):
             ("if count > 1 {\n                limit = count / 2;", "if count > 0 {\n                limit = count / 2;"),
             ("if bytes > limits.byte_limit().min(transport_bytes)", "if false"),
             ("if bytes > transport_bytes {", "if bytes > limits.byte_limit() {"),
-            ("delivery_position(events.last().expect(\"a nonempty receipt prefix\"))", "delivery_position(&events[0])"),
+            ("delivery_position(events.last().ok_or_else(internal)?)", "delivery_position(events.first().ok_or_else(internal)?)"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
         self.check_rejected_replacements(

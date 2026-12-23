@@ -437,9 +437,9 @@ impl FamilySubjects {
             .map_err(member_error)?;
 
         let mut context_input = body.clone();
-        let Some(proto::query::Shape::FamilySubjects(shape)) = &mut context_input.queries[0].shape
-        else {
-            unreachable!()
+        let shape = context_input.queries.first_mut().and_then(|query| query.shape.as_mut());
+        let Some(proto::query::Shape::FamilySubjects(shape)) = shape else {
+            return Err(rtdb_adapter_api::status::invalid_request_status("A family read names no family query"));
         };
         shape.after.clear();
         shape.work_budget = None;

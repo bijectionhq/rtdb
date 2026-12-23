@@ -435,9 +435,10 @@ impl PoolWatch {
         Box::pin(async move {
             let ranges = &request.intervals;
             let target_ranges = key_ranges(ranges)?;
+            let Some(first) = ranges.first() else { return Err(Reason::InvalidRequest(Empty {})) };
             let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
                 id: *db.as_bytes(),
-                birth_key: &ranges[0].start,
+                birth_key: &first.start,
             });
             let capability = self.admit(node, principal, request.pool.as_str(), target)?;
             if database.is_none() {

@@ -99,6 +99,7 @@ pub struct KeyedInterest {
 }
 
 impl KeyedInterest {
+    #[allow(clippy::expect_used, reason = "`keyed_rows` gives every keyed interest one place.")]
     pub fn place(&self) -> &[u8] {
         self.rows.selection.places.first().expect("a keyed interest names one place")
     }
@@ -152,9 +153,9 @@ impl TableInterests {
     }
 
     fn drop_scope(&mut self, scope: &ReaderScope, id: InterestId) {
-        if let Some(at) = self.scopes.iter().position(|(held, _)| held == scope) {
-            self.scopes[at].1.remove(&id);
-            if self.scopes[at].1.is_empty() { self.scopes.swap_remove(at); }
+        if let Some((at, (_, ids))) = self.scopes.iter_mut().enumerate().find(|(_, (held, _))| held == scope) {
+            ids.remove(&id);
+            if ids.is_empty() { self.scopes.swap_remove(at); }
         }
     }
 }
@@ -210,6 +211,7 @@ impl SealedInterests {
 
     pub(crate) fn is_indexed(&self) -> bool { !self.indexed.is_empty() }
 
+    #[allow(clippy::expect_used, reason = "`decode`, the only builder, refuses a repeated id.")]
     pub fn admit(self, scope: ReaderScope) -> (InterestIndex, BTreeMap<InterestId, IndexedSelection>) {
         let mut index = InterestIndex::with_scope(scope);
         for (id, selection) in self.rows {
@@ -286,8 +288,7 @@ impl<A> InterestIndex<A> {
         for &id in &ids {
             self.unregister(id);
         }
-        let entry = self.authorities.remove(&handle).expect("the authority owns the removed interests");
-        if let Some(at) = entry.admission.lapses_at {
+        if let Some(entry) = self.authorities.remove(&handle) && let Some(at) = entry.admission.lapses_at {
             self.lapses.remove(&(at, handle));
         }
         ids
@@ -300,6 +301,7 @@ impl<A> InterestIndex<A> {
         self.register_target(id, Target::Selection(selection), handle, charge)
     }
 
+    #[allow(clippy::expect_used, reason = "Each caller reads or registers the authority in this index just before.")]
     pub fn register_target(
         &mut self, id: InterestId, target: Target, handle: AuthorityHandle, charge: Option<Arc<MemoryReservation>>,
     ) -> Result<(), DuplicateInterest> {
@@ -339,26 +341,25 @@ impl<A> InterestIndex<A> {
     pub fn unregister(&mut self, id: InterestId) -> bool {
         let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
         target.amend_rows(&mut self.applied_watch, WatchChange::Withdraw);
-        let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
-        entry.interests.remove(&id);
+        // A posting that is already absent is what the removal asks for.
+        if let Some(entry) = self.authorities.get_mut(&handle) { entry.interests.remove(&id); }
         self.keyed.remove(&id);
         self.latest.remove(&id);
         self.ranged.remove(&id);
         if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
-        let Some(selection) = target.selection() else { return true };
+        let (Some(selection), Some(shape)) = (target.selection(), shape) else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
-        let shape = shape.expect("a selection has an index shape");
         if selection.every_place() { table.every_place.remove(id, &shape); }
         let drop_from = |entries: &mut HashMap<Vec<u8>, PlaceInterests>, keys: &BTreeSet<Vec<u8>>| {
             for key in keys {
-                let placed = entries.get_mut(key).expect("a selection has its place bucket");
+                let Some(placed) = entries.get_mut(key) else { continue };
                 placed.remove(id, &shape);
                 if placed.is_empty() { entries.remove(key); }
             }
         };
         drop_from(&mut table.places, &selection.places);
         drop_from(&mut table.families, &selection.families);
-        table.drop_scope(&entry.admission.scope, id);
+        if let Some(entry) = self.authorities.get(&handle) { table.drop_scope(&entry.admission.scope, id); }
         if table.is_empty() {
             self.tables.remove(&selection.table);
         }
@@ -382,17 +383,18 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn latest_rows(&self) -> impl Iterator<Item = &PlaceFamilyRows> {
-        self.latest.iter().map(move |id| {
-            let Target::LatestRows(rows) = &self.interests[id].target else { unreachable!("the latest index names a latest-row target") };
-            rows
+        // The postings only narrow the search. The registered target decides.
+        self.latest.iter().filter_map(move |&id| match self.target(id)? {
+            Target::LatestRows(rows) => Some(rows),
+            _ => None,
         })
     }
 
     pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
-        self.keyed.iter().map(move |&id| {
-            let registered = &self.interests[&id];
-            let Target::Keyed(keyed) = &registered.target else { unreachable!("the keyed index names a keyed target") };
-            (id, keyed, self.held_admission(registered))
+        self.keyed.iter().filter_map(move |&id| {
+            let registered = self.interests.get(&id)?;
+            let Target::Keyed(keyed) = &registered.target else { return None };
+            Some((id, keyed, self.held_admission(registered)))
         })
     }
 
@@ -413,10 +415,10 @@ impl<A> InterestIndex<A> {
         &'a self, activity: &rtdb_database::read_progress::FeedActivity,
         ordered: rtdb_value::timestamp::Timestamp, judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
     ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ReaderScope)> + use<'a, A> {
-        self.witnesses.candidates(activity, ordered, judged, woken).into_iter().map(move |id| {
-            let registered = &self.interests[&id];
-            let Target::Witnessed(witness) = &registered.target else { unreachable!("the witness index names a witness") };
-            (id, &witness.interest.evidence, &self.held_admission(registered).scope)
+        self.witnesses.candidates(activity, ordered, judged, woken).into_iter().filter_map(move |id| {
+            let registered = self.interests.get(&id)?;
+            let Target::Witnessed(witness) = &registered.target else { return None };
+            Some((id, &witness.interest.evidence, &self.held_admission(registered).scope))
         })
     }
 
@@ -441,6 +443,7 @@ impl<A> InterestIndex<A> {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "An authority leaves the index only after `end_authority` has removed its interests.")]
     fn held_admission(&self, registered: &Registered) -> &Admission<A> {
         &self.authorities[&registered.handle].admission
     }
@@ -517,11 +520,13 @@ impl<A> InterestIndex<A> {
     pub fn scan_columns(
         &self, table: &TableName, scope: &ReaderScope, def: &rtdb_typed::model::TableDef,
     ) -> Outcome<Option<BTreeSet<String>>> {
-        let (_, ids) = self.tables[table].scopes.iter().find(|(held, _)| held == scope)
-            .expect("a scan belongs to a registered scope");
+        let internal = || proto::refusal::Reason::Internal(proto::Empty {});
+        let (_, ids) = self.tables.get(table)
+            .and_then(|interests| interests.scopes.iter().find(|(held, _)| held == scope))
+            .ok_or_else(internal)?;
         let mut columns = Some(BTreeSet::new());
         for &id in ids {
-            let selection = self.get(id).expect("a registered row selection");
+            let selection = self.get(id).ok_or_else(internal)?;
             selection.check_projection(def).map_err(|error| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             selection.include_fields(&mut columns);
         }
@@ -530,8 +535,8 @@ impl<A> InterestIndex<A> {
 
     pub fn range_completeness(&self, through: u64, partial: bool) -> impl Iterator<Item = proto::ChangeRangeCompleteness> + '_ {
         self.ranged.iter().copied()
-            .flat_map(move |interest| {
-                let selection = self.get(interest).expect("a range posting owns a row selection");
+            .filter_map(move |interest| Some((interest, self.get(interest)?)))
+            .flat_map(move |(interest, selection)| {
                 rtdb_typed::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
                     .map(move |bound| proto::ChangeRangeCompleteness {
                         interest,

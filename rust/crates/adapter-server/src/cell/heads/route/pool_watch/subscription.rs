@@ -184,8 +184,8 @@ fn database_interval(start: Vec<u8>) -> FeedInterval {
         Some(end)
     } else {
         start.iter().rposition(|byte| *byte < u8::MAX).map(|index| {
-            let mut end = start[..=index].to_vec();
-            end[index] += 1;
+            let mut end: Vec<u8> = start.iter().copied().take(index + 1).collect();
+            if let Some(last) = end.last_mut() { *last += 1; }
             end
         })
     };

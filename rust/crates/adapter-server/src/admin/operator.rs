@@ -121,7 +121,9 @@ impl OperatorService {
             path::REVOKE_PRINCIPAL => authorized!(RevokePrincipalRequest, Write, |b| Target::Revocation {
                 principal: b.principal.as_slice().try_into().map_err(|_| invalid_request_status("A revocation needs a 32-byte principal"))?,
             }, |s, r, permit, peer| {
-                let Target::Revocation { principal } = permit.operation().target else { unreachable!() };
+                let Target::Revocation { principal } = permit.operation().target else {
+                    return Err(internal_status("A revocation permit names another target", RefusalEffect::NotApplied));
+                };
                 let revocation_id = s.cell.plane.revoke_principal(principal).await
                     .map_err(|e| status_from_verb_anomaly(Verb::RevokePrincipal, e, true))?;
                 Ok(proto::PrincipalRevoked { principal: r.into_inner().principal, revocation_id: revocation_id.into_bytes().to_vec() })

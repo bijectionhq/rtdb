@@ -186,7 +186,7 @@ impl RoutedIngress {
                     )
                     .await
                 }
-                _ => unreachable!("only a family member exchange reaches this dispatcher"),
+                _ => unsupported_status(FAMILY_RELAY_FEATURE, "Only a family member exchange is relayed here").into_http(),
             }
         })
     }

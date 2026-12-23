@@ -109,8 +109,11 @@ async fn project_change_window<A>(
         tables.insert(table.clone(), def);
     }
     let coalesced = read.interests.latest_rows().next().is_some();
-    if read.interests.latest_rows().any(|rows| read.event_pages.is_none() || tables[&rows.selection().table].def.valid_time()) {
-        return Err(Reason::InvalidRequest(proto::Empty {}));
+    let defined = |name: &TableName| tables.get(name).ok_or(Reason::Internal(proto::Empty {}));
+    for rows in read.interests.latest_rows() {
+        if read.event_pages.is_none() || defined(&rows.selection().table)?.def.valid_time() {
+            return Err(Reason::InvalidRequest(proto::Empty {}));
+        }
     }
     let mut seen = u64::MAX;
     let mut frontier = (u64::MAX, CommitEnd::Complete);
@@ -140,14 +143,14 @@ async fn project_change_window<A>(
             }
         };
         let columns = if let Some((_, interest)) = keyed {
-            if tables[name].def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
+            if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
             let selection = &interest.rows.selection;
-            selection.check_projection(&tables[name].def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
+            selection.check_projection(&defined(name)?.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
             selection.include_fields(&mut columns);
             columns
         } else {
-            read.interests.scan_columns(name, scope, &tables[name].def)?
+            read.interests.scan_columns(name, scope, &defined(name)?.def)?
         };
         let request = AdapterChangesRequest {
             columns: columns.clone(),
@@ -224,7 +227,7 @@ async fn project_change_window<A>(
     };
     for (name, scope, keyed, columns, touches, markers, memory) in touched {
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
-        let def = &tables[name];
+        let def = defined(name)?;
         for touch in touches {
             if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key) || touch.withheld
                 || (!touch.visible && touch.before.is_empty())
@@ -324,7 +327,7 @@ async fn project_change_window<A>(
     }
     let limit = group_limit(read.limit_groups);
     if groups.len() > limit {
-        let last = *groups.keys().nth(limit - 1).expect("a group within the limit");
+        let last = groups.keys().nth(limit.saturating_sub(1)).copied().ok_or_else(incomplete)?;
         groups.retain(|at, _| *at <= last);
         through = last;
     }
@@ -349,9 +352,9 @@ async fn project_change_window<A>(
             // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
             // always has a successor in this same page, including when the page stopped inside a commit.
             let mut covered = encoded.groups.iter().map(|group| {
-                let events = groups[&group.at][..group.events.len()].to_vec();
-                ChangeGroup { at: Version(group.at), events }
-            }).collect::<Vec<_>>();
+                let events = groups.get(&group.at).and_then(|events| events.get(..group.events.len())).ok_or_else(incomplete)?;
+                Ok(ChangeGroup { at: Version(group.at), events: events.to_vec() })
+            }).collect::<Outcome<Vec<_>>>()?;
             retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
                 (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
                     row.coalescing_key().map(|key| (event.interest, key))
@@ -405,8 +408,8 @@ fn encode_groups<'a, 'p>(
     typed_wire::changes::to_wire(groups, tables, projection).map_err(|_| Reason::Unavailable(proto::Empty {}))
 }
 
-fn delivery_position(event: &SharedChange) -> (&[u8], u64) {
-    (event.writer_receipt.as_ref().expect("projected writer receipt").event_key.as_ref(), event.interest)
+fn delivery_position(event: &SharedChange) -> (Option<&[u8]>, u64) {
+    (event.writer_receipt.as_ref().map(|receipt| receipt.event_key.as_ref()), event.interest)
 }
 
 fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
@@ -424,6 +427,7 @@ fn bounded_groups<'p>(
     }
     let total = groups.values().map(|events| events.chunk_by(same_delivery).count()).sum::<usize>();
     let mut limit = limits.event_limit().min(total);
+    let internal = || Reason::Internal(proto::Empty {});
     loop {
         let mut remaining = limit;
         let mut prefix = Vec::new();
@@ -434,7 +438,7 @@ fn bounded_groups<'p>(
                 end += delivery.len();
                 remaining -= 1;
             }
-            if end > 0 { prefix.push((Version(at), &events[..end])); }
+            if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
         }
         let count = limit - remaining;
         let wire = encode_groups(prefix.iter().copied(), tables, projection)?;
@@ -445,18 +449,21 @@ fn bounded_groups<'p>(
                 continue;
             }
             if bytes > transport_bytes {
-                let event = &prefix[0].1[0];
-                let receipt = event.writer_receipt.as_ref().expect("projected writer receipt");
+                let event = prefix.first().and_then(|(_, events)| events.first()).ok_or_else(internal)?;
+                let receipt = event.writer_receipt.as_ref().ok_or_else(internal)?;
                 return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
             }
         }
         if count == total { return Ok((wire, through, None, count)); }
 
-        let (at, events) = prefix.last().expect("a bounded prefix is nonempty");
-        let cursor = (events.len() < groups[&at.0].len()).then(|| {
-            let (event_key, interest) = delivery_position(events.last().expect("a nonempty receipt prefix"));
-            proto::ChangeEventPosition { event_key: event_key.to_vec().into(), interest }
-        });
+        let (at, events) = prefix.last().ok_or_else(internal)?;
+        let held = groups.get(&at.0).ok_or_else(internal)?;
+        let cursor = if events.len() < held.len() {
+            let (event_key, interest) = delivery_position(events.last().ok_or_else(internal)?);
+            Some(proto::ChangeEventPosition { event_key: event_key.ok_or_else(internal)?.to_vec().into(), interest })
+        } else {
+            None
+        };
         return Ok((wire, at.0, cursor, count));
     }
 }

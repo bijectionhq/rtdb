@@ -23,6 +23,7 @@ impl Attestable for RowDueStatement {
     const DOMAIN: SigningDomain = SigningDomain::RowDue;
     const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
+    #[allow(clippy::expect_used, reason = "Writing to a Vec cannot fail.")]
     fn encode_cbor(&self) -> Vec<u8> {
         let mut buffer = Encoder::new(Vec::new());
         buffer.array(13).and_then(|b| {

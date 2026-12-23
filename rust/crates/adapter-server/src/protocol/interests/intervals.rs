@@ -129,13 +129,11 @@ impl Node {
 
     fn balance(mut self: Box<Self>, order: &[OrderKey]) -> Box<Self> {
         let difference = height(&self.left) - height(&self.right);
-        if difference > 1 {
-            let left = self.left.take().expect("a left-heavy node has a left child");
+        if difference > 1 && let Some(left) = self.left.take() {
             self.left = Some(if height(&left.right) > height(&left.left) { left.rotate_left(order) } else { left });
             return self.rotate_right(order);
         }
-        if difference < -1 {
-            let right = self.right.take().expect("a right-heavy node has a right child");
+        if difference < -1 && let Some(right) = self.right.take() {
             self.right = Some(if height(&right.left) > height(&right.right) { right.rotate_right(order) } else { right });
             return self.rotate_left(order);
         }
@@ -144,7 +142,7 @@ impl Node {
     }
 
     fn rotate_left(mut self: Box<Self>, order: &[OrderKey]) -> Box<Self> {
-        let mut right = self.right.take().expect("rotation has a right child");
+        let Some(mut right) = self.right.take() else { return self };
         self.right = right.left.take();
         self.update(order);
         right.left = Some(self);
@@ -153,7 +151,7 @@ impl Node {
     }
 
     fn rotate_right(mut self: Box<Self>, order: &[OrderKey]) -> Box<Self> {
-        let mut left = self.left.take().expect("rotation has a left child");
+        let Some(mut left) = self.left.take() else { return self };
         self.left = left.right.take();
         self.update(order);
         left.right = Some(self);

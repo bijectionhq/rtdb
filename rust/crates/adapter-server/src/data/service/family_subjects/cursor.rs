@@ -61,9 +61,7 @@ impl Cursor {
             bytes.extend_from_slice(&position.to_be_bytes());
         }
         if let Some(position) = &self.position {
-            position
-                .encode(bytes)
-                .expect("a Vec has capacity for a member position");
+            bytes.extend_from_slice(&position.encode_to_vec());
         }
     }
 
@@ -83,13 +81,11 @@ impl Cursor {
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
             .map(|entry| {
-                (
-                    DatabaseId(entry[..16].try_into().unwrap()),
-                    u64::from_be_bytes(entry[16..].try_into().unwrap()),
-                )
+                let database = DatabaseId(*entry.first_chunk::<16>()?);
+                Some((database, u64::from_be_bytes(*entry.last_chunk::<8>()?)))
             })
-            .collect::<Vec<_>>();
-        if !members.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            .collect::<Option<Vec<_>>>()?;
+        if !members.is_sorted_by(|(before, _), (after, _)| before < after) {
             return None;
         }
         let position = if position.is_empty() {

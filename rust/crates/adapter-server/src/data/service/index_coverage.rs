@@ -7,6 +7,7 @@ use rtdb_index::lifecycle::StageLease;
 use rtdb_typed::model::declared_identifier;
 
 impl DataService {
+    #[allow(clippy::expect_used, reason = "The top of this function refuses a request without a scope.")]
     pub(super) async fn watch_index_coverage(
         &self,
         request: Request<proto::WatchIndexCoverageRequest>,

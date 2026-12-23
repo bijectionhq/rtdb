@@ -118,11 +118,12 @@ impl Witnesses {
         self.fresh.remove(&id);
         self.rechecks.remove(id);
         for (table, places) in &witness.dependencies {
-            let watchers = self.tables.get_mut(table).expect("a witness indexes its tables");
+            // A posting that is already absent is what the removal asks for.
+            let Some(watchers) = self.tables.get_mut(table) else { continue };
             watchers.all.remove(&id);
             watchers.whole.remove(&id);
             for place in &places.exact {
-                let ids = watchers.places.get_mut(place).expect("a witness indexes its places");
+                let Some(ids) = watchers.places.get_mut(place) else { continue };
                 ids.remove(&id);
                 if ids.is_empty() { watchers.places.remove(place); }
             }

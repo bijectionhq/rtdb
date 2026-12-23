@@ -110,7 +110,7 @@ impl BoundHeads {
                 for &id in indexed.keys() {
                     if let Some(rows) = window.opening.rows(id) {
                         interests.register(id, rows.clone(), 0, None)
-                            .expect("decoded sealed interest ids are distinct");
+                            .map_err(|_| Reason::Internal(Empty {}))?;
                     }
                 }
                 let rows = if interests.is_empty() {

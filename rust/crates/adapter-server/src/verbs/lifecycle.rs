@@ -26,7 +26,8 @@ pub(crate) fn created(
         return Err(internal("adapter create answered another database"));
     }
     let scope_ref = serving_scope_reply(created.scope.as_ref(), database_id)?;
-    let scope = created.scope.as_ref().expect("validated scope");
+    let scope = created.scope.as_ref()
+        .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))?;
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
@@ -115,7 +116,8 @@ pub(crate) fn attached(attached: &proto::Created, child_id: &[u8]) -> Result<(),
         return Err(internal("adapter attach answered another child"));
     }
     serving_scope_reply(attached.scope.as_ref(), child_id)?;
-    let scope = attached.scope.as_ref().expect("validated scope");
+    let scope = attached.scope.as_ref()
+        .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))?;
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(evidence)) }) = &attached.birth else {
         return Err(internal("adapter attach omitted the sealed child birth"));
     };

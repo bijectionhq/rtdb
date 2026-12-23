@@ -13,6 +13,7 @@ use rtdb_log::fence_backed::FenceBacked;
 
 use crate::protocol::proto;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain_page;
 pub use chain_page::{RestoreChainStart, RestoreContinuation, VerifiedChainEnd};
 use chain_page::{ChainPage, ClaimedEnd, Refused};

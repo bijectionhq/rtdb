@@ -101,25 +101,27 @@ impl PlaceInterests {
         }
     }
 
+    /// Withdraws `id`; a posting that is already absent is what this asks for.
     pub(super) fn remove(&mut self, id: InterestId, shape: &Shape) {
         self.all.remove(&id);
         match shape {
             Shape::Ids(keys) => {
                 for key in keys {
-                    let ids = self.by_id.get_mut(key).expect("a point interest holds its posting");
+                    let Some(ids) = self.by_id.get_mut(key) else { continue };
                     ids.remove(&id);
                     if ids.is_empty() { self.by_id.remove(key); }
                 }
             }
             Shape::Equality { columns, values } => {
-                let prefixes = self.by_equality.get_mut(columns).expect("an equality interest holds its prefix");
-                let ids = prefixes.get_mut(values).expect("an equality interest holds its posting");
-                ids.remove(&id);
-                if ids.is_empty() { prefixes.remove(values); }
+                let Some(prefixes) = self.by_equality.get_mut(columns) else { return };
+                if let Some(ids) = prefixes.get_mut(values) {
+                    ids.remove(&id);
+                    if ids.is_empty() { prefixes.remove(values); }
+                }
                 if prefixes.is_empty() { self.by_equality.remove(columns); }
             }
             Shape::Keyset { order, bounds } => {
-                let intervals = self.ranges.get_mut(order).expect("an ordered interest holds its interval");
+                let Some(intervals) = self.ranges.get_mut(order) else { return };
                 intervals.remove(order, bounds, id);
                 if intervals.is_empty() { self.ranges.remove(order); }
             }

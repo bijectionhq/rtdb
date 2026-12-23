@@ -300,7 +300,7 @@ fn acknowledges(cursor: &proto::ChangeCursor, last: &proto::ChangeCursor, delive
 /// queue, so delivery readiness is a prefix in observed position order.
 #[derive(Default)]
 struct PendingInvalidations {
-    by_id: BTreeMap<InterestId, proto::WitnessInvalidated>,
+    by_id: BTreeMap<InterestId, (u64, proto::WitnessInvalidated)>,
     by_position: BTreeSet<(u64, InterestId)>,
 }
 
@@ -309,18 +309,17 @@ impl PendingInvalidations {
         self.by_position.last().map(|&(position, _)| position)
     }
 
-    fn insert(&mut self, invalidated: proto::WitnessInvalidated) {
+    /// Queues `invalidated`, observed at position `at`.
+    fn insert(&mut self, at: u64, invalidated: proto::WitnessInvalidated) {
         let id = invalidated.id;
         if let std::collections::btree_map::Entry::Vacant(slot) = self.by_id.entry(id) {
-            let at = invalidated.observed.as_ref().expect("checked witness cut").position;
             self.by_position.insert((at, id));
-            slot.insert(invalidated);
+            slot.insert((at, invalidated));
         }
     }
 
     fn remove(&mut self, id: &InterestId) -> Option<proto::WitnessInvalidated> {
-        let invalidated = self.by_id.remove(id)?;
-        let at = invalidated.observed.as_ref().expect("checked witness cut").position;
+        let (at, invalidated) = self.by_id.remove(id)?;
         self.by_position.remove(&(at, *id));
         Some(invalidated)
     }
@@ -329,7 +328,8 @@ impl PendingInvalidations {
         let mut delivered = BTreeMap::new();
         while let Some(&(at, id)) = self.by_position.first() {
             if !ready(id, at) { break; }
-            delivered.insert(id, self.remove(&id).expect("a queued invalidation owns its reply"));
+            self.by_position.remove(&(at, id));
+            if let Some((_, invalidated)) = self.by_id.remove(&id) { delivered.insert(id, invalidated); }
         }
         delivered
     }
@@ -687,7 +687,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                         for invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
                             let id = invalidated.id;
-                            let observed = invalidated.observed.as_ref().expect("checked witness cut").position;
+                            let observed = invalidated.observed.as_ref()
+                                .ok_or_else(|| internal_status("a witness advance names no cut", RefusalEffect::NotApplied))?.position;
                             let drained = match interests.target(id) {
                                 Some(Target::Witnessed(witness)) => Ok(witness.interest.drained(position, after_event.is_some(), observed)),
                                 _ => Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied)),
@@ -697,7 +698,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             if drained {
                                 delivered.insert(id, invalidated);
                             } else {
-                                pending_invalidations.insert(invalidated);
+                                pending_invalidations.insert(observed, invalidated);
                             }
                         }
                         owed |= progressed && pending_invalidations.through().is_some();
@@ -734,8 +735,9 @@ pub fn change_feed<P: ChangeFeedPort>(
             };
             match delivery {
                 Delivery::Warning => {
-                    let (_, notice) = warning.take().expect("only a pinned feed has a warning deadline");
-                    yield FeedFrame::Control(reply(Reply::CursorPinLapsing(notice)));
+                    if let Some((_, notice)) = warning.take() {
+                        yield FeedFrame::Control(reply(Reply::CursorPinLapsing(notice)));
+                    }
                 }
                 Delivery::Feed(Some(answer)) => {
                     let answer = answer?;
@@ -791,7 +793,7 @@ async fn register<P: ChangeFeedPort>(
     let handle = registration.authority_handle.ok_or_else(invalid)?;
     let admission = interests.admission(handle).ok_or_else(invalid)?;
     let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
-    let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
+    let reservation = Arc::get_mut(&mut charge).ok_or(proto::refusal::Reason::Internal(proto::Empty {}))?;
     let target = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {
             let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
@@ -1444,6 +1446,7 @@ pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Res
 }
 
 /// The contracts advertised by the release and negotiated by each Data RPC.
+#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The release manifest is compiled in, and a bad one must stop the server.")]
 pub(crate) fn data_features() -> &'static [String] {
     static FEATURES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     FEATURES.get_or_init(|| {

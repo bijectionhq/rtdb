@@ -357,8 +357,7 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
 
 /// Attach the local read's examined dependency while preserving a relayed refusal's evidence.
 pub fn read_status(error: Status, report: &ReadReport) -> Status {
-    let error = status_from_external(error, RefusalEffect::NotApplied);
-    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
+    let (error, mut refusal) = with_refusal(error, RefusalEffect::NotApplied);
     let evidence = match relayed_read_evidence(&refusal, report.evidence()) {
         Ok(evidence) => evidence,
         Err(error) => return status_from_anomaly(error, RefusalEffect::NotApplied),
@@ -468,24 +467,30 @@ pub fn status_from_verb_anomaly(verb: Verb, error: Anomaly, after_handoff: bool)
 ///
 /// If `error` already carries a valid encoded `Refusal`, it is returned unchanged.
 pub fn status_from_external(error: Status, effect: RefusalEffect) -> Status {
-    if decode_status_refusal(&error).is_some() {
-        return error;
+    with_refusal(error, effect).0
+}
+
+/// `error` with a typed refusal in its details, and that refusal.
+fn with_refusal(error: Status, effect: RefusalEffect) -> (Status, Refusal) {
+    if let Some(refusal) = decode_status_refusal(&error) {
+        return (error, refusal);
     }
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
     let reason = anomaly.as_ref().map(reason_for_anomaly).unwrap_or_else(|| reason_for_code(error.code()));
     let effect = anomaly.as_ref().map_or(effect, |anomaly| anomaly_effect(anomaly, effect));
-    status_with_metadata(
+    let refusal = Refusal::new(reason, effect);
+    let status = status_with_metadata(
         error.code(),
         error.message().to_owned(),
-        Refusal::new(reason, effect),
+        refusal.clone(),
         error.metadata().clone(),
-    )
+    );
+    (status, refusal)
 }
 
 /// Marks an unsettled write's effect without losing its typed reason or details.
 pub fn unsettled_write_status(error: Status) -> Status {
-    let error = status_from_external(error, RefusalEffect::MayHaveApplied);
-    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
+    let (error, mut refusal) = with_refusal(error, RefusalEffect::MayHaveApplied);
     refusal.effect = Effect::MayHaveApplied as i32;
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
     let status = status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone());
@@ -498,8 +503,7 @@ pub fn unsettled_write_status(error: Status) -> Status {
 /// [`unsettled_write_status`] of an exchange refused before it could append its write (`Refusal.appended_nothing`,
 /// RTDB.Transaction.AppendedNothing). Only a caller on a path that precedes every append may use it.
 pub fn unappended_write_status(error: Status) -> Status {
-    let error = unsettled_write_status(error);
-    let mut refusal = decode_status_refusal(&error).expect("an unsettled status carries a refusal");
+    let (error, mut refusal) = with_refusal(unsettled_write_status(error), RefusalEffect::MayHaveApplied);
     refusal.appended_nothing = true;
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
 }

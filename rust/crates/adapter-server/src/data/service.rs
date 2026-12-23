@@ -2250,7 +2250,8 @@ impl DataService {
                 return Err(forbidden_status("An owner-scoped archive requires a data pool"));
             };
             let mut decoded = DecodedSealedChanges::try_from(body)?;
-            let scope = decoded.owner_scope.take().expect("the routed request names an owner scope");
+            let scope = decoded.owner_scope.take()
+                .ok_or_else(|| invalid_request_status("The routed request names no owner scope"))?;
             let (range, report) = (decoded.range, decoded.work.clone());
             let response = run_until(&admitted, self.0.monotonic.as_ref(), deadline, OwnerFeedPort::sealed(Arc::clone(&routes.heads), decoded, scope,
                 authorized_pool.as_str(), Arc::clone(admitted.principal()), origin.clone()), RefusalEffect::NotApplied).await?;

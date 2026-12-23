@@ -29,6 +29,7 @@ impl<F> Handler<F> {
         Self(Some(call))
     }
 
+    #[allow(clippy::expect_used, reason = "tonic calls the handler of one request once, and `call` has no error to return.")]
     fn take(&mut self) -> F {
         self.0.take().expect("tonic calls each dispatched handler once")
     }

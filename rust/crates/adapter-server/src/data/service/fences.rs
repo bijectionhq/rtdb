@@ -112,23 +112,17 @@ impl DataService {
 }
 
 fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
-    let bytes: &[u8; 32] = wire.try_into()
-        .map_err(|_| invalid_request_status("An enrollment cursor is 32 bytes"))?;
-    let (ledger, database) = bytes.split_at(16);
-    Ok(FenceEnrollment {
-        ledger: DatabaseId(ledger.try_into().expect("16 ledger bytes")),
-        database: DatabaseId(database.try_into().expect("16 database bytes")),
-    })
+    let ([ledger, database], []) = wire.as_chunks::<16>() else {
+        return Err(invalid_request_status("An enrollment cursor is 32 bytes"));
+    };
+    Ok(FenceEnrollment { ledger: DatabaseId(*ledger), database: DatabaseId(*database) })
 }
 
 fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize, actor: FenceActor) -> proto::ListFenceEnrollmentsReply {
     let has_more = entries.len() > limit;
     entries.truncate(limit);
     let next = entries.last().filter(|_| has_more).map(|last| {
-        let mut cursor = [0; 32];
-        cursor[..16].copy_from_slice(&last.enrollment.ledger.0);
-        cursor[16..].copy_from_slice(&last.enrollment.database.0);
-        Bytes::copy_from_slice(&cursor)
+        Bytes::from([last.enrollment.ledger.0, last.enrollment.database.0].concat())
     });
     proto::ListFenceEnrollmentsReply {
         enrollments: entries.into_iter().map(|status| proto::Enrollment {
