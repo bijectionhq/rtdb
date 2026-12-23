@@ -3990,6 +3990,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/log/src/restorable_floor/raise.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/area.json	-	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/area.json	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/laws.rs	-	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/laws.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/proof.rs	-	verus	keep	r-w1-core	When the restorable floor may rise	design	active
+verification/verus/floor_raise/proof.rs	floor_raise	verus	keep	r-w1-core	When the restorable floor may rise	design	active
 rust/crates/log/src/segment_log/authority.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 rust/crates/log/src/segment_log/landing.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active
 verification/verus/append_landing/area.json	-	verus	keep	r-w1-core	What the replies to a sent batch say of it	design	active

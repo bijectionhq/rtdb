@@ -59,7 +59,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&head).await?;
         if annex.floor.position >= floor.position && trim.is_none() { return Ok(head); }
         if annex.floor.position < floor.position {
-            if annex.row_deadline_append.is_some_and(|pending| pending.at() <= at) {
+            if raise::held_by(annex.row_deadline_append.map(|pending| pending.at().0), at.0) {
                 return Err(Refusal::Busy.into());
             }
             annex.floor = floor;
@@ -126,11 +126,6 @@ impl DatabaseLog {
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = observed.head;
             self.require_not_moving(&head).await?;
-            let current = RestorableFloor::from_head(&head)?;
-            if current.position >= floor.position { return Ok(head); }
-            if matches!(head.value, Head::End { .. }) {
-                return Err(Refusal::Ended { current: Box::new(head) }.into());
-            }
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.
             let same_authority = if self.scoped_heads.is_some() {
@@ -138,17 +133,27 @@ impl DatabaseLog {
             } else {
                 head.version == original.version || head.differs_only_by_annex(&original)
             };
-            let directly_parked = matches!(original.value, Head::Hot { .. })
-                && matches!(head.value, Head::Cold(..))
-                && original.version.0.checked_add(1) == Some(observed.last_seal.0);
-            if !same_authority && !directly_parked {
-                return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
-            }
-            if matches!(head.value, Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) if through < at) {
-                return Err(Refusal::InvalidBasis.into());
+            let image_through = match &head.value {
+                Head::Cold(image) => Some(image.cut.through.0),
+                Head::Hot { .. } | Head::End { .. } => None,
+            };
+            let found = raise::Found {
+                floor: RestorableFloor::from_head(&head)?.position,
+                ended: matches!(head.value, Head::End { .. }),
+                same_authority,
+                directly_parked: matches!(original.value, Head::Hot { .. }) && image_through.is_some()
+                    && raise::sealed_over(original.version.0, observed.last_seal.0),
+                image_through,
+            };
+            match raise::judge(found, floor.position, at.0) {
+                raise::Raise::Reached => return Ok(head),
+                raise::Raise::Ended => return Err(Refusal::Ended { current: Box::new(head) }.into()),
+                raise::Raise::Moved => return Err(Refusal::HeadMoved { current: Box::new(head) }.into()),
+                raise::Raise::Uncovered => return Err(Refusal::InvalidBasis.into()),
+                raise::Raise::Open => {}
             }
             let mut annex = self.read_annex(&head).await?;
-            if annex.row_deadline_append.is_some_and(|append| append.at() <= at) {
+            if raise::held_by(annex.row_deadline_append.map(|append| append.at().0), at.0) {
                 return Err(Refusal::Busy.into());
             }
             annex.floor = floor;
@@ -164,6 +169,7 @@ impl DatabaseLog {
     }
 }
 
+mod raise;
 mod release;
 
 fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Refusal> {

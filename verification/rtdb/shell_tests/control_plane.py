@@ -4848,7 +4848,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only a witnessed lower bound reaching the deadline releases disposal",
              "Some(lower) if lower >= until => None,", ("Some(lower) if lower + 1 >= until => None,",)),
             ("each floor CAS attempt refuses a raise against an ended head",
-             "if matches!(head.value, Head::End { .. }) {", ("if false {",)),
+             "ended: matches!(head.value, Head::End { .. }),", ("ended: false,",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
              "self.work.erase(db).await?;", ("if !held { self.work.erase(db).await?; }",)),
             ("a collect timer runs the collection pass regardless of lifecycle",

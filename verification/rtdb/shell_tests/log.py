@@ -916,7 +916,7 @@ class LogShellTests(ShellCase):
         projected = "the policy checkpoint certifies the projected lane and reader lease"
         policy = "the policy floor checks the current writer and holds before the physical CAS"
         for law, original, replacement in (
-            (atomic, "pending.at() <= at", "pending.at() <= Lsn(floor.position)"),
+            (atomic, "pending.at().0), at.0)", "pending.at().0), floor.position)"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
             (atomic, " || annex.row_deadlines.slots != trim.from", ""),
             (projected, ".chain(self.pin)", ""),
@@ -939,8 +939,8 @@ class LogShellTests(ShellCase):
              "if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {", "if seat.epoch != writer_epoch.epoch {"),
             ("the awake floor is resolved under the observed writer",
              "raise_restorable_floor(observed, floor, at)", "raise_restorable_floor(observed, floor, Lsn(floor.position))"),
-            (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
-            (phys, "append.at() <= at", "append.at().0 <= floor.position"),
+            (phys, "raise::judge(found, floor.position, at.0)", "raise::judge(found, floor.position, floor.position)"),
+            (phys, "append.at().0), at.0)", "append.at().0), floor.position)"),
             (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
             (parked, "                let at = boundary.position();\n", "                let at = Lsn(candidate.position);\n"),
         ):

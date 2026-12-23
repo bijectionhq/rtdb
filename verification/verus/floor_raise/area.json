@@ -1,0 +1,69 @@
+{
+  "summary": "Whether the restorable floor may rise over the head that a raise finds. It rises only above the floor in force, on a head that has not ended, under the writer that checked the holds or over the park of that exact head, when the image of a parked head reaches the log position of the floor and no reserved deadline group lies at or below it. Every refusal names the first fact that fails.",
+  "caller_sources": [
+    "rust/crates/log/src/restorable_floor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::raise::sealed_over": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::raise::judge": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::raise::held_by": "rust/crates/log/src/restorable_floor/raise.rs",
+    "proof::laws::a_raise_keeps_what_a_recovery_reads": "verification/verus/floor_raise/laws.rs",
+    "proof::laws::a_second_seal_is_no_direct_park": "verification/verus/floor_raise/laws.rs"
+  },
+  "controls": {
+    "an_image_short_of_the_floor_is_enough": {
+      "defect": "The floor passes the end of the parked image, and collection drops records that only the log holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "Some(through) if through < at => Raise::Uncovered,",
+          "replace": "Some(through) if through < at => Raise::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_writers_holds_are_not_read": {
+      "defect": "A raise goes on under a writer that can have admitted a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "if !found.same_authority && !found.directly_parked { return Raise::Moved; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_passes_a_reserved_group": {
+      "defect": "The floor reaches a reserved group whose outcome is not decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "find": "Some(reserved) => reserved <= at,",
+          "replace": "Some(reserved) => reserved < at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/raise.rs",
+          "function": "held_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
