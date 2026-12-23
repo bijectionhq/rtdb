@@ -9,6 +9,10 @@ The two false `DROPPED` answers that were found were wrong decisions in RTDB, an
 The head look also works in a cell with one pool, and it can begin before RTDB signs anything; its price is a read grant on the heads and a reader of their format.
 No caller label is told in any form, neither as text nor as a digest.
 
+What Bijection asks for agrees with this: the look at the head, its own recorded order, and the kind of the end.
+It withdrew its wish for the signature of a second pool.
+For an erase it also needs the second statement below, "disposal settled", because "ended" does not say that anything is destroyed.
+
 ## The problem
 
 Another system keeps data because a database of RTDB lives, and deletes that data when RTDB says that the database was dropped.
@@ -163,10 +167,56 @@ In Bijection's case the expected answer is "none of ours", which it already know
 The recommendation is no label. The statement says that a drop was ordered, when, and by when the data is unreadable. Who ordered it is a question for the logs of the cell's operator.
 The digest is worth its cost only if one asker holds several identities and must tell its own lost order from a stranger's.
 
+## A second statement: disposal settled
+
+"Ended" says that no writer comes any more. It does not say that the stored bytes or their keys are gone.
+Bijection ends an erase only on a signed settlement, and one case has none.
+The disposal of a member settled before the erase was ordered. The erase then passes over that member (`ErasePlan::members`), so no claim and no receipt names it, and `DisposalSettled` is internal and unsigned. That erase stays open for good on Bijection's side.
+
+### Form a: a signed statement by database id
+
+The caller asks by database id and birth key, under the grant of `HeadAccess::told_end`, with a challenge.
+
+| Field | Meaning |
+|---|---|
+| all fields of the signed end | whose end it is, and of which kind |
+| end position | `DisposalSettled::end`, equal to the position of the End |
+| key leases past | the latest lease of a destroyed key, and the witnessed time that is past it |
+
+- It is a statement of its own, under its own signature domain. RTDB never derives it from "ended", and a caller never may.
+- It is refused as "not yet" while the disposal is not settled, and also while the lease deadline is not judged past. An undetermined clock is "not yet".
+- It waits as long as an erase waits before it counts a member as disposed (`settled_family_disposals`): the lease deadline, and in a store that keeps deadline copies also the last write of the old writer and the listing after it. A shorter wait would promise more than RTDB trusts itself.
+- A disposal settles after a declared loss too. So the kind of the end belongs in the statement: "settled" with `LOST` does not mean that the data is gone, because the successor carries on what survived.
+- It covers the database that it names and no other. What a living fork or a successor inherited stays under theirs, and an erase of the family reaches it there.
+- An id that never bore a database settles as well, with end position 0. That is "unborn" and is never told as an end.
+
+It can be asked at any time, also years later, because the settled record is permanent.
+It costs one new message, one signature domain and one read of the collection records by the answering node.
+
+### Form b: the receipt of the erase names the member
+
+The erase receipt already has the arm `MemberSettlement.disposed`, for a member whose disposal settles during the erase.
+It could name a member that was settled before as well.
+
+Such a member can still be found. `lineage::descendants` walks the permanent custody register, and a disposal takes no entry out of it.
+`lineage::family_edges` cannot find it: it lists the live and the disposing children, and the disposing edge goes when the disposal settles (`release_disposed_child`).
+So this form must use the first walk, as the scope of an erase does today, and then stop passing over the settled ones.
+
+- Every receipt then grows with all members that the family ever lost.
+- The rule that reads a stored receipt again must accept a disposal that no claim of this erase recorded.
+- It answers only through an erase. A caller whose last erase has already published its receipt still gets nothing.
+- The content of the receipt changes for every caller, also for those that do not need it.
+
+### Which one
+
+Form a. It answers the one open question where it arises, also for an erase that has finished, and it changes no receipt.
+Form b fits only if a caller must hold one document for the whole family.
+
 ## What would have to be decided
 
 1. Which of the three the deleting system requires. The statement is the same in all of them.
 2. For A: who gives the read access, and whether RTDB ships the command that reads the head.
 3. For B: whether the statement must say how many pools the cell has, so that a caller can tell "one pool" from "the other pool did not answer".
 4. How the verification keys of a retired pool are kept, for a statement that is checked years later.
-5. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
+5. For "disposal settled": whether form a is enough for a caller that has one open erase and many members, one question for each.
+6. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.

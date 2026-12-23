@@ -4,10 +4,47 @@
 
 === Order of an upgrade
 
-Apply the register policies of a release before the first process of it starts.
-Apply the cell root first, then each pool root, and in a pool replace the nodes before the workers.
-Each root applies its own policies before it replaces its services.
-A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build first.
+Take these steps in this order.
+Each one names the section or the reason below.
+
+. *Find out whether the step is a reset.*
+It is one if the cell runs a build from before `03a1ee2766`, or if a writer of a build older than `db9b5d302f` opened a database that you want to keep.
+Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
+. *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, and the forks for which there is no way back.
+There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
+. *Look at the open erases.*
+Start only if the release can finish well before the deadline of the earliest one, because the purge of such an erase can stand still while both builds run.
+. *Hold back drops, fork discards, installation deletes and the disposal of census members* until the last step.
+. *Change the settings that the new build refuses*: `process.control.listen`, `healthz` and the principals ("Operator connections", "Authorization defaults and tenant cutover").
+Leave `retired_ca_pem` empty, and keep a former CA in `identity.ca_trust_pem`.
+. *Set the source of the cell module and of every pool module to this release.*
+Upgrade the two kinds of root together: a pool root of this release needs `grants.node_keys` in the contract of the cell root.
+Do not apply a pool root of an earlier release once the cell root is upgraded, because it does not attach the node's right to the key home.
+. *List both builds in the store admission*, if the cell has such a record: a node that is not listed stops writing.
+. *Apply the cell root.*
+It applies its policies first and then replaces Control.
+Wait until no Control process of the earlier build is left.
+. *Apply each pool root.*
+It applies its policies first. In a pool replace the nodes before the workers.
+Wait until no node, follower or worker of the earlier build is left in any pool.
+. *Finish.*
+List only the new build in the store admission, if the cell has such a record, and repeat the call until `floor` equals `generation`.
+Order the drops and disposals that you held back.
+Check that the open erases go on and that `RtdbDueOverdue` is not raised.
+
+A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build before the first process of it starts, and then replaces the processes in the same order.
+
+A process of an earlier build refuses these records with an error, and it deletes nothing because of them:
+
+* the record of a drop that says when it was admitted. An earlier node refuses such a drop, and its due items wait.
+* what is kept of a disposed database (`EndedDatabase`) with the place, the time and the kind of its drop. An earlier node answers a question about that database with an error.
+* the receipt of an ended census member that says how it had ended. An earlier Control process refuses the page of the census with it, and a repeat of the disposal.
+
+A drop from before this release never tells when it was admitted.
+
+IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.
+Its rights to the key home and to the registers are now managed policies.
+On the first apply of a cell the length is known only while it runs, so a refusal comes there and not in the plan.
 
 This release needs the new policies for these:
 
