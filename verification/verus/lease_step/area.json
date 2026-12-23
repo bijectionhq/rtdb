@@ -1,0 +1,34 @@
+{
+  "summary": "Whether a key lease still runs. The instant at which it ends is no longer in it (is_running), so an ended lease never runs again and no use of a key comes a full term after its retirement.",
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/leases.rs",
+    "rust/crates/keys/src/keyrings.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lease_step::is_running": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "proof::laws::an_ended_lease_stays_ended": "verification/verus/lease_step/laws.rs",
+    "proof::laws::no_use_comes_a_term_after_the_retirement": "verification/verus/lease_step/laws.rs"
+  },
+  "controls": {
+    "a_lease_runs_at_its_end": {
+      "defect": "A key is used at the instant at which its lease ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "until: u128) -> bool { now < until }",
+          "replace": "until: u128) -> bool { now <= until }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "function": "is_running",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

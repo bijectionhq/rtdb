@@ -20,8 +20,9 @@ pub use keyhome::{Key32, L_KEY, LeaseClock};
 mod custody;
 mod ggm;
 mod keyring;
+mod lease_step;
 pub(crate) mod leases;
-use leases::Leases;
+use leases::{Leases, runs};
 mod lineage_secrets;
 mod page;
 
@@ -125,7 +126,7 @@ impl RangeLease {
     pub fn until(&self) -> Duration { self.until }
 
     pub fn live(&self) -> bool {
-        self.active.strong_count() != 0 && self.clock.now() < self.until
+        self.active.strong_count() != 0 && runs(self.clock.now(), self.until)
     }
 
     /// The cache keeps the callback alive only as long as it retains the page.
@@ -465,7 +466,7 @@ impl UnitKeyrings {
         for _ in 0..2 {
             let until = self.now().saturating_add(L_KEY);
             let keyring = Arc::new(self.fresh(object, seal).await?);
-            if self.now() < until {
+            if runs(self.now(), until) {
                 return Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.clock()) });
             }
         }
@@ -1105,7 +1106,7 @@ impl AssignedKeyring {
 
     /// Whether this assignment's keyring lease still permits sealing.
     pub fn has_live_lease(&self) -> bool {
-        self.clock.now() < self.until
+        runs(self.clock.now(), self.until)
     }
 }
 

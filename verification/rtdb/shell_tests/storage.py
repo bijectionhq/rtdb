@@ -227,16 +227,15 @@ class StorageShellTests(ShellCase):
         )
         read = "let keyring = Arc::new(self.fresh(object, seal).await?);"
         deadline = "let until = self.now() + L_KEY;"
-        check = "\n            if self.now() < until {"
         self.check_rejected_replacements(
             "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let until = self.now().saturating_add(L_KEY);\n"
                                                                                                   "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
-                                                                                                  "            if self.now() < until {"),
+                                                                                                  "            if runs(self.now(), until) {"),
             (("let until = self.now().saturating_add(L_KEY);\n"
               "            let keyring = self.lease(object, seal).await?.0;\n"
-              "            if self.now() < until {"), ("let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+              "            if runs(self.now(), until) {"), ("let keyring = Arc::new(self.fresh(object, seal).await?);\n"
               "            let until = self.now().saturating_add(L_KEY);\n"
-              "            if self.now() < until {"), ("let until = self.now().saturating_add(L_KEY);\n"
+              "            if runs(self.now(), until) {"), ("let until = self.now().saturating_add(L_KEY);\n"
               "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
               "            if true {"),),
         )
@@ -302,8 +301,8 @@ class StorageShellTests(ShellCase):
              "self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, until));",
              ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + L_KEY));",)),
             ("keyring-lease", "cached range authority requires an active ring and an unexpired clock",
-             "self.active.strong_count() != 0 && self.clock.now() < self.until",
-             ("self.clock.now() < self.until", "self.active.strong_count() != 0", "self.active.strong_count() != 0 && self.clock.now() <= self.until")),
+             "self.active.strong_count() != 0 && runs(self.clock.now(), self.until)",
+             ("runs(self.clock.now(), self.until)", "self.active.strong_count() != 0")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
              "if slot.store(held.clone(), until) {",
              ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
@@ -312,8 +311,8 @@ class StorageShellTests(ShellCase):
               "            let held = HeldRing {"),
              ("let held = HeldRing {",)),
             ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
-             "if now >= until {",
-             ("if now > until {", "if false {")),
+             "if !runs(now, until) {",
+             ("if !runs(until, now) {", "if false {")),
             ("keyring-lease", "renewal reads the key home past every lease",
              "self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await",
              ("Ok(Some(self.lease(object, seal).await?.0.as_ref().clone()))",)),

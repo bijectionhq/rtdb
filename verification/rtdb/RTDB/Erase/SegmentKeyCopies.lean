@@ -9,7 +9,7 @@ bytes of the key have also left memory needs one premise more: the timer that cl
 ## Who can have a copy
 
 RTDB has none of its own: no crate calls `SegmentKeys::get` or `create` (shell `keyring-lease`, law "no RTDB crate takes a
-segment key"). Every copy is in Logkeeper, in the same processes:
+segment key"). Every copy is in Logkeeper, in the same processes. The paths in the table are those of the Logkeeper repository:
 
 | Copy | Kind | Held until |
 | --- | --- | --- |
@@ -25,7 +25,8 @@ While a host sleeps, no wait bounds how long its memory keeps the bytes (`no_wai
 within `KEY_WATCH` of running time after its lease ended (`a_copy_ends_within_the_watch`), and no use passes the lease
 (`no_use_after_the_lease`). A task or a runtime that stalls while its host runs keeps the bytes in the same way.
 So the bound below is about use in every process, and about memory only where the timers run.
-The lease cache of `rtdb_keys`, which holds page keyrings, keeps the same two bounds and the same wait.
+The lease cache of `rtdb_keys` (`keys/src/keyrings/leases.rs`), which holds page keyrings, keeps the same two bounds and the same
+wait. The link area `lease_step` shows that a lease which runs there is `Usable` here.
 
 A checkpoint, a compaction and a cold object hold rows under RTDB's own page keys, never under this key. `Key32` has no
 serializer and is zeroed when dropped, and the key home stores only its wrapped form.
@@ -43,7 +44,8 @@ every use, and `KEY_WATCH` is for the bytes.
 for the segment lifetime, it can still use the key when that deadline has passed.
 
 Premises of a use: a copy is taken only from a live key, every use reads the clock and refuses past the limit, and clocks
-are within the bound that the deadline adds. Premise of an empty memory: `Watched`. No link area ties `Step` to Rust.
+are within the bound that the deadline adds. Premise of an empty memory: `Watched`. No link area ties `Step` to Rust: its `take`
+and `retire` are steps of Logkeeper's key home and writer.
 -/
 
 namespace RTDB.Erase.SegmentKeyCopies

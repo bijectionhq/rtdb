@@ -17,6 +17,12 @@ use logkeeper_contract::KEY_WATCH;
 
 pub(crate) const MAX_CACHED_KEYS: usize = 1024;
 
+/// Whether a lease that ends at `until` still runs at `now`, both on the lease clock.
+#[inline]
+pub(crate) fn runs(now: Duration, until: Duration) -> bool {
+    super::lease_step::is_running(now.as_nanos(), until.as_nanos())
+}
+
 struct Entry<V> {
     gate: Arc<Gate<()>>,
     users: usize,
@@ -34,7 +40,7 @@ impl<K: Ord, V> State<K, V> {
         while self
             .deadlines
             .first()
-            .is_some_and(|(until, _)| *until <= now)
+            .is_some_and(|(until, _)| !runs(now, *until))
         {
             self.evict_first();
         }
@@ -80,7 +86,7 @@ where
     pub(crate) fn live_cached(&self, key: &K) -> Option<(V, Duration)> {
         let state = self.state.read();
         let (value, until) = state.entries.get(key)?.lease.as_ref()?;
-        (self.now() < *until).then(|| (value.clone(), *until))
+        runs(self.now(), *until).then(|| (value.clone(), *until))
     }
 
     pub(crate) fn slot(&self, key: K) -> Slot<'_, K, V> {
@@ -138,7 +144,7 @@ where
         let mut state = self.cache.state.write();
         let now = self.cache.now();
         state.evict_expired(now);
-        if now >= until {
+        if !runs(now, until) {
             return false;
         }
         let entry = state.entries.get_mut(&self.key).expect("slot is held");
