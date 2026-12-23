@@ -1552,6 +1552,24 @@ impl<'v> ErasedVersions<'v> {
     }
 }
 
+/// What the erases of a batch already name of each row. An erase that names a version again under the same units writes nothing
+/// for it: the versions are those of the predecessor, and no write of the batch can carry a unit that one of its erases closes.
+#[derive(Default)]
+struct NamedErased {
+    rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)>,
+}
+
+impl NamedErased {
+    /// Names `versions` and `units` of the row, and answers whether one of either is new.
+    fn adds(&mut self, table: &TableName, key: &[u8], versions: &BTreeSet<VersionAt>, units: &BTreeSet<Vec<u8>>) -> bool {
+        let (named, under) = self.rows.entry((table.clone(), key.to_vec())).or_default();
+        let before = (named.len(), under.len());
+        named.extend(versions);
+        under.extend(units.iter().cloned());
+        before != (named.len(), under.len())
+    }
+}
+
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool, materialization: Materialization<'_>,
@@ -1596,6 +1614,7 @@ fn materialize<'v, V: Predecessor>(
     // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
     let mut held_keys = BTreeSet::new();
     let mut erased = ErasedVersions::default();
+    let mut named = NamedErased::default();
     let mut copies_ahead = 0;
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
@@ -1925,6 +1944,7 @@ fn materialize<'v, V: Predecessor>(
                     if !crate::erase::binding::is_system_table(&table) && let Some(row) = &current {
                         judged.require_visible(&table, row)?;
                     }
+                    if !named.adds(&table, &key, &versions, &units) { continue; }
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,

@@ -958,6 +958,28 @@ fn an_erase_counts_the_copies_ahead_of_it_and_writes_the_others() {
     assert_eq!(judged(vec![held(&ada), takes]), (1, vec![2, 0], 1, 1), "the register then sees one copy too many, and nothing closes");
 }
 
+/// Two erases of one unit write its rows once. One that reaches the same version by another unit names it under that unit too.
+#[test]
+fn a_batch_names_an_erased_version_once_for_each_unit() {
+    let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
+    let mut view = defined();
+    let source = row(b"a", "a row", &[&ada, &bob]);
+    view.rows.insert((table(), source.key()), vec![source.clone()]);
+    view.unit_versions.push(carrying(source, 50));
+    let erase = |unit: &[u8], permit| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [permit; 32], hold: None, requested_at: None });
+    let judged = |ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let named: Vec<_> = writes.into_iter().filter_map(|write| match write {
+            Write::Erase { permit, units, versions, ends_visible, .. } => Some((permit[0], units, versions.len(), ends_visible)),
+            _ => None,
+        }).collect();
+        (named, erasures.len())
+    };
+    let first = (1, BTreeSet::from([ada.clone()]), 1, true);
+    assert_eq!(judged(vec![erase(&ada, 1), erase(&ada, 2)]), (vec![first.clone()], 2));
+    assert_eq!(judged(vec![erase(&ada, 1), erase(&bob, 2), erase(&ada, 3)]), (vec![first, (2, BTreeSet::from([bob]), 1, false)], 3));
+}
+
 #[test]
 fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
     use rtdb_typed::held_losses::{HeldLosses, LossKind};
