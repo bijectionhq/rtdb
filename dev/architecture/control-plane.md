@@ -1073,6 +1073,7 @@ A Drop is judged first, against the head, the writer epoch and the fence of its 
 So a Drop that is refused leaves the caller able to resume, and one that was judged is not outrun by a Resume.
 Control's own freeze carries the mark from the start, and Control marks a suspension that it finds.
 If the caller of a judged Drop never repeats it, the database stays stopped until any Drop ends it or the operator resumes it.
+The alert names the database and the suspended epoch, not the caller: until the End is sealed, the caller label and the retry identity of the Drop are stored nowhere.
 RTDB does not end it by itself, because a legal hold can have come since the Drop was ordered.
 Its `Dispose` due item was armed before it was judged, so a node of the pool finds it without a writer and tells an operator from 30 minutes on (`NodeDueExecutor::look_at_unended`).
 The incident names the database and the writer epoch of the suspension. It does not name the order of the Drop, because the mark does not keep it.

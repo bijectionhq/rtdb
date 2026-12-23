@@ -85,7 +85,7 @@ The numbers are names and not an order.
 | 7 | `EndedDatabase.{at, access}` and `DropRecord.admitted_at_micros` become required | they are optional only for records of earlier builds, and with them go the cases that tell an end to no grant | small | control records, lifecycle answers | not possible | **in** |
 | 8 | `cancelled_deadlines` of a receipt gets a bound and the number left out | a transaction that drops a table stores the row key of every deadline of that table in its receipt, without a bound of its own | small | receipts, native and typed answers | a feature name | **in** |
 | 17 | Spatial recipe v3 | a cell that is missed, and the box of a short arc | the fix is written on a held branch | spatial sections | three steps and two recipes at once ([recipe](spatial-recipe-proposal.md)) | **in**: with no archive its only cost is this reset |
-| 18 | A suspension names the drop or rebuild that relies on it (`Service::Suspended.relied_on`) | an operator cannot read which order ended a database | small | head annex | a new annex form | **in** |
+| 18 | A suspension names the drop or rebuild that relies on it (`Service::Suspended.relied_on`) | an operator cannot read which order ended a database, and the alert about a Drop that stopped (`rtdb_drop_unfinished_total`) cannot name who ordered it: the order is stored only with the End | small | head annex | a new annex form | **in** |
 | 21 | Time bounds of a page leaf in whole microseconds and not in floating-point seconds | the reader widens each bound to be safe | small | `rtdb-format`, page reader, scans, merge | both forms are read for ever | **in**, though today's rounding is safe |
 
 ### What stays out

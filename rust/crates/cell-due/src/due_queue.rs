@@ -88,7 +88,7 @@ impl DueBucket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DueKind {
-    /// `awake/<db>`: armed on winning a wake. Head still `Hot` and its writer silent: request failover, then park.
+    /// `awake/<db>`: armed when the writer that holds an erase back stays silent, and by nothing else. Head still `Hot` and its writer silent: request failover, then park.
     Awake,
     /// `unbound/<db>`: armed before a create. No name binds the head: end it.
     Unbound,

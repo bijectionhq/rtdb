@@ -2,7 +2,8 @@
 //!
 //! The edge holds only the public trust anchor for membership gossip and splices client traffic unchanged.
 //! Other processes hold a node certificate (P6).
-//! No mode keeps durable state (R2); no mode needs a control service to serve (R4).
+//! No mode keeps durable state (R2); a mode that serves needs no control service to go on (R4), but a node registers its
+//! clock policy with one before it serves.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
