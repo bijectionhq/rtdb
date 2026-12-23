@@ -67,6 +67,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
+        tx::Refusal::StoredContradiction { .. } => Reason::UnrecordableDecision(Empty {}),
         tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
         tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
         tx::Refusal::InvalidPredicate { ref detail } => Reason::InvalidPredicate(refusal::InvalidPredicateDetail {

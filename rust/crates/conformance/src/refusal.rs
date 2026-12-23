@@ -36,6 +36,7 @@ pub enum RefusalKind {
     GenerationBelowFloor,
     HistoryRegressed,
     EvidenceUnavailable,
+    StoredContradiction,
     ReservationDeferred,
     ProtectedRowUnreadable,
     InvalidReadWitness,
@@ -90,6 +91,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_)
             | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_) | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
+            Refusal::StoredContradiction { .. } => Self::StoredContradiction,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::Unauthorized => Self::Unauthorized,
@@ -234,6 +236,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::EvidenceUnavailable, Refusal::EvidenceUnavailable),
+        (Kind::StoredContradiction, Refusal::StoredContradiction { table: table.clone() }),
         (Kind::Duplicate, Refusal::Duplicate { table: table.clone(), index: "by_value".into(), mutation: Some(0) }),
         (Kind::ConstraintAboveWriter, Refusal::ConstraintAboveWriter),
         (

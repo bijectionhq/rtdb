@@ -1598,6 +1598,10 @@ entity TypedSubmit {
 -- The writer checks the record of a decision before its append, as a replay would check it.
 -- Where that check refuses it, nothing is written, and the answer is UnrecordableDecision with the effect NOT_APPLIED: a fault of the server and never of the request.
 -- The writer reports it as an incident that names the database and the position after which it stood, and the submit session stays open.
+-- Stored rows that contradict each other are the same kind of answer: two rows that hold at once under one key, a block that its parent does not list so, a ledger row that does not decode, and an account that is not conserved.
+-- The answer names the table and says that a retry does not help, because the same rows are read again.
+-- It changes nothing in the database, and a request that reads none of those rows is decided as before.
+-- Evidence that a later read can still bring stays EvidenceUnavailable.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.

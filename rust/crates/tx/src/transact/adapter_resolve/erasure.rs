@@ -316,6 +316,7 @@ fn settle_ended(
         match rtdb_typed::judge::settle_erased(&stored, ended.iter().copied()) {
             Ok(writes) => return Ok(writes),
             Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
+            Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
             Err(_) => return Err(invalid_record()),
         }
     }

@@ -459,6 +459,11 @@ A credit of three at a zero maximum admits a later charge of three only in that 
 Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
 Headroom is never a credit, so reclaim or lease expiry cannot spend or discard it.
 The writer reads a parent and, in lending mode, each listed block at the deciding cut.
+It reads every stored version of such a row, because a table without valid time shows its newest version alone.
+Computed and not measured: at about 1.3 KB for each version, one row reaches the 256 MiB limit for unpublished bytes after about 200,000 moves (256 MiB / 1.3 KB = 206,000), and the next charge of that scope answers `Overloaded`.
+Ledger rows that contradict each other answer `StoredContradiction`, which names the table.
+On the wire it is `UnrecordableDecision` with the effect NOT_APPLIED, and the writer reports an incident (`transact::checked::stored_contradiction`).
+Only the scope that reads those rows is refused, and the database stays open.
 A bound limits the quantity of the stored rows at every valid instant, past ones included.
 A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so a row past its expiry stays charged until the sweep.
 A table without valid time has one quantity for all instants, held in `sys.bounds` and `sys.bound_blocks`.
@@ -483,6 +488,10 @@ A refusing operation is refused if its net change is a rise at some instant wher
 Its reported headroom is the least the maximum leaves at such an instant.
 An owed debit, a lowered maximum and a decrease are never refused, whatever the quantity.
 Settlement writes the nodes that the same operations moved.
+No check compares a timeline with the rows that it charges: neither the reclaim, nor a seeding page, nor an operator order does it.
+A build that read a deleted node as present could store a root with amounts of rows that are gone, and such a root stays wrong.
+It shows where a cleared writer is refused although its scope has room: the headroom that `CapacityExceeded` gives is below the maximum less the greatest sum of the scope's stored rows over the refused interval.
+Defining the bound anew repairs it: a `Define` without the bound ends the generation, and `PrepareIndex` begins another that counts the stored rows afresh.
 A family erase settles the erased slices through the same function, each over its whole visible interval.
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
 Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
@@ -777,6 +786,7 @@ The named basis is the only one that is always safe, because a caller cannot see
 A basis is also safe when it is inside the readable window, not below the raised floor and not before the last erase or redaction of a selected row.
 A basis below the raised floor is refused for every guard, because compaction may have dropped the versions a change left behind.
 `EvidenceUnavailable` means that the evidence could not be gathered, and only then may the same request be sent again.
+Evidence that was read and contradicts itself is `StoredContradiction`, where a retry does not help.
 The comparison keeps the disjoint visible slices in order and visits, for each edit, those that end after the edit starts.
 A table without valid time takes the same path: its row holds at every instant, so each edit meets the whole slice.
 Each version reaches the judgment as one value, with its bounds, its expiry, every erase that names it and its position (`judge::row_history::Stored`).

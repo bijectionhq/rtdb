@@ -2933,6 +2933,18 @@ async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_fro
     Ok(())
 }
 
+#[tokio::test]
+async fn a_stored_contradiction_names_its_table_and_no_retry_helps() -> Result<()> {
+    let seats = BoundedSeats::new().await?;
+    let table = rtdb_typed::bound::bounds_table().table;
+    let refused = super::checked::stored_contradiction(seats.author.cut().basis, &table);
+    assert_eq!(refused.code, crate::errors::STORED_CONTRADICTION);
+    assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
+    let message = refused.message.unwrap();
+    assert!(message.contains("sys.bounds") && message.contains("does not help"));
+    Ok(())
+}
+
 /// A log can hold a batch that the judge refuses since: a row with an empty label, and a row put before the drop of its table.
 /// It can also hold a change that no operation names, from a build that did not ask. Every path that opens, follows, restores
 /// or forks a log checks a record by `Checked::after`, which does not judge. `Appendable::after` checks a new one.

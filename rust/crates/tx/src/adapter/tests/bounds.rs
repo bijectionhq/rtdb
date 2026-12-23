@@ -864,7 +864,7 @@ fn ambiguous_openings_and_out_of_range_predecessors_cannot_be_repaired_by_overwr
     let row = seat(b"x", 1);
     let mut ambiguous = view(10, "amount", &[]);
     ambiguous.rows.insert((seats(), row.key()), vec![row.clone(), row]);
-    assert!(matches!(decide(&ambiguous, &submit(vec![put_seat(b"x", 2)])), Err(Refusal::EvidenceUnavailable)));
+    assert_eq!(decide(&ambiguous, &submit(vec![put_seat(b"x", 2)])).unwrap_err(), Refusal::StoredContradiction { table: seats() });
 
     let mut corrupt = view(10, "amount", &[]);
     let mut parent = BoundRow::new(10);
@@ -1335,7 +1335,35 @@ fn wrong_group_duplicate_opening_and_duplicate_debit_cannot_authorize_spending()
     wrong.columns.insert("bound".into(), Value::Id(vec![0; 32]));
     for rows in [vec![], vec![wrong], vec![original.clone(), original]] {
         held.rows.insert(storage.clone(), rows);
-        assert!(matches!(decide(&held, &request), Err(Refusal::EvidenceUnavailable)));
+        assert_eq!(decide(&held, &request).unwrap_err(), Refusal::StoredContradiction { table: bound::bound_blocks_table().table });
+    }
+}
+
+#[test]
+fn a_ledger_that_contradicts_itself_refuses_its_own_scope_alone() {
+    let (parents, blocks) = (bound::bounds_table().table, bound::bound_blocks_table().table);
+    let group = key(10, "amount");
+    let held = |parent: &BoundRow, block: &BlockRow| {
+        let mut view = view(10, "amount", &[]);
+        with_parent(&mut view, &group, parent);
+        with_block(&mut view, &group, 0, block);
+        view
+    };
+    let (mut parent, block) = (BoundRow::new(10), BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
+    parent.free = 6;
+    parent.blocks.insert(0, 4);
+    let storage = (parents.clone(), group.parent_key());
+    let [sound, mut twice, mut torn] = [(); 3].map(|()| held(&parent, &block));
+    let row = sound.rows[&storage][0].clone();
+    twice.rows.insert(storage.clone(), vec![row.clone(), row]);
+    torn.rows.get_mut(&storage).unwrap()[0].columns.insert("blocks".into(), Value::Binary(vec![u8::MAX]));
+    let unconserved = held(&BoundRow { free: 5, ..parent.clone() }, &block);
+    let another_grant = held(&parent, &BlockRow { spent: 3, ..block });
+    let charge = |label| submit(vec![put_group_seat(b"y", 1, label)]);
+    assert!(matches!(decide(&sound, &charge("l")), Ok(Resolution::Append(_))));
+    for (view, table) in [(twice, &parents), (torn, &parents), (unconserved, &parents), (another_grant, &blocks)] {
+        assert_eq!(decide(&view, &charge("l")).unwrap_err(), Refusal::StoredContradiction { table: table.clone() });
+        assert!(matches!(decide(&view, &charge("other")), Ok(Resolution::Append(_))));
     }
 }
 
@@ -1529,7 +1557,8 @@ fn a_timeline_row_not_read_yet_is_asked_for_and_refuses_nothing() {
     );
     held.bounds_unread.clear();
     held.rows.get_mut(&(bound::bound_times_table().table, root)).unwrap()[0].columns.insert("node".into(), Value::Binary(vec![0]));
-    assert!(matches!(decide(&held, &submit(vec![during(b"b", 1, 200, 300)])), Err(Refusal::EvidenceUnavailable)));
+    assert_eq!(decide(&held, &submit(vec![during(b"b", 1, 200, 300)])).unwrap_err(),
+        Refusal::StoredContradiction { table: bound::bound_times_table().table });
 }
 
 #[test]

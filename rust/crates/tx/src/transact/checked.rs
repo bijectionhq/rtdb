@@ -16,11 +16,11 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed::client_write::posts_units;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, FaultKind, Kind, Result}};
+use rtdb_typed::{client_write::posts_units, model::TableName};
+use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Occasion, held::Records};
-use crate::{errors::{UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
+use crate::{errors::{STORED_CONTRADICTION, UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
 pub(super) struct Appendable(());
@@ -44,6 +44,16 @@ pub(super) fn unrecordable(before: &HeadState, cause: Anomaly) -> Anomaly {
         "The check before the append refuses the record of a decision that this writer made. Nothing was written");
     Anomaly::from_code(UNRECORDABLE_DECISION,
         "Nothing was written. The writer could not append its own decision, which is a fault of the server and not of the request")
+}
+
+/// What the caller hears where the stored rows of `table` contradict each other after `basis`. Nothing was written, and only this
+/// decision fails: the database stays open, and a request that does not read those rows is decided as before.
+pub(super) fn stored_contradiction(basis: Basis, table: &TableName) -> Anomaly {
+    tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
+        code = STORED_CONTRADICTION.name, table = %table,
+        "The stored rows of a table contradict each other. The decision that read them wrote nothing");
+    Anomaly::from_code(STORED_CONTRADICTION, format!(
+        "Nothing was written. The stored rows of {table} contradict each other, which is a fault of the server and not of the request. Sending the request again does not help"))
 }
 
 /// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit

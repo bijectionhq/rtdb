@@ -191,6 +191,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
         }
         Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
+        Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => {
             let reservation_guard = match &refusal {

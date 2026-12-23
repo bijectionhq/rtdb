@@ -856,12 +856,14 @@ fn read_status_preserves_and_joins_refusal_evidence() {
 fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
     use rtdb_value::outcome::Fate;
 
-    let error = Anomaly::from_code(rtdb_tx::errors::UNRECORDABLE_DECISION, "refused");
-    assert!(error.fate_after_send() == Fate::Refused);
-    let reason = reason_for_anomaly(&error);
-    assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
-    for verb in [Verb::Submit, Verb::Publish] { assert_eq!(effect_for(verb, &reason, true), RefusalEffect::NotApplied); }
-    assert_eq!(status_code(&reason), Code::Internal);
+    for code in [rtdb_tx::errors::UNRECORDABLE_DECISION, rtdb_tx::errors::STORED_CONTRADICTION] {
+        let error = Anomaly::from_code(code, "refused");
+        assert!(error.fate_after_send() == Fate::Refused);
+        let reason = reason_for_anomaly(&error);
+        assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
+        for verb in [Verb::Submit, Verb::Publish] { assert_eq!(effect_for(verb, &reason, true), RefusalEffect::NotApplied); }
+        assert_eq!(status_code(&reason), Code::Internal);
+    }
 }
 
 #[test]

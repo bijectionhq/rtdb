@@ -115,6 +115,9 @@ pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict
 pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_history::errors::SHARD_FRAME_UNSUPPORTED;
 /// A payload that a record carries is not one resolved transaction. The code keeps the string that callers already know.
 pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+/// The stored rows that a decision needs contradict each other. Nothing is written, and the same request finds the same rows.
+pub const STORED_CONTRADICTION: Code =
+    Code::new("rtdb.tx/stored-contradiction", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));

@@ -1622,6 +1622,10 @@ pub enum Refusal {
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
+    /// The stored rows of `table` contradict each other or do not decode. The same request finds the same rows, so a retry does
+    /// not help. The writer answers it as a fault of the server that applied nothing.
+    #[serde(skip)]
+    StoredContradiction { table: TableName },
     #[serde(skip)]
     ProtectedRowUnreadable,
     #[serde(skip)]
@@ -1687,7 +1691,7 @@ impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
         if matches!(self, Self::UniqueUnread(_) | Self::ScopedHoldersUnread(_) | Self::ArmObservationsUnread(_) | Self::HoldDestinationsUnread(_)) { return self; }
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
+            Self::At { .. } | Self::ProtectedRowUnreadable | Self::StoredContradiction { .. } | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
         }
     }

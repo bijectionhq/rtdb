@@ -472,6 +472,7 @@ mod tests {
             let (reason, site) = typed::submit_refusal_to_wire(database, &refusal);
             match kind {
                 RefusalKind::RowDeadline => assert!(matches!(reason, Reason::InvalidRequest(_))),
+                RefusalKind::StoredContradiction => assert!(matches!(reason, Reason::UnrecordableDecision(_))),
                 RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
