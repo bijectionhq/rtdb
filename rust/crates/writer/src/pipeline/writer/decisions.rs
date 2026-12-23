@@ -1612,9 +1612,12 @@ impl WriterCore {
             };
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
+                // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
+                // The instance stays, because the erase may stand without its mark, and the stored timer settles both.
+                let Some(prefix) = self.seat.phase.prefix() else { return result };
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
                 // mark before anything publishes it. One that did not land is removed below.
-                if let Some(position) = self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) {
+                if let Some(position) = prefix.transactions.owed_notice().map(|owed| owed.at().0) {
                     fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
                         .map_err(interrupted)?;
                 }

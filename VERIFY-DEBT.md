@@ -7882,3 +7882,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes `verification/run.py` on `element_place` with its four laws and its controls; the build of `rtdb-format`; `cargo test --locked -p rtdb-format --lib element_place` and `--lib metadata`; `shell_gate.py` and `test_child_place_mutants`. The index tables of TRACE.md and SHELL-LAWS.md are owed.
 - fix(log): a repeated restore that meets the quiet interval is told Busy and not forbidden (`DatabaseLog::fence_restore`). Nothing ran.
   Owes a build of `rtdb-log` and `cargo test --locked -p rtdb-writer --lib pipeline::restore::attempt`.
+- **A legal-hold erase that was stored and could not be applied is answered as unknown (writer, 2026-12-23, by reading).** Such a commit leaves neither prefix nor writer, so the recovery had nothing to do, and the next step answered `rtdb/no-writer` in place of `rtdb.writer/write-outcome-unknown`. The first failure is the answer now. The hold instance stayed before and stays now.
+  Checks: `cargo test --locked -p rtdb-writer --lib a_hold_erase_that_landed_and_could_not_be_applied`; `shell_gate.py`.

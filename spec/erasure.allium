@@ -1093,6 +1093,8 @@ invariant ReplacedRegionIsOutstanding {
 -- The issuer stores the timer of that due before it adds the instance, so an issuer that stops is woken without a request.
 -- It adds the instance only while the slot is at the version that it read before it stored the timer, and a firing advances that version before it looks for instances.
 -- So a writer that stalls until its timer is spent adds no instance.
+-- An erase that was stored and could not be applied is answered as an unknown outcome.
+-- Its instance stays until the due settles it, because the erase may stand without its mark.
 -- A fork's writer whose write an ancestor's fence refuses logs the issuer once the fence has stood for a minute, and the refusal itself does not name it.
 -- An issuer that no writer can open, such as a quarantined one, leaves its instance standing until an operator clears the quarantine or the issuer ends and its masking mark is closed.
 -- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.

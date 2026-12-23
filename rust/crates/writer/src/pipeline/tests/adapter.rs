@@ -9526,6 +9526,27 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
+/// The erase is stored when its apply fails, so the answer may not name another refusal, and the family stays gated.
+#[tokio::test]
+async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknown_and_keeps_its_instance() {
+    use rtdb_lineage::lineage::hold_fence::{FencePhase, SlotRecord};
+    use rtdb_value::error::{Anomaly, Code, FaultKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    root.apply_fault = Some(Anomaly::from_code(Code::new("test/apply", Kind::Fault(FaultKind::Internal)), "The entry does not apply"));
+
+    let unknown = root.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionVisibility::unrestricted()).await.unwrap_err();
+
+    assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+    assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
+    assert_eq!(unknown.context["cause"], "test/apply");
+    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert_eq!(slot.instances.iter().map(|instance| instance.phase).collect::<Vec<_>>(), [FencePhase::Captured]);
+}
+
 /// §2.10-H.19 G2 (unrun; GUESSED: the fork's gate renews within one lease after the instance is added): a fork's own hold instance
 /// never gates the fork's own writes, while its descendant's write of a held unit is refused until the instance closes.
 #[tokio::test]
