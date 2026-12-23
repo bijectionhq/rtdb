@@ -2034,6 +2034,10 @@ rule DefineTypedTable {
 
 rule RefuseDropOfOwnPut {
     -- A dropped table's next generation begins at the position of the drop, and a row belongs to the generation of its position.
+    -- The next table of the name keeps the placement, the domain, the visibility column and the rule of a single label per transaction. A native one is erasable only if it declares so again.
+    -- An enrolled reaction names its table by name. One that no declared column keys outlives the drop, a drop alone wakes nothing, and the rows of the next table wake it.
+    -- The row counts and column sketches that steer a plan still include the rows of the earlier table until a rewrite removes them. They change no answer.
+    -- A rebuilt expiry index can name rows of an earlier table. The sweep judges the stored rows of the current one, so it ends none of them early.
     -- A batch that puts or adds a row and then drops its table is refused InvalidMutation at the drop, so the row never appears in the next table.
     when: TypedDropAfterPut(submit)
     ensures:
