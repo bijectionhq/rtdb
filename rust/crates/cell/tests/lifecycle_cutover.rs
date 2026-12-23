@@ -1259,7 +1259,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     assert!(matches!(recorded, Some(LifecycleOutcome::Restored { writer_epoch: 4, .. })), "the record answers a repeat whose reply was lost");
 
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
-    assert!(matches!(acts.suspend(db, id, DueSet::empty()).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+    assert!(matches!(acts.suspend(db, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     let suspended_head = heads.heads.lock()[&db].clone();
     let replayed = desk.admit(&caller, &key, 4_001, request).await.unwrap();
 

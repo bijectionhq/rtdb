@@ -279,6 +279,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
+            rtdb_cell_records::records::ControlFamily::EndedDatabase => {
+                assert!(!has_family(&before, family, &db_str) && has_family(&after, family, &db_str), "disposal kept no record of the end");
+            }
             // The end of the attach stands until the recovery of the attaches forgets it.
             rtdb_cell_records::records::ControlFamily::ForkDisposition => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");

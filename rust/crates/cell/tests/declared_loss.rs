@@ -19,7 +19,7 @@ use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
-    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, QuarantineEvidenceRecord,
+    ControlRecords, ForkDiscard, ForkDiscardTarget, LifecycleOutcome, LossHolds, LossStated, QuarantineEvidenceRecord,
     NamedRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
@@ -36,7 +36,9 @@ const QUIET_MS: u64 = 100;
 /// The version of every hot head here.
 const HOT_VERSION: u64 = 2;
 
-fn operator() -> String { "operator.c1.alice".into() }
+fn stated() -> LossStated {
+    LossStated { holds: LossHolds::NoneKnown, stated_by: "operator.c1.alice".into(), stated_at_millis: 1_000 }
+}
 
 struct NoopReporter;
 impl DueReporter for NoopReporter {
@@ -252,7 +254,7 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
                 HOT_VERSION,
                 Duration::from_secs(60),
                 evidence(),
-                operator(),
+                stated(),
                 None,
             ));
             assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
@@ -283,7 +285,7 @@ fn an_unproven_loss_is_refused_before_it_waits_or_births() {
             heads.unproven.store(true, std::sync::atomic::Ordering::SeqCst);
             let refused = tokio::time::timeout(
                 Duration::from_millis(QUIET_MS - 1),
-                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), operator(), None),
+                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None),
             )
             .await
             .expect("refused without waiting out the quiet window");
@@ -304,7 +306,7 @@ fn two_calls_for_one_recorded_loss_answer_one_outcome() {
             let (db, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
             let name = DatabaseName::parse("twice").unwrap();
             publish_source(&heads, &acts, &records, db, &name).await;
-            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), operator(), None);
+            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None);
             let (first, second) = tokio::join!(call(), call());
             let outcome = first.unwrap();
             assert_eq!(second.unwrap(), outcome);
@@ -326,7 +328,7 @@ fn a_call_whose_birth_finds_the_loss_sealed_answers_it() {
             let name = DatabaseName::parse("overtaken").unwrap();
             publish_source(&heads, &acts, &records, db, &name).await;
             *heads.overtaken.lock() = Some(db);
-            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), None);
+            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None);
             let (first, second) = tokio::join!(call(), call());
             let outcome = first.unwrap();
             assert_eq!(second.unwrap(), outcome);
@@ -348,7 +350,7 @@ fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
             publish_source(&heads, &acts, &records, db, &name).await;
             let refused = tokio::time::timeout(
                 Duration::from_millis(QUIET_MS - 1),
-                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION - 1, Duration::from_secs(60), evidence(), operator(), None),
+                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION - 1, Duration::from_secs(60), evidence(), stated(), None),
             )
             .await
             .expect("refused without waiting out the quiet window");
@@ -374,7 +376,7 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
                 HOT_VERSION,
                 Duration::from_secs(60),
                 evidence(),
-                operator(),
+                stated(),
                 None,
             ));
             let step = Duration::from_millis(20);
@@ -401,9 +403,9 @@ fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
             let n2 = DatabaseName::parse("later").unwrap();
             publish_source(&heads, &acts, &records, d1, &n1).await;
             publish_source(&heads, &acts, &records, d2, &n2).await;
-            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), HOT_VERSION, Duration::from_secs(60), evidence(), operator(), None));
+            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
-            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), HOT_VERSION, Duration::from_secs(60), evidence(), operator(), None));
+            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), HOT_VERSION, Duration::from_secs(60), evidence(), stated(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
 
             assert!(matches!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), LifecycleOutcome::Lost { .. }));
