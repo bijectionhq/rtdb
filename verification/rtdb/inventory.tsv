@@ -48,6 +48,7 @@ rust/crates/value/src/key_order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Re
 rust/crates/value/src/order.rs	key_order	verus	keep	r-w4-query	RTDB.Query.Relational byRank/byAbsence/directed, ranked/sorted refl and swap (link key_order)	design	active
 rust/crates/query-operators/src/join_sides.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join, inFamily (reader_family discharges equal_keys_share_buckets' ranks) (link join_sides)	design	active
 rust/crates/query-operators/src/batch_join.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsProbe/tracksBuild/extendsProbe, probe_output_is_match, left_probe_is_left_join (link join_sides)	design	active
+rust/crates/query-operators/src/mark.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/query-operators/src/batches.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/value/src/index_key/cut.rs	range_cut	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active
 rust/crates/typed/src/seek.rs	range_cut	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active
@@ -4236,6 +4237,11 @@ verification/verus/row_chains/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relat
 verification/verus/row_chains/area.json	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/row_chains/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/row_chains/proof.rs	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
+rust/crates/query-operators/src/row_tiles.rs	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
+verification/verus/row_tiles/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
+verification/verus/row_tiles/area.json	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
+verification/verus/row_tiles/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
+verification/verus/row_tiles/proof.rs	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
 rust/crates/query-operators/src/slot_table.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
 verification/verus/slot_table/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active
 verification/verus/slot_table/area.json	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	design	active

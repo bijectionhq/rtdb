@@ -1,8 +1,9 @@
 {
-  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, a semi or anti join keeps a probe row by whether anything matched it, and an anti join probes hash buckets only for key families of one order rank (or a NULL key).",
+  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, a semi or anti join keeps a probe row by whether anything matched it, and an anti join probes hash buckets only for key families of one order rank (or a NULL key). A marked join gives a probe row the truth of IN over the build keys.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
-    "rust/crates/query-operators/src/batches.rs"
+    "rust/crates/query-operators/src/batches.rs",
+    "rust/crates/query-operators/src/mark.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -15,99 +16,162 @@
     "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::shares_buckets": "rust/crates/query-operators/src/join_sides.rs",
-    "proof::production::reader_family": "rust/crates/query-operators/src/join_sides.rs"
+    "proof::production::reader_family": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::membership": "rust/crates/query-operators/src/join_sides.rs"
   },
   "controls": {
     "left_kept_on_the_build_side": {
       "defect": "A left join probed from the left drops the left rows nothing matched.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
-        "replace": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "keeps_probe",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => !build_left,",
+          "replace": "pub fn keeps_probe(kept: Kept, build_left: bool) -> bool {\n    match kept {\n        Kept::Neither => false,\n        Kept::Left => build_left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "keeps_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "single_tracks_build": {
       "defect": "A single-row join emits the build rows no outer row matched.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "        Kept::Both => true,\n        Kept::Probe => false,\n    }\n}\n\n/// Whether a probe row",
-        "replace": "        Kept::Both => true,\n        Kept::Probe => true,\n    }\n}\n\n/// Whether a probe row"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "tracks_build",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "        Kept::Both => true,\n        Kept::Probe => false,\n    }\n}\n\n/// Whether a probe row",
+          "replace": "        Kept::Both => true,\n        Kept::Probe => true,\n    }\n}\n\n/// Whether a probe row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "tracks_build",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "matched_row_extended": {
       "defect": "A kept probe row is extended with NULL even when a build row matched it.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "    keeps && !matched\n}",
-        "replace": "    keeps\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "extends_probe",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "    keeps && !matched\n}",
+          "replace": "    keeps\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "extends_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "bytes_share_with_numbers": {
       "defect": "An anti join probes text keys in the buckets of integer keys, so it reads buckets their equal values never hash to.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => false,",
-        "replace": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => true,"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "shares_buckets",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => false,",
+          "replace": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "shares_buckets",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "numbers_kept_apart": {
       "defect": "An integer build key and a double probe key never share buckets, though 1 equals 1.0.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => true,",
-        "replace": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => false,"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "shares_buckets",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => true,",
+          "replace": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "shares_buckets",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "anti_keeps_matched": {
       "defect": "An anti join emits the rows a build row matched, as a semi join does.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "    matched == semi\n}",
-        "replace": "    matched\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "keeps_member",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "    matched == semi\n}",
+          "replace": "    matched\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "keeps_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "doubles_read_as_bytes": {
       "defect": "A float column's family is Bytes, so its keys' rank 2 lies outside it.",
-      "mutate": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "find": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Float,",
-        "replace": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Bytes,"
-      }],
-      "expect": [{
-        "file": "rust/crates/query-operators/src/join_sides.rs",
-        "function": "reader_family",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Float,",
+          "replace": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "reader_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_build_key_is_no_match": {
+      "defect": "A NULL build key leaves the truth of IN false.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "Some(false) => if null { None } else { Some(false) },",
+          "replace": "Some(false) => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_to_match_is_unknown": {
+      "defect": "A NULL probe key is unknown even without a build row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "        _ if empty => Some(false),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

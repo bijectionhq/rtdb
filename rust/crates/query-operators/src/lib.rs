@@ -49,6 +49,7 @@ mod hash_split;
 pub mod expression_execution;
 pub mod expressions;
 pub mod morsel;
+mod row_tiles;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod truth_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

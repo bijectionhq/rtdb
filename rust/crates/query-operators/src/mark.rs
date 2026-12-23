@@ -16,6 +16,7 @@ use rtdb_value::{
 };
 
 use crate::hash_split::Nesting;
+use crate::join_sides::membership;
 use crate::{
     batch_join::{JoinWork, ProbeInput},
     expression_execution::ExpressionExecution,
@@ -237,11 +238,8 @@ impl BatchMembership {
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
-            match index.mark_column(&batch, probe_key, row, shape, context)? {
-                Some(true) => marks.append_value(true),
-                equal if !self.facts.empty && (self.facts.null || equal.is_none()) => marks.append_null(),
-                _ => marks.append_value(false),
-            }
+            let equal = index.mark_column(&batch, probe_key, row, shape, context)?;
+            marks.append_option(membership(equal, self.facts.empty, self.facts.null));
         }
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &logical)?);

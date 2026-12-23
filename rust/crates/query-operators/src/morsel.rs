@@ -22,6 +22,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::row_tiles::tiles;
+
 /// Default row count per morsel (chosen to keep per-morsel state L2-cache hot
 /// and word-aligned for 64-bit bitmasks).
 pub const DEFAULT_MORSEL_ROWS: usize = 16_384;
@@ -117,16 +119,7 @@ impl MorselConfig {
 
     /// Splits `0..total_rows` into contiguous uniform morsel row ranges.
     pub fn morsel_ranges(&self, total_rows: usize) -> Vec<Range<usize>> {
-        let step = self.morsel_rows.max(1);
-        let count = total_rows.div_ceil(step);
-        let mut ranges = Vec::with_capacity(count);
-        let mut start = 0usize;
-        while start < total_rows {
-            let end = (start + step).min(total_rows);
-            ranges.push(start..end);
-            start = end;
-        }
-        ranges
+        tiles(total_rows, self.morsel_rows.max(1))
     }
 
     /// Splits `0..total_rows` into contiguous morsel ranges, scaling chunk size
@@ -149,16 +142,7 @@ impl MorselConfig {
         let target_chunks = workers.saturating_mul(chunks_per_thread.max(1)).max(1);
         let raw_step = total_rows.div_ceil(target_chunks).max(self.morsel_rows);
         let align = align.max(1);
-        let step = raw_step.div_ceil(align).saturating_mul(align);
-        let count = total_rows.div_ceil(step);
-        let mut ranges = Vec::with_capacity(count);
-        let mut start = 0usize;
-        while start < total_rows {
-            let end = (start + step).min(total_rows);
-            ranges.push(start..end);
-            start = end;
-        }
-        ranges
+        tiles(total_rows, raw_step.div_ceil(align).saturating_mul(align))
     }
 }
 

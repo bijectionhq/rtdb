@@ -1,0 +1,50 @@
+{
+  "summary": "The cut of a page into ranges for parallel work: for any length the ranges hold every row once, in order, and each starts at a multiple of the length.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/morsel.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
+    "proof::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
+    "proof::row_tiles::tiles": "rust/crates/query-operators/src/row_tiles.rs"
+  },
+  "controls": {
+    "the_last_rows_are_left_out": {
+      "defect": "The rows after the last whole range are in no range.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "find": "start + step } else { end };\n",
+          "replace": "start + step } else { start + 1 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "function": "tiles",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_range_repeats_a_row": {
+      "defect": "Each range starts one row before the last one ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "find": "        start = stop;",
+          "replace": "        start = stop - 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "function": "tiles",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

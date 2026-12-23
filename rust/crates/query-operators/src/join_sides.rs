@@ -5,7 +5,8 @@
 //! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
 //! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
 //! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
-//! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`).
+//! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`). A marked join gives
+//! each probe row the truth of `IN` over the build rows (`membership`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
@@ -118,6 +119,11 @@ pub open spec fn build_tracked(kept: Kept, build_left: bool) -> bool {
     }
 }
 
+/// The disjunction of the comparisons of a probe key with every build key.
+pub open spec fn any_equal(truths: Seq<Option<bool>>) -> Option<bool> {
+    if truths.contains(Some(true)) { Some(true) } else if truths.contains(None) { None } else { Some(false) }
+}
+
 }
 
 /// Whether the probe side is kept, for a table built from the left side or from the right.
@@ -169,6 +175,29 @@ pub fn extends_probe(keeps: bool, matched: bool) -> bool {
 // lean-link: join_sides = RTDB.Query.OuterJoin.keepsMember
 pub fn keeps_member(semi: bool, matched: bool) -> bool {
     matched == semi
+}
+
+/// The truth of `probe IN (build rows)` from what an index of the build keys knows: whether a key equals the probe's, or
+/// `None` for a NULL probe key, whether there is no build row, and whether a build key is NULL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(truths): Ghost<Seq<Option<bool>>>
+    requires
+        empty == (truths.len() == 0),
+        equal matches Some(found) ==> found == truths.contains(Some(true)) && null == truths.contains(None),
+        equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None,
+    ensures out == any_equal(truths),
+))]
+pub fn membership(equal: Option<bool>, empty: bool, null: bool) -> Option<bool> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if truths.len() > 0 && equal is None { assert(truths[0] is None && truths.contains(truths[0])); }
+    }
+    match equal {
+        Some(true) => Some(true),
+        _ if empty => Some(false),
+        None => None,
+        Some(false) => if null { None } else { Some(false) },
+    }
 }
 
 /// The family of the keys a reader yields: every present key it reads lies in the family (Lean
@@ -240,6 +269,12 @@ mod tests {
         assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
         assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
         assert!(keeps_member(true, true) && !keeps_member(true, false) && keeps_member(false, false) && !keeps_member(false, true));
+        for (equal, empty, null, truth) in [
+            (Some(true), false, true, Some(true)), (Some(false), false, true, None), (Some(false), false, false, Some(false)),
+            (None, false, false, None), (None, true, false, Some(false)), (Some(false), true, false, Some(false)),
+        ] {
+            assert_eq!(membership(equal, empty, null), truth);
+        }
         use KeyFamily::{Bool, Bytes, Float, Null, Signed};
         assert!(shares_buckets(Signed, Float) && shares_buckets(Float, Signed) && shares_buckets(Null, Bytes));
         assert!(shares_buckets(Bool, Null) && !shares_buckets(Bool, Signed) && !shares_buckets(Bytes, Float));
