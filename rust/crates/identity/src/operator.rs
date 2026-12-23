@@ -10,7 +10,7 @@ use rustls::{ClientConfig, pki_types::{CertificateDer, ServerName}};
 use x509_parser::extensions::GeneralName;
 
 use crate::{Certificate, NodeIdentity, NodeKey, PeerPolicy, PoolAddress, Trust, Usage,
-    certificate::parse_certificate, node::tls_error, subject::invalid};
+    certificate::{leaf, parse_certificate}, node::tls_error, subject::invalid};
 
 const PREFIX: &str = "urn:rtdb:operator:";
 
@@ -56,8 +56,9 @@ pub struct CertifiedOperator {
 impl CertifiedOperator {
     fn verify(trust: &Trust, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Self> {
         let not_after = trust.validate(chain, now, Usage::Client)?;
-        let subject = OperatorSubject::parse(&chain[0])?;
-        let key = PublicKey::from_spki(parse_certificate(&chain[0])?.public_key().raw)?.digest();
+        let leaf = leaf(chain)?;
+        let subject = OperatorSubject::parse(leaf)?;
+        let key = PublicKey::from_spki(parse_certificate(leaf)?.public_key().raw)?.digest();
         Ok(Self { subject, key, not_after })
     }
 
@@ -93,7 +94,7 @@ impl OperatorIdentity {
 
     pub async fn connect(&self, network: &dyn Network, wall: Arc<dyn WallClock>, addr: &str, within: Duration) -> Result<NetStream> {
         let stream = dial_name(network, addr, within).await?;
-        let name = ServerName::try_from("rtdb-control").expect("valid server name");
+        let name = ServerName::try_from("rtdb-control").map_err(|_| invalid("Invalid server name"))?;
         let stream = stream.secure_client(name, self.config.clone(), within).await?;
         let (stream, ()) = stream.admit_peer_lifetime(wall, |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Missing Control certificate"))?;

@@ -397,7 +397,7 @@ impl BlobStore for MemoryBlobStore {
         if let Some(lease) = ctx.lease() {
             lease.check()?;
         }
-        let max = NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap();
+        let max = const { NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap() };
         let (limit, continuation) = request.provider_page(max, prefix)?;
         let directory = format!("{prefix}/");
         let state = self.state.lock();
@@ -426,7 +426,8 @@ impl BlobStore for MemoryBlobStore {
             let Some((key, _)) = state.objects.range::<str, _>((bound, Bound::Unbounded)).next() else { break };
             let Some(name) = key.as_str().strip_prefix(&directory) else { break };
             if index == limit.get() {
-                let tail = ChildTail::More(ChildCursor::Provider(last.expect("nonzero page limit")));
+                let last = last.ok_or_else(|| Error::Task("a full page of children holds none".into()))?;
+                let tail = ChildTail::More(ChildCursor::Provider(last));
                 return Ok(ChildPage { keys, child_prefixes, unreadable: 0, missing_names: false, tail });
             }
             let cursor = match name.split_once('/') {

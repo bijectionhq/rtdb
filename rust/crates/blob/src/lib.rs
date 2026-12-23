@@ -1,10 +1,14 @@
 //! Provider-neutral byte-storage contract, disjoint spaces, tag-CAS registers and I/O admission (Pass L).
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
+#[allow(clippy::indexing_slicing, reason = "A class is an `IoClass` as a number, or a position in the same three classes.")]
 pub mod io_lane;
 pub mod io_region;
 pub mod key;

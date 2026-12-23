@@ -68,8 +68,8 @@ struct Spread(u64);
 
 impl Spread {
     fn of(identity: &NodeIdentity) -> Self {
-        let digest = identity.key_digest();
-        Self(u64::from_le_bytes(digest[..8].try_into().unwrap_or([0; 8])))
+        let [a, b, c, d, e, f, g, h, ..] = identity.key_digest();
+        Self(u64::from_le_bytes([a, b, c, d, e, f, g, h]))
     }
 
     /// A portion of `span` in `[0, span)`, fixed for this process and `salt`.

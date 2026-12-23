@@ -18,7 +18,10 @@
 //! - Process keys implement the signing port in `rtdb-crypto`.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 mod certificate;
+#[allow(clippy::expect_used, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;
 #[cfg(test)]
 pub mod faulty;

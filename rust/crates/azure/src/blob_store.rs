@@ -7,7 +7,7 @@
 
 use std::{
     collections::{BTreeMap, HashSet},
-    num::NonZeroUsize,
+    num::{NonZeroU64, NonZeroUsize},
     ops::Range,
     sync::Arc,
     time::Duration,
@@ -51,7 +51,7 @@ use crate::{
 
 // Full object reads return a buffer through the blob port, including when the origin streams its response.
 const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
 
 const AZURE_API_VERSION: &str = "2023-11-03";
 const AZURE_BLOCK_BYTES: usize = 4 * 1024 * 1024;
@@ -320,8 +320,8 @@ async fn send_azure_request(
     let x_ms_date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
     let content_len = body.len();
     let mut headers = HeaderMap::new();
-    headers.insert("x-ms-date", x_ms_date.parse().expect("valid date header"));
-    headers.insert("x-ms-version", AZURE_API_VERSION.parse().expect("static version"));
+    headers.insert("x-ms-date", x_ms_date.parse().map_err(|error| Error::Task(format!("invalid Azure request date: {error}")))?);
+    headers.insert("x-ms-version", http::header::HeaderValue::from_static(AZURE_API_VERSION));
     for &(name, value) in extra_headers {
         let hname = http::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|error| Error::Task(format!("invalid header name {name}: {error}")))?;
@@ -347,7 +347,7 @@ async fn send_azure_request(
     let mut request = Request::builder().method(method).uri(url.as_str()).body(body)
         .map_err(|error| Error::Task(format!("invalid Azure request: {error}")))?;
     *request.headers_mut() = headers;
-    client.stream(request, NonZeroTimeout::new(REQUEST_TIMEOUT).expect("positive timeout"), MAXIMUM_RESPONSE_BYTES)
+    client.stream(request, REQUEST_TIMEOUT, MAXIMUM_RESPONSE_BYTES)
         .await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })
 }
 
@@ -471,7 +471,7 @@ async fn open_probed(
             .credential()
             .await
             .map_err(|error| Error::probe_refused("azure", format!("credential probe failed: {error}")))?;
-        let probe_key = ObjectKey::new("probe").expect("valid");
+        let probe_key = ObjectKey::new("probe")?;
         let response = send_azure_request(&probe_client, &cred.auth, &probe_key, Method::GET, &probe_url, Bytes::new(), &[])
             .await
             .map_err(|error| Error::probe_refused("azure", format!("container probe failed: {error}")))?;
@@ -551,9 +551,9 @@ fn azure_error_code<'a>(headers: &'a HeaderMap, body: &'a str) -> Option<&'a str
     {
         return Some(code);
     }
-    let start = body.find("<Code>")? + "<Code>".len();
-    let end = body[start..].find("</Code>")?;
-    let code = body[start..start + end].trim();
+    let (_, rest) = body.split_once("<Code>")?;
+    let (code, _) = rest.split_once("</Code>")?;
+    let code = code.trim();
     (!code.is_empty()).then_some(code)
 }
 
@@ -1022,7 +1022,7 @@ impl BlobStore for AzureBlobStore {
             let prefix = prefix.as_ref();
             let continuation = continuation.as_ref();
             let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
-            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+            let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("list"), Ok)?;
             let (items, next) = store.listing_page(
                 &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
             ).await?;
@@ -1051,7 +1051,7 @@ impl BlobStore for AzureBlobStore {
         self.io.run_async(ctx, async move {
             let prefix = &prefix;
             let directory = format!("{}/", store.physical_key(prefix)?.as_str());
-            let (limit, continuation) = request.provider_page(NonZeroUsize::new(5_000).unwrap(), prefix)?;
+            let (limit, continuation) = request.provider_page(const { NonZeroUsize::new(5_000).unwrap() }, prefix)?;
             let mut url = store.container_url.clone();
             url.query_pairs_mut().append_pair("restype", "container").append_pair("comp", "list")
                 .append_pair("prefix", &directory).append_pair("delimiter", "/")
@@ -1367,25 +1367,20 @@ impl AzureBlobStore {
             }
             StagePayload::File(path) => {
                 let mut file = File::open(&path).await.map_err(|error| (Error::io(&path, error), false))?;
-                let mut buffer = vec![0; AZURE_BLOCK_BYTES];
+                let mut chunk = Vec::with_capacity(AZURE_BLOCK_BYTES);
                 loop {
-                    let mut filled = 0;
-                    while filled < buffer.len() {
-                        let count = file.read(&mut buffer[filled..]).await
-                            .map_err(|error| (Error::io(&path, error), attempted))?;
-                        if count == 0 { break; }
-                        filled += count;
-                    }
-                    if filled == 0 { break; }
-                    let chunk = &buffer[..filled];
+                    chunk.clear();
+                    (&mut file).take(AZURE_BLOCK_BYTES as u64).read_to_end(&mut chunk).await
+                        .map_err(|error| (Error::io(&path, error), attempted))?;
+                    if chunk.is_empty() { break; }
                     attempted = true;
                     let id = self
-                        .put_block(key, &url, run_id, ids.len(), Bytes::copy_from_slice(chunk))
+                        .put_block(key, &url, run_id, ids.len(), Bytes::copy_from_slice(&chunk))
                         .await
                         .map_err(|error| (error, attempted))?;
                     ids.push(id);
-                    digest.update(chunk);
-                    size += filled as u64;
+                    digest.update(&chunk);
+                    size += chunk.len() as u64;
                 }
             }
         }
@@ -1588,7 +1583,7 @@ impl VersionInventory for AzureBlobStore {
             let prefix = prefix.as_ref();
             let continuation = continuation.as_ref();
             let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
-            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
+            let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("versions"), Ok)?;
             let (items, next) = store.listing_page(
                 &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
             ).await?;

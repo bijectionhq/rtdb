@@ -47,7 +47,7 @@ impl GossipDialer {
 
     pub async fn open(&self, target: GossipTarget<'_>) -> Result<GossipChannel> {
         let stream = dial_name(self.network.as_ref(), target.address, self.scope.within).await?;
-        let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
+        let name = ServerName::try_from("rtdb-peer").map_err(|_| invalid("Invalid peer name"))?;
         let stream = stream.secure_client(name, Arc::clone(&self.tls), self.scope.within).await?;
         stream.peer_addr().require_member_family()?;
         if stream.alpn_protocol() != Some(GOSSIP_ALPN) {

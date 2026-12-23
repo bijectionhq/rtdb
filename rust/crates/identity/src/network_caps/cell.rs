@@ -48,13 +48,15 @@ impl CellAdmission {
             let not_after = peer.not_after;
             Ok((peer, not_after))
         })?;
-        Ok(CellChannel { stream, peer, own, usage })
+        let deadline = stream.peer_deadline().ok_or_else(|| invalid("The Cell handshake has no cutoff"))?;
+        Ok(CellChannel { stream, deadline, peer, own, usage })
     }
 }
 
 /// The immutable proof and protected I/O of one admitted Cell peer handshake.
 pub struct CellChannel {
     stream: NetStream,
+    deadline: Tick,
     peer: Certified,
     own: PoolAddress,
     usage: Usage,
@@ -75,7 +77,7 @@ impl CellChannel {
 
     /// The exclusive monotonic cutoff of this exact handshake.
     pub fn deadline(&self) -> Tick {
-        self.stream.peer_deadline().expect("Cell admission installs the handshake cutoff")
+        self.deadline
     }
 
     pub fn check_live(&mut self) -> Result<()> {

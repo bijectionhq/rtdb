@@ -3,6 +3,8 @@
 //! Single native HTTP client over the configured endpoint and host-supplied [`credential_port::GcsCredentialPort`].
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod blob_store;
 pub mod credential_port;
 

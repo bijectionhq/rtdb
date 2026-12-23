@@ -69,11 +69,9 @@ impl WitnessFence {
         let bytes: &[u8; 16] = rtdb_value::format_tag::body(WITNESS_FENCE, bytes)
             .and_then(|body| body.try_into().ok())
             .ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: "invalid witness fence".into() })?;
-        let (floor, generation) = bytes.split_at(8);
-        Ok(Self {
-            floor: u64::from_be_bytes(floor.try_into().expect("eight bytes")),
-            generation: u64::from_be_bytes(generation.try_into().expect("eight bytes")),
-        })
+        // Two big-endian words: the floor, then the generation.
+        let words = u128::from_be_bytes(*bytes);
+        Ok(Self { floor: (words >> 64) as u64, generation: words as u64 })
     }
 
     pub fn encode(self) -> Bytes {
@@ -156,7 +154,7 @@ impl AnswerHome {
     pub fn key(&self, handle: AnswerHandle) -> Result<ObjectKey> {
         let mut name = format!("held-answers/{}/{:016x}/", self.database.simple(), handle.position);
         for byte in self.names.name(&handle.digest) {
-            write!(&mut name, "{byte:02x}").expect("writing to a String");
+            write!(&mut name, "{byte:02x}").map_err(|error| Error::Task(error.to_string()))?;
         }
         ObjectKey::new(name)
     }
@@ -218,8 +216,9 @@ impl EphemeralCustody {
         for handle in handles {
             let key = home.key(handle)?;
             let mut nonce = [0; 32];
-            nonce[..8].copy_from_slice(&admission.fence.generation.to_be_bytes());
-            self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
+            let (generation, random) = nonce.split_at_mut(8);
+            generation.copy_from_slice(&admission.fence.generation.to_be_bytes());
+            self.entropy.fill_bytes(random).map_err(rtdb_effects::entropy_failed)?;
             let reserved = match self.inner.leases.reserve(&key, nonce).await? {
                 CreateOutcome::Created(tag) => WitnessSlot::Reserved(tag),
                 CreateOutcome::Occupied => self.inner.leases.resume(&key, nonce, &self.read_ctx.current()).await?

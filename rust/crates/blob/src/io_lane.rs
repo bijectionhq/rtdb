@@ -236,7 +236,7 @@ impl IoLane {
                 .min()?;
             (class, index)
         };
-        let request = state.classes[class].waiting.remove(index).unwrap();
+        let request = state.classes[class].waiting.remove(index)?;
         Self::start(
             &mut state,
             class,
@@ -276,13 +276,12 @@ impl Admission {
             state.used.requests -= 1;
             state.used.bytes -= self.charge;
             if let Some(deployment) = &self.deployment {
-                let active = state
-                    .active_by_deployment
-                    .get_mut(deployment)
-                    .expect("an admitted deployment");
-                *active -= 1;
-                if *active == 0 {
-                    state.active_by_deployment.remove(deployment);
+                // `start` counted this admission, so the deployment has an entry until its last one ends.
+                if let Some(active) = state.active_by_deployment.get_mut(deployment) {
+                    *active -= 1;
+                    if *active == 0 {
+                        state.active_by_deployment.remove(deployment);
+                    }
                 }
             }
         }

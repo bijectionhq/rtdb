@@ -521,15 +521,13 @@ impl<T> PreparedWrite<T> {
     /// [`WriteSettlement::Applied`].
     pub fn settle_observed(&self, observed: Option<Identified<T>>) -> WriteSettlement<T> {
         let identity = observed.as_ref().map(|current| (&current.tag, current.write));
-        match settle_identified(self.key.1.write_discipline(), &self.precondition, self.write, identity) {
-            TaggedSettlement::Landed => {
-                let current = observed
-                    .expect("settle_tagged_mutation returns Landed only when observed_present");
-                WriteSettlement::Applied(current)
-            }
-            TaggedSettlement::Lost => WriteSettlement::NotApplied(observed),
-            TaggedSettlement::Resend => WriteSettlement::Pending(observed),
-            TaggedSettlement::Superseded => WriteSettlement::Unknown(observed),
+        let settlement = settle_identified(self.key.1.write_discipline(), &self.precondition, self.write, identity);
+        match (settlement, observed) {
+            (TaggedSettlement::Landed, Some(current)) => WriteSettlement::Applied(current),
+            (TaggedSettlement::Lost, observed) => WriteSettlement::NotApplied(observed),
+            (TaggedSettlement::Resend, observed) => WriteSettlement::Pending(observed),
+            // The law never lands a write that nothing shows. Such an answer would prove nothing either.
+            (TaggedSettlement::Landed | TaggedSettlement::Superseded, observed) => WriteSettlement::Unknown(observed),
         }
     }
 }
@@ -645,18 +643,10 @@ impl PreparedDelete {
         let predecessor_matches = observed.as_ref().map(|current| {
             current.tag == self.target_tag && current.write == self.target_write
         });
-        match settle_tagged_delete(predecessor_matches) {
-            logkeeper_law::DeleteSettlement::Resend => {
-                let current = observed
-                    .expect("settle_tagged_delete returns Resend only for a present observation");
-                DeleteSettlement::Pending(current)
-            }
-            logkeeper_law::DeleteSettlement::Absent => DeleteSettlement::Absent,
-            logkeeper_law::DeleteSettlement::Superseded => {
-                let current = observed
-                    .expect("settle_tagged_delete returns Superseded only for a present observation");
-                DeleteSettlement::Superseded(current)
-            }
+        match (settle_tagged_delete(predecessor_matches), observed) {
+            (logkeeper_law::DeleteSettlement::Resend, Some(current)) => DeleteSettlement::Pending(current),
+            (logkeeper_law::DeleteSettlement::Superseded, Some(current)) => DeleteSettlement::Superseded(current),
+            (logkeeper_law::DeleteSettlement::Absent, _) | (_, None) => DeleteSettlement::Absent,
         }
     }
 }
@@ -909,6 +899,7 @@ impl RegisterStore {
     }
 
     /// The registers of a fresh in-memory provider leaf.
+    #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn in_memory() -> Self {
         let (opened, _) = MemoryBlobStore::new("registers")
             .open_with_retirement(&StorageRoot::root())

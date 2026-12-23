@@ -1,6 +1,8 @@
 //! Admitted storage I/O, byte custody and read caching.
 #![deny(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 #[cfg(test)]
 extern crate self as rtdb_unit_store;
 
@@ -10,6 +12,7 @@ pub mod plaintext_cache;
 pub mod unit_store;
 
 pub mod allocation;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod digest_step;
 pub mod artefact_io;
 pub mod layout;

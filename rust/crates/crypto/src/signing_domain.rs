@@ -51,6 +51,7 @@ signing_domains! {
     OtherTestStatement = "rtdb.identity/other-test-statement/v1",
 }
 
+#[allow(clippy::indexing_slicing, reason = "`at` stays below the length of `prefix`, which is not longer than `bytes`.")]
 const fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
     if prefix.len() > bytes.len() {
         return false;
@@ -65,6 +66,7 @@ const fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
     true
 }
 
+#[allow(clippy::indexing_slicing, reason = "It runs at compile time, where an index out of bounds fails the build.")]
 const _: () = {
     let domains = SigningDomain::ALL;
     let mut one = 0;

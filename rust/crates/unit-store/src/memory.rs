@@ -27,6 +27,7 @@ pub fn units() -> UnitStore {
 }
 
 /// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.
+#[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
 pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
     let (opened, _) = leaf.open_with_retirement(&StorageRoot::root()).expect("a memory leaf opens at its root");
     UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
@@ -79,6 +80,7 @@ pub struct MemoryUnits {
 }
 
 impl MemoryUnits {
+    #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn new() -> Self {
         let leaf = MemoryBlobStore::new("memory-units");
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
@@ -99,6 +101,7 @@ impl MemoryUnits {
 
     /// A reader of these units with no plaintext tier, whose every provider request reaches the leaf through
     /// `decorate`: a test's observing or delaying [`BlobStore`] decorator.
+    #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn reader(&self, decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>) -> UnitStore {
         let (opened, _) = self.leaf.open_decorated(&StorageRoot::root(), decorate).expect("a memory leaf opens at its root");
         UnitStore::open_provider(opened, Arc::clone(&self.keyrings), PlaintextTier::Off)

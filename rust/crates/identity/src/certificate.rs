@@ -27,12 +27,8 @@ pub struct Leaf {
 
 impl Certificate {
     pub fn new(chain: Vec<CertificateDer<'static>>) -> Result<Self> {
-        if chain.is_empty() {
-            return Err(invalid("An empty certificate chain"));
-        }
-        let certificate = Self { chain };
-        parse_certificate(&certificate.chain[0])?;
-        Ok(certificate)
+        parse_certificate(leaf(&chain)?)?;
+        Ok(Self { chain })
     }
 
     pub fn from_pem(pem: &[u8]) -> Result<Self> {
@@ -54,8 +50,13 @@ impl Certificate {
     }
 
     pub(crate) fn not_before(&self) -> Result<SystemTime> {
-        valid_from(&self.chain[0])
+        valid_from(leaf(&self.chain)?)
     }
+}
+
+/// The certificate of the peer itself, which a chain begins with.
+pub(crate) fn leaf<'a, 'der>(chain: &'a [CertificateDer<'der>]) -> Result<&'a CertificateDer<'der>> {
+    chain.first().ok_or_else(|| invalid("An empty certificate chain"))
 }
 
 pub(crate) fn parse_certificate<'a>(der: &'a CertificateDer<'_>) -> Result<X509Certificate<'a>> {

@@ -28,6 +28,7 @@
 //!
 //! Each issuance reads current membership for a member-account caller and the create-only binding for a data pool.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use std::{process::ExitCode, sync::Arc, time::Duration};
 

@@ -1394,15 +1394,16 @@ impl UnitStore {
     async fn coalesced_scan_window(&self, read: &ScanRead) -> Result<Option<ScanWindow>> {
         let key = &read.key;
         let Some(tiers) = self.tiers(key) else { return Ok(None); };
-        if read.ranges.len() < 2 || !sealed_family(key)? || PageView::parse(key)?.is_some() {
+        let [first, .., last] = read.ranges.as_slice() else { return Ok(None); };
+        if !sealed_family(key)? || PageView::parse(key)?.is_some() {
             return Ok(None);
         }
         if read.ranges.iter().any(|entry| entry.range.start >= entry.range.end || entry.range.end > read.length)
-            || !read.ranges.windows(2).all(|pair| pair[0].range.end == pair[1].range.start)
+            || !read.ranges.iter().zip(read.ranges.iter().skip(1)).all(|(before, after)| before.range.end == after.range.start)
         {
             return Ok(None);
         }
-        let window = read.ranges[0].range.start..read.ranges.last().expect("at least two ranges").range.end;
+        let window = first.range.start..last.range.end;
         let header = self.tiered(key, |source| Self::header(source, key)).await?;
         let chunks = header.covering(key, &window)?;
         let physical = header.physical(&chunks);
@@ -1428,8 +1429,10 @@ impl ScanWindow {
         let physical = self.header.physical(&chunks);
         let start = (physical.start - self.physical_start) as usize;
         let end = (physical.end - self.physical_start) as usize;
+        let sealed = self.sealed.get(start..end)
+            .ok_or_else(|| Error::Task(format!("a scan range of {key} is outside its window")))?;
         let (keyring, lease) = store.range_lease(key, self.header.seal).await?;
-        unit::open_range(unit::Opening::Cached(&keyring, &lease), key, &self.header, range, &self.sealed[start..end]).map(|bytes| (bytes, lease))
+        unit::open_range(unit::Opening::Cached(&keyring, &lease), key, &self.header, range, sealed).map(|bytes| (bytes, lease))
     }
 }
 

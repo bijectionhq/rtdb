@@ -150,6 +150,7 @@ impl ReadLease {
         self.next_cutoff().0
     }
 
+    #[allow(clippy::expect_used, reason = "Each constructor gives one cutoff, and `earlier` only adds to them.")]
     fn next_cutoff(&self) -> (Duration, LeaseCutoff) {
         self.cutoffs
             .iter()

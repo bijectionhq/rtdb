@@ -140,6 +140,7 @@ impl ReadContextSlot {
     }
 
     /// Adds `ctx` until this guard is dropped, even if other guards are still live.
+    #[allow(clippy::expect_used, reason = "2^64 guards cannot be made, and a reused identity would end another reader's context.")]
     pub fn enter(&self, ctx: ReadContext) -> ReadContextGuard<'_> {
         let mut state = self.state.lock();
         let id = state.next_id;
@@ -157,9 +158,8 @@ pub struct ReadContextGuard<'a> {
 impl Drop for ReadContextGuard<'_> {
     fn drop(&mut self) {
         let mut state = self.slot.state.lock();
-        let index = state.entries.iter().position(|(id, _)| *id == self.id)
-            .expect("read context guard has an active entry");
-        let entry = state.entries.remove(index);
+        // Only this guard removes its entry.
+        let entry = state.entries.iter().position(|(id, _)| *id == self.id).map(|index| state.entries.remove(index));
         drop(state);
         drop(entry);
     }

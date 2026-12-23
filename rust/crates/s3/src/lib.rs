@@ -5,11 +5,14 @@
 //! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod blob_store;
 pub mod credential_port;
 pub mod errors;
 pub mod key_bucket;
 pub mod witness_registers;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod version_step;
 
 pub use version_step::valid_object_version;

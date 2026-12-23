@@ -7,7 +7,7 @@
 
 use std::{
     collections::BTreeMap,
-    num::NonZeroUsize,
+    num::{NonZeroU64, NonZeroUsize},
     ops::Range,
     sync::Arc,
     time::Duration,
@@ -42,7 +42,7 @@ use crate::{GcsConfig, credential_port::{GcsCredential, GcsCredentialPort}};
 
 // Full object reads return a buffer through the blob port, including when the origin streams its response.
 const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const REQUEST_TIMEOUT: NonZeroTimeout = NonZeroTimeout::of_secs(NonZeroU64::new(120).unwrap());
 
 const DEFAULT_GCS_ENDPOINT: &str = "https://storage.googleapis.com";
 /// GCS automatically expires uncommitted resumable upload sessions after 7 days.
@@ -343,7 +343,7 @@ async fn send_gcs_request(
     for &(name, value) in headers { request = request.header(name, value); }
     let request = request.body(body).map_err(|error| rtdb_value::error::Anomaly::from_code(
         rtdb_outbound::errors::OUTBOUND_HTTP, format!("invalid GCS request: {error}")))?;
-    client.stream(request, NonZeroTimeout::new(REQUEST_TIMEOUT).expect("positive timeout"), MAXIMUM_RESPONSE_BYTES).await
+    client.stream(request, REQUEST_TIMEOUT, MAXIMUM_RESPONSE_BYTES).await
 }
 
 pub(crate) async fn open_provider(
@@ -920,7 +920,7 @@ impl BlobStore for GcsBlobStore {
             let prefix = prefix.as_ref();
             let continuation = continuation.as_ref();
             let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
-            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+            let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("list"), Ok)?;
             let (items, next) = store.listing_page(
                 &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
             ).await?;
@@ -949,7 +949,7 @@ impl BlobStore for GcsBlobStore {
         self.io.run_async(ctx, async move {
             let prefix = &prefix;
             let directory = format!("{}/", store.physical_key(prefix)?.as_str());
-            let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
+            let (limit, continuation) = request.provider_page(const { NonZeroUsize::new(1_000).unwrap() }, prefix)?;
             let mut url = store.list_url()?;
             url.query_pairs_mut().append_pair("prefix", &directory).append_pair("delimiter", "/")
                 .append_pair("maxResults", &limit.to_string()).append_pair("fields", "kind,items(name),prefixes,nextPageToken");
@@ -1349,35 +1349,31 @@ impl GcsBlobStore {
                 for chunk in bytes.chunks(RESUMABLE_CHUNK_BYTES) {
                     digest.update(chunk);
                     crc.update(chunk);
-                    let split = chunk.len() / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
-                    if split != 0 {
-                        offset = self.put_chunk(key, url, offset, bytes.slice_ref(&chunk[..split])).await?;
+                    let (aligned, rest) = chunk.split_at(chunk.len() / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT);
+                    if !aligned.is_empty() {
+                        offset = self.put_chunk(key, url, offset, bytes.slice_ref(aligned)).await?;
                     }
-                    if split != chunk.len() {
-                        tail = Bytes::copy_from_slice(&chunk[split..]);
+                    if !rest.is_empty() {
+                        tail = Bytes::copy_from_slice(rest);
                     }
                 }
             }
             StagePayload::File(path) => {
                 let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
-                let mut buffer = vec![0; RESUMABLE_CHUNK_BYTES];
+                let mut chunk = Vec::with_capacity(RESUMABLE_CHUNK_BYTES);
                 loop {
-                    let mut filled = 0;
-                    while filled < buffer.len() {
-                        let count = file.read(&mut buffer[filled..]).await.map_err(|error| Error::io(&path, error))?;
-                        if count == 0 { break; }
-                        filled += count;
+                    chunk.clear();
+                    (&mut file).take(RESUMABLE_CHUNK_BYTES as u64).read_to_end(&mut chunk).await
+                        .map_err(|error| Error::io(&path, error))?;
+                    if chunk.is_empty() { break; }
+                    digest.update(&chunk);
+                    crc.update(&chunk);
+                    let (aligned, rest) = chunk.split_at(chunk.len() / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT);
+                    if !aligned.is_empty() {
+                        offset = self.put_chunk(key, url, offset, Bytes::copy_from_slice(aligned)).await?;
                     }
-                    if filled == 0 { break; }
-                    let chunk = &buffer[..filled];
-                    digest.update(chunk);
-                    crc.update(chunk);
-                    let split = filled / RESUMABLE_ALIGNMENT * RESUMABLE_ALIGNMENT;
-                    if split != 0 {
-                        offset = self.put_chunk(key, url, offset, Bytes::copy_from_slice(&chunk[..split])).await?;
-                    }
-                    if split != filled {
-                        tail = Bytes::copy_from_slice(&chunk[split..]);
+                    if !rest.is_empty() {
+                        tail = Bytes::copy_from_slice(rest);
                         break;
                     }
                 }
@@ -1573,7 +1569,7 @@ impl VersionInventory for GcsBlobStore {
             let prefix = prefix.as_ref();
             let continuation = continuation.as_ref();
             let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
-            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
+            let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("versions"), Ok)?;
             let (items, next) = store.listing_page(
                 &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
             ).await?;

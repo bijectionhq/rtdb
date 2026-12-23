@@ -69,7 +69,7 @@ pub struct PublicKey {
 impl PublicKey {
     pub fn from_spki(spki: &[u8]) -> Result<Self> {
         let algorithm = match spki {
-            spki if spki.strip_prefix(P256_SPKI).is_some_and(|point| point.len() == 65 && point[0] == 4) =>
+            spki if spki.strip_prefix(P256_SPKI).is_some_and(|point| matches!(point, [4, coordinates @ ..] if coordinates.len() == 64)) =>
                 SignatureAlgorithm::EcdsaP256Sha256,
             spki if spki.strip_prefix(ED25519_SPKI).is_some_and(|point| point.len() == 32) =>
                 SignatureAlgorithm::Ed25519,
@@ -105,6 +105,7 @@ impl PublicKey {
         &self.spki
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`from_spki` keeps only an SPKI that begins with the prefix of its algorithm.")]
     pub fn raw(&self) -> &[u8] {
         &self.spki[self.algorithm.der_prefix().len()..]
     }
@@ -190,7 +191,7 @@ fn read_der_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
         }
         let count = usize::from(first_len & 0x7f);
         let len_bytes = input.get(2..2 + count)?;
-        if len_bytes[0] == 0 {
+        if len_bytes.first() == Some(&0) {
             return None;
         }
         let mut len = 0usize;
@@ -221,7 +222,7 @@ pub(crate) fn p256_der_to_raw(signature: &[u8]) -> Option<[u8; 64]> {
             _ => return None,
         };
         let start = output.len().checked_sub(magnitude.len())?;
-        output[start..].copy_from_slice(magnitude);
+        output.get_mut(start..)?.copy_from_slice(magnitude);
         Some(rest)
     }
 
@@ -230,8 +231,9 @@ pub(crate) fn p256_der_to_raw(signature: &[u8]) -> Option<[u8; 64]> {
         return None;
     }
     let mut raw = [0; 64];
-    let rest = scalar(scalars, &mut raw[..32])?;
-    scalar(rest, &mut raw[32..])?.is_empty().then_some(raw)
+    let (r, s) = raw.split_at_mut(32);
+    let rest = scalar(scalars, r)?;
+    scalar(rest, s)?.is_empty().then_some(raw)
 }
 
 fn extract_x509_spki(cert_der: &[u8]) -> Option<&[u8]> {

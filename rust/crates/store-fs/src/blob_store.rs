@@ -736,7 +736,7 @@ impl BlobStore for FsBlobStore {
                     };
                     match read {
                         Ok(0) => break,
-                        Ok(size) => bytes.extend_from_slice(&chunk[..size]),
+                        Ok(size) => bytes.extend(chunk.iter().take(size)),
                         Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(error) => return Err(Error::io(&path, error)),
                     }
@@ -781,7 +781,8 @@ impl BlobStore for FsBlobStore {
             let mut entries = inventory.entries;
             let has_more = entries.len() > limit;
             entries.truncate(limit);
-            let next = has_more.then(|| ListContinuation::new(entries.last().unwrap().key.as_str()));
+            // The limit is at least one, so a page with more after it has a last entry.
+            let next = entries.last().filter(|_| has_more).map(|last| ListContinuation::new(last.key.as_str()));
             Ok(ListPage { entries, next })
         }).await
     }

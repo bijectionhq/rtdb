@@ -7,6 +7,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
 mod admission;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod codec;
 mod permanent;
 pub(crate) use permanent::FLOOR;

@@ -12,7 +12,8 @@ use rtdb_blob::{
 };
 use uuid::Uuid;
 
-const METADATA_BYTES: usize = 48;
+const GENERATION_BYTES: usize = 16;
+const METADATA_BYTES: usize = GENERATION_BYTES + 32;
 type RawMetadata = [u8; METADATA_BYTES];
 
 pub(crate) fn tag(generation: Uuid) -> Tag {
@@ -21,8 +22,9 @@ pub(crate) fn tag(generation: Uuid) -> Tag {
 
 pub(crate) fn write(file: &File, path: &Path, generation: Uuid, digest: [u8; 32]) -> Result<()> {
     let mut raw = [0; METADATA_BYTES];
-    raw[..16].copy_from_slice(generation.as_bytes());
-    raw[16..].copy_from_slice(&digest);
+    let (generation_bytes, digest_bytes) = raw.split_at_mut(GENERATION_BYTES);
+    generation_bytes.copy_from_slice(generation.as_bytes());
+    digest_bytes.copy_from_slice(&digest);
     platform::write(file, path, &raw).map_err(|error| Error::io(path, error))
 }
 
@@ -33,10 +35,13 @@ pub(crate) fn read(file: &File, path: &Path, key: &ObjectKey) -> Result<BlobMeta
     }
     let raw = platform::read(file, path).map_err(|error| Error::io(path, error))?;
     let (tag, sha256) = match raw {
-        Some(raw) => (
-            tag(Uuid::from_bytes(raw[..16].try_into().unwrap())),
-            Some(raw[16..].try_into().unwrap()),
-        ),
+        Some(raw) => {
+            let (generation_bytes, digest_bytes) = raw.split_at(GENERATION_BYTES);
+            let (mut generation, mut digest) = ([0; GENERATION_BYTES], [0; 32]);
+            generation.copy_from_slice(generation_bytes);
+            digest.copy_from_slice(digest_bytes);
+            (tag(Uuid::from_bytes(generation)), Some(digest))
+        }
         None => (existing_file_tag(&metadata, path)?, None),
     };
     Ok(BlobMeta {

@@ -180,7 +180,7 @@ fn sync_parents(mut current: &Path, root: &Path, apple_sync: AppleSync) -> Resul
         if current == root {
             return Ok(());
         }
-        current = current.parent().expect("validated publication parent is under root");
+        current = current.parent().ok_or_else(|| Error::InvalidKey(current.display().to_string()))?;
     }
 }
 

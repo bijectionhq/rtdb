@@ -56,17 +56,22 @@ fn corrupt_frame(object: &ObjectKey, error: Anomaly) -> Error {
 
 fn encode_locator(seal: UnitSeal) -> [u8; LOCATOR_BYTES] {
     let mut bytes = [0; LOCATOR_BYTES];
-    bytes[..16].copy_from_slice(&seal.lineage.0);
-    bytes[16..32].copy_from_slice(&seal.keyring);
-    bytes[32..].copy_from_slice(&seal.object.to_be_bytes());
+    let (lineage, rest) = bytes.split_at_mut(16);
+    let (keyring, object) = rest.split_at_mut(16);
+    lineage.copy_from_slice(&seal.lineage.0);
+    keyring.copy_from_slice(&seal.keyring);
+    object.copy_from_slice(&seal.object.to_be_bytes());
     bytes
 }
 
 fn decode_locator(bytes: &[u8; LOCATOR_BYTES]) -> UnitSeal {
-    let (lineage, rest) = bytes.split_first_chunk::<16>().expect("a unit locator names a lineage");
-    let (keyring, rest) = rest.split_first_chunk::<16>().expect("a unit locator names a keyring");
-    let (object, _) = rest.split_first_chunk::<2>().expect("a unit locator names an object ordinal");
-    UnitSeal { lineage: LineageId(*lineage), keyring: *keyring, object: u16::from_be_bytes(*object) }
+    let &[.., high, low] = bytes;
+    let (mut lineage, mut keyring) = ([0; 16], [0; 16]);
+    let (lineage_bytes, rest) = bytes.split_at(16);
+    let (keyring_bytes, _) = rest.split_at(16);
+    lineage.copy_from_slice(lineage_bytes);
+    keyring.copy_from_slice(keyring_bytes);
+    UnitSeal { lineage: LineageId(lineage), keyring, object: u16::from_be_bytes([high, low]) }
 }
 
 fn binding(object: &ObjectKey, locator: &[u8; LOCATOR_BYTES]) -> Binding {
@@ -106,8 +111,9 @@ pub fn stored_length(object: &ObjectKey, prefix: &[u8]) -> Result<u64> {
 pub fn plaintext_length(object: &ObjectKey, prefix: &[u8]) -> Result<u64> {
     let (_, frame) = split_locator(object, prefix)?;
     let _ = frame_stored_length(frame).map_err(|error| corrupt_frame(object, error))?;
-    let bytes: [u8; 8] = frame[6..14].try_into().map_err(|_| corrupt(object, "The unit frame length is truncated"))?;
-    Ok(u64::from_be_bytes(bytes))
+    let bytes = frame.get(6..14).and_then(|bytes| bytes.first_chunk::<8>())
+        .ok_or_else(|| corrupt(object, "The unit frame length is truncated"))?;
+    Ok(u64::from_be_bytes(*bytes))
 }
 
 impl UnitHeader {
@@ -159,6 +165,11 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+/// The part of `buffer` that a read or a write says it moved.
+fn moved(buffer: &[u8], length: usize) -> std::io::Result<&[u8]> {
+    buffer.get(..length).ok_or_else(|| std::io::Error::other("an I/O call moved more bytes than its buffer holds"))
+}
+
 fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
     let start = reader.stream_position()?;
     let mut ctx = Sha256::new();
@@ -168,7 +179,7 @@ fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
         if n == 0 {
             break;
         }
-        ctx.update(&buf[..n]);
+        ctx.update(moved(&buf, n)?);
     }
     reader.seek(SeekFrom::Start(start))?;
     Ok(ctx.finalize().into())
@@ -364,7 +375,7 @@ struct DigestReader<'a, R> {
 impl<R: Read> Read for DigestReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let len = self.reader.read(buf)?;
-        self.digest.update(&buf[..len]);
+        self.digest.update(moved(buf, len)?);
         Ok(len)
     }
 }
@@ -383,7 +394,7 @@ struct DigestWriter<W> {
 impl<W: Write> Write for DigestWriter<W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let len = self.writer.write(bytes)?;
-        self.digest.update(&bytes[..len]);
+        self.digest.update(moved(bytes, len)?);
         Ok(len)
     }
 

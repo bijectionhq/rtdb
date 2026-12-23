@@ -476,19 +476,24 @@ impl Crc32c {
     }
 
     pub fn finalize_base64(self) -> String {
-        const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let [b0, b1, b2, b3] = self.finalize().to_be_bytes();
-        let encoded = [
-            ALPHABET[(b0 >> 2) as usize],
-            ALPHABET[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize],
-            ALPHABET[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize],
-            ALPHABET[(b2 & 0x3F) as usize],
-            ALPHABET[(b3 >> 2) as usize],
-            ALPHABET[((b3 & 0x03) << 4) as usize],
-            b'=',
-            b'=',
+        let sextets = [
+            b0 >> 2,
+            ((b0 & 0x03) << 4) | (b1 >> 4),
+            ((b1 & 0x0F) << 2) | (b2 >> 6),
+            b2 & 0x3F,
+            b3 >> 2,
+            (b3 & 0x03) << 4,
         ];
-        String::from_utf8(encoded.to_vec()).expect("ASCII base64")
+        let digits = sextets.into_iter().map(|sextet| char::from(match sextet {
+            0..=25 => b'A' + sextet,
+            26..=51 => b'a' + (sextet - 26),
+            52..=61 => b'0' + (sextet - 52),
+            62 => b'+',
+            // Six bits hold no more than 63.
+            _ => b'/',
+        }));
+        digits.chain(['=', '=']).collect()
     }
 }
 
@@ -527,7 +532,9 @@ pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64
         if read == 0 {
             break;
         }
-        context.update(&buffer[..read]);
+        let bytes = buffer.get(..read)
+            .ok_or_else(|| Error::io(path, std::io::Error::other("a read returned more than its buffer holds")))?;
+        context.update(bytes);
         length += read as u64;
     }
     Ok((context.finalize().into(), length))

@@ -4,6 +4,8 @@
 //! Reads no environment, runs no subprocess, contacts no IMDS, and never creates containers at open.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod blob_store;
 mod connection;
 pub mod credential_port;

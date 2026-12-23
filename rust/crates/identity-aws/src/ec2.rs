@@ -38,7 +38,7 @@ impl KeeperPlacement for Ec2KeeperPlacement {
         let request = signed_post(&self.credentials, &self.region, "ec2", &self.endpoint,
             "application/x-www-form-urlencoded", now, body.as_bytes()).await?
             .body(body.into_bytes().into()).map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
-        let response = self.http.stream(request, NonZeroTimeout::from_secs(4)?, NonZeroUsize::new(1 << 16).unwrap())
+        let response = self.http.stream(request, NonZeroTimeout::from_secs(4)?, const { NonZeroUsize::new(1 << 16).unwrap() })
             .await.map_err(|error| unavailable(KEEPER_PLACEMENT, error))?;
         if !response.status().is_success() {
             return Err(unavailable(KEEPER_PLACEMENT, response.status()));

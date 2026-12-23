@@ -7,6 +7,8 @@
 //! names are ignored and the function's are the only ones issued.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -232,7 +234,7 @@ impl FunctionUrlPort {
             .body(body.into())
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let response = self.http.stream(request, NonZeroTimeout::from_secs(30)?,
-            std::num::NonZeroUsize::new(1 << 20).unwrap()).await
+            const { std::num::NonZeroUsize::new(1 << 20).unwrap() }).await
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let status = response.status();
         let bytes = response.bytes().await.map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;

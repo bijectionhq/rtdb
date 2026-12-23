@@ -10,7 +10,7 @@ use rustls::{
     pki_types::{CertificateDer, UnixTime, pem::PemObject},
 };
 
-use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{parse_leaf, valid_from, valid_until}, subject::invalid};
+use crate::{PeerPolicy, Certified, SubjectCodec, certificate::{leaf, parse_leaf, valid_from, valid_until}, subject::invalid};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Usage {
@@ -56,14 +56,14 @@ impl Trust {
 
     pub fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<Certified> {
         let not_after = self.validate(chain, now, usage)?;
-        let mut peer = certified(&chain[0], self.codec.as_ref())?;
+        let mut peer = certified(leaf(chain)?, self.codec.as_ref())?;
         peer.not_after = not_after;
         Ok(peer)
     }
 
     /// Whom a chain names that the TLS handshake already verified; it proves nothing about any other chain.
     pub fn named(&self, chain: &[CertificateDer<'_>]) -> Result<Certified> {
-        certified(chain.first().ok_or_else(|| invalid("An empty certificate chain"))?, self.codec.as_ref())
+        certified(leaf(chain)?, self.codec.as_ref())
     }
 
     pub(crate) fn validate(&self, chain: &[CertificateDer<'_>], now: SystemTime, usage: Usage) -> Result<SystemTime> {

@@ -34,8 +34,13 @@ impl RecordPayload {
         Self(bytes)
     }
 
+    #[allow(clippy::expect_used, reason = "Each constructor puts the 32 bytes of the salt first.")]
+    fn parts(&self) -> (&[u8; 32], &[u8]) {
+        self.0.split_first_chunk().expect("a record payload begins with its salt")
+    }
+
     pub fn plaintext(&self) -> &[u8] {
-        &self.0[32..]
+        self.parts().1
     }
 
     pub fn restore_open_salt(&self) -> [u8; 32] {
@@ -68,7 +73,7 @@ impl RecordPayload {
     }
 
     fn salt(&self) -> &[u8; 32] {
-        self.0[..32].try_into().expect("record payload contains its salt")
+        self.parts().0
     }
 
     pub fn digest(&self) -> [u8; 32] {
@@ -79,9 +84,12 @@ impl RecordPayload {
         let body = self.plaintext();
         if !(64..=MAX_COMPRESSED_INPUT).contains(&body.len()) { return None; }
         let mut wire = Zeroizing::new(vec![0; 36 + lz4_flex::block::get_maximum_output_size(body.len())]);
-        wire[..32].copy_from_slice(self.salt());
-        wire[32..36].copy_from_slice(&(body.len() as u32).to_le_bytes());
-        let size = lz4_flex::block::compress_into(body, &mut wire[36..]).expect("maximum LZ4 output buffer");
+        let (salt, rest) = wire.split_at_mut(32);
+        let (length, block) = rest.split_at_mut(4);
+        salt.copy_from_slice(self.salt());
+        length.copy_from_slice(&(body.len() as u32).to_le_bytes());
+        // A payload that does not compress is stored as it is.
+        let size = lz4_flex::block::compress_into(body, block).ok()?;
         if size + 4 + EXTRA_CHUNK_BUDGET >= body.len() { return None; }
         wire.truncate(36 + size);
         Some(wire)
@@ -96,8 +104,9 @@ impl RecordPayload {
                 let size = u32::from_le_bytes(*size) as usize;
                 if size > MAX_COMPRESSED_INPUT || size <= body.len() { return Err(invalid_payload()); }
                 let mut raw = Zeroizing::new(vec![0; 32 + size]);
-                raw[..32].copy_from_slice(salt);
-                let written = lz4_flex::block::decompress_into(block, &mut raw[32..]).map_err(|_| invalid_payload())?;
+                let (raw_salt, raw_body) = raw.split_at_mut(32);
+                raw_salt.copy_from_slice(salt);
+                let written = lz4_flex::block::decompress_into(block, raw_body).map_err(|_| invalid_payload())?;
                 if written != size { return Err(invalid_payload()); }
                 Ok(Self(raw))
             }
@@ -214,7 +223,7 @@ impl RecordKeys {
                 Err(error) => return Err(error),
             }
         }
-        unreachable!("record seal loop returns on the second attempt")
+        Err(expired_lease())
     }
 
     pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {

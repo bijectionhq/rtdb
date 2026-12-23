@@ -132,6 +132,7 @@ fn hugepage_advice_preserves_all_bytes() {
 }
 
 #[allow(unsafe_code)]
+#[allow(clippy::expect_used, reason = "No supported system runs without a page size, and locks need the true one.")]
 fn page_size() -> usize {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
@@ -169,6 +170,7 @@ impl Plaintext {
         Some(Self { allocation, length, _charge: charge })
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`allocate` maps at least `length` bytes.")]
     fn bytes_mut(&mut self) -> &mut [u8] {
         let allocation: &mut [u8] = match &mut self.allocation {
             PlaintextAllocation::Locked { mapping, .. } => mapping,
@@ -179,6 +181,7 @@ impl Plaintext {
 }
 
 impl AsRef<[u8]> for Plaintext {
+    #[allow(clippy::indexing_slicing, reason = "`allocate` maps at least `length` bytes.")]
     fn as_ref(&self) -> &[u8] {
         let allocation: &[u8] = match &self.allocation {
             PlaintextAllocation::Locked { mapping, .. } => mapping,
@@ -264,7 +267,7 @@ impl<V> Recency<V> {
 
     fn pop_oldest(&mut self) -> Option<(ObjectKey, V)> {
         let (_, key) = self.order.pop_first()?;
-        let (_, value) = self.entries.remove(&key).expect("the least recent key is present");
+        let (_, value) = self.entries.remove(&key)?;
         Some((key, value))
     }
 }
@@ -435,7 +438,8 @@ impl PlaintextCache {
             state.remove_resident(key);
             let mut evicted = Vec::new();
             while state.resident > room {
-                let (coldest, entry) = state.entries.pop_oldest().expect("resident bytes have entries");
+                // Resident bytes always have an entry. Without one there is no room to make, so the cache keeps nothing.
+                let Some((coldest, entry)) = state.entries.pop_oldest() else { return };
                 state.resident -= entry.plaintext.len();
                 evicted.push((coldest, entry));
             }

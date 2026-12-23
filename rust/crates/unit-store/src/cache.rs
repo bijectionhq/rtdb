@@ -50,10 +50,13 @@ impl DecodedLease {
 impl CacheLease {
     pub fn decoded_lease(&self) -> Option<&DecodedLease> { self.decoded.as_ref() }
 
-    pub fn new(allocation: Arc<RetainedBytes>, range: Range<usize>) -> Self {
+    /// A lease of the whole allocation.
+    pub fn new(allocation: Arc<RetainedBytes>) -> Self {
+        let range = 0..allocation.len();
         Self { allocation, range, decoded: None }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A lease begins as its whole allocation, and `slice` checks each narrower range.")]
     pub fn as_slice(&self) -> &[u8] { &self.allocation.as_slice()[self.range.clone()] }
     pub fn is_partial_allocation(&self) -> bool { self.range.len() != self.allocation.len() }
 
@@ -359,7 +362,7 @@ impl BufferPool {
         self.budget.missed();
         let allocation = Arc::new(self.store.get_reserved_range(key, range, reservation).await?);
         if let Some(io) = &self.io { io.transferred(length); }
-        Ok(CacheLease::new(allocation, 0..length))
+        Ok(CacheLease::new(allocation))
     }
 
     /// `range` of an object, fetched and charged to the pool's budget for as long as the lease lives, but not kept.
@@ -444,7 +447,7 @@ impl BufferPool {
         let allocation = self.store.get_reserved_scan_range(key, range, reservation).await?;
         if let Some(io) = &self.io { io.transferred(length); }
         self.scan_timing.observe(length, self.budget.monotonic().now().saturating_duration_since(started));
-        Ok(CacheLease::new(Arc::new(allocation), 0..length))
+        Ok(CacheLease::new(Arc::new(allocation)))
     }
 
     /// Admit the decoded length before opening a whole publication by its sealed digest.
@@ -458,7 +461,7 @@ impl BufferPool {
         let bytes = store.read_object(key, ObjectRead::Sealed(expected)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
         if let Some(io) = &self.io { io.transferred(length); }
-        Ok(CacheLease::new(allocation, 0..length))
+        Ok(CacheLease::new(allocation))
     }
 
     fn reserve_exact_read(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<ReadReservation> {
@@ -482,7 +485,7 @@ impl BufferPool {
                 let size = self.store.head(key).await?.size;
                 let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
                 let allocation = self.fetch_whole(key, size, |bytes| reserve_from(fallback, bytes)).await?;
-                Ok(CacheLease::new(allocation, 0..size))
+                Ok(CacheLease::new(allocation))
             }
             fetched => fetched,
         }
@@ -496,7 +499,7 @@ impl BufferPool {
         let size = self.store.head(key).await?.size;
         let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
         let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;
-        Ok(CacheLease::new(allocation, 0..size))
+        Ok(CacheLease::new(allocation))
     }
 }
 

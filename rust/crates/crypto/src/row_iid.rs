@@ -48,12 +48,14 @@ impl RowIidKey {
             context.update(&(part.len() as u64).to_be_bytes());
             context.update(part);
         }
-        u32::from_be_bytes(context.sign()[..4].try_into().expect("an HMAC digest contains four bytes"))
+        coordinate(context.sign())
     }
 
     fn derive_iid(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
         let digest = self.derive_digest(domain, table, tag, payload);
-        Iid(digest[..16].try_into().expect("a row digest contains sixteen bytes"))
+        let mut iid = [0; 16];
+        for (byte, digest_byte) in iid.iter_mut().zip(digest) { *byte = digest_byte; }
+        Iid(iid)
     }
 
     fn derive_digest(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> [u8; 32] {
@@ -79,7 +81,11 @@ impl RowIidKey {
 
     /// The coordinate a placed row's IID carries after its place prefix.
     pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 {
-        let digest = self.row_digest(table, key);
-        u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))
+        coordinate(self.row_digest(table, key))
     }
+}
+
+fn coordinate(digest: [u8; 32]) -> u32 {
+    let [a, b, c, d, ..] = digest;
+    u32::from_be_bytes([a, b, c, d])
 }

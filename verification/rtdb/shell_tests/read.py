@@ -1100,7 +1100,7 @@ class ReadShellTests(ShellCase):
             ("a durable purge fence precedes the first page",
              "CollectionRecords::new(store).fence_purge(self.home.database()).await?;", ("",)),
             ("reservation precedes fence validation and the only fill uses its tag",
-             "self.entropy.fill_bytes(&mut nonce[8..])", ("",)),
+             "self.entropy.fill_bytes(random)", ("",)),
             ("an answer ends at the history floor only where the head already refuses its cut",
              "in_force.min(first.0)", ("in_force",)),
             ("an answer ends at the history floor only where the head already refuses its cut",

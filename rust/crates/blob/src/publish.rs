@@ -155,13 +155,12 @@ pub fn settle_ended_upload_observation(
             (true, content_matches, operation_matches, Some(tag))
         }
     };
-    match settle_staged_upload(observed_present, content_matches, operation_matches) {
-        StagedUploadSettlement::Owned => Ok(CreateOutcome::Created(
-            tag.expect("StagedUploadSettlement::Owned requires an observed object tag"),
-        )),
-        StagedUploadSettlement::OtherOperation => Err(Error::Closed(closed_message.into())),
-        StagedUploadSettlement::Conflict => Err(Error::ConflictingObject(key.to_string())),
-        StagedUploadSettlement::Unsettled => Err(Error::Remote {
+    match (settle_staged_upload(observed_present, content_matches, operation_matches), tag) {
+        (StagedUploadSettlement::Owned, Some(tag)) => Ok(CreateOutcome::Created(tag)),
+        (StagedUploadSettlement::OtherOperation, _) => Err(Error::Closed(closed_message.into())),
+        (StagedUploadSettlement::Conflict, _) => Err(Error::ConflictingObject(key.to_string())),
+        // The rule owns only an object that was seen. Without its tag nothing is settled.
+        (StagedUploadSettlement::Owned, None) | (StagedUploadSettlement::Unsettled, _) => Err(Error::Remote {
             key: key.to_string(),
             message: absent_message.into(),
         }),
@@ -279,17 +278,15 @@ pub(crate) async fn verify_occupied(
         Err(Error::MissingObject(_)) => (None, false),
         Err(error) => return Err(error),
     };
-    match settle_immutable(observed.is_some(), content_matches) {
-        ImmutableSettlement::Won => {
-            let meta = observed.expect("ImmutableSettlement::Won requires an observed object");
-            Ok(Published {
-                digest: expected_digest,
-                size: expected_size,
-                tag: meta.tag,
-                version: meta.version,
-            })
-        }
-        ImmutableSettlement::Conflict => Err(Error::ConflictingObject(key.to_string())),
-        ImmutableSettlement::Unsettled => Err(Error::MissingObject(key.to_string())),
+    match (settle_immutable(observed.is_some(), content_matches), observed) {
+        (ImmutableSettlement::Won, Some(meta)) => Ok(Published {
+            digest: expected_digest,
+            size: expected_size,
+            tag: meta.tag,
+            version: meta.version,
+        }),
+        (ImmutableSettlement::Conflict, _) => Err(Error::ConflictingObject(key.to_string())),
+        // The rule wins only for an object that was seen.
+        (ImmutableSettlement::Won, None) | (ImmutableSettlement::Unsettled, _) => Err(Error::MissingObject(key.to_string())),
     }
 }

@@ -353,14 +353,15 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn slice(&mut self, length: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(length).filter(|end| *end <= self.bytes.len()).ok_or_else(|| malformed("a view key's overlay is truncated"))?;
-        let slice = &self.bytes[self.at..end];
+        let truncated = || malformed("a view key's overlay is truncated");
+        let end = self.at.checked_add(length).ok_or_else(truncated)?;
+        let slice = self.bytes.get(self.at..end).ok_or_else(truncated)?;
         self.at = end;
         Ok(slice)
     }
 
     fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        Ok(self.slice(N)?.try_into().expect("a slice of N bytes"))
+        self.slice(N)?.first_chunk().copied().ok_or_else(|| malformed("a view key's overlay is truncated"))
     }
 }
 

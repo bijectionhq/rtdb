@@ -128,8 +128,9 @@ pub(crate) fn ed25519_pkcs8_v1(seed: &[u8; 32]) -> Zeroizing<[u8; 48]> {
         0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
     ];
     let mut der = Zeroizing::new([0u8; 48]);
-    der[..16].copy_from_slice(&PREFIX);
-    der[16..].copy_from_slice(seed);
+    let (prefix, private) = der.split_at_mut(PREFIX.len());
+    prefix.copy_from_slice(&PREFIX);
+    private.copy_from_slice(seed);
     der
 }
 

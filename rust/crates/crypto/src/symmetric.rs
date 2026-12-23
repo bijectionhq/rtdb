@@ -22,6 +22,7 @@ enum FrameCipher {
 }
 
 impl Aes256Gcm {
+    #[allow(clippy::expect_used, reason = "AES-256 takes every key of 32 bytes.")]
     pub fn new(key: &[u8; 32]) -> Self {
         #[cfg(all(feature = "dst-fast-crypto", any(test, feature = "test-support")))]
         if crate::simulation::enabled() {
@@ -63,6 +64,7 @@ impl Aes256Gcm {
         cipher.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), encrypted)
     }
 
+    #[allow(clippy::expect_used, reason = "The tag of AES-GCM is always 16 bytes.")]
     pub fn seal_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut [u8],
     ) -> Result<[u8; GCM_TAG_BYTES], Unspecified> {
@@ -157,6 +159,7 @@ impl HmacSha256 {
         Self(hmac::Key::new(HMAC_SHA256, key))
     }
 
+    #[allow(clippy::expect_used, reason = "The tag of HMAC-SHA256 is always 32 bytes.")]
     pub fn sign(&self, data: &[u8]) -> [u8; 32] {
         hmac::sign(&self.0, data).as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
     }
@@ -173,6 +176,7 @@ impl HmacSha256Context {
         self.0.update(data);
     }
 
+    #[allow(clippy::expect_used, reason = "The tag of HMAC-SHA256 is always 32 bytes.")]
     pub fn sign(self) -> [u8; 32] {
         self.0.sign().as_ref().try_into().expect("HMAC-SHA256 produces 32 bytes")
     }

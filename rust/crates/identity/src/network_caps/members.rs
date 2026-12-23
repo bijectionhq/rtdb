@@ -133,7 +133,7 @@ impl<P: MemberProtocol> MemberDialer<P> {
         timeout(self.network.monotonic().as_ref(), self.within, async {
             let stream = dial_name(self.network.as_ref(), target.address, self.within).await?;
             stream.peer_addr().require_member_family()?;
-            let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
+            let name = ServerName::try_from("rtdb-peer").map_err(|_| invalid("Invalid peer name"))?;
             let stream = stream.secure_client(name, Arc::clone(&self.tls), self.within).await?;
             self.peer.admit(stream, Usage::Server, Some(target))
         }).await.ok_or_else(|| Anomaly::from_code(rtdb_net::errors::DIAL_FAILED, "Member handshake timed out"))?

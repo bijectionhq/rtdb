@@ -56,8 +56,8 @@ impl<B> Faulty<B> {
             return Bytes::from_static(&[0xFF]);
         }
         let mut buf = bytes.to_vec();
-        let idx = buf.len() / 2;
-        buf[idx] ^= 0x5A;
+        let middle = buf.len() / 2;
+        if let Some(byte) = buf.get_mut(middle) { *byte ^= 0x5A; }
         Bytes::from(buf)
     }
 

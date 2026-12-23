@@ -911,7 +911,7 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let base_prefix = self.prefix.clone();
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+        let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("list"), Ok)?;
         let invalid = |error: ListError| Error::Remote {
             key: err_key.to_string(),
             message: error.to_string(),
@@ -954,7 +954,7 @@ impl BlobStore for S3BlobStore {
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
         let directory = format!("{}/", self.physical_key(prefix)?.as_str());
-        let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
+        let (limit, continuation) = request.provider_page(const { NonZeroUsize::new(1_000).unwrap() }, prefix)?;
         let continuation = continuation.map(|cursor| cursor.as_str().to_owned());
         let _admission = self.io.admit_scheduled(ctx, 0).await?;
         let result = async {
@@ -1349,20 +1349,21 @@ async fn upload_parts(
         }
         StagePayload::File(path) => {
             let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
-            let mut buf = vec![0u8; MULTIPART_PART_BYTES];
+            let mut buf = Vec::with_capacity(MULTIPART_PART_BYTES);
             let mut part_no = 1i32;
             loop {
-                let read = read_full_chunk(&mut file, &mut buf).await.map_err(|error| Error::io(&path, error))?;
-                if read == 0 {
+                buf.clear();
+                (&mut file).take(MULTIPART_PART_BYTES as u64).read_to_end(&mut buf).await.map_err(|error| Error::io(&path, error))?;
+                if buf.is_empty() {
                     if parts.is_empty() {
                         let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
                         parts.push(part);
                     }
                     break;
                 }
-                hasher.update(&buf[..read]);
-                total_size += read as u64;
-                let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf[..read])).await?;
+                hasher.update(&buf);
+                total_size += buf.len() as u64;
+                let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf)).await?;
                 parts.push(part);
                 part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
             }
@@ -1492,18 +1493,6 @@ async fn abort_multipart(
     }
 }
 
-async fn read_full_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
-    let mut filled = 0;
-    while filled < buf.len() {
-        match file.read(&mut buf[filled..]).await {
-            Ok(0) => break,
-            Ok(n) => filled += n,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(filled)
-}
 
 #[async_trait]
 impl VersionInventory for S3BlobStore {
@@ -1531,7 +1520,7 @@ impl VersionInventory for S3BlobStore {
         let bucket = self.bucket.clone();
         let s3_ns = self.s3_namespace.clone();
         let base_prefix = self.prefix.clone();
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
+        let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("versions"), Ok)?;
         let markers = continuation.map(|cursor| VersionMarkers::decode(cursor, physical_prefix.as_deref(), &err_key)).transpose()?;
         let ctx = ReadContext::background();
         self.io
@@ -1546,12 +1535,15 @@ impl VersionInventory for S3BlobStore {
                     let ver_id = version.valid_id().ok_or_else(|| Error::Remote {
                         key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
                     })?;
+                    let raw_key = raw_key.ok_or_else(|| Error::Remote {
+                        key: logical.to_string(), message: "S3 version inventory lacks an object name".into(),
+                    })?;
                     let size = s3_size(version.size, &logical)?;
                     entries.push(VersionEntry {
                         key: logical,
                         version: PhysicalObjectVersion {
                             namespace: s3_ns.clone(),
-                            key: raw_key.expect("validated listing name").to_owned(),
+                            key: raw_key.to_owned(),
                             version: ver_id.to_owned(),
                         },
                         size,

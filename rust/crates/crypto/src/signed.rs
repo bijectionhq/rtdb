@@ -196,6 +196,7 @@ impl<T: Signable> PartialEq for Signed<T> {
 
 impl<T: Signable> Eq for Signed<T> {}
 
+#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
     let alg = match algorithm {
         SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
@@ -234,6 +235,7 @@ fn envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u8> {
     encode_envelope(header, Some(payload), signature)
 }
 
+#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn encode_envelope(header: &[u8], payload: Option<&[u8]>, signature: &[u8; 64]) -> Vec<u8> {
     let mut buffer = Encoder::new(Vec::new());
     buffer.tag(SIGN1).and_then(|b| {
@@ -247,6 +249,7 @@ fn encode_envelope(header: &[u8], payload: Option<&[u8]>, signature: &[u8; 64]) 
     buffer.into_writer()
 }
 
+#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn signature_structure(header: &[u8], payload: &[u8]) -> Vec<u8> {
     let mut buffer = Encoder::new(Vec::new());
     buffer.array(4).and_then(|b| b.str("Signature1")?.bytes(header)?.bytes(&[])?.bytes(payload))

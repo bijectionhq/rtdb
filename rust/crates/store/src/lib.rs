@@ -1,6 +1,8 @@
 //! Byte-level object storage and conditional registers.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod register;
 pub mod value_envelope;
 pub mod fork_upload;

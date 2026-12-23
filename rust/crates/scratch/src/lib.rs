@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod errors;
 mod local;
 
@@ -293,8 +295,14 @@ struct ScratchEntry {
 
 impl Drop for ScratchEntry {
     fn drop(&mut self) {
-        retire(self.path.take().expect("Scratch entry owns its path"), &self.region, self.charged_bytes);
+        if let Some(path) = self.path.take() {
+            retire(path, &self.region, self.charged_bytes);
+        }
     }
+}
+
+fn writer_failed() -> io::Error {
+    io::Error::other("Scratch writer has failed")
 }
 
 fn retire(path: tempfile::TempPath, region: &ScratchRegion, charge: u64) {
@@ -337,7 +345,7 @@ impl ScratchWriter {
         let binding = block_binding(self.file_id, self.block_index);
         let sealed = Frames::seal_derived(&self.region.key, &binding, &layout, &self.buffer)
             .map_err(|error| io::Error::other(error.to_string()))?;
-        self.file.as_mut().expect("Scratch writer owns its file").0.write_all(sealed.as_bytes())?;
+        self.live_file()?.write_all(sealed.as_bytes())?;
         self.block_index += 1;
         self.buffer.clear();
         Ok(())
@@ -348,7 +356,7 @@ impl ScratchWriter {
         self.check_live()?;
         self.flush_block()?;
         self.flush()?;
-        let (file, path) = self.file.take().expect("Scratch writer owns its file");
+        let (file, path) = self.file.take().ok_or_else(writer_failed)?;
         drop(file);
         let charged_bytes = self.charged_bytes;
         self.charged_bytes = 0;
@@ -363,9 +371,13 @@ impl ScratchWriter {
 
     fn check_live(&self) -> io::Result<()> {
         if self.file.is_none() {
-            return Err(io::Error::other("Scratch writer has failed"));
+            return Err(writer_failed());
         }
         Ok(())
+    }
+
+    fn live_file(&mut self) -> io::Result<&mut File> {
+        self.file.as_mut().map(|(file, _)| file).ok_or_else(writer_failed)
     }
 
     fn retire_file(&mut self) {
@@ -398,9 +410,10 @@ impl Write for ScratchWriter {
         while !bytes.is_empty() {
             let space = SCRATCH_BLOCK_BYTES - self.buffer.len();
             let take = bytes.len().min(space);
-            self.buffer.extend_from_slice(&bytes[..take]);
+            let (block, rest) = bytes.split_at(take);
+            self.buffer.extend_from_slice(block);
             self.plaintext_len += take as u64;
-            bytes = &bytes[take..];
+            bytes = rest;
             if self.buffer.len() == SCRATCH_BLOCK_BYTES {
                 if let Err(error) = self.flush_block() {
                     self.retire_file();
@@ -412,8 +425,7 @@ impl Write for ScratchWriter {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.check_live()?;
-        let result = self.file.as_mut().expect("Scratch writer owns its file").0.flush();
+        let result = self.live_file()?.flush();
         if result.is_err() {
             self.retire_file();
         }
@@ -448,6 +460,7 @@ impl ScratchFile {
     }
 
     /// Path to the sealed file on disk (ciphertext only).
+    #[allow(clippy::expect_used, reason = "Only the entry's `Drop` takes the path.")]
     pub fn path(&self) -> &Path {
         self.0.path.as_deref().expect("Scratch entry owns its path")
     }
@@ -492,14 +505,20 @@ impl ScratchReader {
     }
 
     fn load_block(&mut self, block_index: u64) -> io::Result<&[u8]> {
-        if self.cached_block.as_ref().is_some_and(|(idx, _)| *idx == block_index) {
-            return Ok(&self.cached_block.as_ref().expect("checked").1);
-        }
+        let block = match self.cached_block.take() {
+            Some((cached, block)) if cached == block_index => block,
+            _ => self.read_block(block_index)?,
+        };
+        let (_, block) = self.cached_block.insert((block_index, block));
+        Ok(block)
+    }
+
+    fn read_block(&mut self, block_index: u64) -> io::Result<Vec<u8>> {
         let block_start = block_index
             .checked_mul(SCRATCH_BLOCK_BYTES as u64)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Scratch block overflow"))?;
         if block_start >= self.entry.plaintext_len {
-            return Ok(&[]);
+            return Ok(Vec::new());
         }
         let expected_plain = (self.entry.plaintext_len - block_start).min(SCRATCH_BLOCK_BYTES as u64);
         let expected_sealed = expected_plain + SCRATCH_BLOCK_OVERHEAD;
@@ -522,8 +541,7 @@ impl ScratchReader {
                 "Scratch block length mismatch",
             ));
         }
-        self.cached_block = Some((block_index, opened.to_vec()));
-        Ok(&self.cached_block.as_ref().expect("populated").1)
+        Ok(opened.to_vec())
     }
 }
 
@@ -535,9 +553,10 @@ impl Read for ScratchReader {
         let block_index = self.position / SCRATCH_BLOCK_BYTES as u64;
         let offset_in_block = (self.position % SCRATCH_BLOCK_BYTES as u64) as usize;
         let block = self.load_block(block_index)?;
-        let available = &block[offset_in_block..];
-        let count = buf.len().min(available.len());
-        buf[..count].copy_from_slice(&available[..count]);
+        // The position is below the plaintext length, and a block is as long as that length says.
+        let mut available = block.get(offset_in_block..)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Scratch block length mismatch"))?;
+        let count = available.read(buf)?;
         self.position += count as u64;
         Ok(count)
     }

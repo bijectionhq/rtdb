@@ -585,7 +585,7 @@ impl LeaseSpace {
         let Some((bytes, tag)) = self.0.get_tagged(key, ctx).await? else { return Ok(None) };
         let Some(old) = Self::marker_nonce(&bytes) else { return Ok(None) };
         // Big-endian purge generations, followed by independent random bytes.
-        match old[..8].cmp(&nonce[..8]) {
+        match old.first_chunk::<8>().cmp(&nonce.first_chunk::<8>()) {
             std::cmp::Ordering::Equal => Ok(Some(tag)),
             std::cmp::Ordering::Greater => Ok(None),
             std::cmp::Ordering::Less => {

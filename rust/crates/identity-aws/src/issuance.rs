@@ -138,7 +138,7 @@ pub(crate) fn instance_id(session: &str) -> Result<&str> {
 fn keeper_node(account: &str, region: &str, instance: &str) -> Result<NodeId> {
     let hash = Sha256::digest(format!("rtdb-ec2-keeper/v1\0{account}\0{region}\0{instance}"));
     let mut id = [0; 16];
-    id.copy_from_slice(&hash[..16]);
+    for (byte, hash_byte) in id.iter_mut().zip(hash) { *byte = hash_byte; }
     id[6] = (id[6] & 0x0f) | 0x80;
     id[8] = (id[8] & 0x3f) | 0x80;
     NodeId::new(Uuid::from_bytes(id))
