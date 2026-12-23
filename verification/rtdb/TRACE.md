@@ -3773,6 +3773,98 @@ A premise has one of four states.
 
 What closes the most: Q1 and Q2 carry nearly every other row. After them come the completeness of `Predecessor` (Q8), the erases that a server applies (Q9) and the producers' bounds (Q26), because a wrong answer there reaches a customer.
 
+<a id="rtdb-user-promises"></a>
+### What a user is promised
+
+This list says in a user's words what RTDB promises, at 23 Dec, from source inspection only.
+It takes its laws from the table of the system guarantees and from Bijection's promises Q1 to Q34 above, and it states no new law.
+Nothing in it was proved, built or run at this revision.
+
+- 39 promises. 17 have a theorem for the whole promise, 15 for a part of it, and 7 have none.
+- 1 is linked to the shipped code, 31 are linked in part, and 7 are not linked.
+- "In part" names the Verus areas whose contracts stand on production functions. What joins these functions is in the column of the premises.
+- P1 to P10 are the premises to close first. T1 to T4 are read as well, but each has a test of its own. Both are below.
+- A test in the last column would show the breach that it plays, not every breach. "None" means that no law exists.
+
+Within a group the first row hurts most.
+
+| | What the user is promised | Law | Linked to shipped code | Premises only read | Test that would catch a breach |
+| --- | --- | --- | --- | --- | --- |
+| | **Loss of data** | | | | |
+| U1 | A write that was acknowledged is never lost: not by a crash, a failover, a move or a cleanup. | `CommitStep.commit_step`, `RecoveredState.recovered_state` (Q2) | in part: `retained_watch_ack`, `recovery_tail` | P1, P2, P3, P4; a replay takes each record from a page that `SegmentReads::read` checked | `HostHistory.acknowledgedDurable` in `sim_model.rs`; `a_write_acknowledged_after_the_last_flush_survives_a_planned_move` |
+| U2 | Once another node has taken over, the old one adds nothing. | `WriterReplacement.writer_replacement` (Q6) | in part: `image_end`; the rest is Logkeeper's | P1, P3, P4, P7; the frame chain starts from the earlier root's own pair | `a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once` |
+| U3 | A transaction is kept whole or not at all. | `LogCalls.PacketTaken.moved`, a part (Q5) | in part: `codec` | P1, P3, P4; a keeper takes a packet whole | `HostHistory.conservedTransfers` in `sim_model.rs` |
+| U4 | A database opened again from storage holds what it held. | `RecoveredState.folded` (Q21) | in part: `root_cover`, `root_frame`, `codec` | P1, P2, P5; the fold that a writer flushes is the one that a replay makes | the phase `after-reclaim-restart` of `sim_model.rs`; `a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced` |
+| U5 | Cleanup removes nothing that a reader, a fork or a restore still needs. | `DroppedRecord.nothing_lost`, `KeptImage.a_presented_image_stays` (Q20) | in part: `reclaim_kernel_step` | P1, P2, T2; every file of a root was stored before the root | `a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_child_reads`; no simulation oracle asserts it directly |
+| U6 | I can restore to any point inside the promised window. | `RestorableFloor.a_pack_covering_the_floor_is_retained`, a part | no | P2, T2; a pack of old frames goes only past its retention and its floor | `a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name`; `a_pack_stays_until_the_drop_of_its_segment_is_settled` |
+| U7 | If storage is lost for good, one successor takes over and I am told which writes are gone. | `Succession.one_retry_key_gives_one_successor`, a part (Q19) | in part: `lineage_chain`, `control_settlement` | P1; the successor ends where the evidence says | `a_declared_loss_answers_the_prefix_its_successor_shares`; `a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost` |
+| U8 | A fork starts with exactly what its parent held at that point. | `StandingImage.a_birth_continues_its_parent` (Q18) | in part: `codec`, `fork_step` | P1, P2; a fork takes its cut and chain from the parent's checkpoint | `a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_writes` |
+| U9 | After the loss of a region, my data comes back from the other one. | none | no | P2, T2 | `a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_names_it_instead_of_its_root`; no test runs the whole way |
+| | **Wrong answers** | | | | |
+| U10 | A request sent twice under one key is applied once, and both get the first answer. | `KeptOutcome.a_decided_key_keeps_its_outcome` (Q3) | in part: `decided_once`, `receipt_step` | P1, P3, P4, T3; a root keeps the receipts of the head that it was written for | `concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it`; no simulation oracle asserts it directly |
+| U11 | If a reply is lost, asking again gives the true outcome, and a doubt is told as a doubt. | `LostReply.lost_reply` (Q4) | in part: `fresh_cut`, `reply_inputs` | P1, P3, P4, T3 | `a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once`; `HostHistory.versionsHaveAuthors` |
+| U12 | A read shows one moment: every write up to it, and none after. | `CommittedRead.a_read_of_acknowledged_records`, `CommittedRead.nothing_else_is_shown` (Q9) | in part: `live_install`, `primary_walk`, `visible_slices`, `compaction_step` | P1, P2, P5, T1 | `HostHistory.exactCuts`, `HostHistory.currentIsOpen` |
+| U13 | A read of the present shows every write that was acknowledged before it began. | `ReadNode.a_head_read_sees_every_earlier_acknowledgement` (Q10) | in part: `replica_publication`, `fresh_cut` | P1, P3, P4, T1; a replica folds the next records of the log and nothing else | `Linearized.readsAboveFloor` in `sim.rs`; `fresh_reads_never_go_backwards_across_a_failover` |
+| U14 | Two transactions that conflict do not both commit. | `Port.guard_checks_actual_committed_slots`, `GuardAnswers.an_admitted_unchanged_guard_keeps_its_answer`, a part (Q8) | in part: `adapter_submit_judge`, `change_images`, `change_posting`, `change_reach` | P1, P6 | `HostHistory.incrementsFollow`; `typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts` |
+| U15 | A query means what its text says, whichever index answers it. | `Answer.index_answers`, `Answer.scan_answers`, a part (Q11) | in part: `scalar_order`, `three_valued`, `filter_meaning`, `exact_sum` | T1; nothing states that the index, scan and overlay code meets `Denotes` | `a_typed_section_seek_matches_a_row_scan_at_the_same_cut`; the ordered-index read of `sim.rs` |
+| U16 | The pages of one answer give each row once, all from one moment. | `WholeAnswer.each_row_exactly_once` | in part: `primary_walk`, `ordered_selection` | T1; a client that resumes from its last row asks for the first page's moment | `a_typed_rows_page_resumes_after_its_last_row_in_either_direction` |
+| U17 | A change feed gives each change once and in order, or says that it cannot. | `FeedPage.a_feed_is_changes`, a part (Q13) | in part: `feed_delivery` | P1, T1, T4; each row history that the feed reads is whole | `adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed`; the feed check of `cold_manifest_graduation_offload_erasure_and_restart_dst` |
+| U18 | After a restore I see the past I chose, and nothing that came after it. | `VersionLog.a_restored_head_reads_its_cap`, a part (Q17) | in part: `restore_spans` | P1, P5, T1; every reader applies the same spans | `hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_history` |
+| U19 | Recorded times never run backwards. | `JournalFacts.Grown.holds` (Q7) | in part: `system_time` | P1; a new writer starts from the time of the newest dated record | `Linearized.receiptsStrictlyIncrease`; `an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowers` |
+| U20 | An upgrade does not change what my data says. | none (Q22) | in part: `fold_encoder`, the refusal of another number alone | P5 | `a_root_of_another_fold_encoder_is_refused_in_every_kind` for the refusal; `n1_frames_keyring_names_and_units_equal_the_qualified_golden` for the bytes of four small workloads |
+| U21 | A deadline that I set on a row fires once, after its time. | `Report.a_row_deadline_fires_at_most_once`, a part (Q14) | in part: `due_page`, `erase_deadline` | P1, P6; that it fires at all is stated nowhere | `a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume` |
+| U22 | A row past its lifetime is no longer shown. | none | no | P6, T1 | `a_statement_acts_on_no_expired_row_before_its_sweep`; `a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it` |
+| U23 | A total that RTDB keeps is exact, or RTDB says that it cannot give it. | none (Q34) | in part: `adapter_submit_judge`, one question alone | P6, P10 | `typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed`; `a_forks_kept_totals_equal_its_parents_after_the_parents_erase` |
+| | **Leaks** | | | | |
+| U24 | Nobody sees the data of another database. | `Isolation.foreign_step_preserves_projection`, a part | no | P1; restores, suspensions and failures are not composed | `capability_cell_route_and_archive_feed_hide_another_tenant`; no simulation checks it |
+| U25 | Whoever may see only some labels learns nothing of the other rows. | `Visibility.label_noninterference`, a part | no | T1; that ranks, errors and wake-ups show nothing is only tested | `hidden_label_and_place_rows_do_not_change_wire_observations`; `a_ranked_page_tells_nothing_of_a_hidden_row` |
+| U26 | Only those whom the owner named at creation get in. | `FixedAudience.signed_audience` (Q15) | yes: `reply_inputs`, `codec`, `fork_step`, `audience_renaming` | none is named | `a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other` |
+| U27 | A right that was withdrawn stops at once, also in the middle of an answer. | none | in part: `capability_admission`, one admission alone | each delivery asks again | `change_feed_revoked_capability_between_snapshot_and_delivery_delivers_nothing` |
+| U28 | No client can change what RTDB keeps for itself. | none (Q16) | in part: `client_write`, one write alone | what each name of the engine says | `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`, for receipts alone |
+| U29 | Damaged or exchanged bytes are refused, never shown. | `CheckpointReadback.published_of_reads`, a part (Q21) | in part: `envelope`, `root_frame`, `canonical_codec` | P2 | `a_scanned_range_whose_sealed_chunk_was_tampered_fails_to_open_and_is_never_served` |
+| U30 | The evidence that I take away proves what the log holds, without trust in RTDB. | `SignedCommits.shown_in_journal` (Q28) | in part: `answer_evidence` | P1, P3, P4, P9 | `idle_beacon_seal_reopen_and_offline_verify_agree_across_config_and_observed_bounds`; no simulation checks it |
+| | **Erasure** | | | | |
+| U31 | What I erased is hidden from every read that begins after the answer. | `Lifetime.acknowledged_erase_hides_from_every_later_view` (Q23) | in part: `erase_mark`, `erase_fences`, link `held_ledger` | P1, P3, P4, T1; each read asks for the marks of its whole line afresh | `HostHistory.erasedVersionsInvisible`; `an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself` |
+| U32 | An erase reaches the forks and successors as well. | `HeldLedger.a_child_reads_every_ledger_of_its_parent` (Q23) | in part: `lineage_chain`, `erase_joins` | P1; a child records its parent and then the parent's ancestors | `an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_child_and_its_key_bytes_are_gone`; `bitemporal_fork_branch_isolation_erasure_and_reclaim_dst` |
+| U33 | When the purge says that it is done, no stored copy can be read. | `Review.ready_cohort_holds_nothing`, `ForkScope.every_fork_is_walked_or_born_clean`, a part (Q24) | in part: `erase_joins` | P2, T2; the walk lists every root that is kept; one theorem over purge, forks and backups is missing | `an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete`; `an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_until_the_recovery_copy_holds_it` |
+| U34 | The purge is done by the promised date. | none (Q26) | no | P8 | `storage_law::physical_erasure_deadlines` in `sim_model.rs` sees an incident, not a missed date |
+| U35 | A key that was destroyed opens nothing again. | `SegmentKeyCopies.no_use_after_the_lease`, `Keys.key_never_recreated` (Q27) | in part: `key_state` | P2; each use of a key reads the clock | `retired_keyring_read_live_rejected`; `a_dropped_segments_key_leaves_its_keeper_bytes_unreadable` |
+| U36 | After a bound no process holds an erased value in memory in use. | `PlaintextPlaces.only_freed_memory_remains` (Q25) | in part: `plaintext_hold` | each owner drops its copy when its period ends: tested for the keys and the caches, not for every place | `a_key_whose_lease_ended_in_a_suspend_leaves_memory_within_the_watch` for keys; `the_end_of_a_lease_drops_its_plaintext_unread_in_memory_and_in_the_spill` for the cache |
+| | **Availability** | | | | |
+| U37 | When a node or a zone fails, my database serves again by itself. | `Default.default_converges`, a part | no | P1, P7; no bound on the time is stated | `attach_with_retry` in `sim.rs`; `a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it_over` |
+| U38 | One caller cannot use up the memory of the others: a request that is too large is refused. | `MemoryAdmission.admitted_charge_stays_within_its_limits`, a part | in part: `limit_bounds` | each large buffer is charged; disk and derived work have no theorem | `storage_law::bounded_resources` in `sim_model.rs`; `a_configured_spill_limit_refuses_past_it` |
+| U39 | Storage that nobody needs any more is freed. | `Liveness.attempt_or_advance`, a part | in part: `reclaim_kernel_step` | T2; that each object goes in the end has no theorem | `storage_law::reclamation_liveness` in `sim_model.rs` |
+
+<a id="rtdb-premise-queue"></a>
+#### The ten premises to close first
+
+None has a proof, and for none a test fails whenever it breaks.
+Where a test or a rule covers a part, the row says so.
+They are sorted by the number of promises that rest on them, and this order is the queue of work.
+"No test" means that a search of the test names and of the tests nearby found none.
+
+| | Premise | What holds it today | What would close it | Promises |
+| --- | --- | --- | --- | --- |
+| P1 | Each step of a deployed node is a step of the composed model (`Realizes.step`). | Single steps have contracts. The async callers are bound by source patterns. | One caller at a time: a carve after which it only passes on a proved result. The test: a recorded run of `sim_model.rs`, read by the step function of the model. | 21: U1, U2, U3, U4, U5, U7, U8, U10, U11, U12, U13, U14, U17, U18, U19, U21, U24, U30, U31, U32, U37 |
+| P2 | Each write to storage had checked, at its own instant, what `DurableWrites.Writes` asks of it. | The source rule `durable-writes` binds the list of the appends and the puts. | A put that takes its evidence as an argument, as `FileRecords::of` does for files. The test: a store that records each put with the evidence that it had. | 10: U1, U4, U5, U6, U8, U9, U12, U29, U33, U35 |
+| P3 | Each step of a keeper is a step of the ideal log (`Execution.next`). | Nothing in RTDB. It is Logkeeper's to show. | Logkeeper: the statement at the pinned revision, and a theorem here that takes it. | 8: U1, U2, U3, U10, U11, U13, U30, U31 |
+| P4 | Each call on the log is one that `LogCalls.Performed` lists. | The source rule `log-calls` binds the list by name. | One private module that makes every call, with the list as its type. | 8: U1, U2, U3, U10, U11, U13, U30, U31 |
+| P5 | Each change of the fold raises `FOLD_ENCODER`. | The golden test of four small workloads fails when their bytes change. It then asks for new fixtures, not for a new number. | The number inside the fixtures: a capture with other bytes and the same number is refused. | 4: U4, U12, U18, U20 |
+| P6 | What the writer reads to judge a commit is all that the log holds there: `Reads::seek`, `Reads::point`, and the seeks of the expiry and unit indexes. | One test compares two seeks over the rows of one table. For the expiry and unit indexes we found none. | A comparison with a scan of the whole table, for each index and each kind of guard. | 4: U14, U21, U22, U23 |
+| P7 | The stop of the old writer that was seen is the evidence that its replacement takes. | Nobody has stated it. Bijection's page names Logkeeper as the owner. | Logkeeper: a replacement that takes the evidence by value. | 2: U2, U37 |
+| P8 | Each producer does its part of a purge within a bound. | The keepers' part has a formula (`physical_destruction_bound`). It holds only while every keeper answers. For the other parts we found none. | A bound for each producer in `spec/erasure.allium`, and a deadline that each of them arms. | 1: U34 |
+| P9 | A signature commits to the contents of a table at its cut. | Nobody has stated it. The signature covers the cut and the frames. | First a decision: whether RTDB promises this at all. Then a digest of the table under the signature. | 1: U30 |
+| P10 | The fields that a kept total refuses keep their names from the judge to Bijection's submit. | Nobody has stated it. | One type for the refusal on both sides. The test: a refused total, read back through the submit. | 1: U23 |
+
+These premises are read too. Each has a test that asserts it for the cases that it plays, so they are not in the queue.
+
+| | Premise | What checks it |
+| --- | --- | --- |
+| T1 | The page that production returns has the shape `Served`: the rows of the proved selection, unchanged and in order. | `HostHistory.exactCuts` compares each answer of a simulation with the history. |
+| T2 | An upload moves the admission before a root names it. | `a_published_but_unrooted_file_survives_collection_until_a_root_covers_it`; `a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_nothing_that_root_names` |
+| T3 | A merge drops receipts only below a bound that the head has folded. | The writer and each replay compare the two (`reclaims_below`). `a_receipt_is_reclaimed_only_below_the_time_the_writer_witnessed` |
+| T4 | A pool feed names every database that moved. | `an_owner_that_never_reports_an_advance_cannot_hide_it`; `an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complete` |
+
 ### Checkers
 
 | Trusted | Where | What would discharge it |
