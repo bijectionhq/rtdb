@@ -31,6 +31,7 @@ use crate::{
 };
 
 use super::{
+    byte_sums::{sum_bytes, times},
     text_top_k::{ExactTextChange, ExactTextStep, MaintainedExactTextTopK},
     top_k::{
         ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowKey, RefillReason, ranked_index_bytes,
@@ -231,18 +232,13 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         if self.poisoned.is_some() {
             return Ok(0);
         }
-        let mut total = 0u64;
-        for leg in &self.legs {
-            total = total
-                .checked_add(leg.kind.retained_bytes())
-                .ok_or(RefillReason::MemoryBound)?;
-        }
-        let window_bytes = entries_bytes_checked(&self.current_window, &measure_bytes)?;
-        let top_bytes = entries_bytes_checked(&self.current_top, &measure_bytes)?;
-        total
-            .checked_add(window_bytes)
-            .and_then(|n| n.checked_add(top_bytes))
-            .ok_or(RefillReason::MemoryBound)
+        let held = |entry: &FusedTopEntry<R>| measure_bytes(&(entry.id.clone(), entry.place.clone()), &entry.score, &entry.row);
+        let mut total = sum_bytes(&[
+            entries_bytes(&self.current_window, |entry| Ok(held(entry)))?,
+            entries_bytes(&self.current_top, |entry| Ok(held(entry)))?,
+        ])?;
+        for leg in &self.legs { total = sum_bytes(&[total, leg.kind.retained_bytes()])?; }
+        Ok(total)
     }
 
     /// Post-`require_all` visible fused hits.
@@ -272,7 +268,9 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         if self.poisoned.is_some() {
             return Ok(0);
         }
-        entries_bytes_checked(&self.current_window, &measure_bytes)
+        entries_bytes(&self.current_window, |entry| {
+            Ok(measure_bytes(&(entry.id.clone(), entry.place.clone()), &entry.score, &entry.row))
+        })
     }
 
     /// True iff pre-`require_all` fused candidates exceeded `limit` (matching RTDB `fuse_rank`
@@ -447,111 +445,85 @@ impl<T: Clone + PartialEq> MaintainedExactFusedTopK<Arc<T>> {
         if self.poisoned.is_some() {
             return Ok(0);
         }
-        let mut seen_ptrs: BTreeSet<usize> = BTreeSet::new();
-        let mut total = 0u64;
+        let mut shared = SharedPayloads::default();
+        let mut total = 0;
         for leg in &self.legs {
-            let index = match &leg.kind {
-                FusedLegKind::Vector(v) => ranked_index_bytes(v.resident_entries(), v.cutoff())?,
-                FusedLegKind::Text(t) => ranked_index_bytes(t.resident_entries(), t.cutoff())?
-                    .checked_add(std::mem::size_of_val(t.statistics().frequencies.as_slice()) as u64)
-                    .ok_or(RefillReason::MemoryBound)?,
+            let (index, sharing) = match &leg.kind {
+                FusedLegKind::Vector(v) => (
+                    ranked_index_bytes(v.resident_entries(), v.cutoff())?,
+                    shared.of_leg(v.resident_entries().map(|(_, _, row)| row), &payload_bytes)?,
+                ),
+                FusedLegKind::Text(t) => (
+                    sum_bytes(&[
+                        ranked_index_bytes(t.resident_entries(), t.cutoff())?,
+                        std::mem::size_of_val(t.statistics().frequencies.as_slice()) as u64,
+                    ])?,
+                    shared.of_leg(t.resident_entries().map(|(_, _, row)| row), &payload_bytes)?,
+                ),
             };
-            total = total.checked_add(index).ok_or(RefillReason::MemoryBound)?;
-            let mut leg_dup_payload = 0u64;
-            let mut leg_arc_blocks = 0u64;
-            match &leg.kind {
-                FusedLegKind::Vector(v) => {
-                    for (_, _, arc) in v.resident_entries() {
-                        let ptr = Arc::as_ptr(arc) as usize;
-                        if seen_ptrs.insert(ptr) {
-                            leg_arc_blocks = leg_arc_blocks
-                                .checked_add(16)
-                                .ok_or(RefillReason::MemoryBound)?;
-                        } else {
-                            leg_dup_payload = leg_dup_payload
-                                .checked_add(payload_bytes(arc.as_ref()))
-                                .ok_or(RefillReason::MemoryBound)?;
-                        }
-                    }
-                }
-                FusedLegKind::Text(t) => {
-                    for (_, _, arc) in t.resident_entries() {
-                        let ptr = Arc::as_ptr(arc) as usize;
-                        if seen_ptrs.insert(ptr) {
-                            leg_arc_blocks = leg_arc_blocks
-                                .checked_add(16)
-                                .ok_or(RefillReason::MemoryBound)?;
-                        } else {
-                            leg_dup_payload = leg_dup_payload
-                                .checked_add(payload_bytes(arc.as_ref()))
-                                .ok_or(RefillReason::MemoryBound)?;
-                        }
-                    }
-                }
-            }
-            let leg_net = leg.kind.retained_bytes().saturating_sub(leg_dup_payload);
-            total = total
-                .checked_add(leg_net)
-                .and_then(|n| n.checked_add(leg_arc_blocks))
-                .ok_or(RefillReason::MemoryBound)?;
+            let own = leg.kind.retained_bytes().saturating_sub(sharing.repeated);
+            total = sum_bytes(&[total, index, own, sharing.blocks])?;
         }
         for entries in [&self.current_window, &self.current_top] {
-            for entry in entries {
-                let meta_bytes = u64::try_from(
-                    std::mem::size_of::<FusedTopEntry<Arc<T>>>()
-                        .checked_add(entry.table.schema.len())
-                        .and_then(|n| n.checked_add(entry.table.name.len()))
-                        .and_then(|n| n.checked_add(entry.id.len()))
-                        .and_then(|n| n.checked_add(entry.place.len()))
-                        .and_then(|n| {
-                            n.checked_add(
-                                entry
-                                    .ranks
-                                    .len()
-                                    .checked_mul(std::mem::size_of::<Option<u32>>())?,
-                            )
-                        })
-                        .ok_or(RefillReason::MemoryBound)?,
-                )
-                .map_err(|_| RefillReason::MemoryBound)?;
-                total = total.checked_add(meta_bytes).ok_or(RefillReason::MemoryBound)?;
-                let ptr = Arc::as_ptr(&entry.row) as usize;
-                if seen_ptrs.insert(ptr) {
-                    let p = payload_bytes(entry.row.as_ref());
-                    total = total
-                        .checked_add(16)
-                        .and_then(|n| n.checked_add(p))
-                        .ok_or(RefillReason::MemoryBound)?;
-                }
-            }
+            let bytes = entries_bytes(entries, |entry| {
+                sum_bytes(&[entry.id.len() as u64, entry.place.len() as u64, shared.charge(&entry.row, &payload_bytes)?])
+            })?;
+            total = sum_bytes(&[total, bytes])?;
         }
         Ok(total)
     }
 }
 
-fn entries_bytes_checked<R, F>(
-    entries: &[FusedTopEntry<R>],
-    measure_bytes: &F,
-) -> Result<u64, RefillReason>
-where
-    F: Fn(&RankedRowKey, &F64, &R) -> u64,
-{
-    let mut total = 0u64;
+/// The two reference counts of an `Arc` allocation.
+const ARC_BLOCK_BYTES: u64 = 16;
+
+/// The payloads that a count has already charged, by the address of their allocation.
+#[derive(Default)]
+struct SharedPayloads(BTreeSet<usize>);
+
+/// What sharing changes in the count of one leg, which charges every payload in full.
+struct LegSharing {
+    /// The payloads that an earlier part of the count has charged.
+    repeated: u64,
+    /// The allocation blocks of the payloads that this leg charges first.
+    blocks: u64,
+}
+
+impl SharedPayloads {
+    fn is_first<T>(&mut self, row: &Arc<T>) -> bool { self.0.insert(Arc::as_ptr(row) as usize) }
+
+    /// The payload and its block where the count meets it first, and nothing after that.
+    fn charge<T>(&mut self, row: &Arc<T>, payload_bytes: impl Fn(&T) -> u64) -> Result<u64, RefillReason> {
+        if self.is_first(row) { sum_bytes(&[ARC_BLOCK_BYTES, payload_bytes(row.as_ref())]) } else { Ok(0) }
+    }
+
+    fn of_leg<'a, T: 'a>(
+        &mut self, rows: impl Iterator<Item = &'a Arc<T>>, payload_bytes: impl Fn(&T) -> u64,
+    ) -> Result<LegSharing, RefillReason> {
+        let mut sharing = LegSharing { repeated: 0, blocks: 0 };
+        for row in rows {
+            if self.is_first(row) {
+                sharing.blocks = sum_bytes(&[sharing.blocks, ARC_BLOCK_BYTES])?;
+            } else {
+                sharing.repeated = sum_bytes(&[sharing.repeated, payload_bytes(row.as_ref())])?;
+            }
+        }
+        Ok(sharing)
+    }
+}
+
+/// The slots, table names and ranks of `entries`, with what `row` says that each row holds.
+fn entries_bytes<R>(
+    entries: &[FusedTopEntry<R>], mut row: impl FnMut(&FusedTopEntry<R>) -> Result<u64, RefillReason>,
+) -> Result<u64, RefillReason> {
+    let slot = std::mem::size_of::<FusedTopEntry<R>>() as u64;
+    let rank = std::mem::size_of::<Option<u32>>() as u64;
+    let mut total = 0;
     for entry in entries {
-        let key = (entry.id.clone(), entry.place.clone());
-        let row_bytes = measure_bytes(&key, &entry.score, &entry.row);
-        let meta_bytes = u64::try_from(
-            std::mem::size_of::<FusedTopEntry<R>>()
-                .checked_add(entry.table.schema.len())
-                .and_then(|n| n.checked_add(entry.table.name.len()))
-                .and_then(|n| n.checked_add(entry.ranks.len().checked_mul(std::mem::size_of::<Option<u32>>())?))
-                .ok_or(RefillReason::MemoryBound)?,
-        )
-        .map_err(|_| RefillReason::MemoryBound)?;
-        total = total
-            .checked_add(meta_bytes)
-            .and_then(|n| n.checked_add(row_bytes))
-            .ok_or(RefillReason::MemoryBound)?;
+        total = sum_bytes(&[
+            total, slot, entry.table.schema.len() as u64, entry.table.name.len() as u64,
+            times(entry.ranks.len() as u64, rank)?, row(entry)?,
+        ])?;
     }
     Ok(total)
 }
@@ -702,8 +674,7 @@ impl MaintainedRankedJoinGuard {
         }
         let mut total = 0u64;
         for value in &self.left_keys {
-            let entry = u64::try_from(value.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
-            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+            total = sum_bytes(&[total, value.held_bytes() as u64])?;
         }
         Ok(total)
     }
@@ -842,12 +813,8 @@ pub struct ComputedJoinOutput<R> {
 }
 
 pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> {
-    let mut total =
-        u64::try_from(std::mem::size_of::<Keyset>()).map_err(|_| RefillReason::MemoryBound)?;
-    for value in &keyset.0 {
-        let bytes = u64::try_from(value.held_bytes()).map_err(|_| RefillReason::MemoryBound)?;
-        total = total.checked_add(bytes).ok_or(RefillReason::MemoryBound)?;
-    }
+    let mut total = std::mem::size_of::<Keyset>() as u64;
+    for value in &keyset.0 { total = sum_bytes(&[total, value.held_bytes() as u64])?; }
     Ok(total)
 }
 
@@ -1184,64 +1151,6 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
             PartnerRepairStep::Quiet
         }
     }
-
-    pub fn retained_bytes_checked<F>(&self, row_bytes: F) -> Result<u64, RefillReason>
-    where
-        F: Fn(&R) -> u64,
-    {
-        if self.poisoned.is_some() {
-            return Ok(0);
-        }
-        let mut total = 0u64;
-        for value in &self.left_keys {
-            let entry = u64::try_from(value.held_bytes())
-                .ok()
-                .and_then(|n| n.checked_add(32))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
-        }
-        for (k, bucket) in &self.partners_by_key {
-            let k_bytes = u64::try_from(k.held_bytes())
-                .ok()
-                .and_then(|n| n.checked_add(64))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(k_bytes).ok_or(RefillReason::MemoryBound)?;
-            for (ks, stored) in bucket {
-                let ks_bytes = keyset_held_bytes(ks)?;
-                let payload = match stored {
-                    PartnerStored::Row(r) => row_bytes(r),
-                    PartnerStored::Marker => 0,
-                };
-                total = total
-                    .checked_add(ks_bytes)
-                    .and_then(|n| n.checked_add(64))
-                    .and_then(|n| n.checked_add(payload))
-                    .ok_or(RefillReason::MemoryBound)?;
-            }
-        }
-        for ((id, place), (k, ks)) in &self.by_row {
-            let entry = u64::try_from(id.len())
-                .ok()
-                .and_then(|n| n.checked_add(u64::try_from(place.len()).ok()?))
-                .and_then(|n| n.checked_add(u64::try_from(k.held_bytes()).ok()?))
-                .and_then(|n| n.checked_add(keyset_held_bytes(ks).ok()?))
-                .and_then(|n| n.checked_add(64))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
-        }
-        if let Some(output) = &self.current_output {
-            let slot_size = u64::try_from(std::mem::size_of::<(usize, Option<R>)>())
-                .map_err(|_| RefillReason::MemoryBound)?;
-            for (_, right_opt) in &output.pairs {
-                let payload = right_opt.as_ref().map_or(0, &row_bytes);
-                total = total
-                    .checked_add(slot_size)
-                    .and_then(|n| n.checked_add(payload))
-                    .ok_or(RefillReason::MemoryBound)?;
-            }
-        }
-        Ok(total)
-    }
 }
 
 impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
@@ -1254,62 +1163,32 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
         if self.poisoned.is_some() {
             return Ok(0);
         }
-        let mut seen_ptrs: BTreeSet<usize> = BTreeSet::new();
-        let mut total = 0u64;
-        for value in &self.left_keys {
-            let entry = u64::try_from(value.held_bytes())
-                .ok()
-                .and_then(|n| n.checked_add(32))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
-        }
-        for (k, bucket) in &self.partners_by_key {
-            let k_bytes = u64::try_from(k.held_bytes())
-                .ok()
-                .and_then(|n| n.checked_add(64))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(k_bytes).ok_or(RefillReason::MemoryBound)?;
-            for (ks, stored) in bucket {
-                let ks_bytes = keyset_held_bytes(ks)?;
-                total = total
-                    .checked_add(ks_bytes)
-                    .and_then(|n| n.checked_add(64))
-                    .ok_or(RefillReason::MemoryBound)?;
-                if let PartnerStored::Row(arc) = stored {
-                    let ptr = Arc::as_ptr(arc) as usize;
-                    if seen_ptrs.insert(ptr) {
-                        total = total
-                            .checked_add(16)
-                            .and_then(|n| n.checked_add(payload_bytes(arc.as_ref())))
-                            .ok_or(RefillReason::MemoryBound)?;
-                    }
-                }
+        let mut shared = SharedPayloads::default();
+        let mut total = 0;
+        for value in &self.left_keys { total = sum_bytes(&[total, value.held_bytes() as u64, 32])?; }
+        for (key, bucket) in &self.partners_by_key {
+            total = sum_bytes(&[total, key.held_bytes() as u64, 64])?;
+            for (order, stored) in bucket {
+                let payload = match stored {
+                    PartnerStored::Row(row) => shared.charge(row, &payload_bytes)?,
+                    PartnerStored::Marker => 0,
+                };
+                total = sum_bytes(&[total, keyset_held_bytes(order)?, 64, payload])?;
             }
         }
-        for ((id, place), (k, ks)) in &self.by_row {
-            let entry = u64::try_from(id.len())
-                .ok()
-                .and_then(|n| n.checked_add(u64::try_from(place.len()).ok()?))
-                .and_then(|n| n.checked_add(u64::try_from(k.held_bytes()).ok()?))
-                .and_then(|n| n.checked_add(keyset_held_bytes(ks).ok()?))
-                .and_then(|n| n.checked_add(64))
-                .ok_or(RefillReason::MemoryBound)?;
-            total = total.checked_add(entry).ok_or(RefillReason::MemoryBound)?;
+        for ((id, place), (key, order)) in &self.by_row {
+            total = sum_bytes(&[
+                total, id.len() as u64, place.len() as u64, key.held_bytes() as u64, keyset_held_bytes(order)?, 64,
+            ])?;
         }
         if let Some(output) = &self.current_output {
-            let slot_size = u64::try_from(std::mem::size_of::<(usize, Option<Arc<T>>)>())
-                .map_err(|_| RefillReason::MemoryBound)?;
-            for (_, right_opt) in &output.pairs {
-                total = total.checked_add(slot_size).ok_or(RefillReason::MemoryBound)?;
-                if let Some(arc) = right_opt {
-                    let ptr = Arc::as_ptr(arc) as usize;
-                    if seen_ptrs.insert(ptr) {
-                        total = total
-                            .checked_add(16)
-                            .and_then(|n| n.checked_add(payload_bytes(arc.as_ref())))
-                            .ok_or(RefillReason::MemoryBound)?;
-                    }
-                }
+            let slot = std::mem::size_of::<(usize, Option<Arc<T>>)>() as u64;
+            for (_, right) in &output.pairs {
+                let payload = match right {
+                    Some(row) => shared.charge(row, &payload_bytes)?,
+                    None => 0,
+                };
+                total = sum_bytes(&[total, slot, payload])?;
             }
         }
         Ok(total)
