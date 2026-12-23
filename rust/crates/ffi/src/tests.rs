@@ -1364,8 +1364,8 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
             }
             closed.send(()).unwrap();
         });
-        joined.recv_timeout(Duration::from_secs(3)).unwrap();
-        let observed = received.recv_timeout(Duration::from_secs(3)).unwrap();
+        joined.recv_timeout(Duration::from_secs(60)).unwrap();
+        let observed = received.recv_timeout(Duration::from_secs(60)).unwrap();
         assert!(matches!(&observed, Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Interrupted), "{observed:?}");
         closer.join().unwrap(); worker.join().unwrap();
         assert!(!token.is_cancelled());

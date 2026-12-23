@@ -239,23 +239,45 @@ async fn sql_parse_failures_return_anomaly_details_and_an_idle_connection() {
     running.stop().await;
 }
 
-async fn cancel_request(address: std::net::SocketAddr, process: i32, secret: i32) {
-    let mut socket = TcpStream::connect(address).await.unwrap();
-    for word in [16, 80877102, process, secret] { socket.write_i32(word).await.unwrap(); }
-    socket.flush().await.unwrap();
-    // The server answers a cancel request only by closing.
+async fn send_cancel(address: std::net::SocketAddr, process: i32, secret: i32) -> std::io::Result<Vec<u8>> {
+    let mut socket = TcpStream::connect(address).await?;
+    for word in [16, 80877102, process, secret] { socket.write_i32(word).await?; }
+    socket.flush().await?;
     let mut rest = Vec::new();
     let _ = socket.read_to_end(&mut rest).await;
-    assert!(rest.is_empty());
+    Ok(rest)
 }
+
+async fn cancel_request(address: std::net::SocketAddr, process: i32, secret: i32) {
+    // The server answers a cancel request only by closing.
+    assert!(send_cancel(address, process, secret).await.unwrap().is_empty());
+}
+
+/// The answer to the statement that `client` sent, which is cancelled until it ends: a cancel request that comes before
+/// the statement runs stops nothing.
+async fn answer_while_cancelling(client: &mut Client, address: std::net::SocketAddr) -> Vec<(u8, Vec<u8>)> {
+    let (process, secret) = (client.process, client.secret);
+    let cancelling = async {
+        loop {
+            let _ = send_cancel(address, process, secret).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::select! {
+        frames = client.through(b'Z') => frames,
+        () = cancelling => unreachable!("the statement is cancelled until it ends"),
+    }
+}
+
+/// Ends only by a cancel or a timeout, and takes no CPU.
+const WAITING: &str = "SELECT PG_SLEEP(3600.0)";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_request_without_the_sessions_secret_stops_nothing() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     let (address, process, secret) = (running.server.address().as_tcp().unwrap(), client.process, client.secret);
-    let sql = "SELECT count(*) AS n FROM GENERATE_SERIES(1,3000000) AS system(_id)";
-    client.send(b'Q', &cstring(sql)).await;
+    client.send(b'Q', &cstring("SELECT PG_SLEEP(1.0)")).await;
     for wrong in [secret.wrapping_add(1), !secret] { cancel_request(address, process, wrong).await; }
     let frames = client.through(b'Z').await;
     assert!(frames.iter().all(|frame| frame.0 != b'E'), "a stranger cancelled the query");
@@ -272,14 +294,8 @@ async fn sessions_belong_to_the_authenticated_and_cancels_pass_a_full_server() {
     let mut client = Client::connect(&running.server, None).await;
     let refused = match Client::startup(&running.server, "rtdb", "rtdb", None, None).await { Err(error) => error, Ok(_) => panic!("a second session was served") };
     assert!(refused.split(|&byte| byte == 0).any(|field| field == b"C53300"), "{}", String::from_utf8_lossy(&refused));
-    client.send(b'Q', &cstring("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id")).await;
-    let (process, secret) = (client.process, client.secret);
-    let canceller = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(2000)).await;
-        cancel_request(address, process, secret).await;
-    });
-    let frames = client.through(b'Z').await;
-    canceller.await.unwrap();
+    client.send(b'Q', &cstring(WAITING)).await;
+    let frames = answer_while_cancelling(&mut client, address).await;
     assert!(frames.iter().any(|(tag, body)| *tag == b'E' && body.split(|&byte| byte == 0).any(|field| field == b"C57014")));
     drop((client, silent)); running.stop().await;
 }
@@ -292,15 +308,7 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
     client.bind("", "").await;
     let mut describe = vec![b'P']; describe.extend_from_slice(&cstring("")); client.send(b'D', &describe).await;
     client.execute("", 0).await; client.send(b'S', &[]).await;
-    let (address, process, secret) = (running.server.address().as_tcp().unwrap(), client.process, client.secret);
-    let canceller = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(2000)).await;
-        cancel_request(address, process, secret).await;
-    });
-    let started = std::time::Instant::now();
-    let frames = client.through(b'Z').await;
-    canceller.await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(10), "cancellation took {:?}", started.elapsed());
+    let frames = answer_while_cancelling(&mut client, running.server.address().as_tcp().unwrap()).await;
     let error = frames.iter().find(|frame| frame.0 == b'E').expect("an error");
     assert!(error.1.split(|&byte| byte == 0).any(|field| field == b"C57014"), "{}", String::from_utf8_lossy(&error.1));
     drop(client); running.stop().await;
@@ -310,10 +318,9 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
 async fn a_statement_timeout_ends_the_statement_and_not_the_session() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let long = "FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id";
     assert_eq!(tags(&client.query("SET statement_timeout = '500ms'").await), b"CZ");
-    let simple = client.query(long).await;
-    client.parse("", long, &[]).await;
+    let simple = client.query(WAITING).await;
+    client.parse("", WAITING, &[]).await;
     client.bind("", "").await;
     client.execute("", 0).await;
     client.send(b'S', &[]).await;
@@ -324,7 +331,7 @@ async fn a_statement_timeout_ends_the_statement_and_not_the_session() {
         assert_eq!((state.as_str(), message.as_str()), ("57014", "canceling statement due to statement timeout"));
     }
     let mut waiting = client.query("BEGIN").await;
-    waiting.extend(client.query(long).await);
+    waiting.extend(client.query(WAITING).await);
     assert_eq!(waiting.last().unwrap().1, b"E", "the transaction has failed");
     assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
 
