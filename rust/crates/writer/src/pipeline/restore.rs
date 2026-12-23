@@ -502,7 +502,7 @@ impl super::WriterCore {
     /// Ends the answers held for a reader at a cut the log has since undone, or raised its floor past.
     pub(super) async fn end_unreadable_answers(&self) -> Result<()> {
         let meta = Arc::clone(&self.require_prefix()?.transactions.head().meta);
-        let restored = meta.restores().last().map_or(0, |restore| restore.at);
+        let restored = meta.newest_incarnation();
         let raised = match (meta.raised_floor(), self.db_log.seat()) {
             (Some(raised), Some(seat)) => raised.position.min(super::flush::history_floor_in_force(&seat.log).await?),
             _ => 0,

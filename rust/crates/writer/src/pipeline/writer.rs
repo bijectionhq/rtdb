@@ -3469,7 +3469,7 @@ impl WriteView<'_> {
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: Some(self.database.applied_head()?),
             owner_reactions: None,
-            restore: self.database.applied_head()?.meta.restores().last().map_or(0, |mark| mark.at),
+            restore: self.database.applied_head()?.meta.newest_incarnation(),
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),

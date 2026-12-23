@@ -62,7 +62,7 @@ impl WriterCore {
             return Ok(());
         }
         let head = self.applied_head()?;
-        let restore = head.meta.restores().last().map_or(0, |mark| mark.at);
+        let restore = head.meta.newest_incarnation();
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let index = self.automatic_expiry_index(seat)?;
         let mut next = None;

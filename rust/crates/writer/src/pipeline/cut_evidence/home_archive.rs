@@ -42,7 +42,7 @@ impl HomeArchive {
         let owner = single_log_scope_owner(window, hint)?;
         let limit = through.min(home.cut().basis.version());
         let top = through.min(applied);
-        let marker = Version(home.meta.index().last_restore_marker().unwrap_or(0));
+        let marker = Version(home.meta.newest_incarnation());
         let idle = if !partial && after >= limit && top > after {
             let checkpoint = self.idle_time_checkpoint().await?;
             self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)

@@ -273,7 +273,7 @@ impl Authority {
         let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;
         self.writer_epoch = writer_epoch;
         self.hold_gate = writer.hold_gate.clone();
-        self.restore = view.database.applied_head()?.meta.restores().last().map_or(0, |mark| mark.at);
+        self.restore = view.database.applied_head()?.meta.newest_incarnation();
         self.next = next(writer.acknowledged)?;
         self.stream = view.database.require_prefix()?.stream;
         self.budget = view.log_budget()?;

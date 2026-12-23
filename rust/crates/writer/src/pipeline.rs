@@ -694,9 +694,7 @@ impl WriterCore {
 
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
     pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
-        if at.basis.database_id() != self.database_id() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
-        }
+        rtdb_fold_persisted::history::require_database(self.database_id(), at.basis)?;
         self.refresh().await?;
         let head = self.durable_transactions()?.head();
         if at.basis.version() > head.cut().basis.version() {
@@ -748,7 +746,7 @@ impl WriterCore {
                 writer::row_deadlines::settle(&seat.log).await?;
                 self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
                 // An append arms the conversions it decides before its record; those a restore brings back follow its record.
-                if self.require_prefix()?.transactions.head().meta.restores().last().is_some() {
+                if self.require_prefix()?.transactions.head().meta.last_restore_marker().is_some() {
                     self.arm_recovered_reaction_conversions(&seat.log).await?;
                 }
             }

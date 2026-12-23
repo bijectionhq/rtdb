@@ -14,7 +14,7 @@ pub struct PublicationView<'a> {
 impl PublicationView<'_> {
     pub fn decide(&self, at: Version, request: &PublicationRequest) -> Result<Decision> {
         let record = request.record();
-        let last_restore = self.meta.restores().last().map(|restore| Version(restore.at));
+        let last_restore = self.meta.last_restore_marker();
         check_bounds(record, self.compaction_horizon, last_restore, self.meta.effective_retry_floor())?;
         let decision = self.catalog.decide(at, record).into_table()?;
         if decision != Decision::Applied { return Ok(decision); }

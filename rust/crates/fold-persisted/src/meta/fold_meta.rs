@@ -536,7 +536,8 @@ impl DbHead {
         require_limits(&self.index.limits, &self.index.definitions, &self.index.retention)
     }
 
-    pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
+    /// [`IndexHead::require_database_id`].
+    pub fn require_database_id(&self, basis: Basis) -> Result<()> {
         self.index.require_database_id(basis)
     }
 

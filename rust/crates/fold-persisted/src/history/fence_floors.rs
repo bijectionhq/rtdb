@@ -244,7 +244,7 @@ impl super::DbHead {
     pub fn fence_incarnation(&self) -> FenceIncarnation {
         FenceIncarnation {
             database: DatabaseId(self.index.cut.basis.database_id()),
-            marker: self.last_restore_marker().unwrap_or_default(),
+            marker: rtdb_value::coord::Version(self.newest_incarnation()),
         }
     }
 

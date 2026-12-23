@@ -194,7 +194,7 @@ pub(super) fn staged_absence_rows(
     if through > view.cut.basis.position()
         || !prefix_eligible(view, defined)
         || !definition_at_or_before(view, &table, through)
-        || view.meta().restores().iter().any(|restore| restore.at > through)
+        || view.meta().restored_after(through)
         || mask != view.head.snapshot().lineage_erasures().read_fingerprint()
         || change_basis_time(view, Version(through))?.is_err()
     {

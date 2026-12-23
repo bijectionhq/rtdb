@@ -324,6 +324,9 @@ impl Lineage {
         self.newest(Asked::ANY).map(|link| link.marker.0)
     }
 
+    /// The incarnation that every later version belongs to: the marker of the newest restore, or 0 at birth.
+    pub fn newest_incarnation(&self) -> u64 { self.last_restore_marker().unwrap_or(0) }
+
     /// The name the fork that keeps a kept restore's undone head is bound to.
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
 
@@ -378,6 +381,9 @@ impl DbHead {
     pub fn last_restore_marker(&self) -> Option<rtdb_value::coord::Version> {
         self.index.lineage.last_restore_marker().map(rtdb_value::coord::Version)
     }
+
+    /// [`Lineage::newest_incarnation`].
+    pub fn newest_incarnation(&self) -> u64 { self.index.lineage.newest_incarnation() }
 
     /// Whether a restore that this head folded, kept or evicted, has its marker above `position`.
     pub fn restored_after(&self, position: u64) -> bool { self.index.lineage.restored_after(position) }

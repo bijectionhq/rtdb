@@ -2991,7 +2991,7 @@ class TransactionShellTests(ShellCase):
             ("a certified absence reads only changed keys while its prerequisites still hold",
              "|| mask != view.head.snapshot().lineage_erasures().read_fingerprint()", ""),
             ("a certified absence reads only changed keys while its prerequisites still hold",
-             "|| view.meta().restores().iter().any(|restore| restore.at > through)", ""),
+             "|| view.meta().restored_after(through)", ""),
             ("a certified absence reads only changed keys while its prerequisites still hold",
              "|| !definition_at_or_before(view, &table, through)", ""),
             ("a certified absence reads only changed keys while its prerequisites still hold",

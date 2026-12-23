@@ -415,11 +415,10 @@ pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: Rea
 async fn open<'a>(
     head: &'a CapturedHead, storage: &DatabaseFiles, selector: ReadSelector,
 ) -> Result<rtdb_history::basis::OpenedBasis<&'a HeadState>> {
-    let current = head.cut();
     let request = match selector.point {
         ReadPoint::Head | ReadPoint::Linearizable => BasisRequest::Head,
         ReadPoint::Exact(basis) => {
-            require_database_id(current, basis)?;
+            head.fold().meta.require_database_id(basis)?;
             BasisRequest::Exact(basis.version())
         }
         ReadPoint::AsOf(time) => BasisRequest::AsOf(time),
@@ -429,7 +428,7 @@ async fn open<'a>(
         request, Version(0), head.history_floor(), None, head.fold(),
     ).await?;
     if let Some(floor) = selector.floor {
-        require_database_id(current, floor)?;
+        head.fold().meta.require_database_id(floor)?;
         if rtdb_value::cut_selection::cut_ahead(opened.cut().position(), floor.position()) {
             return Err(basis_ahead());
         }
@@ -492,7 +491,7 @@ impl StatelessAnalyticalReader {
         memory: Arc<rtdb_budget::memory::MemoryBudget>,
         reader_scope: rtdb_value::labels::ReaderScope,
     ) -> Result<Self> {
-        require_database_id(head.cut(), cut.basis)?;
+        head.fold().meta.require_database_id(cut.basis)?;
         head.check_not_undone(cut.basis.position())?;
         exact(&head, &storage, cut.basis).await?;
         let erase_mask_digest = head.erasure_fingerprint();
@@ -585,13 +584,6 @@ impl StatelessAnalyticalReader {
             "Stateless analytical reader holds no writer tenure and refuses write statements",
         )
     }
-}
-
-fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
-    if basis.database_id() != head.basis.database_id() {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

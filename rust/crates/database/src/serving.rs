@@ -1861,7 +1861,7 @@ impl HostedDatabase {
                 if local > observed && (
                     control_progress || through.is_some_and(|through| local >= through)
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
-                        || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
+                        || fold.meta.restored_after(observed)
                 ) {
                     return Ok(FeedAdvance::Applied);
                 }

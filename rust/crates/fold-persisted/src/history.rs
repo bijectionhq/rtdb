@@ -269,6 +269,14 @@ fn foreign_basis() -> Anomaly {
     Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id")
 }
 
+/// Checks that `basis` lies on the line of `database`, for a caller that holds no head of it.
+pub fn require_database(database: [u8; 16], basis: Cut) -> Result<()> {
+    match named_cut::place(Cut::new(database, 0), basis) {
+        Place::Foreign => Err(foreign_basis()),
+        Place::Ahead | Place::Folded => Ok(()),
+    }
+}
+
 impl IndexHead {
     const FAMILIES: &[&str] = &[
         SchemaAdmitted::NAME,
@@ -559,12 +567,7 @@ impl IndexHead {
     pub(crate) fn lookup_basis(&self, basis: Cut) -> Cut { named_cut::reads_at(self.cut.basis, basis) }
 
     /// Checks that `basis` lies on the line of this database, at any version.
-    pub(crate) fn require_database_id(&self, basis: Cut) -> Result<()> {
-        match named_cut::place(self.cut.basis, basis) {
-            Place::Foreign => Err(foreign_basis()),
-            Place::Ahead | Place::Folded => Ok(()),
-        }
-    }
+    pub fn require_database_id(&self, basis: Cut) -> Result<()> { require_database(self.cut.basis.database_id(), basis) }
 
     /// Checks that `basis` names an applied version of this database; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Cut) -> Result<()> {
@@ -763,7 +766,7 @@ impl IndexHead {
             IndexFamily::FencesEnrolled(enrolled) => {
                 let incarnation = rtdb_typed::fence::FenceIncarnation {
                     database: self.cut.basis.database,
-                    marker: rtdb_value::coord::Version(self.last_restore_marker().unwrap_or_default()),
+                    marker: rtdb_value::coord::Version(self.lineage.newest_incarnation()),
                 };
                 self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
@@ -1170,7 +1173,7 @@ impl Head<HostRegisters> {
     /// Folds the durable reservation event without changing the cut or placement. A conflict decided below the raised floor
     /// or under an incarnation that a restore ended is refused before the book is asked, so the book may drop its receipt.
     pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
-        let closed = self.raised_floor().map_or(0, |floor| floor.position).max(self.incarnation_at(u64::MAX));
+        let closed = self.raised_floor().map_or(0, |floor| floor.position).max(self.newest_incarnation());
         let mut next = self.clone();
         next.rest.1 = self.rest.1.folded(record, closed)?;
         Ok(next)

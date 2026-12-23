@@ -285,7 +285,7 @@ fn series_touches<'a>(
 pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool {
     // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
     head.has_erase_above(after)
-        || head.meta.restores().last().is_some_and(|restore| restore.at > after)
+        || head.meta.restored_after(after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
         || head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Whole
 }
