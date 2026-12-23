@@ -70,23 +70,20 @@ pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind:
 /// Internal ordering signal. The writer parks the request without replying or retaining a refusal.
 pub const BINDING_REPLAN: Code = Code::new("rtdb.shard/binding-replan", Kind::Busy(BusyKind::Busy));
 
-/// A Stage proposal carries a closed binding incarnation.
-pub const BINDING_CLOSURE: Code = Code::new("rtdb.shard/binding-closure", Kind::Busy(BusyKind::Busy));
-
 pub fn binding_replan() -> Anomaly {
     Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")
 }
 
-/// A settled Stage closure identifies the request reference without disclosing binding state.
-pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation) -> Anomaly {
-    Anomaly::from_code(BINDING_CLOSURE, "A sealed binding proposal has closed")
+/// The refusal of a Stage whose binding reference at `location` names the closed `unit`.
+pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation, unit: Vec<u8>) -> Anomaly {
+    Anomaly::erased(unit)
         .with_context("mutation-ordinal", u64::from(location.mutation_ordinal).into())
         .with_context("binding-ref-index", u64::from(location.binding_ref_index).into())
 }
 
-/// Read Stage refusal coordinates. A candidate closure replan has no Stage coordinates.
+/// The binding reference that [`staged_binding_closed`] refused. The refusal of a unit that a row carries names none.
 pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageBindingLocation> {
-    if error.code != BINDING_CLOSURE { return None; }
+    error.erased_unit()?;
     let coordinate = |key| u32::try_from(error.context.get(key)?.as_u64()?).ok();
     Some(crate::anchors::StageBindingLocation {
         mutation_ordinal: coordinate("mutation-ordinal")?,

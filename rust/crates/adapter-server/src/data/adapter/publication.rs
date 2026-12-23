@@ -451,7 +451,7 @@ mod tests {
             StageBindingLocation { mutation_ordinal: 1, binding_ref_index: 2 },
         ]);
 
-        let error = rtdb_tx::errors::staged_binding_closed(location);
+        let error = rtdb_tx::errors::staged_binding_closed(location, unit.bytes());
         let status = stage_refusal(error, &bindings);
         assert_eq!(crate::protocol::decode_status_refusal(&status).unwrap().reason,
             Some(Reason::BindingClosed(proto::refusal::BindingClosed {
@@ -459,8 +459,7 @@ mod tests {
                 binding_ref: Some(rtdb_adapter_api::typed::append::binding_ref_to_wire(&closed)),
             })));
 
-        let closure_without_location = Anomaly::from_code(rtdb_tx::errors::BINDING_CLOSURE, "Closure has no Stage reference");
-        for error in [rtdb_tx::errors::binding_replan(), closure_without_location] {
+        for error in [rtdb_tx::errors::binding_replan(), Anomaly::erased(unit.bytes())] {
             let status = stage_refusal(error, &bindings);
             assert!(!matches!(crate::protocol::decode_status_refusal(&status).and_then(|refusal| refusal.reason),
                 Some(Reason::BindingClosed(_))));

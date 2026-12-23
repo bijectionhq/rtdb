@@ -1573,7 +1573,6 @@
    "rtdb.shard-api/forbidden",
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/anchor-invalid",
-   "rtdb.shard/binding-closure",
    "rtdb.shard/binding-premise",
    "rtdb.shard/binding-replan",
    "rtdb.shard/birth-compose",

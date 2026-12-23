@@ -1251,28 +1251,33 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
     let id = PublicationId { database: binding.db_log, principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
+    let older = BoundUnit::new_dated(37, 0, [4; 10]).unwrap();
     let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
     let erase = GuardedWrite::adapter(id.principal, Submit {
         fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], alternative: None, within: None,
-        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
+        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes(), older.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
     });
     let receipt = writer.apply_transaction(&erase).await.unwrap();
     assert!(receipt.erasure.is_some());
 
-    let part = |unit| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
+    let part = |proposed: &[BoundUnit]| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
         table: table(), row: PutRow {
             bound_debits: Default::default(),
             id: b"row".to_vec(), place: b"place".to_vec(), units: BTreeSet::new(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-        }, bindings: vec![BindingRef { place: b"place".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit) }],
+        }, bindings: proposed.iter().zip(1..).map(|(unit, subject)| {
+            BindingRef { place: b"place".to_vec(), subject: [subject; 32], intent: BindingIntent::Propose(*unit) }
+        }).collect(),
     }], None).unwrap();
-    let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(old), 4096).await.unwrap_err();
+    let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(&[fresh, old, older]), 4096).await.unwrap_err();
     assert_eq!(refused.erased_unit(), Some(old.bytes().as_slice()));
+    assert_eq!(rtdb_tx::errors::staged_binding_location(&refused),
+        Some(rtdb_tx::anchors::StageBindingLocation { mutation_ordinal: 0, binding_ref_index: 1 }));
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
     assert_eq!(writer.head().cut().basis, receipt.basis);
 
-    writer.stage_publication_part(admission, &id, key, None, part(fresh), 4096).await.unwrap();
+    writer.stage_publication_part(admission, &id, key, None, part(&[fresh]), 4096).await.unwrap();
     assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 }
 
@@ -1381,6 +1386,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
     let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, manifest: [0; 32], lease_until: None, lease_cutoff: None };
     let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
     assert_eq!(error.erased_unit(), Some(subject.as_slice()));
+    assert_eq!(rtdb_tx::errors::staged_binding_location(&error), None);
     assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
     assert_eq!(writer.head().cut().basis, receipt.basis);
 }

@@ -1155,6 +1155,7 @@ invariant ReplacedRegionIsOutstanding {
 -- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
 -- The install shares the order point with its anchor checks and the custodian receives the only directory edit.
 -- A settled proposal closure at either check returns BindingClosed for the first closed reference in part order, primary arm followed by fallback.
+-- A closed unit that no binding reference of the part names, such as one that a staged row carries itself, returns Erased and names the unit.
 -- Unary and paged Publish rejudge the selected binding at the ordered cut before settling the staged parts.
 -- A local unit closure and its staged-carrier stock release are one ordered record.
 -- The staged directory accounts for each removed part once even when several unit custody entries name it.
