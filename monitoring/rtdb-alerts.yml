@@ -84,6 +84,11 @@ groups:
         expr: increase(rtdb_drop_unfinished_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A drop was judged and has not ended its database for more than 30 minutes, and the database stays stopped. The log line names the database, the writer epoch and what to do
+      - alert: RtdbSuspensionOutlastsWindow
+        # A pass looks at a suspended database once an hour, so the window covers two passes.
+        expr: increase(rtdb_suspension_outlasts_window_total{job="rtdb"}[2h]) > 0
+        annotations:
+          summary: A database is suspended for longer than its history window. It serves nobody and keeps its history from the fence of the suspension on. The log line names the database, the writer epoch and the days
       - alert: RtdbKeyBirthsLate
         expr: increase(rtdb_key_births_late_total{job="rtdb"}[15m]) > 0
         annotations:

@@ -96,7 +96,26 @@ impl Seats {
         };
         let fence_sealed = self.suspension_seal(db, before, at, None).await?;
         let standing = standing.suspend_at(identity, cut, fence_sealed)?;
-        log.suspend_parked(before, standing.encode()?).await.map_err(write_error)
+        let head = log.suspend_parked(before, standing.encode()?).await.map_err(write_error)?;
+        self.arm_suspended_pass(db).await;
+        Ok(head)
+    }
+
+    /// Arms the pass of the suspended `db`, which comes back every hour: it finds the erases that need the writer, and tells an
+    /// operator of a suspension that outlasts the history window. It is armed after the seal, since a pass that ran before it
+    /// would end there, and would wake a parked database under the suspension. A failure does not undo the suspension. The
+    /// next park under it arms again.
+    async fn arm_suspended_pass(&self, db: Db) {
+        if let Err(error) = self.arm_maintenance(db).await {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
+                "The pass of a suspended database is not armed, so nobody is told if the suspension outlasts the history window");
+        }
+    }
+
+    async fn arm_maintenance(&self, db: Db) -> Result<()> {
+        let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
+        let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.node.as_str())];
+        self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await.map(drop)
     }
 
     /// Whether `db` was born over the history of another database and no writer has opened it yet. No batch of its own holds
@@ -236,6 +255,7 @@ impl Seats {
         };
         self.release(db).await;
         let (head, settled) = sealed?;
+        if matches!(&purpose, ParkPurpose::Suspend { .. } | ParkPurpose::Erase { .. }) { self.arm_suspended_pass(db).await; }
         let through = head.value.recorded().0;
         self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &parked.due).await?;
         if let Some(segment) = &segment {
@@ -284,11 +304,7 @@ impl Seats {
             {
                 return Err(head_moved(db, "the held writer's tenure changed before Park"));
             }
-            if parked.owes_maintenance {
-                let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
-                let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.node.as_str())];
-                self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await?;
-            }
+            if parked.owes_maintenance { self.arm_maintenance(db).await?; }
             let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
             let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };

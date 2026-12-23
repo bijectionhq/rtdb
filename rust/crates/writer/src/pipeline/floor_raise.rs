@@ -19,7 +19,8 @@ use raise_step::{clamps_further, needs_record, raise_end, unfinished};
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
     /// The raise is clamped to the lowest cut a live hold, a scoped hold, a pinned read or a fork child's birth still
-    /// reads; a clamped raise goes as far as the clamp and says what held it.
+    /// reads; a clamped raise goes as far as the clamp and says what held it. The fence of a suspension clamps no raise: the
+    /// raise is an ordered destruction, and a read at the fence is refused from then on.
     /// Above the floor in force it logs a `HistoryFloorRaised`, whose fold refuses every read below it from the record
     /// on, raises the head annex's restorable floor, and publishes a root at the head that records it as its
     /// `writer_history_floor`; the roots, files and log below it are then collectable. At or below the floor in force it
@@ -79,7 +80,7 @@ impl WriterCore {
     }
 
     /// The lowest version whose history something outside the pins still needs, for a floor through `through` under `window`:
-    /// the reaction lane's, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
+    /// the reaction lane's, the fence of a standing suspension, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
     pub(super) async fn history_lane(&self, through: Timestamp, window: Duration) -> Result<Option<Version>> {
         let after = self.reaction_history_after().await?;
         self.fork_history().retention_snapshot()?.held_lane(after, through, window).await

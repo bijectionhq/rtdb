@@ -2049,6 +2049,7 @@ rule SuspendedEraseRequiresExpectedHead {
 
 rule SuspendedFloorRaiseAdmitted {
     -- Amendment 8: admitted restorable-floor raises advance the parked head while keeping the suspension identity.
+    -- The automatic floor stops at the suspension's fence, and an ordered raise passes it (history.allium RaiseFloor).
     when: SuspendedFloorRaised(db, next_floor)
     requires: db.standing == suspended and next_floor.value >= db.restorable_floor.value
 

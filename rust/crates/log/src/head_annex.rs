@@ -14,7 +14,7 @@ pub(crate) mod control;
 mod standing;
 pub use bounded::ControlDigest;
 pub use control::ControlKind;
-pub use standing::{STANDING_TAG, quarantined};
+pub use standing::{STANDING_TAG, quarantined, suspension_fence};
 pub(crate) use bounded::NeutralDigest;
 
 /// The tag of an annex that carries no version ceiling: every annex RTDB wrote before R60, and every annex of a database
@@ -32,7 +32,8 @@ const TAG_V7: &[u8] = b"rtdb/head-annex/v7\0";
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
 ///
-/// `rtdb-log` frames and transports `control`, and interprets only its quarantine mark ([`quarantined`]).
+/// `rtdb-log` frames and transports `control`, and interprets only its quarantine mark ([`quarantined`]) and the fence of
+/// its suspension ([`suspension_fence`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadAnnex {
     pub floor: RestorableFloor,

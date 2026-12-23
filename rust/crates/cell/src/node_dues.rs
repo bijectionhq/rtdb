@@ -48,9 +48,14 @@ pub const RESTORE_UNFINISHED_TOTAL: &str = "rtdb_restore_unfinished_total";
 /// The database stays stopped. The due comes again within a minute or so, and each failure counts once.
 pub const DROP_UNFINISHED_TOTAL: &str = "rtdb_drop_unfinished_total";
 
+/// Hourly looks at a suspended database whose suspension stands for longer than its history window. Its fence holds the history
+/// from there on, for as long as the suspension stands.
+pub const SUSPENSION_OUTLASTS_WINDOW_TOTAL: &str = "rtdb_suspension_outlasts_window_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 2] = [
+pub const METRICS: [(&str, Code); 3] = [
     (RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY), (DROP_UNFINISHED_TOTAL, rtdb_writer::errors::SUSPENDED),
+    (SUSPENSION_OUTLASTS_WINDOW_TOTAL, rtdb_writer::errors::SUSPENDED),
 ];
 
 /// How long the due of a restore fails before an operator is told.
@@ -61,7 +66,7 @@ const RESTORE_UNFINISHED_AFTER: Millis = 3_600_000;
 const DROP_UNFINISHED_AFTER: Millis = 1_800_000;
 
 /// How often the maintenance pass of a suspended database looks for an erase that needs its writer, as often as the issuer's
-/// follow-up reviews it.
+/// follow-up reviews it, and whether the suspension outlasts the history window. A suspension and each park under it arm the pass.
 const SUSPENDED_PASS_EVERY: Millis = 3_600_000;
 
 /// What the due of a Drop does with a head that no Drop has ended.
@@ -85,6 +90,11 @@ fn unended(standing: &Standing, waited: Millis) -> Unended<'_> {
     }
 }
 
+/// Whether a suspension that began at `began` has stood for longer than `window` by `now`.
+fn outlasts(began: Millis, now: Millis, window: std::time::Duration) -> bool {
+    i64::try_from(window.as_millis()).is_ok_and(|window| now.saturating_sub(began) > window)
+}
+
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
 /// by [`NodeDueExecutor`].
 #[async_trait]
@@ -102,6 +112,8 @@ pub trait PoolDueWork: Send + Sync {
     /// Wakes the suspended `db` for the erases alone that its writer is due for, and parks it again. The pool of an issuer
     /// that sits elsewhere can only ask for a maintenance pass, and this is all of it that a suspended database takes.
     async fn wake_suspended_for_erases(&self, db: Db) -> Result<()>;
+    /// The history window of the parked `db`, read from its root. `None` while it has a writer.
+    async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>>;
     /// Wakes the suspended `db` for the held copies alone whose erase never closed, and parks it again. The writer removes them
     /// as it opens. False while the database is still being suspended: its writer has not parked.
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool>;
@@ -452,6 +464,13 @@ impl PoolDueWork for NodePoolDueWork {
         let storage = self.databases.collection().erasure(self.databases.opener());
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
         self.wake_parked(mover, db, collector.writer_due(db.0)).await
+    }
+
+    async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>> {
+        let log = self.log.database(db.0);
+        let head = log.head().await.map_err(log_error)?;
+        if !matches!(&head.value, Head::Cold(..)) { return Ok(None); }
+        self.databases.opener().parked_floor().readable_window(&log, &head).await.map(Some)
     }
 
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
@@ -1080,6 +1099,26 @@ impl NodeDueExecutor {
         }
         Ok(FireOutcome::Failed { error: format!("{db} is armed for disposal but its drop has not sealed its head") })
     }
+
+    /// Tells an operator that the suspension of `db` stands for longer than its history window.
+    async fn look_at_suspension(&self, db: Db) -> Result<()> {
+        let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(()) };
+        let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &view.standing else { return Ok(()) };
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let Some(began) = identity.began_at(fence, now) else { return Ok(()) };
+        let Some(window) = self.work.parked_window(db).await? else { return Ok(()) };
+        if outlasts(began, now, window) {
+            let detail = format!(
+                "The suspension over writer epoch {} stands for {} days, longer than the history window of its database. The database \
+                 serves nobody and keeps its history from the fence at {} on. Resume, restore or drop it",
+                identity.writer_epoch, now.saturating_sub(began) / 86_400_000, fence.head_position,
+            );
+            self.incidents.record(rtdb_observe::Incident::new(
+                SUSPENSION_OUTLASTS_WINDOW_TOTAL, rtdb_writer::errors::SUSPENDED.name, detail,
+            ).with_database(db.to_string()));
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -1112,6 +1151,9 @@ impl DueExecutor for NodeDueExecutor {
             HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db, work).await,
             HeadFireState::Suspended if matches!(work, MaintenanceWork::Pass) => {
                 self.work.wake_suspended_for_erases(db).await?;
+                if let Err(error) = self.look_at_suspension(db).await {
+                    tracing::warn!(database = %db, code = %error.code.name, "Could not tell how long the database is suspended; the next pass looks again");
+                }
                 // The rest of the pass waits for the resume, and another erase can come before it.
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 Ok(FireOutcome::Later { at: now.saturating_add(SUSPENDED_PASS_EVERY) })
@@ -1347,6 +1389,15 @@ mod tests {
         assert_eq!(unended(&suspended(true), DROP_UNFINISHED_AFTER), Unended::Left(&identity));
         assert_eq!(unended(&suspended(false), DROP_UNFINISHED_AFTER), Unended::Refused, "its caller can resume it");
         assert_eq!(unended(&Standing::default(), DROP_UNFINISHED_AFTER), Unended::Refused, "it serves");
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_suspension_is_told_once_it_outlasts_the_window() {
+        let window = std::time::Duration::from_secs(60);
+        assert!(!outlasts(1_000, 61_000, window));
+        assert!(outlasts(1_000, 61_001, window));
+        assert!(!outlasts(1_000, Millis::MAX, std::time::Duration::MAX), "an unbounded window is never outlasted");
     }
 
     #[tokio::test]

@@ -88,6 +88,19 @@ impl SuspensionParty {
 }
 
 impl SuspensionId {
+    /// When the suspension at `fence` began, in Unix milliseconds, as far as its standing tells by `now`: at the time that a
+    /// caller or an operator put into the retry key, and not before the last commit under the fence. The key of a fence
+    /// rebuild has no time. `None` where nothing tells.
+    pub fn began_at(&self, fence: &SuspensionCut, now: i64) -> Option<i64> {
+        let keyed = match &self.began_by {
+            SuspensionParty::Caller { .. } | SuspensionParty::Operator { .. } =>
+                self.retry_key.split_first_chunk::<8>().map(|(issued, _)| i64::from_be_bytes(*issued)),
+            SuspensionParty::Control { .. } => None,
+        };
+        fence.time_micros.map(|micros| micros.div_euclid(1_000)).into_iter()
+            .chain(keyed.filter(|issued| (1..=now).contains(issued))).max()
+    }
+
     /// Admits the Resume of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
     /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
     /// caller, an operator or Control began the suspension.
@@ -854,6 +867,39 @@ mod tests {
 
     fn cut(position: u64, version: u64) -> SuspensionCut {
         SuspensionCut { head_position: position, head_version: version, time_micros: Some(1_000), frame_digest: Some([7; 32]) }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_suspension_began_when_its_order_was_made_and_not_when_the_database_was_last_written() {
+        let now = 1_800_000_000_000;
+        let keyed = |issued: i64, began_by| SuspensionId { retry_key: [&issued.to_be_bytes()[..], b"rest"].concat(), began_by, ..id() };
+        let caller = || SuspensionParty::caller("owner");
+        assert_eq!(keyed(now - 5, caller()).began_at(&cut(10, 5), now), Some(now - 5));
+        assert_eq!(keyed(now + 5, caller()).began_at(&cut(10, 5), now), Some(1), "a time that has not come tells nothing");
+        assert_eq!(keyed(now - 5, SuspensionParty::Control { principal: "control".into() }).began_at(&cut(10, 5), now), Some(1));
+        assert_eq!(id().began_at(&SuspensionCut { time_micros: None, ..cut(0, 5) }, now), None);
+    }
+
+    /// Unrun. `rtdb-log` reads the fence out of this encoding, and the floor of the history stops there.
+    #[test]
+    fn the_log_reads_the_fence_until_the_suspension_ends() {
+        use rtdb_log::head_annex::suspension_fence;
+
+        let fence = Some(Some(rtdb_value::coord::TerminalCut { position: 10, time_micros: Some(1_000) }));
+        let read = |standing: &Standing| suspension_fence(&standing.encode().unwrap());
+        assert_eq!(read(&Standing::default()), Some(None));
+        let suspended = Standing::default().suspend_at(id(), cut(10, 5), Some(vec![5])).unwrap();
+        let moved = suspended.step(StandingEvent::PoolMove { next_head_version: 6 }).unwrap();
+        let erased = moved.step(StandingEvent::EraseWhileSuspended {
+            expected_head: ExpectedHead { position: 10, version: 6 }, next_cut: cut(12, 8), writer_epoch: 7, non_erase_at: None,
+        }).unwrap();
+        for standing in [&suspended, &moved, &erased] {
+            assert_eq!(read(standing), fence, "an erase, a floor raise and a move keep the fence");
+        }
+        assert_eq!(read(&erased.after_restore(8).unwrap().unwrap()), Some(None), "a restore ends the suspension");
+        assert_eq!(read(&erased.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 12 })).unwrap()), Some(None));
+        assert_eq!(suspension_fence(b"another control"), None);
     }
 
     #[test]

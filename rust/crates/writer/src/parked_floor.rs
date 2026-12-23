@@ -197,12 +197,34 @@ impl ParkedFloor {
 
     /// Computes the retention floor a keeper witness permits a parked collector to publish
     /// from the checked cold head alone, without opening a writer or seat.
+    /// A moving head takes no floor until its move is finished, so its floor in force is the answer.
     pub async fn retention_floor(
         &self,
         log: &DatabaseLog,
         head: &Versioned<Head>,
         witnessed: Timestamp,
     ) -> Result<RestorableFloor> {
+        let (state, buffers) = self.committed(log, head).await?;
+        if log.move_control(head).await.map_err(log_error)?.is_some() {
+            return RestorableFloor::from_head(head).map_err(log_error);
+        }
+        let fence = log.suspension_fence(head).await.map_err(log_error)?;
+        let committed_head = state.transactions.head();
+        let after = self.reaction_history_after(log, head, committed_head).await?;
+        let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head, fence };
+        let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
+        let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
+        snapshot.project(through, window, Some(witnessed), lane).await
+    }
+
+    /// The history window that the root of the checked cold `head` declares.
+    pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {
+        let (state, _) = self.committed(log, head).await?;
+        Ok(state.transactions.head().meta.readable_window())
+    }
+
+    /// The state that the root of the checked cold `head` holds, and the pool that reads its files.
+    async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(Committed, Arc<BufferPool>)> {
         rtdb_log::checked_head(log, &head.value)?;
         let image = match &head.value {
             Head::Cold(..) => ColdImage::of_cold_head(&head.value).ok_or_else(rtdb_log::no_writer)?,
@@ -235,12 +257,7 @@ impl ParkedFloor {
             successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),
         };
         let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
-        let committed_head = state.transactions.head();
-        let after = self.reaction_history_after(log, head, committed_head).await?;
-        let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head };
-        let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
-        let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
-        snapshot.project(through, window, Some(witnessed), lane).await
+        Ok((state, buffers))
     }
 
     async fn reaction_history_after(

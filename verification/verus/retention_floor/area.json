@@ -1,5 +1,5 @@
 {
-  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. past_opening says whether the log has a frame of its own at that position.",
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position.",
   "caller_sources": [
     "rust/crates/writer/src/retention.rs"
   ],
@@ -8,12 +8,15 @@
   ],
   "required_functions": {
     "proof::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::fenced_lane": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::laws::only_a_raise_passes_a_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_closing_cut_of_a_split_stays": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_later_decision_ends_every_birth_hold": "verification/verus/retention_floor/laws.rs",
-    "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs"
+    "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::the_fence_of_a_suspension_stays": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::an_ordered_raise_ends_the_hold_of_a_fence": "verification/verus/retention_floor/laws.rs"
   },
   "controls": {
     "a_birth_cut_never_ends": {
@@ -97,6 +100,40 @@
         {
           "file": "rust/crates/writer/src/retention/floor_step.rs",
           "function": "past_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_holds_back_an_ordered_raise": {
+      "defect": "The fence goes on holding history after an ordered raise passed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(raised) => raised <= fence,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "fenced_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_is_passed": {
+      "defect": "A higher lane is kept instead of the fence below it, so the floor passes the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(after) => fence < after,",
+          "replace": "Some(after) => fence > after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "fenced_lane",
           "category": "postcondition not satisfied"
         }
       ]

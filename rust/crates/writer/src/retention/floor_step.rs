@@ -1,7 +1,8 @@
 //! How low a restorable floor must stay, and whether this database's own log can record it.
 //!
 //! History below the floor can go, so each hold keeps the floor at or below what it reads. A floor that the owner raised
-//! stands above every hold. `verification/verus/retention_floor` mounts this file.
+//! stands above every hold, also above the fence of a suspension, since an ordered raise is an ordered destruction.
+//! `verification/verus/retention_floor` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -56,6 +57,17 @@ pub open spec fn lane(after: Option<u64>, decided: Option<u64>, births: Seq<u64>
     }
 }
 
+/// Whether the fence of a standing suspension holds history: no read at it is refused yet, neither by the floor that the
+/// owner `raised` nor because its time was `retired`.
+pub open spec fn fence_stands(fence: u64, raised: Option<u64>, retired: bool) -> bool {
+    !retired && !(raised is Some && raised->0 > fence)
+}
+
+/// The lower of `after` and a fence that stands.
+pub open spec fn fenced(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
+    if fence_stands(fence, raised, retired) && !(after is Some && after->0 <= fence) { Some(fence) } else { after }
+}
+
 } // verus!
 
 /// The floor for a history readable from `readable` on, under `holds` and the floor that was `raised`.
@@ -107,6 +119,21 @@ pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> 
     held
 }
 
+/// The lowest version that `after` or the `fence` of a standing suspension needs. A fence whose history is gone holds nothing:
+/// the owner `raised` the floor past it, or its time was `retired`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(after, fence, raised, retired)))]
+pub fn fenced_lane(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
+    let unraised = match raised {
+        Some(raised) => raised <= fence,
+        None => true,
+    };
+    let lower = match after {
+        Some(after) => fence < after,
+        None => true,
+    };
+    if unraised && !retired && lower { Some(fence) } else { after }
+}
+
 /// Whether `position` lies past both births of the log: its `opening` version, and the last version that it inherited.
 /// Only such a position has a frame of this log to record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == own(position, opening, inherited)))]
@@ -125,6 +152,15 @@ fn a_birth_cut_holds_only_while_nothing_after_it_was_decided() {
     assert_eq!(lowest_lane(Some(5), Some(7), &[7]), Some(5));
     assert_eq!(lowest_lane(None, None, &[7]), Some(7), "a head that does not know keeps it");
     assert_eq!(lowest_lane(Some(5), Some(7), &[]), Some(5));
+}
+
+#[test]
+fn a_fence_holds_until_an_ordered_raise_passes_it() {
+    assert_eq!(fenced_lane(None, 7, None, false), Some(7));
+    assert_eq!(fenced_lane(Some(9), 7, Some(7), false), Some(7), "a raise to the fence leaves it readable");
+    assert_eq!(fenced_lane(Some(5), 7, None, false), Some(5));
+    assert_eq!(fenced_lane(Some(9), 7, Some(8), false), Some(9), "an ordered raise ends the hold");
+    assert_eq!(fenced_lane(None, 7, None, true), None);
 }
 
 #[test]

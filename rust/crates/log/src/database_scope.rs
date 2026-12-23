@@ -2369,6 +2369,11 @@ impl DatabaseLog {
         crate::head_annex::quarantined(&self.control_annex(&head).await?).ok_or(Refusal::Corrupted)
     }
 
+    /// The fence of the suspension that stands on `head`, which is neither moving nor ended.
+    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::TerminalCut>> {
+        crate::head_annex::suspension_fence(&self.control_annex(head).await?).ok_or(Refusal::Corrupted)
+    }
+
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: WriterEpoch, namespace: Digest32) -> WriteResult<()> {
         let mut sends = SealSends::default();

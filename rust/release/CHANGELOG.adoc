@@ -584,6 +584,13 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== The fence of a suspension stays readable
+
+An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.
+The automatic floor now stops at the fence for as long as the suspension stands. Erases still remove what they have to at their deadlines, and a read at the fence shows it as erased.
+`RaiseFloor` passes the fence, because it is an ordered destruction. After it only a resume and a new suspension give a readable fence.
+A suspension that stands for longer than the history window is counted by `rtdb_suspension_outlasts_window_total`, and the new alert `RtdbSuspensionOutlastsWindow` tells an operator.
+
 === A database that cannot open because of a gap in its log is reported
 
 A database whose log misses a segment refuses every request with `rtdb/genesis-missing`, and only its clients saw that.

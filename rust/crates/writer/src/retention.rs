@@ -8,11 +8,11 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::{TerminalCut, Version}, error::Result, timestamp::Timestamp};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod floor_step;
-use floor_step::{kept_floor, lowest_lane, past_opening};
+use floor_step::{fenced_lane, kept_floor, lowest_lane, past_opening};
 
 /// One applied prefix and its logical-to-physical mapping for every history search.
 pub(crate) struct RetentionSnapshot {
@@ -20,6 +20,8 @@ pub(crate) struct RetentionSnapshot {
     pub(crate) buffers: Arc<BufferPool>,
     pub(crate) stream: rtdb_history::frame_header::FrameCoordinates,
     pub(crate) end: Lsn,
+    /// The fence of the suspension that stands over the database.
+    pub(crate) fence: Option<TerminalCut>,
 }
 
 impl RetentionSnapshot {
@@ -36,15 +38,27 @@ impl RetentionSnapshot {
         }
     }
 
-    /// The lowest version that the reaction lane (`after`) or a linked fork child still needs, for a floor through `through`
-    /// under `window`. A child holds its birth cut while this database decided nothing after it ([`lowest_lane`]), which is
-    /// what a split needs whose children are not all born: each of them forks the one closing cut, and the parent records
-    /// only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or with the first
-    /// decision after the cut, since the split can then no longer end this database there. A child keeps the files that it
-    /// inherits by its own reference to their catalog, and never by this.
+    /// The lower of `after` and the fence of a standing suspension. Whoever decides over the suspended database reads at the
+    /// fence, however long the suspension stands, and an inherited erase moves the time that the window is measured from.
+    /// Only the automatic floor stops there. An ordered raise passes the fence and ends its hold.
+    fn fenced(&self, after: Option<Version>) -> Result<Option<Version>> {
+        let Some(fence) = self.fence else { return Ok(after) };
+        let at = self.stream.version(Lsn(fence.position))?;
+        let retired = fence.time_micros.is_some_and(|time| Timestamp(time) < self.head.catalog().fold().read_floor());
+        let raised = self.head.meta.raised_floor().map(|raised| raised.position);
+        Ok(fenced_lane(after.map(|after| after.0), at.0, raised, retired).map(Version))
+    }
+
+    /// The lowest version that the reaction lane (`after`), the fence of a suspension or a linked fork child still needs, for a
+    /// floor through `through` under `window`. A child holds its birth cut while this database decided nothing after it
+    /// ([`lowest_lane`]), which is what a split needs whose children are not all born: each of them forks the one closing cut,
+    /// and the parent records only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or
+    /// with the first decision after the cut, since the split can then no longer end this database there. A child keeps the
+    /// files that it inherits by its own reference to their catalog, and never by this.
     ///
     /// The children are read only where the window alone would pass the last decision. Up to there no such cut is lost.
     pub(crate) async fn held_lane(&self, after: Option<Version>, through: Timestamp, window: Duration) -> Result<Option<Version>> {
+        let after = self.fenced(after)?;
         let decided = self.head.meta.decided_through();
         if let Some(decided) = decided {
             let mut history = self.head.catalog().fold().clone();

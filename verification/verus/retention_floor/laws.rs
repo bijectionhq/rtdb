@@ -1,5 +1,5 @@
 // What a projected restorable floor keeps (`rtdb_writer` `RetentionSnapshot::project`).
-use crate::floor_step::{kept, lane, lowest, stands_over};
+use crate::floor_step::{fence_stands, fenced, kept, lane, lowest, stands_over};
 use vstd::prelude::*;
 
 verus! {
@@ -61,6 +61,38 @@ proof fn a_later_decision_ends_every_birth_hold(after: Option<u64>, decided: Opt
         a_later_decision_ends_every_birth_hold(after, decided, births, n - 1);
         assert(!stands_over(decided, births[n - 1]));
     }
+}
+
+proof fn the_lane_only_falls(after: Option<u64>, decided: Option<u64>, births: Seq<u64>, n: int)
+    requires 0 <= n <= births.len(), after is Some,
+    ensures lane(after, decided, births, n) is Some, lane(after, decided, births, n)->0 <= after->0,
+    decreases n,
+{
+    if n > 0 {
+        the_lane_only_falls(after, decided, births, n - 1);
+    }
+}
+
+/// While a suspension stands and no ordered raise passed its fence, the floor stays at or below the fence.
+proof fn the_fence_of_a_suspension_stays(
+    readable: u64, holds: Seq<u64>, after: Option<u64>, decided: Option<u64>, births: Seq<u64>,
+    fence: u64, raised: Option<u64>, h: int,
+)
+    requires
+        fence_stands(fence, raised, false),
+        0 <= h < holds.len(),
+        Some(holds[h]) == lane(fenced(after, fence, raised, false), decided, births, births.len() as int),
+    ensures kept(readable, holds, raised) <= fence,
+{
+    the_lane_only_falls(fenced(after, fence, raised, false), decided, births, births.len() as int);
+    the_lowest_is_below_each(readable, holds, holds.len() as int, h);
+}
+
+/// The fence delays no ordered destruction: once the owner raised the floor past it, it holds nothing.
+proof fn an_ordered_raise_ends_the_hold_of_a_fence(after: Option<u64>, fence: u64, raised: u64, retired: bool)
+    requires raised > fence,
+    ensures fenced(after, fence, Some(raised), retired) == after,
+{
 }
 
 /// The floor never falls below a raise.

@@ -443,6 +443,7 @@ impl<'a> ForkHistory<'a> {
             buffers: Arc::clone(&self.database.buffers),
             stream: state.stream,
             end: state.head,
+            fence: self.database.suspension_fence(),
         })
     }
 }
@@ -455,6 +456,7 @@ impl RetentionSnapshot {
         let current = &state.transactions.head().meta;
         let prior = &self.head.meta;
         state.stream == self.stream && state.head >= self.end
+            && database.suspension_fence() == self.fence
             && current.placed() == prior.placed()
             && current.inherited_birth_version() == prior.inherited_birth_version()
             && current.restore_links().eq(prior.restore_links())

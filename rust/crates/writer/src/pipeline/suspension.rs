@@ -30,6 +30,14 @@ impl WriterCore {
 
     pub(super) fn is_suspended(&self) -> bool { self.admission().is_suspended() }
 
+    /// The fence of the suspension that this writer was seated under. A writer that a Resume seated has none any more.
+    pub(super) fn suspension_fence(&self) -> Option<rtdb_value::coord::TerminalCut> {
+        match self.admission() {
+            WriterAdmission::Suspended { fence, .. } => fence,
+            WriterAdmission::Serving { .. } => None,
+        }
+    }
+
     /// Tells an operator that a root keeps a turn that lapsed. An erase from after that turn is not purged before the resume.
     pub(super) fn report_lapse_left(&self) {
         let database = self.options.database;

@@ -1162,6 +1162,7 @@ The feed has no key to tell such a change with.
 `InstantSeriesManifest::erased` marks each place that lost a sample with the version of the newest erase instead.
 A feed whose page reaches the mark ends as an expired cursor does, and the reader takes a new read.
 The marks name places in the clear, as the retained series edits do, and leave with the history floor.
+Under a suspension that floor stops at the fence, so the marks of a later erase stay until the suspension ends or an ordered raise passes them. No deadline covers them.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.

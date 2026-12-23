@@ -1410,6 +1410,7 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("suspended_erases:{db}"));
         Ok(())
     }
+    async fn parked_window(&self, _: Db) -> Result<Option<std::time::Duration>> { Ok(None) }
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
         self.ops.lock().push(format!("held_copies:{db}"));
         Ok(true)
