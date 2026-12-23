@@ -2190,6 +2190,20 @@ impl StoredChange {
         std::iter::once(change(surviving, ChangeAction::Erased)).chain(puts).collect()
     }
 
+    /// Takes the rows of `table` out of the changes that its commit made before it dropped the table. A put would show a row
+    /// that is gone, and an image from before the drop is no image that a later event replaces. The marker of an erase stays,
+    /// with the images that say who may be told of it.
+    fn end_rows(feed: &mut Vec<Self>, table: &TableName) {
+        feed.retain_mut(|event| {
+            if event.change.table != *table { return true; }
+            if matches!(event.change.action, ChangeAction::Delete) {
+                event.change.before.clear();
+                event.removal.masks_image = false;
+            }
+            !matches!(event.change.action, ChangeAction::Put(_))
+        });
+    }
+
     /// Whether this is an erase's marker that ends the feed of a label-scoped reader it cannot be shown to: the reader
     /// may hold the row. `ended` are the addresses the erase removed at this position and their labels. A place label is
     /// judged by the row's place instead.

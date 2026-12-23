@@ -207,6 +207,7 @@ impl State {
                         .map(|(key, section)| (key.clone(), section.clone()))
                         .collect();
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
+                    StoredChange::end_rows(feed, table);
                 }
                 Write::Put { table, row } => {
                     if table.is_legal_hold() { *held += 1; }
@@ -298,6 +299,8 @@ impl State {
                 }
             }
         }
+        // A table that the commit leaves without a definition has no row to delete.
+        feed.retain(|event| !matches!(event.change.action, ChangeAction::Delete) || self.tables.contains_key(&event.change.table));
         for (name, before) in shown {
             let after = self.tables.get(&name);
             let same_rows = matches!((&before, after), (Some((def, visibility, generation)), Some(table))

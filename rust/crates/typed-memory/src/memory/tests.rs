@@ -1594,6 +1594,45 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     assert_eq!(events, [schema(6), schema(7), row(8, 1)]);
 }
 
+/// One commit can delete or erase a row and then drop its table. The feed tells the drop and the erase, and gives no row and
+/// no image of the table that is gone.
+#[test]
+fn a_commit_that_drops_a_table_shows_no_row_that_it_ended_before() {
+    use rtdb_typed::interest::ChangeProjection;
+
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.valid_mode = true.into();
+    let slice = |from, to, unit: &[u8]| {
+        let Mutation::Put { table, mut row } = put(1, "fox", unit) else { panic!("a put") };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        Mutation::Put { table, row }
+    };
+    let delete = || Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
+    let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
+    let told = |ops: Vec<Mutation>, projection: ChangeProjection| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![Mutation::Define(def.clone())]);
+        apply(&mut db, 2, vec![slice(0, 40, b"unit/one")]);
+        apply(&mut db, 3, vec![slice(20, 30, b"unit/two")]);
+        apply(&mut db, 4, ops);
+        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection };
+        let page = db.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &rows, &ReaderScope::Unrestricted).unwrap();
+        let Changes::Page { groups, cursor, .. } = page else { panic!("a page") };
+        assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
+        groups.into_iter().flat_map(|group| group.events).map(|event| {
+            assert!(event.change.before.is_empty());
+            event.change.action
+        }).collect::<Vec<_>>()
+    };
+    let body = || ChangeProjection::Columns(["body".to_owned()].into());
+    for projection in [ChangeProjection::Full, body()] {
+        assert_eq!(told(vec![delete(), dropped()], projection.clone()), [ChangeAction::Schema]);
+        assert_eq!(told(vec![erase_unit(b"unit/two"), dropped()], projection), [ChangeAction::Schema, ChangeAction::Erased]);
+    }
+    assert_eq!(told(vec![delete(), dropped(), Mutation::Define(def.clone())], body()), [ChangeAction::Schema, ChangeAction::Delete]);
+}
+
 #[test]
 fn a_visibility_is_declared_before_the_first_row_and_outlives_a_drop() {
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
