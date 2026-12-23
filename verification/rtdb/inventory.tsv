@@ -4577,6 +4577,7 @@ verification/verus/head_round/proof.rs	-	verus	keep	r-w1-core	Fresh head rounds 
 verification/verus/head_round/proof.rs	head_round	verus	keep	r-w1-core	Fresh head rounds (no Lean rule): only a segment that the seat never held, or no open segment, reads as another writer (head_round)	design	active
 rust/crates/session/src/txn/basis.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 rust/crates/session/src/txn/undecided.rs	transaction_basis	verus	keep	r-w1-core	A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under its key.	design	active
+rust/crates/session/src/key_births/settle_step.rs	transaction_basis	verus	keep	r-w1-core	A key first used at another birth of its name is free only after a miss in the whole history of that birth.	design	active
 verification/verus/transaction_basis/area.json	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/laws.rs	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active

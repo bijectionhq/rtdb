@@ -12,6 +12,10 @@ use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}, retry_identity::RetryIdentity};
 
+mod settle_step;
+pub use settle_step::{History, history_read};
+use settle_step::{Key, Lookup, settled};
+
 /// Where a key's original birth lies relative to the database a request names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyOrigin {
@@ -59,10 +63,8 @@ pub fn require_home(anchor: Option<&Anchor>) -> Result<()> {
 
 pub enum OriginalReceipt {
     Recorded(Receipt),
-    /// The original birth still answers for its whole history, and holds no receipt for the key.
-    Absent,
-    /// The original birth ended in a declared loss, and the history that survived holds no receipt for the key.
-    Lost,
+    /// The history that was read holds no receipt for the key.
+    Missed(History),
 }
 
 /// The answer a keyed request whose key lies at `origin` takes before admission: the original birth's receipt for a
@@ -76,26 +78,29 @@ pub async fn settle_origin(
     }
 }
 
-/// Only a complete lookup of a whole history that found no receipt releases the key; any failure leaves its prior use
-/// unknown. After a declared loss a miss speaks of the surviving history only, so it says that the history was lost and
-/// leaves prior use unknown. An expired key keeps its own refusal: no later lookup can settle it.
+/// The answer of a rebound key: its receipt, or the refusal that says whether the key is free ([`settled`]). An expired key
+/// keeps its own refusal: no later lookup can settle it.
 fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
-    match read {
-        Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
-        Ok(OriginalReceipt::Absent) => Err(Anomaly::from_code(
+    let lookup = match read {
+        Ok(OriginalReceipt::Recorded(receipt)) => return Ok(receipt),
+        Ok(OriginalReceipt::Missed(history)) => Lookup::Missed(history),
+        Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => return Err(error.with_prior_use_unknown()),
+        Err(_) => Lookup::Unread,
+    };
+    Err(match settled(lookup) {
+        Key::Released => Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
             "The original database has no receipt for this key and the name has been rebound",
-        )),
-        Ok(OriginalReceipt::Lost) => Err(Anomaly::from_code(
+        ),
+        Key::HistoryLost => Anomaly::from_code(
             Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
             "The original database was lost and the history that survived has no receipt for this key",
-        ).with_prior_use_unknown()),
-        Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => Err(error.with_prior_use_unknown()),
-        Err(_) => Err(Anomaly::from_code(
+        ).with_prior_use_unknown(),
+        Key::Unknown => Anomaly::from_code(
             Kind::Unavailable(UnavailableKind::Unavailable).code(),
             "The original transaction outcome cannot be established",
-        ).with_prior_use_unknown()),
-    }
+        ).with_prior_use_unknown(),
+    })
 }
 
 #[cfg(test)]
@@ -113,10 +118,10 @@ mod tests {
 
     #[test]
     fn only_a_proved_rebound_miss_releases_the_key() {
-        let absent = settle(Ok(OriginalReceipt::Absent)).err().unwrap();
+        let absent = settle(Ok(OriginalReceipt::Missed(History::Whole))).err().unwrap();
         assert_eq!(absent.kind, Kind::Conflict(ConflictKind::RetryBirthRebound));
         assert!(!absent.prior_use_unknown());
-        let lost = settle(Ok(OriginalReceipt::Lost)).err().unwrap();
+        let lost = settle(Ok(OriginalReceipt::Missed(History::Survived))).err().unwrap();
         assert_eq!(lost.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));
         assert!(lost.prior_use_unknown());
         let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();

@@ -10,6 +10,8 @@ mod join;
 pub mod outcome;
 #[path = "../../../rust/crates/session/src/txn/undecided.rs"]
 mod undecided;
+#[path = "../../../rust/crates/session/src/key_births/settle_step.rs"]
+mod settle_step;
 
 mod laws;
 

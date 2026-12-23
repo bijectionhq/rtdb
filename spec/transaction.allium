@@ -686,6 +686,7 @@ rule CommitTransaction {
 -- Native Transact and TxStatus, and a SQL commit under a client key, settle a rebound name from the original principal's recorded receipt slot.
 -- A recorded receipt replays under current disclosure rights.
 -- Proven absence returns RetryBirthRebound (150), not applied, releasing the caller's key without admitting a write at the rebound name.
+-- A lookup proves absence only where it read the whole history of the original birth, at a position at or above the first use of the key.
 -- Any uncertainty about the original directory returns Unavailable with prior use unknown and preserves the caller's key.
 -- A name that moved to the successor of a declared loss is a rebound name. The checked End head of the lost birth names the successor, which answers for the history it inherited.
 -- A receipt at or below the surviving cut is answered from the successor. A key with none there returns RetryHistoryLost (162), MAY_HAVE_APPLIED, and is never decided afresh.

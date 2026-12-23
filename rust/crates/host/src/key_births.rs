@@ -10,7 +10,7 @@ use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryId
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
-use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt, another_place};
+use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, OriginalReceipt, another_place, history_read};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -108,9 +108,9 @@ fn unknown() -> Anomaly {
         "The original receipt directory cannot establish the key's outcome").with_prior_use_unknown()
 }
 
-fn require_floor(birth: &ReceiptBirth, position: u64) -> Result<()> {
-    if position < birth.first_claim() { return Err(unknown()); }
-    Ok(())
+/// The part of the birth's history that a directory at `position` read. One older than the key's first use read none.
+fn require_history(lost: bool, position: u64, birth: &ReceiptBirth) -> Result<History> {
+    history_read(lost, position, birth.first_claim()).ok_or_else(unknown)
 }
 
 /// Control keys a binding by the stable actor and records the namespace that actor decides under. Both name the same
@@ -196,23 +196,18 @@ impl KeyBirths for ControlKeyBirths {
         };
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.
-        let result = if let Some(chain) = &lost {
+        let (history, found) = if let Some(chain) = &lost {
             // The surviving cut can lie below the recorded first claim, so the claim is no floor for the successor. The
             // chain and the successor's own lineage say what it inherited.
             let successor = Db(chain.successor());
             self.require_successor_access(principal, successor, &scope).await?;
             let directory = self.directory(successor).await?;
-            match directory.inherited(chain, key, birth.namespace(), birth.anchor(), labels).await? {
-                Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
-                None => OriginalReceipt::Lost,
-            }
+            let history = require_history(true, directory.position(), &birth)?;
+            (history, directory.inherited(chain, key, birth.namespace(), birth.anchor(), labels).await?)
         } else {
             let directory = self.directory(birth.database()).await?;
-            require_floor(&birth, directory.position())?;
-            match directory.lookup(key, birth.namespace(), birth.anchor(), labels).await? {
-                Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
-                None => OriginalReceipt::Absent,
-            }
+            let history = require_history(false, directory.position(), &birth)?;
+            (history, directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?)
         };
         if self.control.original_receipt_birth(actor, key).await?.as_ref() != Some(&birth)
             || self.disclosure(principal, &birth).await? != scope
@@ -220,7 +215,10 @@ impl KeyBirths for ControlKeyBirths {
             return Err(unknown());
         }
         if let Some(chain) = &lost { self.require_successor_access(principal, Db(chain.successor()), &scope).await?; }
-        Ok(result)
+        Ok(match found {
+            Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
+            None => OriginalReceipt::Missed(history),
+        })
     }
 }
 
@@ -231,10 +229,12 @@ mod tests {
     #[test]
     fn a_stale_original_directory_cannot_prove_absence() -> Result<()> {
         let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
-        let stale = require_floor(&birth, 6).unwrap_err();
+        let stale = require_history(false, 6, &birth).unwrap_err();
         assert!(stale.prior_use_unknown());
         assert_eq!(stale.kind, Kind::Unavailable(UnavailableKind::Unavailable));
-        require_floor(&birth, 7)
+        assert_eq!(require_history(false, 7, &birth)?, History::Whole);
+        assert_eq!(require_history(true, 6, &birth)?, History::Survived);
+        Ok(())
     }
 
     #[test]
