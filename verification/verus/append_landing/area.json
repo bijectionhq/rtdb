@@ -1,0 +1,87 @@
+{
+  "summary": "What the replies to the groups of one sent batch say of the batch. It can be claimed again only if every member refused every group, it is acknowledged only if a quorum holds every group, and any other mix stops it for the reseal to settle. A reply gives current authority only on the opening that sent it, in an unbroken tenure, and a batch has the weakest authority of its groups.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::landing::settle": "rust/crates/log/src/segment_log/landing.rs",
+    "proof::authority::ObservedAuthority::judged": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::ObservedAuthority::with": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::laws::only_a_wholly_refused_batch_is_claimed_again": "verification/verus/append_landing/laws.rs",
+    "proof::laws::only_a_wholly_held_batch_is_acknowledged": "verification/verus/append_landing/laws.rs",
+    "proof::laws::a_stopped_batch_stays_stopped": "verification/verus/append_landing/laws.rs"
+  },
+  "controls": {
+    "a_held_group_behind_a_refusal_is_forgotten": {
+      "defect": "A batch counts as refused though a quorum holds a later group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "find": "(Stage::Refused, Reply::Held | Reply::Unknown) => Step::StopMixed,",
+          "replace": "(Stage::Refused, Reply::Held | Reply::Unknown) => Step::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_behind_a_held_group_frees_the_batch": {
+      "defect": "A batch counts as refused though a quorum holds its first group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "find": "(Stage::Open { empty: false }, Reply::Refused) => Step::StopBehindHeld,",
+          "replace": "(Stage::Open { empty: false }, Reply::Refused) => Step::Refuse,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/landing.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_displaced_opening_keeps_its_authority": {
+      "defect": "A reply sent on another opening gives authority without a recorded roll.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "} else if sending.rolled_past {",
+          "replace": "} else if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_current_group_speaks_for_the_batch": {
+      "defect": "A batch is current though the seat rolled between its groups.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "            _ => Self::RolledPredecessor,",
+          "replace": "            _ => Self::CurrentActive,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

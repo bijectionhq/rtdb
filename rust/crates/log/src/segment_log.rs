@@ -200,6 +200,8 @@ impl std::error::Error for SegmentLogError {}
 /// `MAX_APPEND_RECORDS` rows and truncates the verified ones to the caller's limit. A smaller page discards verified
 /// rows and transfers them again with the next page.
 const PAGE_SIZE: usize = logkeeper_contract::MAX_APPEND_RECORDS;
+mod authority;
+pub use authority::ObservedAuthority;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
@@ -221,6 +223,7 @@ pub mod replay_order;
 mod consumed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod image_end;
+mod landing;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
@@ -1666,18 +1669,6 @@ impl AppendFailure {
     }
 }
 
-/// Authority status of a verified append group relative to its sending seat at observation time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObservedAuthority {
-    /// The sending stand is still the seat's active stand, unfenced, not unknown, and capability not withdrawn.
-    CurrentActive,
-    /// The seat rolled in place onto an authentic successor of the sending stand while keeping its tenure unfenced.
-    RolledPredecessor,
-    /// The sending stand was fenced, marked unknown, withdrawn, or displaced; the reply explains its originating
-    /// committed history only and grants zero current serving, append, or head-lease authority.
-    HistoricalOnly,
-}
-
 /// Passive: where a position about to be released to readers was observed, so its served claim names the segment that
 /// position was read or acknowledged on, never whichever segment the seat stands on when the claim is made
 /// ([`crate::served`]). Only a log mints it: [`SegmentLog::observe`] and [`SeatedLog::observe`] before a read,
@@ -1921,18 +1912,14 @@ impl AppendOrigin {
 
     fn authority(&self, end: Lsn) -> ObservedAuthority {
         let current = self.writer.stand();
-        if self.writer.is_withdrawn() || !current.is_current_authority()
-            || !self.sent_stand.is_current_authority() || current.segment.db() != &self.log.db
-        {
-            return ObservedAuthority::HistoricalOnly;
-        }
-        if current.same_opening(&self.sent_stand) {
-            return ObservedAuthority::CurrentActive;
-        }
-        if current.rolled_end(self.sent_stand.segment.id).is_some_and(|cut| end <= cut) {
-            return ObservedAuthority::RolledPredecessor;
-        }
-        ObservedAuthority::HistoricalOnly
+        ObservedAuthority::judged(authority::Sending {
+            withdrawn: self.writer.is_withdrawn(),
+            seated: current.is_current_authority(),
+            sent: self.sent_stand.is_current_authority(),
+            same_database: current.segment.db() == &self.log.db,
+            same_opening: current.same_opening(&self.sent_stand),
+            rolled_past: current.rolled_end(self.sent_stand.segment.id).is_some_and(|cut| end <= cut),
+        })
     }
 }
 
@@ -2162,16 +2149,9 @@ impl VerifiedPrefix {
         let mut observed: Option<ObservedAppend> = None;
         for group in self.prefix.into_iter().chain(self.last) {
             let group = group.observe();
-            let authority = match observed.as_ref().map(|prev| prev.authority) {
+            let authority = match &observed {
                 None => group.packet.authority,
-                Some(ObservedAuthority::HistoricalOnly) => ObservedAuthority::HistoricalOnly,
-                Some(ObservedAuthority::RolledPredecessor) => match group.packet.authority {
-                    ObservedAuthority::HistoricalOnly => ObservedAuthority::HistoricalOnly,
-                    ObservedAuthority::RolledPredecessor | ObservedAuthority::CurrentActive => {
-                        ObservedAuthority::RolledPredecessor
-                    }
-                },
-                Some(ObservedAuthority::CurrentActive) => group.packet.authority,
+                Some(prior) => prior.authority.with(group.packet.authority),
             };
             let mut packets = observed.take().map(|prior| prior.packets).unwrap_or_default();
             let head = group.packet.end();
@@ -2257,45 +2237,45 @@ impl Landed {
         matches!(self, Self::DefiniteInitialRefusal { .. })
     }
 
-    fn stop(&mut self, cause: StoppedCause, error: SegmentLogError) {
-        match std::mem::replace(self, Self::DefiniteInitialRefusal { error: SegmentLogError::Unavailable }) {
-            Self::Open { prefix, .. } => {
-                *self = Self::Stopped { prefix, cause, error };
+    fn stage(&self) -> landing::Stage {
+        match self {
+            Self::Open { prefix, .. } => landing::Stage::Open { empty: prefix.is_empty() },
+            Self::DefiniteInitialRefusal { .. } => landing::Stage::Refused,
+            Self::Stopped { .. } => landing::Stage::Stopped,
+        }
+    }
+
+    /// Settles a reply that extends no prefix. `cause` says why the batch stops, if this reply is the one that stops it.
+    fn settle(&mut self, reply: landing::Reply, cause: StoppedCause, error: SegmentLogError) {
+        let cause = match landing::settle(self.stage(), reply) {
+            landing::Step::Extend | landing::Step::Keep => return,
+            landing::Step::Refuse => {
+                *self = Self::DefiniteInitialRefusal { error };
+                return;
             }
-            Self::DefiniteInitialRefusal { .. } => {
-                *self = Self::Stopped { prefix: VerifiedPrefix::default(), cause, error };
-            }
-            already @ Self::Stopped { .. } => {
-                *self = already;
-            }
+            landing::Step::Stop => cause,
+            landing::Step::StopBehindHeld => StoppedCause::DefiniteAfterPrefix,
+            landing::Step::StopMixed => StoppedCause::MixedAfterInitialRefusal,
+        };
+        let prefix = match self {
+            Self::Open { prefix, .. } | Self::Stopped { prefix, .. } => std::mem::take(prefix),
+            Self::DefiniteInitialRefusal { .. } => VerifiedPrefix::default(),
+        };
+        *self = Self::Stopped { prefix, cause, error };
+    }
+
+    fn fail(&mut self, failure: AppendFailure, cause: StoppedCause) {
+        match failure {
+            AppendFailure::Definite(error) => self.settle(landing::Reply::Refused, cause, error),
+            AppendFailure::Unknown(error) => self.settle(landing::Reply::Unknown, cause, error),
         }
     }
 
     fn record_send_error(&mut self, error: WriteError, stand: &crate::seat::Stand) {
         let cause = StoppedCause::send(&error);
-        match AppendFailure::of(error) {
-            AppendFailure::Definite(err) => match self {
-                Self::Open { prefix, .. } if prefix.is_empty() => {
-                    *self = Self::DefiniteInitialRefusal { error: err };
-                }
-                Self::Open { .. } => {
-                    self.stop(StoppedCause::DefiniteAfterPrefix, err);
-                }
-                Self::DefiniteInitialRefusal { .. } | Self::Stopped { .. } => {}
-            },
-            AppendFailure::Unknown(err) => {
-                stand.mark_unknown();
-                match self {
-                    Self::DefiniteInitialRefusal { .. } => {
-                        self.stop(StoppedCause::MixedAfterInitialRefusal, err);
-                    }
-                    Self::Open { .. } => {
-                        self.stop(cause, err);
-                    }
-                    Self::Stopped { .. } => {}
-                }
-            }
-        }
+        let failure = AppendFailure::of(error);
+        if matches!(failure, AppendFailure::Unknown(_)) { stand.mark_unknown(); }
+        self.fail(failure, cause);
     }
 
     async fn step(
@@ -2308,34 +2288,8 @@ impl Landed {
         }
         // If nothing committed and the first group failed definitely, drain trailing in-flight
         // groups to confirm they also failed definitely rather than dropping them unsettled.
-        if self.is_definite_initial_refusal() {
-            while let Some(trailing) = inflight.next().await {
-                match trailing {
-                    Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Equivocated { held, sent }))) => {
-                        self.stop(
-                            StoppedCause::MixedAfterInitialRefusal,
-                            SegmentLogError::Equivocated {
-                                held: held.map(|held| *held),
-                                sent: *sent,
-                            },
-                        );
-                        break;
-                    }
-                    Err(VerifiedAppendError::Write(WriteError::Definite(_))) => {}
-                    Err(error) => {
-                        self.stop(
-                            StoppedCause::MixedAfterInitialRefusal,
-                            AppendFailure::of_verified(error).into_error(),
-                        );
-                        break;
-                    }
-                    Ok(observation) => {
-                        observation.origin.sent_stand.mark_unknown();
-                        self.stop(StoppedCause::MixedAfterInitialRefusal, SegmentLogError::Corrupted);
-                        break;
-                    }
-                }
-            }
+        while self.is_definite_initial_refusal() && let Some(trailing) = inflight.next().await {
+            let _ = self.group(trailing);
         }
         Err(())
     }
@@ -2356,45 +2310,31 @@ impl Landed {
         &mut self,
         outcome: Delivery,
     ) -> std::result::Result<(), ()> {
-        let Self::Open { next_at, prefix } = self else {
-            if let Ok(observation) = outcome {
-                observation.origin.sent_stand.mark_unknown();
-                if self.is_definite_initial_refusal() {
-                    self.stop(StoppedCause::MixedAfterInitialRefusal, SegmentLogError::Corrupted);
-                }
-            }
-            return Err(());
-        };
         let observation = match outcome {
             Ok(observation) => observation,
             Err(error) => {
                 let cause = StoppedCause::reply(&error);
-                match AppendFailure::of_verified(error) {
-                    AppendFailure::Definite(err) if prefix.is_empty() => {
-                        *self = Self::DefiniteInitialRefusal { error: err };
-                    }
-                    AppendFailure::Definite(err) => {
-                        self.stop(StoppedCause::DefiniteAfterPrefix, err);
-                    }
-                    AppendFailure::Unknown(err) => {
-                        self.stop(cause, err);
-                    }
-                }
+                self.fail(AppendFailure::of_verified(error), cause);
                 return Err(());
             }
         };
+        let Self::Open { next_at, prefix } = self else {
+            observation.origin.sent_stand.mark_unknown();
+            self.settle(landing::Reply::Held, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
+            return Err(());
+        };
         if observation.at() != *next_at {
             observation.origin.sent_stand.mark_unknown();
-            self.stop(StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
+            self.settle(landing::Reply::Unknown, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
             return Err(());
         }
         let Some(following) = observation.end().0.checked_add(1) else {
             observation.origin.sent_stand.mark_unknown();
-            self.stop(StoppedCause::UncertainSuffix, SegmentLogError::Corrupted);
+            self.settle(landing::Reply::Unknown, StoppedCause::UncertainSuffix, SegmentLogError::Corrupted);
             return Err(());
         };
         if prefix.push(observation).is_err() {
-            self.stop(StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
+            self.settle(landing::Reply::Unknown, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
             return Err(());
         }
         *next_at = Lsn(following);
