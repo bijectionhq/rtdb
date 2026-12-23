@@ -1044,6 +1044,36 @@ fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
     assert!(lines(&losses[&1]).is_empty());
 }
 
+/// A copy that was written again stands under another unit. An older version of it can go without a loss of the hold.
+#[test]
+fn an_erase_counts_a_held_copy_as_removed_only_if_no_version_of_it_stands() {
+    use rtdb_typed::held_losses::{HeldLosses, LossKind};
+
+    let (old, new) = (b"unit/old".to_vec(), b"unit/new".to_vec());
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
+    let held = legal_hold_definition().table;
+    let copy = |id: &[u8], unit: &[u8]| Row {
+        columns: [(rtdb_typed::erase::HOLD_ID.to_owned(), Value::Id(b"hold".to_vec()))].into(), ..row(id, "a copy", &[unit])
+    };
+    let mut view = defined();
+    for (id, versions) in [(b"twice", &[old.as_slice(), &new][..]), (b"once.", &[old.as_slice()][..])] {
+        for (at, unit) in versions.iter().enumerate() {
+            let written = copy(id, unit);
+            view.rows.insert((held.clone(), written.key()), vec![written.clone()]);
+            view.unit_versions.push(UnitVersion { table: held.clone(), ..carrying(written, 50 + at as i64) });
+        }
+    }
+    let removed = |ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { held_losses, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let of = |losses: &HeldLosses| losses.lines().iter().filter(|line| line.kind == LossKind::Removed).map(|line| line.versions).sum::<u64>();
+        held_losses.values().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(removed(vec![erase(&old)]), [1], "the copy with a newer version stands, the other is gone");
+    assert_eq!(removed(vec![erase(&new)]), [1], "an older version does not come back");
+    assert_eq!(removed(vec![erase(&old), erase(&new)]), [1, 1]);
+    assert_eq!(removed(vec![erase(&new), erase(&old), erase(&old)]), [1, 1, 0], "a copy is lost once");
+}
+
 #[test]
 fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let mut view = defined();

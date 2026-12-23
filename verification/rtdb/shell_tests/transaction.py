@@ -4258,10 +4258,11 @@ class TransactionShellTests(ShellCase):
     def test_an_erase_tells_what_it_took_from_the_holds_and_its_commit_does_not(self):
         shell = "held-copy-subject-erase"
         law = "an erase counts each standing copy it ends once under its hold, and a lift counts none"
-        self.check_rejected_replacements(shell, law, "&& !closing.contains(&hold_unit(hold)) && removed.insert(source.key.clone())",
-            ("&& removed.insert(source.key.clone())", "&& !closing.contains(&hold_unit(hold))"))
+        self.check_rejected_replacements(shell, law, "&& !closing.contains(&hold_unit(hold))", ("",))
+        self.check_rejected_replacements(shell, law, ".is_some_and(|standing| !standing.units.is_disjoint(&erase.units))", (".is_some()",))
+        self.check_rejected_replacements(shell, law, "if overlay.stored(table, key)?.is_none() && let Some(losses)", ("if let Some(losses)",))
         self.check_rejected_replacements(shell, law, "losses.add(LossKind::Removed, hold);", ("",))
-        self.check_rejected_replacements(shell, law, "held_losses.insert(ordinal, losses.finish());", ("let _ = losses.finish();",))
+        self.check_rejected_replacements(shell, law, "tallies.insert(ordinal, losses);", ("let _ = losses;",))
         law = "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold"
         self.check_rejected_replacements(shell, law, "omitted: total - lines.len() as u64, lines,", ("omitted: 0, lines,",))
         self.check_rejected_replacements(shell, law, 'f.write_str("HoldName(..)")', ('write!(f, "{:?}", self.0)',))

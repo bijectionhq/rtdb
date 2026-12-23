@@ -1609,7 +1609,9 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
-    let mut held_losses = BTreeMap::new();
+    let mut tallies = BTreeMap::new();
+    // The held copies whose standing version an erase of this batch ended: the erase and the hold of each.
+    let mut ended_copies = BTreeMap::new();
     // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
     let mut held_keys = BTreeSet::new();
     let mut erased = ErasedVersions::default();
@@ -1888,7 +1890,6 @@ fn materialize<'v, V: Predecessor>(
                     .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
                 let mut copies = Vec::new();
                 let mut losses = LossTally::default();
-                let mut removed = BTreeSet::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
@@ -1906,9 +1907,10 @@ fn materialize<'v, V: Predecessor>(
                     }
                     // A lift ends its own hold's copies, which is no loss of the hold.
                     if source.table.is_legal_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
-                        && !closing.contains(&hold_unit(hold)) && removed.insert(source.key.clone())
+                        && !closing.contains(&hold_unit(hold))
+                        && overlay.stored(&source.table, &source.key)?.is_some_and(|standing| !standing.units.is_disjoint(&erase.units))
                     {
-                        losses.add(LossKind::Removed, hold);
+                        ended_copies.entry((source.table.clone(), source.key.clone())).or_insert((ordinal, hold.clone()));
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
@@ -1950,7 +1952,7 @@ fn materialize<'v, V: Predecessor>(
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
-                held_losses.insert(ordinal, losses.finish());
+                tallies.insert(ordinal, losses);
             }
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
@@ -2107,6 +2109,11 @@ fn materialize<'v, V: Predecessor>(
         cancelled.retain(|ended| dropped.contains(&ended.address.key.table)
             || !left.contains(&ended.address.key.table, &ended.address.key.bytes));
     }
+    // A copy of which the batch leaves a version standing is no loss of its hold.
+    for ((table, key), (ordinal, hold)) in &ended_copies {
+        if overlay.stored(table, key)?.is_none() && let Some(losses) = tallies.get_mut(ordinal) { losses.add(LossKind::Removed, hold); }
+    }
+    let held_losses = tallies.into_iter().map(|(ordinal, losses)| (ordinal, losses.finish())).collect();
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;

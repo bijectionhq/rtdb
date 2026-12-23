@@ -73,7 +73,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "an erase counts each standing copy it ends once under its hold, and a lift counts none": "if source\\.table\\.is_legal_hold\\(\\) && let Some\\(Value::Id\\(hold\\)\\) = source\\.row\\.as_ref\\(\\)\\.and_then\\(\\|copy\\| copy\\.columns\\.get\\(HOLD_ID\\)\\)\\s*&& !closing\\.contains\\(&hold_unit\\(hold\\)\\) && removed\\.insert\\(source\\.key\\.clone\\(\\)\\)\\s*\\{\\s*losses\\.add\\(LossKind::Removed, hold\\);[\\s\\S]*?held_losses\\.insert\\(ordinal, losses\\.finish\\(\\)\\);"
+        "an erase counts each standing copy it ends once under its hold, and a lift counts none": "if source\\.table\\.is_legal_hold\\(\\) && let Some\\(Value::Id\\(hold\\)\\) = source\\.row\\.as_ref\\(\\)\\.and_then\\(\\|copy\\| copy\\.columns\\.get\\(HOLD_ID\\)\\)\\s*&& !closing\\.contains\\(&hold_unit\\(hold\\)\\)\\s*&& overlay\\.stored\\(&source\\.table, &source\\.key\\)\\?\\.is_some_and\\(\\|standing\\| !standing\\.units\\.is_disjoint\\(&erase\\.units\\)\\)\\s*\\{\\s*ended_copies\\.entry\\(\\(source\\.table\\.clone\\(\\), source\\.key\\.clone\\(\\)\\)\\)\\.or_insert\\(\\(ordinal, hold\\.clone\\(\\)\\)\\);[\\s\\S]*?tallies\\.insert\\(ordinal, losses\\);[\\s\\S]*?if overlay\\.stored\\(table, key\\)\\?\\.is_none\\(\\) && let Some\\(losses\\) = tallies\\.get_mut\\(ordinal\\) \\{ losses\\.add\\(LossKind::Removed, hold\\); \\}"
       }
     },
     {

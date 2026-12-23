@@ -1115,7 +1115,7 @@ invariant ReplacedRegionIsOutstanding {
 -- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.
 -- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
 -- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
--- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A lift ends its own hold's copies, which is no loss.
+-- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A copy of which the decision leaves a version standing, or that stood no more before it, is not counted. A lift ends its own hold's copies, which is no loss.
 -- A client's Delete of a copy in sys.held is not counted as a loss either: it is an ordinary write, and only erases are counted.
 -- It also counts the copies it made, those that records before it wrote included, and each of them once.
 -- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.

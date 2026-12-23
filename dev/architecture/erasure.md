@@ -612,6 +612,9 @@ A cold member does its share of an erase in a wake, early enough for the purge t
 - **When.** Each member has two instants a day, 12 hours apart, at a phase that its id gives (`wake_instant`).
   The share starts at the first one that is at least an hour after the erase, so within 13 hours.
   The members of a family therefore wake at different times, and an hour is left for the issuer's pass to rewrite the files first.
+  This is the start of the reviews too, for a member that is awake as well as for the issuer. Until a member's first review nothing proves its share, so the receipt comes 1 to 13 hours after the erase at the earliest, and then with one of the hourly reviews.
+  Writes do not wait for it: a fork that is awake resolves an erase of its ancestor before its next write.
+  **For tests only:** an erase whose `requested_at` lies 22 to 23 days before its commit makes the share of every member due at once, with the default bound of 30 days, because a share starts 8 days before the deadline at the latest. From 23 days on the late alerts fire. The receipt shows that old time, and the reviews still come every hour, so such a test takes hours and not minutes. No setting shortens the wait.
 - **How often.** All erases that a member owes at an instant share one wake.
   The follow-up wakes it only while its newest root does not show the erase (`Collector::awaits_writer`), and the root that the wake leaves shows all of them.
   A filtered fork keeps its selection, which names rows, in its birth root under the key of its birth record. A fork that never woke holds the erase as `Unpublished` and is woken too, because its first writer turns the selection into that record. Where the fork ended or a later root replaced its birth root, the review destroys the key itself.
