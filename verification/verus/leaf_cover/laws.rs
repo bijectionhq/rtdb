@@ -1,4 +1,4 @@
-use crate::leaf_range::{LeafRange, canonical_meeting, disjoint, filled, first_meeting, holds, joined, meets_first, settles, uncovered, within};
+use crate::leaf_range::{LeafRange, canonical_meeting, clip, disjoint, filled, first_meeting, holds, intersect, joined, meets_first, settles, uncovered, within};
 use vstd::prelude::*;
 
 verus! {
@@ -95,6 +95,31 @@ pub fn an_open_page_seeks_another_ring(lookahead_within: Option<bool>)
 {
     let out = settles(false, lookahead_within);
     assert(!out);
+}
+
+// LAW READ-RING-4. What a settled read keeps of its rings holds each leaf that it sought and that is near enough to change
+// the page, and names no leaf that it did not seek.
+pub fn a_settled_read_keeps_what_can_change_its_page(sought: &[LeafRange], near: &[LeafRange], leaf: Ghost<u64>)
+    -> (kept: Vec<LeafRange>)
+    requires disjoint(sought@), disjoint(near@),
+    ensures
+        disjoint(kept@),
+        within(sought@, leaf@) && within(near@, leaf@) ==> within(kept@, leaf@),
+        within(kept@, leaf@) ==> within(sought@, leaf@),
+{
+    intersect(sought, near)
+}
+
+// LAW READ-RING-5. The next ring, cut to the envelope of the read, still leaves out no leaf of it that no ring sought.
+pub fn a_ring_cut_to_the_envelope_misses_no_leaf(cover: &[LeafRange], sought: &[LeafRange], envelope: LeafRange)
+    -> (ring: Vec<LeafRange>)
+    requires disjoint(cover@), disjoint(sought@),
+    ensures
+        disjoint(ring@),
+        forall|leaf: u64| #[trigger] within(cover@, leaf) && holds(envelope, leaf) ==> within(sought@, leaf) || within(ring@, leaf),
+        forall|leaf: u64| #[trigger] within(ring@, leaf) ==> holds(envelope, leaf) && !within(sought@, leaf),
+{
+    clip(uncovered(cover, sought), Some(envelope))
 }
 
 }

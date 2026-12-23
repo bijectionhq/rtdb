@@ -432,3 +432,124 @@ pub fn canonical_meeting(own: LeafRange, cover: &[LeafRange], leaves: &[LeafRang
         _ => None,
     }
 }
+
+/// The leaves that two ascending disjoint lists have in common: what a finished read keeps of the rings that it sought.
+/// Ends are inclusive, so the leaf of a tied lookahead stays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(sought@), disjoint(near@),
+    ensures
+        disjoint(out@),
+        forall|leaf: u64| #[trigger] within(out@, leaf) == (within(sought@, leaf) && within(near@, leaf)),
+))]
+pub fn intersect(sought: &[LeafRange], near: &[LeafRange]) -> Vec<LeafRange> {
+    let mut kept: Vec<LeafRange> = Vec::new();
+    let mut i = 0usize;
+    let mut j = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= sought@.len(),
+            j <= near@.len(),
+            disjoint(sought@),
+            disjoint(near@),
+            disjoint(kept@),
+            i < sought@.len() && j < near@.len() ==> forall|m: int| 0 <= m < kept@.len() ==>
+                (#[trigger] kept@[m]).last < sought@[i as int].first || kept@[m].last < near@[j as int].first,
+            forall|leaf: u64| #[trigger] within(kept@, leaf) ==> within(sought@, leaf) && within(near@, leaf),
+            forall|leaf: u64, k: int| #![trigger within(sought@, leaf), sought@[k]]
+                within(sought@, leaf) && within(near@, leaf) && 0 <= k < i && leaf <= sought@[k].last ==> within(kept@, leaf),
+            forall|leaf: u64, k: int| #![trigger within(near@, leaf), near@[k]]
+                within(sought@, leaf) && within(near@, leaf) && 0 <= k < j && leaf <= near@[k].last ==> within(kept@, leaf),
+        decreases (sought@.len() - i) + (near@.len() - j),
+    ))]
+    while i < sought.len() && j < near.len() {
+        let (a, b) = (sought[i], near[j]);
+        let first = if a.first < b.first { b.first } else { a.first };
+        let last = if a.last < b.last { a.last } else { b.last };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = kept@; }
+        if first <= last {
+            let both = LeafRange { first, last };
+            #[cfg(verus_keep_ghost)]
+            proof! { appended(kept@, both); }
+            kept.push(both);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(a == sought@[i as int] && b == near@[j as int]);
+            assert forall|leaf: u64| #[trigger] within(kept@, leaf)
+                == (within(before, leaf) || (holds(a, leaf) && holds(b, leaf))) by {
+                if first <= last { pushed(before, LeafRange { first, last }, leaf); }
+            }
+            // A common leaf that ends no later than the range that is passed lies in it and in the other list's range here.
+            assert forall|leaf: u64| #[trigger] within(sought@, leaf) && within(near@, leaf) && leaf <= last
+                implies within(kept@, leaf) by {
+                let p = choose|p: int| 0 <= p < sought@.len() && holds(#[trigger] sought@[p], leaf);
+                let q = choose|q: int| 0 <= q < near@.len() && holds(#[trigger] near@[q], leaf);
+                if p < i {
+                    assert(within(before, leaf));
+                } else if q < j {
+                    assert(within(before, leaf));
+                } else {
+                    if p > i { assert(sought@[i as int].last < sought@[p].first); }
+                    if q > j { assert(near@[j as int].last < near@[q].first); }
+                    assert(holds(a, leaf) && holds(b, leaf));
+                }
+            }
+            if i + 1 < sought@.len() { assert(sought@[i as int].last < sought@[i + 1].first); }
+            if j + 1 < near@.len() { assert(near@[j as int].last < near@[j + 1].first); }
+        }
+        if a.last <= b.last { i += 1; }
+        if b.last <= a.last { j += 1; }
+    }
+    kept
+}
+
+/// The parts of ascending disjoint `leaves` within `envelope`, which holds nothing where it is none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires disjoint(leaves@),
+    ensures
+        disjoint(out@),
+        forall|leaf: u64| #[trigger] within(out@, leaf)
+            == (within(leaves@, leaf) && envelope is Some && holds(envelope->0, leaf)),
+))]
+pub fn clip(leaves: Vec<LeafRange>, envelope: Option<LeafRange>) -> Vec<LeafRange> {
+    let mut kept: Vec<LeafRange> = Vec::new();
+    let Some(envelope) = envelope else { return kept };
+    let mut next = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= leaves@.len(),
+            disjoint(leaves@),
+            disjoint(kept@),
+            next < leaves@.len() ==> forall|m: int| 0 <= m < kept@.len() ==> (#[trigger] kept@[m]).last < leaves@[next as int].first,
+            forall|leaf: u64| #[trigger] within(kept@, leaf) == (within(leaves@.take(next as int), leaf) && holds(envelope, leaf)),
+        decreases leaves@.len() - next,
+    ))]
+    while next < leaves.len() {
+        let range = leaves[next];
+        let first = if range.first < envelope.first { envelope.first } else { range.first };
+        let last = if envelope.last < range.last { envelope.last } else { range.last };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = kept@; }
+        if first <= last {
+            let part = LeafRange { first, last };
+            #[cfg(verus_keep_ghost)]
+            proof! { appended(kept@, part); }
+            kept.push(part);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|leaf: u64| #[trigger] within(kept@, leaf)
+                == (within(leaves@.take(next + 1), leaf) && holds(envelope, leaf)) by {
+                taken(leaves@, next as int, leaf);
+                assert(within(before, leaf) == (within(leaves@.take(next as int), leaf) && holds(envelope, leaf)));
+                if first <= last { pushed(before, LeafRange { first, last }, leaf); }
+            }
+            if next + 1 < leaves@.len() { assert(leaves@[next as int].last < leaves@[next + 1].first); }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(leaves@.take(next as int) =~= leaves@); }
+    kept
+}

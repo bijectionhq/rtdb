@@ -1,5 +1,5 @@
 {
-  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign. Of the postings of one shape exactly one fetches its row, in the first ring that meets the shape. The page is settled only at the last ring, or where the hit after it lies within the rings.",
+  "summary": "The leaves of a distance read. A wider ring seeks exactly the leaves of its cover that no earlier ring sought, and what is recorded as sought names no leaf that no ring sought. So no point within the radius is skipped without a sign. Of the postings of one shape exactly one fetches its row, in the first ring that meets the shape. The page is settled only at the last ring, or where the hit after it lies within the rings. What a read keeps, or cuts to its envelope, is exactly the leaves that both lists hold.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -28,7 +28,11 @@
     "proof::laws::one_posting_fetches_the_row": "verification/verus/leaf_cover/laws.rs",
     "proof::laws::a_met_shape_is_fetched": "verification/verus/leaf_cover/laws.rs",
     "proof::leaf_range::settles": "rust/crates/index/src/spatial/leaf_range.rs",
-    "proof::laws::an_open_page_seeks_another_ring": "verification/verus/leaf_cover/laws.rs"
+    "proof::laws::an_open_page_seeks_another_ring": "verification/verus/leaf_cover/laws.rs",
+    "proof::leaf_range::intersect": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::leaf_range::clip": "rust/crates/index/src/spatial/leaf_range.rs",
+    "proof::laws::a_settled_read_keeps_what_can_change_its_page": "verification/verus/leaf_cover/laws.rs",
+    "proof::laws::a_ring_cut_to_the_envelope_misses_no_leaf": "verification/verus/leaf_cover/laws.rs"
   },
   "controls": {
     "skip_the_leaves_after_a_ring": {
@@ -113,6 +117,40 @@
           "file": "rust/crates/index/src/spatial/leaf_range.rs",
           "function": "settles",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tied_edge_is_dropped": {
+      "defect": "A leaf that is the last of a ring and the first of the near cover is dropped, so a change of the tied hit under it does not reach the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "        let last = if a.last < b.last { a.last } else { b.last };\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = kept@; }\n        if first <= last {",
+          "replace": "        let last = if a.last < b.last { a.last } else { b.last };\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = kept@; }\n        if first < last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "intersect",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_ring_starts_after_its_envelope": {
+      "defect": "The part of a range before the envelope is sought too.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "        let first = if range.first < envelope.first { envelope.first } else { range.first };",
+          "replace": "        let first = range.first;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "function": "clip",
+          "category": "assertion failed"
         }
       ]
     }

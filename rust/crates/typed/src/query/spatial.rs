@@ -16,7 +16,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, point_leaves, settles, shape_cover, stored_shape, uncovered}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered}};
 use crate::{
     index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
@@ -572,29 +572,6 @@ fn distance(metres: F64) -> bool { metres.0.is_finite() && metres.0 >= 0.0 }
 
 fn ground_point(position: [f64; 2]) -> Geometry {
     Geometry::new(GeometryKind::Point, Coords::Point(position), GeometrySpace::wgs84_xy())
-}
-
-/// Both covers are sorted and disjoint. Keep inclusive endpoints, including
-/// the leaf shared by a tied lookahead and the edge of a searched ring.
-fn intersect(mut sought: &[LeafRange], mut near: &[LeafRange]) -> Vec<LeafRange> {
-    let mut kept = Vec::new();
-    while let (Some((a, sought_rest)), Some((b, near_rest))) = (sought.split_first(), near.split_first()) {
-        let first = a.first.max(b.first);
-        let last = a.last.min(b.last);
-        if first <= last { kept.push(LeafRange { first, last }); }
-        if a.last <= b.last { sought = sought_rest; }
-        if b.last <= a.last { near = near_rest; }
-    }
-    kept
-}
-
-/// The parts of `leaves` within `envelope`, which holds nothing where it is none.
-fn clip(leaves: Vec<LeafRange>, envelope: Option<LeafRange>) -> Vec<LeafRange> {
-    let Some(envelope) = envelope else { return Vec::new() };
-    leaves.into_iter().filter_map(|leaves| {
-        let (first, last) = (leaves.first.max(envelope.first), leaves.last.min(envelope.last));
-        (first <= last).then_some(LeafRange { first, last })
-    }).collect()
 }
 
 #[cfg(test)]
