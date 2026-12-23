@@ -3,7 +3,7 @@
   "export": ["driver::supervision::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Supervision.cfg",
   "controls": {
-    "SupervisionControlDeaf.cfg": "Temporal properties were violated",
+    "SupervisionControlDeaf.cfg": "Temporal property AskedStops was violated",
     "SupervisionControlKillDrains.cfg": "Invariant KillNeverDrains is violated"
   }
 }

@@ -3,7 +3,7 @@
   "export": ["due_runner::tenure::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Tenure.cfg",
   "controls": {
-    "TenureControlNewsFirst.cfg": "Temporal properties were violated",
-    "TenureControlPressureUnheard.cfg": "Temporal properties were violated"
+    "TenureControlNewsFirst.cfg": "Temporal property PageComes was violated",
+    "TenureControlPressureUnheard.cfg": "Temporal property PressureEnds was violated"
   }
 }

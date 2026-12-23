@@ -3,6 +3,6 @@
   "export": ["logkeeper_logs::settling::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Settling.cfg",
   "controls": {
-    "SettlingControlNoTimer.cfg": "Temporal properties were violated"
+    "SettlingControlNoTimer.cfg": "Temporal property OwedIsTriedAgain was violated"
   }
 }

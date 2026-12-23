@@ -4,6 +4,6 @@
   "baseline": "AttachTurns.cfg",
   "controls": {
     "AttachTurnsControlStartsAgain.cfg": "Invariant OneScan is violated",
-    "AttachTurnsControlLosesAnAnswer.cfg": "Temporal properties were violated"
+    "AttachTurnsControlLosesAnAnswer.cfg": "Temporal property ResidentIsScanned was violated"
   }
 }

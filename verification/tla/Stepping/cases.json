@@ -3,6 +3,6 @@
   "export": ["metric_export::stepping::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Stepping.cfg",
   "controls": {
-    "SteppingControlNoDeadline.cfg": "Temporal properties were violated"
+    "SteppingControlNoDeadline.cfg": "Temporal property CloseEnds was violated"
   }
 }

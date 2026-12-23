@@ -7,8 +7,8 @@
   ],
   "baseline": "Handover.cfg",
   "controls": {
-    "HandoverControlQueueFirst.cfg": "Temporal properties were violated",
-    "HandoverControlEndlessBurst.cfg": "Temporal properties were violated",
+    "HandoverControlQueueFirst.cfg": "Temporal property HandoverIsHeard was violated",
+    "HandoverControlEndlessBurst.cfg": "Temporal property HandoverIsHeard was violated",
     "HandoverControlEarlyAck.cfg": "Invariant CommittedIsKept is violated",
     "HandoverControlTimeoutIsRefusal.cfg": "Invariant RefusedIsAbsent is violated"
   }
