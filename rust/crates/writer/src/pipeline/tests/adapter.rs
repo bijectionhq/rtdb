@@ -15,6 +15,7 @@ use super::*;
 use crate::pipeline::writer::TransactionOrder;
 
 mod erased_everywhere;
+mod guard_seeks;
 
 crate::pipeline::test_support::cases::typed_submission_fixture!();
 
