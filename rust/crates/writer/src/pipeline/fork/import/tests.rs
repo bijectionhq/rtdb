@@ -1158,7 +1158,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
         if let Some((issuer, position, effect)) = &sealed { image.apply_closure(*issuer, *position, effect).unwrap(); }
         let cell = partner().await;
         let born = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await;
-        assert_eq!(born.as_ref().err().map(|refused| refused.code), (!admitted).then_some(crate::errors::RECOVERY_ERASE_UNSEALED));
+        assert_eq!(born.as_ref().err().map(|refused| refused.code.clone()), (!admitted).then_some(crate::errors::RECOVERY_ERASE_UNSEALED));
         let birth = birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap();
         assert_eq!(birth.is_some(), admitted, "a refused image leaves no birth");
     }
