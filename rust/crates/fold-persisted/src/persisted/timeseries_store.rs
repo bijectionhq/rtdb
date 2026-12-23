@@ -12,7 +12,7 @@ use std::{
 use arrow_array::RecordBatch;
 use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
 use rtdb_typed::read::series::range::Index;
-use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef};
+use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
 use parking_lot::RwLock;
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
@@ -119,12 +119,6 @@ impl PersistedTimeSeriesBlock {
         first <= last && self.decision_for_span_query(first, last, query).may_match()
     }
 
-    /// The caller checks the cut and scope before opening an inline block.
-    fn transaction_batch(&self) -> Result<RecordBatch> {
-        self.validate()?;
-        self.sample_block()?.into_transaction_batch()
-    }
-
     /// Loads and decodes the immutable `RTDBTS03` block without mutating its retractions in place.
     /// The declared lengths are reserved before the first column is decompressed, and the decoded block keeps its own.
     pub async fn load_raw(
@@ -144,9 +138,7 @@ impl PersistedTimeSeriesBlock {
     }
 
     fn decode_within(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
-        let extents = TimeSeriesExtents::read(bytes)?;
-        let mut reservation = memory.reserve(extents.decoding_bytes())?;
-        let block = extents.decode()?;
+        let (block, mut reservation) = TimeSeriesExtents::read(bytes)?.decode_within(|need| memory.reserve(need))?;
         let held = block.estimated_memory_bytes();
         if let Some(own) = Arc::get_mut(&mut reservation) {
             if held <= own.bytes() { own.shrink_to(held)?; } else { own.grow_to(held)?; }
@@ -271,6 +263,16 @@ pub struct PersistedTimeSeriesStore {
     evidence: Option<InlineEvidence>,
 }
 
+/// The columns of a transaction block, in the order [`PersistedTimeSeriesBlock::sample_columns`] writes them.
+const SAMPLE_COLUMNS: [(&str, TimeSeriesValueType); 4] = [
+    ("value", TimeSeriesValueType::Bytes), ("label", TimeSeriesValueType::Bytes),
+    ("metadata", TimeSeriesValueType::Bytes), ("origin", TimeSeriesValueType::Int64),
+];
+
+/// The charge of a fold, a checkpoint and a rewrite of a head. Every replica must answer them alike, so no local budget may
+/// refuse them. What they decode is bounded by the record that carried the samples and by [`SAMPLE_COLUMNS`].
+fn held_by_the_head(_bytes: usize) -> Result<()> { Ok(()) }
+
 fn admit_cut(floor: u64, cut: Version) -> Result<()> {
     if rtdb_value::cut_selection::cut_retired(floor, cut.0) {
         return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The series cut is below the retained floor")
@@ -300,7 +302,7 @@ impl PersistedTimeSeriesStore {
         if !matches!(first.source, BlockSource::Inline(_)) { return; }
         let mut evidence = InlineEvidence { since: first.created_at, index: Index::default() };
         for block in &self.blocks {
-            let Ok(samples) = block.versioned_samples() else { return };
+            let Ok(samples) = block.versioned_samples(held_by_the_head) else { return };
             evidence.append(block, samples.iter().map(|(origin, row)| (*origin, row)));
         }
         self.evidence = Some(evidence);
@@ -318,42 +320,6 @@ impl PersistedTimeSeriesStore {
                 evidence.index.remove(at, at);
             }
         }
-    }
-
-    /// One series in instant order. These physical pages still include
-    /// label and unit metadata for the caller's row-level authorization.
-    pub fn transaction_pages<'a>(&'a self, first: i64, last: i64, cut: Version, zones: &'a ZoneMapQuery)
-        -> impl Iterator<Item = Result<RecordBatch>> + 'a
-    {
-        let mut refusal = admit_cut(self.retained_floor, cut).err();
-        let admitted = refusal.is_none();
-        let mut slots = self.slots.range(first..=last.max(first)).filter_map(move |(&ts, chain)| {
-            if ts > last { return None; }
-            let end = chain.partition_point(|(i, _)| self.blocks[*i].created_at <= cut);
-            chain[..end].last().copied()
-        }).peekable();
-        let mut held: Option<(usize, RecordBatch, RoaringBitmap)> = None;
-        std::iter::from_fn(move || loop {
-            if !admitted { return refusal.take().map(Err); }
-            let (index, slot) = slots.next()?;
-            let entry = &self.blocks[index];
-            if held.as_ref().is_none_or(|(i, ..)| *i != index) {
-                if !entry.overlaps(first, last, zones) { continue; }
-                held = None;
-                let batch = match entry.transaction_batch() {
-                    Ok(batch) => batch,
-                    Err(error) => return Some(Err(error)),
-                };
-                held = Some((index, batch, entry.retractions.effective_at(cut)));
-            }
-            let (_, batch, mask) = held.as_ref().expect("opened transaction page");
-            if mask.contains(slot) { continue; }
-            let mut end = slot + 1;
-            while slots.next_if(|&(i, next)| i == index && next == end && !mask.contains(next)).is_some() {
-                end += 1;
-            }
-            return Some(Ok(batch.slice(slot as usize, (end - slot) as usize)));
-        })
     }
 
     /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
@@ -386,7 +352,13 @@ impl PersistedTimeSeriesStore {
             if self.blocks.last().is_some_and(|prior| prior.created_at >= entry.created_at) {
                 return Err(invalid("Invalid transaction block order"));
             }
-            let (block, payload_bytes) = TimeSeriesBlock::decode_with_payload_size(bytes)?;
+            // The declared shape is judged first, so a block of any other shape is refused before a column is decompressed.
+            let extents = TimeSeriesExtents::read(bytes)?;
+            if extents.row_count() != entry.row_count || !extents.has_columns(&SAMPLE_COLUMNS) {
+                return Err(invalid("Inconsistent transaction block descriptor"));
+            }
+            let payload_bytes = extents.payload_bytes();
+            let (block, ()) = extents.decode_within(held_by_the_head)?;
             let mut origins = Vec::with_capacity(block.len());
             let mut samples = Vec::with_capacity(block.len());
             for slot in 0..block.len() {
@@ -1015,7 +987,7 @@ impl PersistedTimeSeriesStore {
             }
             let ends = block.inline_mask_positions(floor)?;
             let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
-            let decoded = (crossing || block.created_at == floor).then(|| block.sample_block()).transpose()?;
+            let decoded = (crossing || block.created_at == floor).then(|| block.sample_block(held_by_the_head)).transpose()?;
             for (slot, &start) in self.inline[index].starts.iter().enumerate() {
                 let end = ends.of(slot);
                 let sealed = end.is_sealed();
@@ -1056,7 +1028,7 @@ impl PersistedTimeSeriesStore {
                 return Err(invalid("Transaction block differs from the creation sequence"));
             }
             let ends = block.inline_mask_positions(floor)?;
-            let decoded = block.sample_block()?;
+            let decoded = block.sample_block(held_by_the_head)?;
             for (slot, (start, row)) in change.append.into_iter().enumerate() {
                 if PersistedTimeSeriesBlock::sample_at(&decoded, slot)? != row {
                     return Err(invalid("Transaction sample differs from its creating edit"));
@@ -2600,9 +2572,9 @@ impl PersistedTimeSeriesBlock {
         }
     }
 
-    fn sample_block(&self) -> Result<TimeSeriesBlock> {
+    fn sample_block(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<TimeSeriesBlock> {
         let BlockSource::Inline(bytes) = &self.source else { return Err(invalid("Expected a transaction block")); };
-        let block = TimeSeriesBlock::decode(bytes)?;
+        let (block, ()) = TimeSeriesExtents::read(bytes)?.decode_within(charge)?;
         if block.len() != self.row_count || !block.timestamps().windows(2).all(|pair| pair[0] < pair[1]) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
@@ -2621,8 +2593,9 @@ impl PersistedTimeSeriesBlock {
         Ok(row)
     }
 
-    pub fn samples(&self) -> Result<Vec<Sample>> {
-        let block = self.sample_block()?;
+    /// Every sample of the block, masked ones included, once `charge` accepts the memory that decoding takes.
+    pub fn samples(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<Vec<Sample>> {
+        let block = self.sample_block(charge)?;
         (0..block.len()).map(|slot| Self::sample_at(&block, slot)).collect()
     }
 }

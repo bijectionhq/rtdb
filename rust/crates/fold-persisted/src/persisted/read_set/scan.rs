@@ -197,8 +197,11 @@ pub struct SelectedLabels {
 }
 
 impl SelectedLabels {
-    /// The labels of the samples and edits in `series`, a manifest that holds the selected series alone.
-    pub fn of_series(series: &crate::persisted::timeseries_store::InstantSeriesManifest) -> Result<Self> {
+    /// The labels of the samples and edits in `series`, a manifest that holds the selected series alone. `memory` holds each
+    /// block while it is read.
+    pub fn of_series(
+        series: &crate::persisted::timeseries_store::InstantSeriesManifest, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let mut samples = BTreeMap::<Version, BTreeSet<Vec<u8>>>::new();
         for (&at, edits) in &series.events {
             samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| edit.label.clone()));
@@ -206,7 +209,10 @@ impl SelectedLabels {
         for block in series.series.values().flat_map(|store| store.blocks()) {
             // A block kept as an object is no transaction's, so no batch names its labels.
             if matches!(block.source, crate::persisted::timeseries_store::BlockSource::Object(_)) { continue; }
-            samples.entry(block.created_at).or_default().extend(block.samples()?.into_iter().map(|sample| sample.label));
+            let mut held = None;
+            let rows = block.samples(|need| { held = Some(memory.reserve(need)?); Ok(()) })?;
+            samples.entry(block.created_at).or_default().extend(rows.into_iter().map(|sample| sample.label));
+            drop(held);
         }
         Ok(Self { rows: BTreeMap::new(), samples })
     }

@@ -1,7 +1,7 @@
 //! Transaction blocks live inside the sealed head. Rebuild a replacement off to the
 //! side so a failed decode or encode never installs a prefix of a rewrite.
 
-use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, invalid};
+use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed::instant::Sample;
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
@@ -49,13 +49,17 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             if self.decoded.as_ref().is_none_or(|(held, ..)| *held != index) {
                 if !block.overlaps(lo, hi, self.zones) { continue; }
                 self.decoded = None;
-                let bytes = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-                if bytes > *scratch {
-                    budget.charge(bytes - *scratch)?;
-                    *scratch = bytes;
-                }
+                let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+                let decoded = block.sample_block(|need| {
+                    let bytes = extent.max(need as u64);
+                    if bytes > *scratch {
+                        budget.charge(bytes - *scratch)?;
+                        *scratch = bytes;
+                    }
+                    Ok(())
+                })?;
                 let mask = (!reverse && lo < hi).then(|| block.retractions.effective_at(self.cut));
-                self.decoded = Some((index, block.sample_block()?, mask));
+                self.decoded = Some((index, decoded, mask));
             }
             let (_, decoded, _) = self.decoded.as_ref().expect("loaded transaction block");
             let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, block.created_at)?;
@@ -77,7 +81,7 @@ impl InstantSeriesManifest {
         let mut live = BTreeMap::new();
         let Some(store) = self.series_store(key) else { return Ok(live) };
         for block in store.blocks().iter().filter(|block| block.created_at <= at) {
-            for (slot, (origin, sample)) in block.versioned_samples()?.into_iter().enumerate() {
+            for (slot, (origin, sample)) in block.versioned_samples(held_by_the_head)?.into_iter().enumerate() {
                 if block.retractions.is_retracted_at(slot as u32, at) || sample.is_erased(&closed) {
                     continue;
                 }
@@ -99,8 +103,9 @@ impl InstantSeriesManifest {
         let mut found = Vec::new();
         for (key, store) in &self.series {
             for (index, block) in store.blocks().iter().enumerate() {
-                admission.charge(store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes)?;
-                for (origin, sample) in block.versioned_samples()?.into_iter().filter(|(_, row)| selected(row)) {
+                let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+                let samples = block.versioned_samples(|need| admission.charge(extent.max(need as u64)))?;
+                for (origin, sample) in samples.into_iter().filter(|(_, row)| selected(row)) {
                     admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
                     found.push((origin, key.clone(), 0, sample));
                 }
@@ -220,7 +225,7 @@ impl InstantSeriesManifest {
 impl PersistedTimeSeriesBlock {
     fn transaction_slots(&self) -> Result<Vec<(Version, Sample, SlotEnd)>> {
         self.validate()?;
-        let decoded = self.sample_block()?;
+        let decoded = self.sample_block(held_by_the_head)?;
         self.slot_ends().into_slots().into_iter().enumerate().map(|(slot, end)| {
             let (origin, row) = Self::versioned_at(&decoded, slot, self.created_at)?;
             Ok((origin, row, end))
@@ -250,9 +255,11 @@ impl PersistedTimeSeriesBlock {
         Ok(block)
     }
 
-    pub(super) fn versioned_samples(&self) -> Result<Vec<(Version, Sample)>> {
+    /// Every sample of the block with the version that created it, masked ones included, once `charge` accepts the memory
+    /// that decoding takes.
+    pub fn versioned_samples(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<Vec<(Version, Sample)>> {
         self.validate()?;
-        let decoded = self.sample_block()?;
+        let decoded = self.sample_block(charge)?;
         (0..decoded.len()).map(|slot| Self::versioned_at(&decoded, slot, self.created_at)).collect()
     }
 }
@@ -624,7 +631,7 @@ mod tests {
         source.compact_through(Version(2))?;
         let closed = [UnitDigest::of(&[1; 8])].into();
         let clean = source.rewrite_excluding(&closed)?;
-        assert_eq!(clean.series[&key].blocks()[0].samples()?, samples[1..]);
+        assert_eq!(clean.series[&key].blocks()[0].samples(|_| Ok(()))?, samples[1..]);
         for cut in [Version(2), Version(3)] {
             assert_eq!(clean.live_samples(&key, cut, |_| false)?,
                 source.live_samples(&key, cut, |unit| closed.contains(unit))?);
@@ -732,10 +739,6 @@ mod tests {
         let read = |q: &Query, cut| manifest.select_samples(q, cut, Timestamp(5), RowAccess::All, None,
             |_| false, &mut Workspace::unlimited(), Purpose::Record);
         assert!(matches!(read(&query, Version(2)), Err(e) if e.code.name == crate::errors::CUT_RETIRED.name));
-        let zones = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
-        let mut retired = manifest.series[&key].transaction_pages(100, 200, Version(2), &zones);
-        assert!(matches!(retired.next(), Some(Err(_))));
-        assert!(retired.next().is_none());
         let first = read(&query, Version(3))?;
         assert!(first.erasure.intersects(|unit| *unit == UnitDigest::of(&[3; 8]), |_, _| false));
         assert_ne!(first.digest, read(&query, Version(4))?.digest);
@@ -866,7 +869,7 @@ mod tests {
         let store = bad.series.get_mut(&key).unwrap();
         let last = store.blocks.last_mut().unwrap();
         assert_eq!(last.created_at, Version(7));
-        let mut rows = last.versioned_samples()?;
+        let mut rows = last.versioned_samples(|_| Ok(()))?;
         rows.iter_mut().find(|(_, row)| row.at_micros == 15).unwrap().0 = Version(4);
         let (origins, samples): (Vec<_>, Vec<_>) = rows.into_iter().map(|(v, s)| (v.0 as i64, s)).unzip();
         let mut forged = PersistedTimeSeriesBlock::from_versioned_samples(last.created_at, &samples, origins)?;

@@ -848,36 +848,6 @@ pub struct TimeSeriesBlock {
 }
 
 impl TimeSeriesBlock {
-    /// Transfer the decoded, non-null transaction buffers into Arrow.
-    /// Callers apply visibility with slices over the original slot numbers.
-    pub fn into_transaction_batch(self) -> Result<RecordBatch> {
-        use arrow_buffer::OffsetBuffer;
-        let len = self.timestamps.len();
-        let mut arrays: Vec<(&str, ArrayRef)> = vec![
-            ("_valid_from", Arc::new(TimestampMicrosecondArray::from(self.timestamps))),
-        ];
-        let names = ["value", "label", "metadata", "origin"];
-        if self.columns.len() != names.len() || self.retractions.retracted_count() != 0 {
-            return Err(invalid("Expected an unmasked transaction bundle"));
-        }
-        for (name, column) in names.into_iter().zip(self.columns) {
-            if column.name != name || column.validity.is_some() {
-                return Err(invalid("Invalid transaction column"));
-            }
-            let array: ArrayRef = match column.values {
-                TimeSeriesColumn::Bytes(cells) if name != "origin" && cells.data().len() <= i32::MAX as usize => {
-                    let (offsets, data) = cells.into_parts();
-                    let offsets = ScalarBuffer::<i32>::new(Buffer::from_vec(offsets), 0, len + 1);
-                    Arc::new(BinaryArray::try_new(OffsetBuffer::new(offsets), Buffer::from_vec(data), None).map_err(invalid)?)
-                }
-                TimeSeriesColumn::Int64(values) if name == "origin" => Arc::new(Int64Array::from(values)),
-                _ => return Err(invalid("Invalid transaction buffer")),
-            };
-            arrays.push((name, array));
-        }
-        RecordBatch::try_from_iter(arrays).map_err(invalid)
-    }
-
     /// Constructs a single-column [`TimeSeriesBlock`] (column named `"value"`) from sorted
     /// non-decreasing timestamps, a typed column, and an optional validity bitmap.
     pub fn new(
@@ -1499,17 +1469,9 @@ impl TimeSeriesBlock {
         Ok(())
     }
 
-    /// Decodes an `RTDBTS03` binary buffer into a [`TimeSeriesBlock`].
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode_with_payload_size(bytes).map(|(block, _)| block)
-    }
-
-    /// The sum of the column extents before compression, including any
-    /// excess space declared for decompression. Immutable block admission
-    /// can retain this to reserve scratch before a later decode.
-    pub fn decode_with_payload_size(bytes: &[u8]) -> Result<(Self, u64)> {
-        let extents = TimeSeriesExtents::read(bytes)?;
-        Ok((extents.decode()?, extents.payload_bytes()))
+    #[cfg(test)]
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        TimeSeriesExtents::read(bytes)?.decode()
     }
 
     /// The live, non-null rows of the primary `Float64` column of `bytes` within inclusive `[t0, t1]`,
@@ -1627,7 +1589,7 @@ impl<'a> ColumnExtent<'a> {
 
 /// The sections of an `RTDBTS03` block, each inside its bytes, before a timestamp is unpacked or a column decompressed.
 ///
-/// A reader reserves [`Self::decoding_bytes`] and decodes after that.
+/// [`Self::decode_within`] is the only decoder, so a reader states what pays for the block before one is decoded.
 pub struct TimeSeriesExtents<'a> {
     header: TimeSeriesHeader,
     timestamps: &'a [u8],
@@ -1703,13 +1665,21 @@ impl<'a> TimeSeriesExtents<'a> {
         Ok(Self { header, timestamps, columns, retractions })
     }
 
-    /// The column payloads before compression, as they are declared.
-    fn payload_bytes(&self) -> u64 {
+    pub fn row_count(&self) -> usize { self.header.row_count as usize }
+
+    /// Whether the columns are exactly these, by name and type and in this order.
+    pub fn has_columns(&self, columns: &[(&str, TimeSeriesValueType)]) -> bool {
+        self.columns.len() == columns.len()
+            && self.columns.iter().zip(columns).all(|(held, (name, value_type))| held.name == *name && held.value_type == *value_type)
+    }
+
+    /// The column payloads before compression, as they are declared, with any excess space declared for decompression.
+    pub fn payload_bytes(&self) -> u64 {
         self.columns.iter().fold(0, |total, column| total.saturating_add(u64::from(column.raw_len)))
     }
 
-    /// The memory that [`Self::decode`] takes, from the declared lengths alone ([`decode_charge`]).
-    pub fn decoding_bytes(&self) -> usize {
+    /// The memory that decoding takes, from the declared lengths alone ([`decode_charge`]).
+    fn decoding_bytes(&self) -> usize {
         let rows = self.header.row_count;
         let block = DecodeCharge::of(rows)
             .plus((BLOCK_OVERHEAD_BYTES + self.retractions.map_or(0, <[u8]>::len)) as u64);
@@ -1719,7 +1689,13 @@ impl<'a> TimeSeriesExtents<'a> {
         usize::try_from(charge.bytes()).unwrap_or(usize::MAX)
     }
 
-    pub fn decode(&self) -> Result<TimeSeriesBlock> {
+    /// Decodes the block once `charge` accepts the memory that decoding takes, and answers what `charge` answered with it.
+    pub fn decode_within<C>(&self, charge: impl FnOnce(usize) -> Result<C>) -> Result<(TimeSeriesBlock, C)> {
+        let charged = charge(self.decoding_bytes())?;
+        Ok((self.decode()?, charged))
+    }
+
+    fn decode(&self) -> Result<TimeSeriesBlock> {
         let TimeSeriesHeader { row_count, first, last, .. } = self.header;
         let rows = row_count as usize;
         let (_, timestamps) = crate::dod::scan(self.timestamps, None, Some((rows, first, last)))?;
@@ -2404,11 +2380,16 @@ mod tests {
             ("label".into(), TimeSeriesColumn::from_bytes(&[vec![2; 1024]]).unwrap()),
         ]).unwrap();
         let encoded = block.encode().unwrap();
-        let (decoded, payload) = TimeSeriesBlock::decode_with_payload_size(&encoded).unwrap();
+        let extents = TimeSeriesExtents::read(&encoded).unwrap();
+        let payload = extents.payload_bytes();
+        let (decoded, declared) = extents.decode_within(Ok).unwrap();
         assert_eq!(decoded, block);
+        assert!(extents.decode_within(|_| Err::<(), _>(invalid("refused"))).is_err(), "a refused charge decodes nothing");
+        assert!(extents.has_columns(&[("value", TimeSeriesValueType::Bytes), ("label", TimeSeriesValueType::Bytes)]));
+        assert!(!extents.has_columns(&[("value", TimeSeriesValueType::Bytes)]));
+        assert!(!extents.has_columns(&[("value", TimeSeriesValueType::Bytes), ("label", TimeSeriesValueType::Utf8)]));
         assert_eq!(payload, 65536 + 3 + 1024 + 2);
         assert!(payload > 3 * encoded.len() as u64);
-        let declared = TimeSeriesExtents::read(&encoded).unwrap().decoding_bytes();
         assert!(declared as u64 >= decoded.estimated_memory_bytes() as u64 + payload, "both copies are counted");
     }
 

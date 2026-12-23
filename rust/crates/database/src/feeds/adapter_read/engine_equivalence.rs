@@ -491,10 +491,8 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
 }
 
 #[test]
-fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
-    use arrow_array::{Int64Array, TimestampMicrosecondArray};
+fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
-    use rtdb_format::zone_map::ZoneMapQuery;
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode};
 
     run((), async |pair| {
@@ -537,7 +535,6 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let series = head.fold().meta.instant_series().series_store(&key).unwrap();
         assert_eq!(series.blocks().len(), 2);
-        let zones = ZoneMapQuery::unrestricted();
         for (&cut, expected) in cuts.iter().zip([vec![10, 30, 40], vec![10, 20, 30, 40], vec![10, 20, 40], vec![20, 40]]) {
             let query = Query {
                 predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
@@ -588,12 +585,12 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
         assert_eq!(merged.blocks().len(), 1);
         assert!(merged.blocks()[0].retractions.base().contains(2));
         assert_eq!(merged.blocks()[0].retractions.deltas().len(), 1);
-        let scan = |cut| merged.transaction_pages(10, 39, cut, &zones).flat_map(|batch| {
-            let page = batch.unwrap();
-            let times = page.column(0).as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap();
-            let origins = page.column(4).as_any().downcast_ref::<Int64Array>().unwrap();
-            (0..page.num_rows()).map(|i| (times.value(i), Version(origins.value(i) as u64))).collect::<Vec<_>>()
-        }).collect::<Vec<_>>();
+        let scan = |cut| {
+            let block = &merged.blocks()[0];
+            block.versioned_samples(|_| Ok(())).unwrap().into_iter().enumerate()
+                .filter(|(slot, (_, row))| (10..=39).contains(&row.at_micros) && !block.retractions.is_retracted_at(*slot as u32, cut))
+                .map(|(_, (origin, row))| (row.at_micros, origin)).collect::<Vec<_>>()
+        };
         assert_eq!(scan(cuts[2]), [(10, cuts[0]), (20, cuts[1])]);
         assert_eq!(scan(cuts[3]), [(20, cuts[1])]);
     });

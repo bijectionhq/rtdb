@@ -3350,7 +3350,7 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), Some(2));
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), moment);
         let series = state.transactions.head().meta.instant_series();
-        assert_eq!(series.series[&key].blocks()[0].samples()?, [kept]);
+        assert_eq!(series.series[&key].blocks()[0].samples(|_| Ok(()))?, [kept]);
         Ok(())
     }
 

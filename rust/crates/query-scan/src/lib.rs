@@ -53,21 +53,3 @@ pub mod basis;
 pub mod errors;
 
 pub mod side_index;
-
-/// Physical, instant-ordered pages at a retained cut. The consumer must
-/// authorize the individual rows before projecting away label and metadata.
-pub fn instant_series_pages<'a>(
-    head: &'a rtdb_fold_persisted::history::DbHead,
-    key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
-    cut: rtdb_value::coord::Version,
-    first: i64,
-    last: i64,
-    zones: &'a rtdb_format::zone_map::ZoneMapQuery,
-) -> rtdb_value::error::Result<impl Iterator<Item = rtdb_value::error::Result<arrow_array::RecordBatch>> + 'a> {
-    if cut > head.head().basis.version() {
-        return Err(invalid(errors::FRAGMENT_BASIS, "Instant scan cut exceeds the captured head"));
-    }
-    head.check_retained_version(cut)?;
-    let store = head.instant_series().series_store(key);
-    Ok(store.into_iter().flat_map(move |series| series.transaction_pages(first, last, cut, zones)))
-}
