@@ -25,6 +25,7 @@ use rtdb_format::{
         PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
     },
 };
+use rtdb_history::basis::UndoneSpan;
 use rtdb_layout::FIXED;
 use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
 use rtdb_value::{
@@ -44,6 +45,9 @@ use crate::{
 };
 
 use super::page_reader::ZoneMapPruningStats;
+
+mod undone;
+use undone::UndoneVersions;
 
 /// Transaction blocks travel inside the fold. Materialized blocks are addressed in the object store.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1027,7 +1031,7 @@ impl PersistedTimeSeriesStore {
     /// have feed evidence and can share a block with much older starts.
     fn require_creations(
         &self, floor: Version, mut history: BTreeMap<Version, Vec<&Op>>,
-        outside: &impl Fn(Version) -> bool, holes: &[(u64, u64)],
+        outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<()> {
         let mut live = BTreeMap::<i64, SlotEnd>::new();
         let mut anchor = reduce_ops(history.remove(&floor).unwrap_or_default());
@@ -1038,8 +1042,7 @@ impl PersistedTimeSeriesStore {
                 return Err(invalid("Settled transaction creation outside selected history"));
             }
             let ends = block.inline_mask_positions(floor)?;
-            let count = holes.partition_point(|&(cap, _)| cap < block.created_at.0);
-            let crossing = count > 0 && holes[count - 1].1 > prior.saturating_add(1);
+            let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
             let decoded = (crossing || block.created_at == floor).then(|| block.sample_block()).transpose()?;
             for (slot, &start) in self.inline[index].starts.iter().enumerate() {
                 let sealed = ends[slot] == SlotEnd::Sealed;
@@ -1134,24 +1137,14 @@ impl PersistedTimeSeriesBlock {
 impl InstantSeriesManifest {
     /// Rewind physically discards undone starts and masks. A valid block
     /// descriptor alone cannot establish that its origins survived a restore.
-    pub(crate) fn require_history(&self, head: Version, floor: u64, holes: impl Iterator<Item = (u64, u64)>) -> Result<()> {
+    pub(crate) fn require_history(&self, head: Version, floor: u64, spans: impl Iterator<Item = UndoneSpan>) -> Result<()> {
         if self.retained_floor != floor {
             return Err(invalid("Instant series floor differs from the raised history floor"));
         }
-        let mut holes: Vec<_> = holes.collect();
         if self.is_empty() { return Ok(()); }
-        // Prefix maxima handle nested restores, including inherited intervals.
-        holes.sort_unstable();
-        let mut end = 0;
-        for (_, marker) in &mut holes {
-            end = end.max(*marker);
-            *marker = end;
-        }
-        let outside = |v: Version| {
-            if v > head { return true; }
-            let count = holes.partition_point(|&(cap, _)| cap < v.0);
-            count > 0 && v.0 < holes[count - 1].1
-        };
+        let mut undone = UndoneVersions::new();
+        for span in spans { undone.enter(span); }
+        let outside = |v: Version| v > head || undone.undid(v.0);
         if self.events.keys().chain(self.registered_tables.values()).any(|&v| outside(v)) {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
@@ -1170,7 +1163,7 @@ impl InstantSeriesManifest {
         }
         for (key, store) in &self.series {
             let history = edits.remove(key).unwrap_or_default();
-            store.require_creations(Version(floor), history, &outside, &holes)?;
+            store.require_creations(Version(floor), history, &outside, &undone)?;
         }
         for history in edits.into_values() {
             if history.into_values().any(|ops| !reduce_ops(ops).append.is_empty()) {

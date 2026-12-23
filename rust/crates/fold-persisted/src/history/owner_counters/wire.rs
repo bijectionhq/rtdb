@@ -191,6 +191,7 @@ impl Schema for OwnerCounterSnapshot {
                     close_at_micros: history.close_at_micros,
                     images: history
                         .images
+                        .entries()
                         .iter()
                         .map(|(version, image)| {
                             let (amount, state) = match image {
@@ -237,7 +238,7 @@ impl Schema for OwnerCounterSnapshot {
             {
                 return Err(invalid("Invalid owner counter snapshot address"));
             }
-            let mut images: Vec<(Version, Image)> = Vec::new();
+            let mut images: ValueLine<Image> = ValueLine::new();
             for wire in counter.images {
                 if wire.version == 0
                     || images.last().is_some_and(|(previous, image)| {
@@ -281,7 +282,7 @@ impl Schema for OwnerCounterSnapshot {
                     Some(State::Retired(true)) if wire.amount.is_empty() => Image::Retired,
                     _ => return Err(invalid("Invalid owner counter snapshot state")),
                 };
-                images.push((Version(wire.version), image));
+                images.enter(Version(wire.version), image);
             }
             if images.is_empty() {
                 return Err(invalid("Empty owner counter snapshot history"));

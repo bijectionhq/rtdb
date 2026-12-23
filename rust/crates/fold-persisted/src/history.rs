@@ -926,7 +926,7 @@ impl IndexHead {
         instant_series.require_history(
             cut.basis.version(),
             retention.raised.map_or(0, |raised| raised.position),
-            lineage.heritable_undone().into_iter().map(|span| (span.cap, span.marker)),
+            lineage.heritable_undone().into_iter(),
         )?;
         Ok(Self {
             cut,

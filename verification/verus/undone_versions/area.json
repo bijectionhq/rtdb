@@ -1,0 +1,72 @@
+{
+  "summary": "The versions that restores undid, from spans in any order and nested at will. Each span is entered at its cap, with the markers after it raised to its own, so the last span that starts below a version answers for all of them: a version is undone exactly where some restore covers it. A checkpoint of instant series is judged against it.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::undone::raised_reaches": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::starting_below": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::enter": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::reach": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::undone::UndoneVersions::undid": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+    "proof::laws::every_span_counts": "verification/verus/undone_versions/laws.rs"
+  },
+  "controls": {
+    "a_nested_span_hides_its_outer_one": {
+      "defect": "The markers after a wide span stay below its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "self.spans[next] = UndoneSpan { cap, marker: span.marker };",
+          "replace": "self.spans[next] = UndoneSpan { cap, marker: self.spans[next].marker };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "UndoneVersions::enter",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_marker_is_undone": {
+      "defect": "A restore undoes its own record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "count > 0 && to < self.spans[count - 1].marker",
+          "replace": "count > 0 && to <= self.spans[count - 1].marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "UndoneVersions::reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wider_span_is_left_out": {
+      "defect": "A span is left out where the one before it ends first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "if at > 0 && span.marker <= self.spans[at - 1].marker {",
+          "replace": "if at > 0 && self.spans[at - 1].marker <= span.marker {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "UndoneVersions::enter",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

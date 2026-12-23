@@ -2,7 +2,9 @@
   "summary": "A value that changes along one version line: a cut reads the last entry at or below it, a rewind to a cap reads as the line did at the cap, a trim to a floor changes no answer from the floor on, and an entry never goes back. A value that rises with its versions enters only where it is higher at a later version.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/custody_edep.rs",
-    "rust/crates/fold-persisted/src/history/global_generations.rs"
+    "rust/crates/fold-persisted/src/history/global_generations.rs",
+    "rust/crates/fold-persisted/src/history/owner_counters.rs",
+    "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -32,7 +34,8 @@
     "proof::value_line::ValueLine::rise": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::laws::the_value_at_the_floor_stays": "verification/verus/value_line/laws.rs",
     "proof::laws::an_undone_value_is_gone": "verification/verus/value_line/laws.rs",
-    "proof::laws::a_higher_value_enters": "verification/verus/value_line/laws.rs"
+    "proof::laws::a_higher_value_enters": "verification/verus/value_line/laws.rs",
+    "proof::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
     "a_cut_reads_the_first_entry": {
@@ -40,8 +43,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/value_line.rs",
-          "find": "Some(&self.entries[count - 1])",
-          "replace": "Some(&self.entries[0])"
+          "find": "Some(&self.entries[count - 1])\n    }\n\n    /// The value in force",
+          "replace": "Some(&self.entries[0])\n    }\n\n    /// The value in force"
         }
       ],
       "expect": [

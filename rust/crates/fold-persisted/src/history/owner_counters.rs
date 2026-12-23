@@ -15,7 +15,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{DbHead, snapshots::invalid};
+use super::{DbHead, snapshots::invalid, value_line::ValueLine};
 mod wire;
 pub use wire::{
     decode_owner_counter_add, decode_owner_counter_settlement, encode_owner_counter_add,
@@ -74,7 +74,7 @@ enum Image {
 #[derive(Clone, Debug)]
 struct History {
     close_at_micros: i64,
-    images: Vec<(Version, Image)>,
+    images: ValueLine<Image>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -284,8 +284,6 @@ impl OwnerCounterSnapshot {
         let mut next_due_micros = None;
         for (address, history) in rows.by_ref().take(PAGE_SIZE) {
             last = Some(address);
-            let images =
-                &history.images[..history.images.partition_point(|(at, _)| *at <= through)];
             if let Some((
                 revision,
                 Image::Pending {
@@ -293,7 +291,7 @@ impl OwnerCounterSnapshot {
                     due_micros,
                     attempt,
                 },
-            )) = images.last()
+            )) = history.images.entry_at(through)
             {
                 let due = counter_due(address.tenure, serving, *due_micros, *attempt);
                 if due > due_through.0 {
@@ -347,7 +345,7 @@ impl OwnerCounterSnapshot {
                 .entry(address.clone())
                 .or_insert_with(|| History {
                     close_at_micros,
-                    images: Vec::new(),
+                    images: ValueLine::new(),
                 });
             if let Some((
                 _,
@@ -363,7 +361,7 @@ impl OwnerCounterSnapshot {
                     counters.first_attempt.remove(&address);
                 }
             }
-            history.images.push((version, image.clone()));
+            history.images.enter(version, image.clone());
             counters.index_image(&address, &image);
         }
         Ok(())
@@ -375,11 +373,7 @@ impl OwnerCounterSnapshot {
         }
         let counters = Arc::make_mut(&mut self.0);
         counters.histories.retain(|_, history| {
-            history.images.truncate(
-                history
-                    .images
-                    .partition_point(|(version, _)| *version <= cap),
-            );
+            history.images.rewind(cap);
             !history.images.is_empty()
         });
         counters.reindex();
@@ -390,11 +384,8 @@ impl OwnerCounterSnapshot {
             return;
         }
         Arc::make_mut(&mut self.0).histories.retain(|_, history| {
-            let through = history
-                .images
-                .partition_point(|(version, _)| *version <= floor);
-            history.images.drain(..through.saturating_sub(1));
-            !matches!(history.images.as_slice(), [(version, Image::Retired)] if *version <= floor)
+            history.images.trim_below(floor);
+            !matches!(history.images.entries(), [(version, Image::Retired)] if *version <= floor)
         });
     }
 
@@ -403,7 +394,7 @@ impl OwnerCounterSnapshot {
             .0
             .histories
             .values()
-            .any(|history| history.images.last().is_some_and(|(at, _)| *at > cut))
+            .any(|history| history.images.ends_by(cut).is_err())
         {
             return Err(invalid(
                 "An owner counter revision exceeds its snapshot cut",

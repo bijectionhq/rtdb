@@ -277,7 +277,7 @@ impl<T> ValueLine<T> {
             None => standing(self.view(), through.0) is None,
         },
     ))]
-    fn entry_at(&self, through: Version) -> Option<&(Version, T)> {
+    pub fn entry_at(&self, through: Version) -> Option<&(Version, T)> {
         let count = self.reaching(through);
         #[cfg(verus_keep_ghost)]
         proof! { reached_stands(self.entries@, through.0, count as int); }
@@ -313,6 +313,16 @@ impl<T> ValueLine<T> {
             Some(entry) => Some(entry.0),
             None => None,
         }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(entry) => self.view().len() > 0 && *entry == self.view().last(),
+        None => self.view().len() == 0,
+    }))]
+    pub fn last(&self) -> Option<&(Version, T)> {
+        let count = self.entries.len();
+        if count == 0 { return None; }
+        Some(&self.entries[count - 1])
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
