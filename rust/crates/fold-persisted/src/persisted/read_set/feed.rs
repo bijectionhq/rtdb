@@ -524,7 +524,8 @@ mod tests {
     use crate::persisted::seek_iids_projected_with_zone_map;
     use crate::{HeadState, catalog::PageCache, history::DbHead, live::TransactionBuffer};
     use rtdb_blob::key::ObjectKey;
-    use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, TrieCatalog, put_cold_manifest};
+    use crate::persisted::read_set::believed::tests::{ROW, Store, current, put, version};
+    use rtdb_catalog::{ColdArchiveRoot, ColdManifest, ColdRunEntry, ForkCap, TrieCatalog, put_cold_manifest};
     use rtdb_format::{
         batch::build_event_batch, ipc::{pages::ARROW_FILE, write_file}, metadata::MetadataBuilder,
         page_directory::PageDirectory, table_keys::TrieKey,
@@ -534,15 +535,6 @@ mod tests {
         calendar::CivilDate, coord::{Cut as Basis, SpaceId, Version}, id::StatsSeed,
         object::PhysicalObjectName, position::{TransactionKey, TxId}, time::{EventPosition, Interval},
     };
-
-    fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
-        StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: Iid([7; 16]), commit_position: 0, recency: None,
-            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time, operation,
-        }
-    }
-
-    fn put(at: i64) -> StoredOperation { StoredOperation::Put(StructFields::from([("v".into(), Value::I64(at))])) }
 
     /// The versions that `window` leaves of `events`, given to the row in this order, and the most that was charged for them.
     fn within(window: FeedWindow, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {
@@ -609,6 +601,51 @@ mod tests {
         let mut events: Vec<_> = (2..=40).map(|at| version(at, part, put(at))).collect();
         events.insert(0, version(1, Interval::ALL, put(1)));
         assert_eq!(times(&within(FeedWindow { since: 40, through: 50 }, events).0).last(), Some(&1));
+    }
+
+    /// The versions that a page over `(since, through]` holds of one row stored in `files`.
+    async fn page_of(store: &Store, files: Vec<CatalogTrie>, since: u64, through: u64) -> Vec<i64> {
+        let mut admission = Admission::typed_read(&store.memory).unwrap();
+        let reader = FeedReader {
+            reader: Reader::whole(store.snapshot(files), &store.storage, Arc::clone(&store.memory)), table: &store.table,
+            columns: None, identity: vec!["_id".to_owned()], needs: Needs::default(), _projection: store.memory.reserve(0).unwrap(),
+            charge: Charge { admission: &mut admission, bytes: 0 },
+        };
+        let set = reader.within(Some(FeedWindow { since, through }), None).points([ROW].into_iter()).await.unwrap();
+        times(set.point(&store.table, ROW).unwrap())
+    }
+
+    /// Negative control: a history judged before the cap of its file hides the undone version gives `[7, 5]`.
+    #[tokio::test]
+    async fn a_page_after_a_restore_holds_the_version_that_stands_and_not_the_newer_one_that_it_undid() {
+        let store = Store::new();
+        let puts = |times: std::ops::RangeInclusive<i64>| vec![times.rev().map(|at| version(at, Interval::ALL, put(at))).collect::<Vec<_>>()];
+        let kept = store.file(1, current(3), puts(1..=3)).await;
+        let undone = store.file(2, TrieKey::l0(Version(5)).unwrap(), puts(4..=5)).await
+            .with_fork_cap(Some(ForkCap { at: 6, position: 3, system_time: Timestamp(3), valid_time: None }));
+        let written = store.file(3, TrieKey::l0(Version(7)).unwrap(), puts(7..=7)).await;
+        assert_eq!(page_of(&store, vec![kept, undone, written], 6, 7).await, [7, 3]);
+    }
+
+    #[tokio::test]
+    async fn a_row_unchanged_since_the_birth_of_a_fork_stands_as_the_fork_took_it() {
+        let store = Store::new();
+        let puts = |times: std::ops::RangeInclusive<i64>| vec![times.rev().map(|at| version(at, Interval::ALL, put(at))).collect::<Vec<_>>()];
+        let inherited = store.file(1, current(5), puts(1..=5)).await
+            .with_fork_cap(Some(ForkCap { at: 4, position: 3, system_time: Timestamp(3), valid_time: None }));
+        assert_eq!(page_of(&store, vec![inherited.clone()], 10, 15).await, [3], "the parent wrote 4 and 5 after the birth");
+        let first = store.file(2, TrieKey::l0(Version(20)).unwrap(), puts(20..=20)).await;
+        assert_eq!(page_of(&store, vec![inherited, first], 19, 20).await, [20, 3]);
+    }
+
+    /// A table was dropped at 3 and defined again. The page's commits are of the later table, or of the earlier one before the
+    /// drop, and a version lets go only older ones, which are of its own table or of an earlier one.
+    #[test]
+    fn a_version_of_an_earlier_table_of_the_name_takes_no_later_version_away() {
+        let history = || (1..=6).filter(|at| *at != 3).map(|at| version(at, Interval::ALL, put(at))).collect::<Vec<_>>();
+        assert_eq!(times(&within(FeedWindow { since: 1, through: 2 }, history()).0), [2, 1]);
+        assert_eq!(times(&within(FeedWindow { since: 3, through: 4 }, history()).0), [4, 2]);
+        assert_eq!(times(&within(FeedWindow { since: 5, through: 6 }, history()).0), [6, 5]);
     }
 
     #[tokio::test]

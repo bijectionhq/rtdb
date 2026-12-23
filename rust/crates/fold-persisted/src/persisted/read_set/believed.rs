@@ -177,7 +177,7 @@ impl Reader<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_catalog::{ForkCap, TableCatalog, TrieCatalog, proto::publication, sealed_under};
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures, VALID_TIME_GRAIN_MICROS};
@@ -191,25 +191,25 @@ mod tests {
     use super::*;
     use crate::live::LiveIndex;
 
-    const ROW: Iid = Iid([0x42; 16]);
+    pub(crate) const ROW: Iid = Iid([0x42; 16]);
 
-    fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
+    pub(crate) fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
             admission: None, origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time, operation,
         }
     }
 
-    fn put(at: i64) -> StoredOperation { StoredOperation::Put(StructFields::from([("v".into(), Value::I64(at))])) }
+    pub(crate) fn put(at: i64) -> StoredOperation { StoredOperation::Put(StructFields::from([("v".into(), Value::I64(at))])) }
 
-    struct Store {
-        storage: Arc<BufferPool>,
-        memory: Arc<MemoryBudget>,
-        table: TableRef,
+    pub(crate) struct Store {
+        pub(crate) storage: Arc<BufferPool>,
+        pub(crate) memory: Arc<MemoryBudget>,
+        pub(crate) table: TableRef,
     }
 
     impl Store {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self {
                 storage: Arc::new(BufferPool::new(rtdb_unit_store::memory::writer(), 64 << 20, rtdb_effects::system::monotonic())),
                 memory: MemoryBudget::new(256 << 20), table: TableRef::new("app", "rows"),
@@ -217,7 +217,7 @@ mod tests {
         }
 
         /// Publishes `pages` as the file `key`. The pages of a dated file part one row by time.
-        async fn file(&self, sequence: u64, key: TrieKey, mut pages: Vec<Vec<StoredEvent>>) -> CatalogTrie {
+        pub(crate) async fn file(&self, sequence: u64, key: TrieKey, mut pages: Vec<Vec<StoredEvent>>) -> CatalogTrie {
             let dated = key.recency().is_some();
             if dated {
                 for event in pages.iter_mut().flatten() { event.recency = Some(Timestamp(event.system_from.0 + 1)); }
@@ -253,7 +253,7 @@ mod tests {
             }).unwrap()
         }
 
-        fn snapshot(&self, files: Vec<CatalogTrie>) -> Snapshot {
+        pub(crate) fn snapshot(&self, files: Vec<CatalogTrie>) -> Snapshot {
             let tables = TableCatalog::default().with_entries_for([self.table.clone()]).unwrap();
             let tries = TrieCatalog::default().with_live_tries(self.table.clone(), files).unwrap();
             Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(LiveIndex::new(None, TrieConfig::default())), rtdb_keys::memory::lineage_keys())
@@ -280,7 +280,7 @@ mod tests {
 
     fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(through)).unwrap() }
 
-    fn current(through: u64) -> TrieKey { TrieKey::new(1, None, Vec::new(), Version(through)).unwrap() }
+    pub(crate) fn current(through: u64) -> TrieKey { TrieKey::new(1, None, Vec::new(), Version(through)).unwrap() }
 
     #[tokio::test]
     async fn a_write_of_a_row_with_a_hundred_thousand_versions_reads_one_page() {
