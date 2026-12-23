@@ -290,9 +290,64 @@ So this form must use the first walk, as the scope of an erase does today, and t
 Form a. It answers the one open question where it arises, also for an erase that has finished, and it changes no receipt.
 Form b fits only if a caller must hold one document for the whole family.
 
+## Not built: "was it my order?"
+
+**The owner has not approved this field, and nothing of it is built.** The approved form says that no caller label is told in any form. This field tells no label, but it does tell something about who ordered the drop, so it needs a decision of its own.
+
+It would be a field beside the signed end, outside the signature: whether the drop was ordered by the principal that asks. It has three values: yes, no and not known.
+
+What is recorded today:
+
+| Where | What | How long |
+|---|---|---|
+| `DropRecord::origin.retry` | a SHA-256 of the principal that ordered the drop, and its retry key | as long as the drop record |
+| the receipt of the order | the principal and the retry key, as the key of the receipt | until the receipt is reclaimed |
+| `EndedAt::ordered` | whether anybody ordered it | after the disposal, without who |
+
+The principal of a capability is a digest of its assigned member key and its actor. The same organisation under another key or another actor is another principal, and hears "no".
+So "no" means "not under this identity". It never means "not by you".
+
+What it leaks:
+
+- To the principal that ordered the drop: nothing new.
+- To everybody else who may hear of the end: with `ordered`, that another identity ordered it. Which one is not told, and it cannot be found by trying names, because the asker can only ask about the identity that it proves.
+- To a thief of a capability: that its owner ordered the drop.
+
+A caller that still has its retry key needs none of this. It sends its own `Drop` again and gets its receipt back until that receipt is reclaimed, and only the principal that ordered gets it.
+The field helps only a caller that lost the retry key.
+
+**Recommendation: do not build it, and send the order again.** The receipt is the stronger answer: it names the order, and a stranger cannot get it.
+If the owner wants the field all the same, it is built like this:
+
+- It is unsigned and is never a ground to delete. It is about the asker and not about the database, so a signed copy in the hands of somebody else would mislead.
+- It is told only to a caller that hears the signed end, and only while the drop record stands. Afterwards it is "not known".
+- Nothing more is kept for it. Keeping the digest in `EndedAt` would let it be told for good, but that record outlives every erase, and today it holds nothing about a person.
+
+## Not built: what the pool feed says of an ended database
+
+The two points below are proposals. Each changes what a decoder of the pool feed gets.
+
+**A fork that ended is told as `FORKED`.** An event of a fork whose head still states its birth has the kind `FORKED` and carries the birth, whatever happened to the fork.
+A drop, a seal or a loss of such a fork therefore shows only in the head inside the event, and there a drop and a terminal seal look alike. A reader that waits for the kind `DROPPED` never sees it.
+That errs on the safe side, because nothing is deleted on it, but the reader misses an end.
+
+| Choice | Effect on a decoder |
+|---|---|
+| Leave it, and say so in the proto | none. A reader looks at the head, and asks `DatabaseEnd` for the kind |
+| Tell the kind of the end, without the birth | one that expects the birth on the first event of a fork never gets it, if the fork ended before that event was read |
+| Tell the kind of the end, with the birth | one that accepts an end only without a detail refuses the whole page |
+| Tell two events, `FORKED` with the birth and then the end without a detail | one that takes several lifecycle events for one change reads both. One that takes the first alone reads what it reads today |
+
+Recommendation: two events, once every known decoder reads a list of them. Until then leave it.
+
+**`CONTINUED` does not name the successor.** The successor stands in the memo of the End, and the event has no detail.
+A new detail breaks a decoder that accepts `CONTINUED` only without one. Recommendation: leave it out. Whoever ordered the seal named the successor, and no other caller has asked for it.
+
 ## What is still to be decided
 
 1. "Disposal settled": whether to build form a, and whether it is enough for a caller that has one open erase and many members, one question for each.
 2. How the verification keys of a retired pool are kept, for a statement that is checked years later.
 3. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
 4. Whether to encrypt the two digests in heads.
+5. Whether to tell a caller that it ordered the drop itself. The recommendation is no.
+6. Whether the pool feed tells the end of a fork beside its birth.
