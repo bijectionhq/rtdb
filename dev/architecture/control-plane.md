@@ -597,6 +597,8 @@ These stand still:
 | The last registers of a dropped database, and expired key births | Nothing. `RtdbDueOverdue` (`dispose`) and `RtdbKeyBirthsLate` tell an operator after an hour. |
 | The reports of an unfinished rebuild, attach or balance | Nobody is told. |
 
+How a node could start, and a client's key be answered, without Control is a [proposal](control-outage-proposal.md), and nothing in it is built.
+
 `RtdbPoolSilent` tells an operator when no control replica sends metrics, so an hour without Control does not pass unseen.
 
 A pool without a live node serves nothing, and the due items of its databases wait: erases, drops, restores and births under way.

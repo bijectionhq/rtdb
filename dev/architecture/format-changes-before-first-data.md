@@ -16,7 +16,7 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 | 1 | Is there a break at all, with admission by name first (row 1)? | yes |
 | 2 | The removals and the small repairs, which need no choice (second table) | yes, all in the one break |
 | 3 | Encryption of the digests in heads and roots (row 9) | yes, if anybody except nodes of the same installation may ever read heads or roots; otherwise no |
-| 4 | May a node read the clock policy without Control (row 23)? | yes, but it changes who may read what |
+| 4 | May a node read the clock policy of its cell's pools without Control (row 23)? | yes: Control writes a copy where nodes read already, so no grant is added ([control outage](control-outage-proposal.md), part A) |
 | 5 | The repaired descendants in the record of a lost erase mark (row 20) | yes, if the proposal in [control plane](control-plane.md) is accepted |
 | 6 | Labels of erases (rows 10 and 11) | yes, but after row 1, and not as a reason to wait |
 | 7 | The build state of a text index (row 24) | yes, if it is ready in time; it does not depend on the break |
@@ -65,7 +65,7 @@ The numbers are names and not an order.
 |---|---|---|---|---|---|---|
 | 1 | Admission by name | the next field closes every database | small to medium | every family | a reset | **in, first** |
 | 9 | Audience digest and owed erases encrypted in heads and roots | the digests have no salt, so a reader of the bucket can check a guessed audience or a guessed unit. `EndedAccess` has the same weakness with the database id as its only salt | medium to large: one more key for the storage domain | head frame, durable roots, region recovery, every reader of a root | an ended head is never written again and keeps the old form | **the owner's answer above** |
-| 23 | The clock policy in a record that nodes may read | a node cannot start while Control is down, because only Control may read the policy (`CellControlOnly`). If all nodes of a pool restart then, the pool is down | not estimated | node start, grants, control records | not looked at | **the owner's answer above** |
+| 23 | A copy of each pool's registered clock policy, written by Control, that nodes may read ([control outage](control-outage-proposal.md), part A) | a node cannot start while Control is down, because only Control may read the policy (`CellControlOnly`). If all nodes of a pool restart then, the pool is down | small: one new record family in a class that nodes read already, no new grant | node start, control records | a new record beside the others: no reset, and a node that finds none asks Control | **the owner's answer above**; it does not have to be in the break |
 | 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
 | 10 | `ended_by_table` in the transaction record, and a column of the batch row | a reader of labels is told of an erase in another table of the same commit ([erase labels](erase-labels-proposal.md), part 1) | medium | `rtdb-tx`, `rtdb-fold-persisted`, both judges of an erase | a feature name | **in if the break waits for nothing**, otherwise later |
 | 11 | Labels in the mark of an erased sample | every reader of labels at a place is told when any sample there goes (part 3) | small to medium | instant series, both feeds | a feature name | as row 10 |

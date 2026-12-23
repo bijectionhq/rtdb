@@ -60,6 +60,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [What an audited read must prove](read-audit-proposal.md) is a proposal, and only its first step, the refusal, is built.
 [Native query pages that continue by key](native-page-by-key-proposal.md) is a proposal, and only the range in the ordered claim is built.
 [How long a read may run, and how much CPU it may use](read-bound-proposal.md) is a proposal, and only the time of a statement is built.
+[What a cell does while Control is away](control-outage-proposal.md) is a proposal, and nothing in it is built.
 [How a keeper accepts evidence of a CA that may no longer connect](logkeeper-retired-ca-proposal.md) is a proposal to Logkeeper, and nothing in it is built.
 [Which evidence still needs a former CA](ca-census-proposal.md) is a proposal, and nothing in it is built.
 [How a write session waits for memory](memory-wait-proposal.md) is a proposal, and nothing in it is built.
