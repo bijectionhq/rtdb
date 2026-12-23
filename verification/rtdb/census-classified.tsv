@@ -1200,12 +1200,16 @@ rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refus
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
 rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
 rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
+rust/crates/query-operators/src/batch_join.rs	position	shell	passes the page starts and the ordinal to verified `run_starts::place`
 rust/crates/query-operators/src/expression_execution.rs	evaluate	shell	prepares the program and passes it to evaluate_invocation
 rust/crates/query-operators/src/expression_execution.rs	prepare_expression	shell	check_cancelled decides; then the program is bound; open callees: check_cancelled (query-operators/src/morsel.rs or query-operators/src/spill.rs)
 rust/crates/query-operators/src/expressions.rs	admitted_predicate_selection	shell	check_cancelled decides; then the program selects; open callees: check_cancelled (query-operators/src/morsel.rs or query-operators/src/spill.rs)
 rust/crates/query-operators/src/expressions.rs	predicate_selection	shell	binds the program and passes it to admitted_predicate_selection
 rust/crates/query-operators/src/join_spill.rs	nesting	shell	Nesting::of decides; its refusal is put into words
+rust/crates/query-operators/src/lib.rs	admit_matches	shell	words the refusal that verified `join_sides::refuses_match` gives
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
+rust/crates/query-operators/src/window.rs	shifted_span	shell	passes the group and the shift to verified `window_target::run_span` and converts the widths
+rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/fragment.rs	dispatch_reply	shell	dispatches the fragment once and retains the reply; open callees: dispatch (query-scan/src/scan_parts.rs), from_vec (keys/src/keyrings.rs)
 rust/crates/query/src/catalog_relation.rs	open_system_scan	shell	require_system_relation decides; then the cursor is made; open callees: require_system_relation (query/src/context/snapshot.rs)
 rust/crates/query/src/context.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (this file)
