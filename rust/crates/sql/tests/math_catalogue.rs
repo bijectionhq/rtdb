@@ -49,6 +49,13 @@ async fn sql_registered_math_calls_reach_the_numeric_core() {
     assert_eq!(query("SELECT LOG10(NULL),COSH(NULL),MOD(1,NULL)").await.unwrap(), [vec![V::Null,V::Null,V::Null]]);
     assert_eq!(query("SELECT FLOOR(1.9),CEIL(-1.9),CEILING(1.2)").await.unwrap(), [vec![V::F64(1.0),V::F64(-1.0),V::F64(2.0)]]);
     assert_eq!(query("SELECT ROUND(1.0e300,10),ROUND(5.0,308),ROUND(2.345,2) AS test_output_3").await.unwrap(), [vec![V::F64(1.0e300),V::F64(5.0),V::F64(2.35)]]);
+    for (value, scale, rounded) in [
+        (308264.19860823173, 10, 308264.1986082317), (308264.19860823173, 11, 308264.19860823173), (285649.57848, 10, 285649.57848),
+        (-7.885968290963921, 16, -7.885968290963921), (97231726842801.34, 1, 97231726842801.3), (1.0e-310, 320, 1.0e-310),
+        (1.234e-30, 32, 1.23e-30), (1.7e308, -309, 0.0),
+    ] {
+        assert_eq!(query(&format!("SELECT ROUND(CAST('{value:e}' AS DOUBLE PRECISION),{scale})")).await.unwrap(), [vec![V::F64(rounded)]], "{value:e} at {scale}");
+    }
     assert_eq!(query("SELECT MOD(1,0)").await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     // The remainder keeps the dividend's sign: SQL's MOD, the remainder of the quotient truncated toward zero.
     assert_eq!(query("SELECT MOD(-5.5,3.0) AS negative, MOD(5.5,-3.0) AS positive").await.unwrap(),

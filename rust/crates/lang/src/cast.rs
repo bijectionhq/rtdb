@@ -303,7 +303,7 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         CastTarget::Duration { unit, precision } => {
             let (nanos, precision) = match value {
                 Value::Duration { value, unit } => (temporal_text::nanos(*value, *unit), None),
-                Value::F32(seconds) => (duration_seconds(f64::from(*seconds))?, None),
+                Value::F32(seconds) => (duration_seconds(*seconds)?, None),
                 Value::F64(seconds) => (duration_seconds(*seconds)?, None),
                 Value::Utf8(text) => (duration_text(text)?, *precision),
                 _ => return Err(cast_err("Cannot cast this value to a duration")),
@@ -566,13 +566,19 @@ fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, ro
     Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
 }
 
-/// The nanosecond nearest to a number of seconds, because a binary fraction such as 2.01 lies just below its decimal.
-fn duration_seconds(seconds: f64) -> Result<i128> {
-    let nanos = (seconds * 1_000_000_000.0).round();
-    if !nanos.is_finite() || nanos >= i128::MAX as f64 || nanos < i128::MIN as f64 {
-        return Err(overflow());
-    }
-    Ok(nanos as i128)
+/// The coefficient and scale of the shortest decimal that reads back as a finite float.
+pub(crate) fn shortest_decimal(value: impl std::fmt::LowerExp) -> Option<(i128, i32)> {
+    let text = format!("{value:e}");
+    let (digits, exponent) = text.split_once('e')?;
+    let places = digits.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+    Some((digits.replace('.', "").parse().ok()?, i32::try_from(places).ok()? - exponent.parse::<i32>().ok()?))
+}
+
+/// The nanosecond nearest to a number of seconds, read as its decimal: the double 2.01 lies just below 2.01.
+fn duration_seconds(seconds: impl std::fmt::LowerExp) -> Result<i128> {
+    shortest_decimal(seconds)
+        .and_then(|(digits, scale)| rtdb_value::whole_part::nearest_whole(digits, scale - 9))
+        .ok_or_else(overflow)
 }
 
 fn duration_text(text: &str) -> Result<i128> {

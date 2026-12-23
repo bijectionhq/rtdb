@@ -183,8 +183,9 @@ The refusal of a retry says nothing about its first try: an earlier build may ha
 `-('900719925474099.31'::DECIMAL(20, 2))` keeps every digit and stays a `DECIMAL(20, 2)`.
 * A number of seconds cast to a `DURATION` lost its last microsecond.
 `CAST(2.01 AS DURATION)` is 2.01 seconds, and was 2.009999.
-* `ROUND` of a large number to many places was infinite.
-`ROUND(1.0e300, 10)` is `1.0e300`.
+`CAST(8396932.406053 AS DURATION)` and a cast from a `REAL` lost it too.
+* `ROUND` of a large number to many places was infinite, and others changed in their last digit.
+`ROUND(1.0e300, 10)` is `1.0e300`, and `ROUND(285649.57848, 10)` is `285649.57848`, and was `285649.5784800001`.
 * `AGE` counted a month whose time of day was not reached, and could be a day off where the end is before the start.
 `AGE(TIMESTAMP '2020-09-08 06:00:00', TIMESTAMP '2019-09-08 12:00:00')` is 11 months, 30 days and 18 hours, and was 12 months and 18 hours.
 `AGE(TIMESTAMP '2020-01-01 00:00:00', TIMESTAMP '2020-01-01 23:59:59.5')` is minus 23:59:59.5, and was plus half a second.

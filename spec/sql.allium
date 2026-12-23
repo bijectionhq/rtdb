@@ -74,7 +74,8 @@
 -- A decimal cast to an integer type gives its exact whole part, truncated toward zero, and overflows only when that part is out of range.
 -- The negation and ABS of a decimal are exact and keep its precision and scale.
 -- A number of seconds cast to a duration is taken to the nearest nanosecond before the unit of the duration truncates it.
--- ROUND at a scale past the last digit of a floating value returns the value.
+-- That number is the shortest decimal that reads back as the REAL or DOUBLE.
+-- ROUND at a scale past the last digit of a floating value returns the value, also where the scaled value is past the integers that a double holds.
 -- Text-to-time, timestamp and duration casts truncate the requested fractional precision in the target unit.
 -- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
 -- A bound of a period and the instant that CONTAINS tests are placed in the session zone when they are a date or a local timestamp.

@@ -16,6 +16,7 @@ use rtdb_value::{
     order::OrderKey,
     temporal_text::{interval_parts, nanos},
     value::Value,
+    whole_part::nearest_whole,
 };
 
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
@@ -535,10 +536,29 @@ fn eval_floor(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn round_scaled(value: f64, scale: i128) -> f64 {
+    // Below this the product is less than a sixteenth away from the scaled decimal.
+    const NEAR: f64 = (1u64 << 48) as f64;
+    // From here on the place is finer than the spacing of doubles at the value.
+    const FINER: f64 = (1u64 << 55) as f64;
+
+    if scale < -308 {
+        return value * 0.0;
+    }
     let factor = 10f64.powi(scale.clamp(-308, 308) as i32);
-    let scaled = value * factor;
-    // A value too large to scale has no digit at that place.
-    if scaled.is_finite() { scaled.round() / factor } else { value }
+    // No double holds a power of ten past 10^308.
+    let scaled = value * factor * 10f64.powi(scale.saturating_sub(308).clamp(0, 308) as i32);
+    if scale <= 0 || scale <= 22 && scaled.abs() < NEAR {
+        return scaled.round() / factor;
+    }
+    if value == 0.0 || !scaled.is_finite() || scaled.abs() >= FINER {
+        return value;
+    }
+    match crate::cast::shortest_decimal(value) {
+        Some((digits, places)) if i128::from(places) > scale => nearest_whole(digits, places - scale as i32)
+            .and_then(|whole| format!("{whole}e-{scale}").parse::<f64>().ok())
+            .map_or(value, |rounded| rounded.copysign(value)),
+        _ => value,
+    }
 }
 
 fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
