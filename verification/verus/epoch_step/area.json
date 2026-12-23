@@ -1,5 +1,5 @@
 {
-  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader.",
+  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader. A restore advances every epoch of each domain, by the same step.",
   "caller_sources": [
     "rust/crates/value/src/epochs.rs",
     "rust/crates/tx/src/record_effect.rs",
@@ -21,7 +21,10 @@
     "proof::laws::a_whole_domain_misses_no_row": "verification/verus/epoch_step/laws.rs",
     "proof::laws::a_put_reaches_its_key_and_its_values": "verification/verus/epoch_step/laws.rs",
     "proof::laws::a_closure_is_told": "verification/verus/epoch_step/laws.rs",
-    "proof::laws::a_moved_epoch_differs": "verification/verus/epoch_step/laws.rs"
+    "proof::laws::a_moved_epoch_differs": "verification/verus/epoch_step/laws.rs",
+    "proof::advance_step::every": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::advance_step::advance_buckets": "rust/crates/value/src/epochs/advance_step.rs",
+    "proof::laws::a_restore_moves_every_bucket": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
     "an_erase_is_not_told_to_the_domain": {
@@ -71,6 +74,23 @@
         {
           "file": "rust/crates/value/src/epochs/advance_step.rs",
           "function": "moves_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_skips_a_bucket": {
+      "defect": "The last bucket of a partitioned domain keeps its epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "    while at < 64 {\n        let bucket",
+          "replace": "    while at < 63 {\n        let bucket"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "advance_buckets",
           "category": "postcondition not satisfied"
         }
       ]

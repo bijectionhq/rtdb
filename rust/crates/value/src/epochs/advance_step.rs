@@ -266,16 +266,51 @@ pub fn moves_erasure(entry: Entry, gates: bool) -> bool {
             (#[trigger] reaches(out, at) <==> advances_domain(entry, partitioned, at == key, leaves(values@, at))),
 ))]
 pub fn domain_advance(entry: Entry, partitioned: bool, key: u8, values: &[Option<u8>]) -> Option<DomainAdvance> {
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|at: u8| at < 64 implies #[trigger] named(u64::MAX, at) by { every_bucket(at); }
-    }
     match entry {
         Entry::Places | Entry::Closes | Entry::Keeps => None,
         Entry::Row | Entry::Erases =>
             Some(if partitioned { DomainAdvance::Partitioned { buckets: row_buckets(key, values) } } else { DomainAdvance::Whole }),
         Entry::Defines | Entry::Unnamed =>
-            Some(if partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }),
+            Some(every(partitioned)),
+    }
+}
+
+/// The advance of every epoch of a domain: what a definition of its table and a restore do to it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        fits(Some(out), partitioned),
+        forall|at: u8| at < 64 ==> #[trigger] reaches(Some(out), at),
+))]
+pub fn every(partitioned: bool) -> DomainAdvance {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: u8| at < 64 implies #[trigger] named(u64::MAX, at) by { every_bucket(at); }
+    }
+    if partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }
+}
+
+/// Advances the epoch of each bucket in the set `moved`, and no other.
+#[allow(clippy::indexing_slicing, reason = "The loop reads below the length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|at: u8| at < 64 ==>
+        (#[trigger] final(epochs)@[at as int]) as nat == raise(old(epochs)@[at as int] as nat, named(moved, at)),
+))]
+pub fn advance_buckets(epochs: &mut [u64; 64], moved: u64) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost was = epochs@; }
+    let mut at = 0u8;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 64, epochs@.len() == 64, was.len() == 64,
+            forall|i: u8| at <= i < 64 ==> #[trigger] epochs@[i as int] == was[i as int],
+            forall|i: u8| i < at ==> (#[trigger] epochs@[i as int]) as nat == raise(was[i as int] as nat, named(moved, i)),
+        decreases 64 - at,
+    ))]
+    while at < 64 {
+        let bucket = at as usize;
+        let epoch = next_epoch(epochs[bucket], holds(moved, at));
+        epochs[bucket] = epoch;
+        at += 1;
     }
 }
 

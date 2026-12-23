@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod advance_step;
 pub use advance_step::{DomainAdvance, Entry};
-use advance_step::{beyond, domain_advance, holds, joined, moves_catalog, moves_erasure, next_epoch, single};
+use advance_step::{advance_buckets, beyond, domain_advance, every, joined, moves_catalog, moves_erasure, next_epoch, single};
 
 use crate::{
     cut_selection::{CutSelection, select_epoch},
@@ -57,12 +57,8 @@ impl DomainEpoch {
     fn advance(&mut self, advance: DomainAdvance) {
         match (self, advance) {
             (Self::Whole(epoch), _) => *epoch = next_epoch(*epoch, true),
-            (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: moved }) => {
-                for (bucket, at) in buckets.iter_mut().zip(0u8..) {
-                    *bucket = next_epoch(*bucket, holds(moved, at));
-                }
-            }
-            (Self::Partitioned(buckets), DomainAdvance::Whole) => buckets.iter_mut().for_each(|bucket| *bucket = next_epoch(*bucket, true)),
+            (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: moved }) => advance_buckets(buckets, moved),
+            (Self::Partitioned(buckets), DomainAdvance::Whole) => advance_buckets(buckets, u64::MAX),
         }
     }
 }
@@ -75,10 +71,7 @@ impl DomainAdvance {
 
     /// The advance of every epoch of a domain of `shape`.
     pub fn all(shape: DomainShape) -> Self {
-        match shape {
-            DomainShape::Whole => Self::Whole,
-            DomainShape::Partitioned => Self::EVERY_BUCKET,
-        }
+        every(shape == DomainShape::Partitioned)
     }
 
     pub fn bucket(bucket: DomainBucket) -> Self { Self::Partitioned { buckets: single(bucket.number()) } }
@@ -503,6 +496,21 @@ mod tests {
         }
         assert!(EpochExpectation::new(None, None, vec![]).is_none());
         assert!(EpochExpectation::new(None, None, vec![entry("grants", Some(alice), Some(0)), entry("grants", Some(alice), Some(1))]).is_none());
+    }
+
+    #[test]
+    fn a_restore_advances_every_epoch_that_is_held() {
+        let alice = DomainBucket::of_row(b"alice");
+        let held = StructuralEpochs::default()
+            .advanced(&StructuralMask::domain(name("grants"), DomainAdvance::bucket(alice)))
+            .advanced(&StructuralMask::domain(name("control"), DomainAdvance::Whole));
+        let restored = held.advanced_all();
+        assert_eq!((restored.catalog, restored.erasure), (1, 1));
+        assert_eq!(restored.domain(&name("control")).unwrap().whole(), Some(2));
+        let grants = restored.domain(&name("grants")).unwrap();
+        for bucket in (0u32..64).filter_map(DomainBucket::new) {
+            assert_eq!(grants.bucket(bucket), Some(if bucket == alice { 2 } else { 1 }));
+        }
     }
 
     #[test]

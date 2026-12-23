@@ -1,6 +1,6 @@
 // What a reader of the epochs relies on.
 
-use crate::advance_step::{Entry, domain_advance, in_range, leaves, moves_erasure, next_epoch, reaches};
+use crate::advance_step::{DomainAdvance, Entry, advance_buckets, domain_advance, every, fits, in_range, leaves, moves_erasure, next_epoch, reaches};
 use vstd::{array::array_as_slice, prelude::*};
 
 verus! {
@@ -44,6 +44,19 @@ pub fn a_moved_epoch_differs(epoch: u64)
 {
     let next = next_epoch(epoch, true);
     assert(next != epoch);
+}
+
+/// A restore advances every epoch of a partitioned domain, so none that a reader observed before it recurs.
+pub fn a_restore_moves_every_bucket(epochs: &mut [u64; 64], bucket: Ghost<u8>)
+    requires bucket@ < 64, old(epochs)@[bucket@ as int] < u64::MAX,
+    ensures final(epochs)@[bucket@ as int] == old(epochs)@[bucket@ as int] + 1,
+{
+    let advance = every(true);
+    assert(fits(Some(advance), true));
+    if let DomainAdvance::Partitioned { buckets } = advance {
+        proof { assert(reaches(Some(advance), bucket@)); }
+        advance_buckets(epochs, buckets);
+    }
 }
 
 }
