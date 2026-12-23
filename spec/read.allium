@@ -1606,6 +1606,7 @@ entity TypedFeedPage {
     -- A feed that starts before the first commit holds nothing and passes the erase.
     -- The hosted feed, the embedded feed and both SQL feeds decide this way through `erase_notice`.
     -- An unrestricted SQL feed ends in the same way at an erase whose row it can no longer name.
+    -- So does each SQL feed of a table at an erase by unit that leaves its rows to later entries, at the version of the erase, unless its reader could never read a row of the table.
     -- A label-scoped SQL cursor below the retained floor expires as an unrestricted one does.
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.

@@ -2252,6 +2252,13 @@ mod tests {
             let head = head(at, masks, None);
             assert_eq!(told(&head, &products, 1, 2, every.clone()).await.unwrap(), unnamed, "head {at}");
             assert_eq!(told(&head, &orders, 1, 2, every.clone()).await.unwrap(), if elsewhere { &unnamed[..] } else { &[] }, "head {at}");
+            let source = crate::feeds::feed::ChangeSource {
+                head: &head, storage: &storage, memory: &rtdb_budget::memory::MemoryBudget::new(8 << 20), floor: 0,
+            };
+            for (table, ends) in [(&products, true), (&orders, elsewhere)] {
+                let end = source.erase_end(&BTreeSet::from([table.clone()]), &every, false, 1, 2, |_, _, _| true).await.unwrap();
+                assert_eq!(end, ends.then_some(2), "a page of the native feed at head {at}");
+            }
         }
 
         // The later record still names the row, for a page over all of it and for a cursor between the parts.
@@ -2887,6 +2894,40 @@ mod tests {
         for (after, covered) in [(3, false), (4, true)] {
             let budget = storage.read_budget().unwrap();
             assert_eq!(Nomination::signed(&head, &head, &request(after), 5, &budget).unwrap().is_some(), covered, "from {after}");
+        }
+    }
+
+    /// The closing names no row, so it has no key to route it, and each lane that stands before it is told once. (Unrun.)
+    #[tokio::test]
+    async fn every_lane_is_told_of_an_erase_that_names_its_rows_later() {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
+        let meta = signing(&base.state().meta.advance(cut(4)).unwrap()).advance(cut(8)).unwrap();
+        let mut masks = LineageErasures::default();
+        masks.issue_family(database, 6, Timestamp(900), [[7; 32]]);
+        masks.owe_rows(database, 6);
+        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)).with_lineage_erasures(Arc::new(masks)));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
+        for start in [0, 1 << 31] {
+            for (after, through, told) in [(5, 5, 0), (5, 6, 1), (5, 8, 1), (6, 8, 0)] {
+                let request = AdapterChangesRequest {
+                    columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
+                    after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(through),
+                    scope: ReaderScope::Unrestricted,
+                };
+                let lane = LaneProgress::new(WriterChangeCursor::commit(Version(after))).lane(layout, start).unwrap();
+                let page = read_adapter_keyed_changes(&head, &storage, &request, 0, b"site", &KeySelector::RowId, &lane).await.unwrap();
+                let AdapterChanges::Touches { touches, .. } = page else { panic!("a page of the lane") };
+                assert_eq!(touches.len(), told, "lane {start} from {after} through {through}");
+                assert!(touches.iter().all(|touch| touch.at == 6 && touch.change == AdapterChange::ErasedUnnamed));
+            }
         }
     }
 

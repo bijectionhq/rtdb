@@ -12,7 +12,7 @@ use super::batch_order::{Span, superseded};
 use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, within};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, reads_erased_sample, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
@@ -419,12 +419,23 @@ impl ChangeSource<'_> {
         let order = &self.head.fold().meta;
         let database_id = self.head.cut().basis.database_id();
         let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool, EraseLine)>>::new();
+        let mut unnamed: Option<u64> = None;
         for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
-            for (iid, at, line) in RangeErasures::new(self.head, order, table).boundaries(Iid::MIN..=Iid::MAX) {
+            let erasures = RangeErasures::new(self.head, order, table);
+            for (iid, at, line) in erasures.boundaries(Iid::MIN..=Iid::MAX) {
                 if within(at, after, upper, false) { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
+            }
+            // No change of the page can say which rows such an erase hides, because no record names them yet.
+            for at in erasures.closings(|at| within(at, after, upper, false)) {
+                let visibility = crate::visibility::visibility_at_cut(self.head, table, Basis::new(database_id, at));
+                let (reads, may_read) = reads_erased_sample(scope, visibility);
+                if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
+                    unnamed = Some(unnamed.map_or(at, |first| first.min(at)));
+                }
             }
         }
         for (at, erased) in erases {
+            if unnamed.is_some_and(|first| first <= at) { break; }
             let mut named = None;
             for (table, shown, line) in erased {
                 let visibility = crate::visibility::visibility_at_cut(self.head, &table, Basis::new(database_id, at));
@@ -446,7 +457,7 @@ impl ChangeSource<'_> {
                 }
             }
         }
-        Ok(None)
+        Ok(unnamed)
     }
 }
 
