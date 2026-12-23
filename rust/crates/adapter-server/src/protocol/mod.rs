@@ -53,6 +53,7 @@ pub enum SealedChangeResponse {
     RegistryChanged(proto::SealedChangesRegistryChanged),
 }
 pub use verb::Verb;
+pub(crate) use verb::ingress_step;
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
 };

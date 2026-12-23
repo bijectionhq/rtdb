@@ -1251,7 +1251,7 @@ class TrustShellTests(ShellCase):
             ('a routed writer read carries a witness no later than its release',
              'Some(origin_witness(database.serving(), &cutoff).await?)', 'None'),
             ('ingress requires the witness of every writer-port read',
-             ' | data_paths::READ_GLOBAL_GENERATIONS', ''),
+             '.is_some_and(ingress_step::needs_witness)', '.is_some_and(Verb::is_mutating)'),
             ('a unary answer announces a cutoff within its custody and its release',
              'custody.bounded_by(release)', 'Some(custody)'),
         ):

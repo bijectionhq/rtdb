@@ -3986,6 +3986,14 @@ verification/verus/idle_root/laws.rs	-	verus	keep	r-w1-core	The root that a writ
 verification/verus/idle_root/laws.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
 verification/verus/idle_root/proof.rs	-	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
 verification/verus/idle_root/proof.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	design	active
+rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/verb/table.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/area.json	-	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/area.json	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/laws.rs	-	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/laws.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/proof.rs	-	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
+verification/verus/ingress_route/proof.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
 rust/crates/typed/src/erase/open_units.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active
 verification/verus/open_units/area.json	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	design	active

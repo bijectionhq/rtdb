@@ -1,5 +1,6 @@
 //! The retained global register projection through the database's serving writer.
 
+use crate::protocol::ingress_step::WriterRead;
 use super::*;
 
 use std::collections::BTreeSet;
@@ -21,7 +22,7 @@ impl DataService {
         }
         let records = body.records.iter().map(rtdb_adapter_api::typed::global_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
         self.unary_writer_read(
-            Verb::ReadGlobalGenerations, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Global generation read refused",
+            WriterRead::ReadGlobalGenerations, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Global generation read refused",
             move |call, body, _| async move {
                 let refused = |why| refusal(Verb::ReadGlobalGenerations, why, "Global generation read refused");
                 let (reply, release) = call.global_generations(&records, body.at).await.map_err(refused)?;

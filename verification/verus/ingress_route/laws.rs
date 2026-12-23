@@ -1,0 +1,55 @@
+use vstd::prelude::*;
+
+use crate::ingress_step::{authorizing_pool, key_claim, lost_may_have_applied, needs_witness, writer_read_verb, KeyClaim, WriterRead};
+use crate::table::{is_keyed_write, is_mutating, work_of, Verb};
+
+verus! {
+
+/// The ingress never settles a lost call that can change state.
+pub fn a_lost_change_is_never_settled(verb: Verb)
+    requires !(work_of(verb) is Reads),
+{
+    let out = lost_may_have_applied(Some(is_mutating(verb)));
+    assert(out);
+}
+
+/// The ingress does not know what a path without a verb does.
+pub fn an_unknown_path_is_never_settled() {
+    let out = lost_may_have_applied(None);
+    assert(out);
+}
+
+/// A keyed write stays unsettled, and once it is sent the ingress does not claim that nothing was appended.
+pub fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
+    requires work_of(verb) is ChangesUnderKey,
+{
+    let out = key_claim(is_keyed_write(verb), sent);
+    assert(!(out is Unkeyed));
+    assert(sent ==> out is Unsettled);
+}
+
+/// The client may use another pool only through its home, and only where the pools carry the path for one another.
+pub fn only_a_crossing_path_trusts_the_home(private: bool, target: u64, home: u64) {
+    let out = authorizing_pool(private, false, &target, Some(&home));
+    assert(out is Err);
+}
+
+/// A call that names no home is authorized on the pool that serves it.
+pub fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u64) {
+    let out = authorizing_pool(false, crosses, &target, None);
+    assert(out matches Ok(pool) && *pool == target);
+}
+
+/// Every read of a writer port leaves only under a keeper witness.
+pub fn a_writer_read_needs_a_witness(read: WriterRead) {
+    let out = needs_witness(writer_read_verb(read));
+    assert(out);
+}
+
+/// No answer of a call that changes state waits for a witness.
+pub fn only_a_read_needs_a_witness(verb: Verb) {
+    let out = needs_witness(verb);
+    assert(out ==> work_of(verb) is Reads);
+}
+
+}

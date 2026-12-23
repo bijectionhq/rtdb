@@ -2538,7 +2538,7 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_owner_relay_rejects_an_unauthorized_home_verb_and_cell(self):
         for law, original, mutants in (
             ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
-             "Some(home) if feature.is_some() => home,", ("Some(home) => home,",)),
+             "ingress_only_path(request.uri().path()), feature.is_some(), &target.pool,", ("ingress_only_path(request.uri().path()), true, &target.pool,", "false, feature.is_some(), &target.pool,")),
             ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
              "let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
              ("let key = [0; 32];", "let key = client.authorize(&target.pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;")),

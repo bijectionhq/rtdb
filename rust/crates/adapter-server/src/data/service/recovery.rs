@@ -1,5 +1,6 @@
 //! Authenticated reads of recovery coverage at the database's current writer.
 
+use crate::protocol::ingress_step::WriterRead;
 use super::*;
 
 impl DataService {
@@ -18,7 +19,7 @@ impl DataService {
 
         rtdb_auth::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
         self.unary_writer_read(
-            Verb::ReadRecoveryCertificate, request,
+            WriterRead::ReadRecoveryCertificate, request,
             |body| (&body.database, Some(body.expected_writer_epoch), &body.database_id),
             "Recovery certificate read refused",
             |call, _, _| async move {

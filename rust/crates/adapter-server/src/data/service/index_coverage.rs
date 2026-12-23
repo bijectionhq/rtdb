@@ -1,5 +1,6 @@
 //! An operator follows one index's admitted coverage on the serving writer.
 
+use crate::protocol::ingress_step::WriterRead;
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_index::lifecycle::StageLease;
@@ -24,7 +25,7 @@ impl DataService {
             ));
         }
         self.unary_writer_read(
-            Verb::WatchIndexCoverage, request, |body| (&body.database, body.writer_epoch, &body.scope.as_ref().expect("the index scope was checked at admission").database_id), "Index coverage watch refused",
+            WriterRead::WatchIndexCoverage, request, |body| (&body.database, body.writer_epoch, &body.scope.as_ref().expect("the index scope was checked at admission").database_id), "Index coverage watch refused",
             move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::WatchIndexCoverage, why, "Index coverage watch refused");
                 let scope = body.scope.as_ref().expect("the index scope was checked at admission");

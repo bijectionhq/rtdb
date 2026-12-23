@@ -1,5 +1,6 @@
 //! Authenticated current layouts and exact pending firings at a deadline root.
 
+use crate::protocol::ingress_step::WriterRead;
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_adapter_api::typed::changes::keyed::{reaction_firing, reaction_lane_lookup_to_wire};
@@ -14,7 +15,7 @@ impl DataService {
         let id = rtdb_typed::submit::reaction::reaction_id(&body.id)
             .ok_or_else(|| rtdb_adapter_api::status::invalid_request_status("The layout lookup requires a nonzero reaction UUID"))?;
         self.unary_writer_read(
-            Verb::LookupReactionLayout, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction layout lookup refused",
+            WriterRead::LookupReactionLayout, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction layout lookup refused",
             move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::LookupReactionLayout, why, "Reaction layout lookup refused");
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
@@ -44,7 +45,7 @@ impl DataService {
         crate::protocol::decode::data::database(&body.database_id)?;
         let firing = reaction_firing(body)?;
         self.unary_writer_read(
-            Verb::LookupReactionLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction lane lookup refused",
+            WriterRead::LookupReactionLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Reaction lane lookup refused",
             move |call, body, admitted| async move {
                 let refused = |why| refusal(Verb::LookupReactionLane, why, "Reaction lane lookup refused");
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;

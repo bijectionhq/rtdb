@@ -1,0 +1,94 @@
+{
+  "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. Which paths cross pools or are private is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/ingress.rs",
+    "rust/crates/adapter-server/src/data/service/unary.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::lost_may_have_applied": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::writer_read_verb": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::needs_witness": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::laws::a_lost_change_is_never_settled": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::an_unknown_path_is_never_settled": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::a_keyed_write_is_never_settled": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::only_a_crossing_path_trusts_the_home": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::a_plain_call_is_authorized_on_its_target": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::a_writer_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs"
+  },
+  "controls": {
+    "a_lost_unknown_path_is_settled": {
+      "defect": "A lost call on a path with no verb answers NOT_APPLIED.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "        Some(changes) => changes,\n        None => true,",
+          "replace": "        Some(changes) => changes,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "lost_may_have_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sent_write_appended_nothing": {
+      "defect": "A keyed write that was sent claims that nothing was appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    } else if sent {\n        KeyClaim::Unsettled",
+          "replace": "    } else if sent {\n        KeyClaim::Unappended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "key_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_path_trusts_the_home": {
+      "defect": "A path that does not cross pools is authorized on the home that the client names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "if crosses { Ok(home) } else { Err(RouteRefusal::NoHome) }",
+          "replace": "Ok(home)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "authorizing_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_read_leaves_unwitnessed": {
+      "defect": "An answer of ReadRecoveryCertificate leaves without a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
+          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "needs_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -20,14 +20,13 @@ use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
-use rtdb_adapter_api::data_paths;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::pool::take_target;
 use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
-use crate::protocol::{Verb, status::{
+use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status,
 }};
@@ -142,12 +141,7 @@ impl RoutedIngress {
             let pool = admit_route(&mut request, &client, now, remote)?;
             let watch = request.uri().path() == WATCH_SESSION;
             let read = request.uri().path() == DATA_READ;
-            let bounded = read || matches!(
-                request.uri().path(),
-                data_paths::PLACE_CENSUS | data_paths::PLAN_JOIN_ORDER | data_paths::READ_FENCES
-                    | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::WATCH_INDEX_COVERAGE
-                    | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT
-            );
+            let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
             let family = read && family::requires_family_hits(request.headers());
             let report_deadline = request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).is_some_and(|value| value == "forward");
             request.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
@@ -310,19 +304,19 @@ impl RoutedIngress {
 }
 
 fn forwarded_effect(path: &str) -> RefusalEffect {
-    match Verb::from_path(path) {
-        Some(verb) if !verb.is_mutating() => RefusalEffect::NotApplied,
-        _ => RefusalEffect::MayHaveApplied,
+    if ingress_step::lost_may_have_applied(Verb::from_path(path).map(Verb::is_mutating)) {
+        RefusalEffect::MayHaveApplied
+    } else {
+        RefusalEffect::NotApplied
     }
 }
 
-/// The ingress never compares a retry key's receipt, so its own refusal of a keyed write leaves the key unsettled.
-/// A keyed write the ingress never sent on was not appended by this exchange.
+/// The ingress's own refusal of a call, which it had `sent` on or not.
 fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
-    match verb.is_some_and(Verb::is_keyed_write) {
-        true if sent => unsettled_write_status(status),
-        true => unappended_write_status(status),
-        false => status,
+    match ingress_step::key_claim(verb.is_some_and(Verb::is_keyed_write), sent) {
+        KeyClaim::Unkeyed => status,
+        KeyClaim::Unsettled => unsettled_write_status(status),
+        KeyClaim::Unappended => unappended_write_status(status),
     }
 }
 
@@ -331,15 +325,13 @@ fn admit_route<B>(
 ) -> std::result::Result<PoolName, Status> {
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let target = take_target(&mut metadata).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-    if ingress_only_path(request.uri().path()) {
-        return Err(forbidden_status("The family scan exchange is private to cell ingress"));
-    }
     let feature = authorized_pool_feature(request.uri().path());
-    let authorized_pool = match target.authorized_pool.as_ref() {
-        Some(home) if feature.is_some() => home,
-        Some(_) => return Err(forbidden_status("This RPC does not allow an authorized pool")),
-        None => &target.pool,
-    };
+    let authorized_pool = ingress_step::authorizing_pool(
+        ingress_only_path(request.uri().path()), feature.is_some(), &target.pool, target.authorized_pool.as_ref(),
+    ).map_err(|refusal| forbidden_status(match refusal {
+        RouteRefusal::Private => "The family scan exchange is private to cell ingress",
+        RouteRefusal::NoHome => "This RPC does not allow an authorized pool",
+    }))?;
     let key = client.authorize(authorized_pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
     *request.headers_mut() = metadata.into_headers();
     if authorized_pool != &target.pool && let Some(feature) = feature {
@@ -377,6 +369,18 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, expected as i32);
             assert!(matches!(refusal.reason, Some(Reason::Unavailable(_))));
+        }
+    }
+
+    #[test]
+    fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
+        use rtdb_adapter_api::data_paths;
+
+        for path in [DATA_READ, data_paths::READ_FENCES, data_paths::READ_RECOVERY_CERTIFICATE] {
+            assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
+        }
+        for path in [data_paths::SUBMIT, data_paths::CHANGES, "/rtdb.data.v1.Data/Unknown"] {
+            assert!(!Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
     }
 

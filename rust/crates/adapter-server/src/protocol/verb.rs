@@ -1,5 +1,6 @@
 //! RPCs whose refusal effects use the shared verb policy.
 
+pub(crate) mod ingress_step;
 mod table;
 
 pub use table::Verb;

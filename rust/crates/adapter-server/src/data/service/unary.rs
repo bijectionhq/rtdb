@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::data::writer_step::verb_of;
+use crate::protocol::ingress_step::{WriterRead, writer_read_verb};
 
 pub(super) enum UnaryBudget {
     Uncharged,
@@ -74,7 +75,7 @@ impl DataService {
     /// from the writer's node leaves only under the witness that node took for it.
     pub(super) async fn unary_writer_read<R, T, L, P>(
         &self,
-        verb: Verb,
+        read: WriterRead,
         request: UnaryRequest<R>,
         address: impl FnOnce(&R) -> (&str, Option<u64>, &[u8]),
         explanation: &'static str,
@@ -85,6 +86,7 @@ impl DataService {
         L: Future<Output = Result<UnaryAnswer<T>, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
+        let verb = writer_read_verb(read);
         let UnaryRequest { admitted, metadata, body, _charge, controls, egress } = request;
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {

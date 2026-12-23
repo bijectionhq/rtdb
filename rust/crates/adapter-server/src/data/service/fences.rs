@@ -7,6 +7,7 @@ use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollmentStatus};
 use rtdb_typed::fence::{FenceActor, FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
 use rtdb_value::coord::{DatabaseId, TimedCut};
 
+use crate::protocol::ingress_step::WriterRead;
 use super::*;
 
 const MAX_FENCE_PAGE: usize = 1024;
@@ -89,7 +90,7 @@ impl DataService {
             return Err(invalid_request_status("A fence page limit must be from 1 to 1024"));
         }
         self.unary_writer_read(
-            Verb::ReadFences, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Fence read refused",
+            WriterRead::ReadFences, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Fence read refused",
             move |call, _, admitted| async move {
                 let refused = |why| refusal(Verb::ReadFences, why, "Fence read refused");
                 let (cut, incarnation, register) = call.confirmed_fences().await.map_err(refused)?;
