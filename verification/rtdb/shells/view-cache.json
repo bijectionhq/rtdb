@@ -30,7 +30,7 @@
         "rust/crates/session/src/session/state.rs"
       ],
       "require": {
-        "write preparation and execution both project the session floor": "(?s)pub async fn prepare_basis\\(&self\\).*?open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\).*?pub async fn unchecked_read_basis.*?open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\).*?async fn read_in_transaction.*?open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)"
+        "write preparation and execution both project the session floor": "(?s)pub async fn prepare_basis\\(&self\\).*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?pub async fn unchecked_read_basis.*?require_seen\\(open\\.prepare_basis\\(self\\.effective_timezone\\(\\)\\.to_owned\\(\\), self\\.effective_read_floor\\(\\)\\)\\?\\).*?async fn read_in_transaction.*?require_seen\\(open\\.read_basis\\(timezone, self\\.read_floor\\.as_deref\\(\\)\\.map\\(\\|floor\\| &floor\\.value\\)\\)\\?\\)"
       }
     },
     {

@@ -328,6 +328,15 @@ It used to be `rtdb/basis-ahead`, which says that a retry can help, and none did
 Ask for a later snapshot, or read it on a session that did not make the later commit.
 `rtdb/basis-ahead` stays for a node that has not reached the position yet.
 
+=== An await token above the snapshot of an open transaction is a serialization failure
+
+`SET AWAIT_TOKEN` inside a transaction can name a commit that the snapshot of the transaction does not hold.
+The next read is then refused with `rtdb.session/serialization-failure` (`40001`): roll the transaction back and start it again.
+The token stays set, so the new transaction sees the commit.
+
+A read-write transaction used to answer `rtdb/basis-ahead`, which asks for a retry of the statement, and no retry of it could help.
+A read-only transaction used to answer from its older snapshot without a word.
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

@@ -1264,9 +1264,11 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
 -- Preparation and reading inside an open write project the session floor by the staged attachment's database identity.
 -- Both held and private SQL admission require exactly one Home partition and compare its durable position with the projected floor.
--- A foreign or ahead floor refuses BasisAhead even if the private transaction key has reached that position.
+-- A foreign or ahead floor is refused even if the private transaction key has reached that position.
 -- A snapshot that the client asked for below the floor, where the head covers that floor, is refused rtdb/snapshot-before-floor with both positions, and it is not retryable.
--- A floor above the head stays a retryable BasisAhead.
+-- A floor above the head stays a retryable BasisAhead for a statement that takes its own snapshot.
+-- A statement of a transaction that already has its snapshot, read-only or read-write, is refused SerializationFailure (40001) when the floor is above that snapshot: a repeat of the statement reads the same snapshot, and a new transaction takes a later one.
+-- The await token set inside the transaction stays set after a rollback, so the new transaction waits for it. An await floor that a read-only transaction names for itself still overrides it.
 -- The batch's conflict claim uses the same durable position and retains the accumulated footprint including empty answers.
 -- Restoring an image replaces the session's settings, held on the session's own database, replaces its SQL PREPARE definitions, and raises its read floor to at least the image's.
 -- SQL EXECUTE resolves a name in the session's definitions, and pgwire Describe of such an EXECUTE uses the resolved definition's result columns.

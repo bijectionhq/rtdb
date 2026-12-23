@@ -244,6 +244,18 @@ impl RetainedBasis {
     }
 }
 
+/// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
+/// it is, so only a new transaction can answer, as after a serialization failure.
+fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
+    match (&basis.capture, basis.await_floor) {
+        (Some(capture), Some(floor)) if capture.cut().require_floor(floor).is_err() => Err(Anomaly::from_code(
+            crate::errors::SERIALIZATION_FAILURE,
+            "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again",
+        )),
+        _ => Ok(basis),
+    }
+}
+
 /// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
 ///
 /// Its settings are one [`SessionSettings`] value, replaced whole by every `SET`, `RESET` and `DISCARD ALL`.
@@ -675,13 +687,18 @@ impl SessionState {
         };
         Ok(QueryBasis { snapshot, capture, resume_token, await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() })
     }
+    /// The snapshot that a read-only transaction keeps, for a statement that must see the floor the session has now.
+    fn at_pinned(&self, basis: &QueryBasis<QueryCapture<Database>>, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let await_floor = self.effective_read_floor().map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
+        require_seen(QueryBasis { await_floor, timezone, ..basis.clone() })
+    }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         let at = read_at(self.txn.stands(), self.auto_commit);
         if at == ReadAt::Staged { return self.read_in_transaction().await; }
         if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, zones }) = &self.txn {
-            let mut basis = basis.basis.clone(); basis.timezone = zones.timezone.to_string(); return Ok(basis);
+            return self.at_pinned(&basis.basis, zones.timezone.to_string());
         }
         let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
         let judgement = HeldJudgement::new(self.service.monotonic());
@@ -701,12 +718,9 @@ impl SessionState {
         self.require_usable_transaction()?;
         let options = match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
-            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor()),
+            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor())?),
             TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => {
-                self.service.admit_await_floor(self.effective_read_floor())?;
-                let mut basis = basis.basis.clone();
-                basis.timezone = self.effective_timezone().to_owned();
-                return Ok(basis);
+                return self.at_pinned(&basis.basis, self.effective_timezone().to_owned());
             }
             _ => ReadOptions::default(),
         };
@@ -721,7 +735,7 @@ impl SessionState {
             if matches!(self.txn.stands(), Stands::Staged { .. }) {
                 self.confirm_writing().await?;
                 if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
-                    return open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor());
+                    return require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor())?);
                 }
             }
             self.pin(&ReadOptions::default()).await
@@ -929,7 +943,7 @@ impl SessionState {
         let Some(open) = &mut tx.open else {
             return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
         };
-        open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))
+        require_seen(open.read_basis(timezone, self.read_floor.as_deref().map(|floor| &floor.value))?)
     }
     /// Submits `operations` to `database`'s writer under the transaction's client `key`, or a key minted for the call.
     async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {

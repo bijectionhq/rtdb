@@ -95,6 +95,14 @@ pub enum QueryCapture<A> {
 impl<A> QueryCapture<A> {
     pub fn is_log(&self) -> bool { matches!(self, Self::Log(_)) }
 
+    /// The cut that the read answers at.
+    pub fn cut(&self) -> ReadCut {
+        match self {
+            Self::Log(log) => log.read.cut(),
+            Self::Transaction(tx) => tx.capture.cut(),
+        }
+    }
+
     /// The clock floor of a held read: its cut's system time.
     pub fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
         match self {

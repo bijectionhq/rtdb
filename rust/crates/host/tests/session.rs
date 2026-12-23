@@ -334,6 +334,27 @@ async fn a_refused_begin_leaves_the_session_idle_and_characteristics_are_fixed_a
 }
 
 #[tokio::test]
+async fn an_await_token_above_the_snapshot_of_a_transaction_asks_for_a_new_transaction() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let above = encode_tx_basis(&TxBasis { databases: BTreeMap::from([("rtdb".into(), vec![TxId(1_000_000)])]) });
+    for access in [TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() }, read_write()] {
+        state.set_await_token(None).unwrap();
+        state.begin_with(access).unwrap();
+        state.read_basis().await.unwrap();
+        state.set_await_token(Some(above.clone())).unwrap();
+        for refused in [state.read_basis().await.unwrap_err(), state.prepare_basis().await.unwrap_err()] {
+            assert_eq!(refused.code, rtdb_session::errors::SERIALIZATION_FAILURE);
+        }
+        state.set_await_token(None).unwrap();
+        state.read_basis().await.unwrap();
+        state.rollback_tx().unwrap();
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_read_only_await_override_shadows_the_connection_token_only_within_its_transaction() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
