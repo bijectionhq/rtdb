@@ -1,0 +1,69 @@
+{
+  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. after_compare says when a try to settle the reservation of the head ends. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::append_step::after_failure": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+    "proof::append_step::after_compare": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+    "proof::laws::a_sent_group_is_never_sent_again": "verification/verus/deadline_append/laws.rs",
+    "proof::laws::a_group_that_a_keeper_may_hold_stays_unknown": "verification/verus/deadline_append/laws.rs",
+    "proof::laws::an_acknowledged_append_is_settled_only_by_the_head": "verification/verus/deadline_append/laws.rs"
+  },
+  "controls": {
+    "a_refused_group_loops": {
+      "defect": "Keepers that all refuse a group are asked again without end while the writer holds its turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "find": "    if busy && !sent { AfterFailure::Again }",
+          "replace": "    if busy { AfterFailure::Again }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "function": "after_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_group_is_cancelled": {
+      "defect": "The reservation of a group that a keeper may hold is cancelled, so a committed write loses its deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "find": "    if !definite { return AfterFailure::Unknown; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "function": "after_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_settles_an_acknowledged_append": {
+      "defect": "An acknowledged append counts as settled although the head never took its deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "find": "    match answer {\n        Compared::Settled => AfterCompare::Done,\n        Compared::Moved => AfterCompare::Again,\n        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },\n        Compared::Failed => AfterCompare::Fail,\n    }\n}\n\n} // verus!",
+          "replace": "    match answer {\n        Compared::Settled => AfterCompare::Done,\n        Compared::Moved => AfterCompare::Again,\n        Compared::Ended => AfterCompare::Done,\n        Compared::Failed => AfterCompare::Fail,\n    }\n}\n\n} // verus!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+          "function": "after_compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,84 @@
+//! What a deadline append does after the keepers or the head answered it.
+//!
+//! `verification/verus/deadline_append` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum AfterFailure {
+    /// The pipeline had no room, so nothing was sent: the reservation is cancelled and the group reserves again.
+    Again,
+    /// No keeper holds the group: the reservation is cancelled and the writes are reported as not applied.
+    NotApplied,
+    /// A keeper may hold the group, so the reservation stands until the log settles it.
+    Unknown,
+}
+
+/// The answer to one try to settle the head's reservation.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Compared {
+    Settled,
+    /// Another call moved the head first.
+    Moved,
+    /// The database ended, and its deadlines with it.
+    Ended,
+    Failed,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum AfterCompare {
+    Done,
+    Again,
+    Fail,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn failed(sent: bool, busy: bool, definite: bool) -> AfterFailure {
+    if !definite {
+        AfterFailure::Unknown
+    } else if busy && !sent {
+        AfterFailure::Again
+    } else {
+        AfterFailure::NotApplied
+    }
+}
+
+pub open spec fn compared(answer: Compared, acknowledged: bool) -> AfterCompare {
+    match answer {
+        Compared::Settled => AfterCompare::Done,
+        Compared::Moved => AfterCompare::Again,
+        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },
+        Compared::Failed => AfterCompare::Fail,
+    }
+}
+
+} // verus!
+
+/// `sent` says that the group left for the keepers, `busy` that the refusal is `Busy`, and `definite` that no keeper holds
+/// the group. Before a send `Busy` means a full pipeline, which empties. After one it means that every keeper refused, and
+/// the writer has to roll before it appends again.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == failed(sent, busy, definite)))]
+pub(super) fn after_failure(sent: bool, busy: bool, definite: bool) -> AfterFailure {
+    if !definite { return AfterFailure::Unknown; }
+    if busy && !sent { AfterFailure::Again } else { AfterFailure::NotApplied }
+}
+
+/// `acknowledged` says that the keepers acknowledged the append whose reservation this settles. The end of the database
+/// settles every other reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == compared(answer, acknowledged)))]
+pub(super) fn after_compare(answer: Compared, acknowledged: bool) -> AfterCompare {
+    match answer {
+        Compared::Settled => AfterCompare::Done,
+        Compared::Moved => AfterCompare::Again,
+        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },
+        Compared::Failed => AfterCompare::Fail,
+    }
+}

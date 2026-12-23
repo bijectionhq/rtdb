@@ -1,3 +1,4 @@
+mod append_step;
 pub mod reactions;
 
 use rtdb_value::coord::HOME_OWNER;
@@ -28,6 +29,7 @@ use uuid::Uuid;
 use super::{Append, AttemptError, Authority, WriterCore};
 use crate::acknowledged::Frame;
 use super::super::AppendAuthority;
+use append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure};
 use reactions::KeyedObservations;
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
@@ -639,9 +641,9 @@ impl DeadlineWriter {
                 }
                 return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
             }
-            let outcome = match self.seat.send_group_on(segment, records, kind, max_wall_us).await {
-                Ok(pending) => pending.await,
-                Err(error) => Err(VerifiedAppendError::Write(error)),
+            let (sent, outcome) = match self.seat.send_group_on(segment, records, kind, max_wall_us).await {
+                Ok(pending) => (true, pending.await),
+                Err(error) => (false, Err(VerifiedAppendError::Write(error))),
             };
             match outcome {
                 Ok(observation) => {
@@ -660,20 +662,16 @@ impl DeadlineWriter {
                     return Ok(());
                 }
                 Err(error) => {
-                    let retry_busy = matches!(
-                        error,
-                        VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy))
-                    );
+                    let busy = matches!(error, VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
                     let failure = DeadlineAppendFailure::from_verified(error);
-                    if matches!(failure, DeadlineAppendFailure::Unsent(_)) {
-                        if let Some(reserved) = reserved {
-                            reserved.cancel().await?;
-                        }
-                        if retry_busy {
-                            continue;
-                        }
+                    let step = after_failure(sent, busy, matches!(failure, DeadlineAppendFailure::Unsent(_)));
+                    if matches!(step, AfterFailure::Again | AfterFailure::NotApplied) && let Some(reserved) = reserved {
+                        reserved.cancel().await?;
                     }
-                    return Err(failure);
+                    match step {
+                        AfterFailure::Again => continue,
+                        AfterFailure::NotApplied | AfterFailure::Unknown => return Err(failure),
+                    }
                 }
             }
         }
@@ -1021,11 +1019,16 @@ async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog,
             None if matches!(head.value, Head::End { .. }) => return Ok(()),
             None => log.settle_row_deadline_append(head).await,
         };
-        match settled {
-            Ok(_) => return Ok(()),
-            Err(WriteError::Definite(Refusal::Ended { .. })) if acknowledged.is_none() => return Ok(()),
-            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {}
-            Err(error) => return Err(rtdb_log::write_error(error)),
+        let answer = match &settled {
+            Ok(_) => Compared::Settled,
+            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Compared::Moved,
+            Err(WriteError::Definite(Refusal::Ended { .. })) => Compared::Ended,
+            Err(_) => Compared::Failed,
+        };
+        match after_compare(answer, acknowledged.is_some()) {
+            AfterCompare::Done => return Ok(()),
+            AfterCompare::Again => {}
+            AfterCompare::Fail => return settled.map(|_| ()).map_err(rtdb_log::write_error),
         }
     }
     Err(rtdb_log::log_error(Refusal::Busy))
