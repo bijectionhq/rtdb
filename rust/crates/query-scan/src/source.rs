@@ -59,13 +59,14 @@ pub async fn visit_buffered_pages<'a, T: 'a>(
 ) -> Result<bool> {
     const READ_AHEAD: usize = 4;
     loop {
-        let group: [_; READ_AHEAD] = std::array::from_fn(|_| pages.next());
-        if group[0].is_none() { return Ok(true); }
         let mut reads = FuturesOrdered::new();
-        for &page in group.iter().flatten() { reads.push_back(read(page)); }
-        for page in group.into_iter().flatten() {
-            let result = reads.next().await.expect("one read per page").and_then(|value| visit(page, value));
-            match result {
+        for page in pages.by_ref().take(READ_AHEAD) {
+            let read = read(page);
+            reads.push_back(async move { (page, read.await) });
+        }
+        if reads.is_empty() { return Ok(true); }
+        while let Some((page, result)) = reads.next().await {
+            match result.and_then(|value| visit(page, value)) {
                 Ok(true) => (),
                 Ok(false) => return Ok(false),
                 Err(error) => {

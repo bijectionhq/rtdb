@@ -16,7 +16,7 @@ impl CandidateIids {
     }
 
     pub fn from_sorted(iids: &[Iid], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if !iids.windows(2).all(|pair| pair[0] < pair[1]) {
+        if !iids.is_sorted_by(|left, right| left < right) {
             return Err(invalid(crate::errors::CANDIDATE_IID, "Candidate IIDs must be strictly increasing"));
         }
         Self::build(iids.len(), iids.iter().copied(), memory)
@@ -31,6 +31,7 @@ impl CandidateIids {
 
     pub fn len(&self) -> usize { self.values.len() }
     pub fn is_empty(&self) -> bool { self.values.is_empty() }
+    #[allow(clippy::expect_used, reason = "`build` makes the array 16 bytes wide.")]
     pub fn iter(&self) -> impl Iterator<Item = Iid> + '_ {
         (0..self.len()).map(|row| Iid(self.values.value(row).try_into().expect("fixed width iid")))
     }

@@ -139,6 +139,7 @@ impl<W: ScanEvaluator> BoundMerge<W> {
         chosen.map(|(index, _)| index)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`select_next_ordered` numbers the heads of this same list.")]
     pub async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         // Drain declined partitions' exact reads first while reporting `remaining() == None` (K-15d).
         while let Some(exact) = self.exact.front_mut() {

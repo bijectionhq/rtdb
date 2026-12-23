@@ -17,6 +17,8 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
+pub(crate) fn no_batch() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch") }
+
 /// The put leg each event batch stores a resolved row's cells in.
 struct Source {
     batch: Arc<IndexBatch>,
@@ -36,25 +38,25 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     let mut sources: Vec<Source> = Vec::new();
     // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
     let mut batches: Vec<(UnionArray, Arc<MemoryReservation>, Vec<(i8, usize)>)> = Vec::new();
-    let mut index = vec![usize::MAX; sources_in.len()];
+    let mut index = vec![None; sources_in.len()];
     let mut cells = Vec::with_capacity(rows.len());
     for row in rows {
         let (handle, position) = (row.source.0 as usize, row.source.1 as usize);
-        let row_batch = sources_in.get(handle).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch"))?;
-        let batch = match index[handle] {
-            usize::MAX => {
+        let (row_batch, known) = sources_in.get(handle).zip(index.get_mut(handle)).ok_or_else(no_batch)?;
+        let batch = match *known {
+            None => {
                 let funded = row_batch.funded();
                 let operation = funded.schema().index_of("op")
                     .map_err(|error| invalid(crate::errors::EVENT_SCHEMA, error))?;
                 let owners = funded.column(operation)?.owners();
                 let custody = memory.reserve_with_backing(0, owners.iter().map(|owner| Arc::clone(owner.reservation())))?;
                 batches.push((row_batch.view().operations()?.clone(), custody, Vec::new()));
-                index[handle] = batches.len() - 1;
+                *known = Some(batches.len() - 1);
                 batches.len() - 1
             }
-            batch => batch,
+            Some(batch) => batch,
         };
-        let (op, custody, legs) = &mut batches[batch];
+        let (op, custody, legs) = batches.get_mut(batch).ok_or_else(no_batch)?;
         if position >= op.len() {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved event exceeds its batch"));
         }
@@ -69,7 +71,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             }
         };
         let offset = op.value_offset(position);
-        if offset >= sources[source].put.len() {
+        if sources.get(source).is_none_or(|source| offset >= source.put.len()) {
             return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Resolved put exceeds its document column"));
         }
         cells.push((source, offset));
@@ -90,7 +92,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
                 "_system_from" => (times("_system_from", rows.iter().map(|row| row.system_time.lower()), false), None),
                 "_system_to" => (times("_system_to", rows.iter().map(|row| row.system_time.upper()), true), None),
                 "_iid" => {
-                    let iids = rows.iter().map(|row| sources_in[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
+                    let iids = rows.iter().map(|row| sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
                     let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error))?;
                     (Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
                         logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }, None)
@@ -124,8 +126,8 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
     -> Result<(Column, Option<Arc<MemoryReservation>>)> {
     let children: Vec<Option<StoredVector>> = sources.iter().map(|source| {
         let DataType::Struct(fields) = source.put.data_type() else { return None };
-        let index = fields.iter().position(|field| field.name() == name)?;
-        Some((Arc::clone(source.put.column(index)), Arc::clone(&fields[index]), source.batch.put_field_type(index).cloned(),
+        let (index, field) = fields.iter().enumerate().find(|(_, field)| field.name() == name)?;
+        Some((Arc::clone(source.put.column(index)), Arc::clone(field), source.batch.put_field_type(index).cloned(),
             Some(Arc::clone(&source.custody))))
     }).collect();
     // A contiguous slice retains the source allocation. Keep its original
@@ -152,7 +154,7 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str, memo
 
 pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     evidence: bool, memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let headers = || rows.iter().map(move |row| batches[row.source.0 as usize].header(row.source.1 as usize));
+    let headers = || rows.iter().map(move |row| batches.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize));
     let len = rows.len();
     let column = match SystemColumn::from_name(name) {
         Some(SystemColumn::RangeEventPosition) if evidence => {
@@ -191,7 +193,7 @@ fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize,
     let logical_bytes = logical.retained_bytes()?;
     let bytes = array.get_array_memory_size().checked_add(field.size())
         .and_then(|bytes| bytes.checked_add(logical_bytes)).ok_or_else(size_error)?;
-    let lease = Arc::get_mut(&mut charge).expect("The history column owns its reservation");
+    let lease = Arc::get_mut(&mut charge).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A history column's charge is shared"))?;
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
     Ok((Column::Arrow { array, field, logical: Some(logical) }, charge))
 }

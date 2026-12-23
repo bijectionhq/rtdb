@@ -39,14 +39,14 @@ impl TriePrefix {
     pub fn buckets(&self) -> &[u8] { &self.0 }
     /// The lowest and highest IIDs under the prefix.
     pub fn range(&self) -> (Iid, Iid) {
-        let mut lower = [0u8; 16];
-        let mut upper = [u8::MAX; 16];
-        for (depth, bucket) in self.0.iter().enumerate() {
-            let shift = 6 - 2 * (depth % 4);
-            lower[depth / 4] |= bucket << shift;
-            upper[depth / 4] = (upper[depth / 4] & !(3 << shift)) | (bucket << shift);
+        let mut lower = 0u128;
+        let mut upper = u128::MAX;
+        for (shift, bucket) in (0..=126u32).rev().step_by(2).zip(&self.0) {
+            let bits = u128::from(*bucket) << shift;
+            lower |= bits;
+            upper = (upper & !(3u128 << shift)) | bits;
         }
-        (Iid(lower), Iid(upper))
+        (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()))
     }
 }
 
@@ -115,6 +115,7 @@ impl ScanFragment {
 
     /// Keep a mixed conjunction intact at the coordinator. Moving a later comparison ahead
     /// of a parameter, volatile call or fallible guard changes which rows reach that guard.
+    #[allow(clippy::expect_used, reason = "The bounds end above `upper`, so `upper` did not saturate and lies one above the cut, and the lower bound is at most the cut.")]
     pub fn of(scan: &Scan, prefix: TriePrefix, basis: TransactionKey, origin: Option<FragmentOrigin>, mut bounds: TemporalBounds, timezone: &str) -> Self {
         let mut scan = Scan { valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
         if !scan.predicates.iter().all(portable) {

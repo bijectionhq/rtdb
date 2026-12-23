@@ -44,9 +44,10 @@ impl ScanTaskPlan {
         Ok(plan)
     }
     pub fn next(&mut self) -> Result<Option<ScanTask>> {
-        if let Some(ready) = &mut self.ready {
-            let task = ready.tasks.pop_front().expect("the lookahead holds a task");
-            if ready.tasks.is_empty() { self.ready = None; }
+        if let Some(mut ready) = self.ready.take()
+            && let Some(task) = ready.tasks.pop_front()
+        {
+            if !ready.tasks.is_empty() { self.ready = Some(ready); }
             return Ok(Some(task));
         }
         self.advance()
@@ -58,17 +59,20 @@ impl ScanTaskPlan {
             return None;
         }
         if offset == self.ready.as_ref().map_or(0, |ready| ready.tasks.len()) {
-            let new_ready = if self.ready.is_none() {
-                let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
-                Some(ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation })
-            } else { None };
-            let task = self.advance().ok().flatten()?;
-            if let Some(ready) = new_ready { self.ready = Some(ready); }
-            self.ready.as_mut().expect("the tasks are funded").tasks.push_back(task);
+            let mut ready = match self.ready.take() {
+                Some(ready) => ready,
+                None => {
+                    let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
+                    ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation }
+                }
+            };
+            ready.tasks.extend(self.advance().ok().flatten());
+            if !ready.tasks.is_empty() { self.ready = Some(ready); }
         }
         self.ready.as_ref()?.tasks.get(offset)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Every task takes its pages from the first one, which numbers `ranges`.")]
     fn advance(&mut self) -> Result<Option<ScanTask>> {
         while let Some(work) = self.stack.last() {
             if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) {
