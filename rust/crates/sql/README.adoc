@@ -433,6 +433,14 @@ If a table of the name stored a column with another type, reading the column so 
 A comparison of such a column with constants skips a page where no stored value passes it, unless the backfill passes it and a row of the page has no stored value.
 Any other test of it skips no page. `EXPLAIN` lists the columns under `backfilled`.
 
+== Unsigned integers above the signed range
+
+SQL has signed integers only, and reads an unsigned cell that the native API stored as the signed integer of its width with the same bits.
+A value above the signed range therefore has two answers: a query that selects the bare column over Flight SQL returns the stored value, and every expression, comparison, sort and text result reads the negative number.
+SQL does not refuse such a cell, because that would take a test of every cell and would leave a table with one of them unreadable.
+An unsigned value of that size that an SQL client sends is refused with `rtdb/unsigned-range`.
+Store a number that can be larger than the signed range of its width as `DECIMAL`.
+
 == Inline XTQL
 
 XTQL string queries enter the ordinary SQL query-expression path, including derived tables, CTEs, set operations, scalar and quantified subqueries, and INSERT sources.
