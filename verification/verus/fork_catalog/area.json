@@ -1,0 +1,66 @@
+{
+  "summary": "Which catalog and cut a fork root may name together. The child's versions follow every version it reads. A projected catalog stands at the exact cut. A shared catalog is another owner's, stands alone and is capped at the time the child reads. A loss takes over an exact cut only of an unprojected fork of another database, and the root that the successor of a lost child stands on is sound whenever the child's own was. The facts are read off the root by ForkRoot::catalog_facts, which tests cover.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fork_catalog::judge": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+    "proof::laws::a_lost_child_leaves_a_sound_root": "verification/verus/fork_catalog/laws.rs"
+  },
+  "controls": {
+    "a_shared_catalog_of_another_time": {
+      "defect": "A shared catalog capped at another time than the cut is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "if image.time != point.time { return Err(Unsound::SharedCatalog); }",
+          "replace": "if false { return Err(Unsound::SharedCatalog); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_of_the_parent_takes_over_a_cut": {
+      "defect": "A loss successor takes over an exact cut of its own parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "if of_parent || facts.filtered.is_some() || facts.shared.is_some()",
+          "replace": "if facts.filtered.is_some() || facts.shared.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_above_the_frontier": {
+      "defect": "A child reads a cut above the versions that it follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "if facts.frontier < point.position { return Err(Unsound::Frontier); }",
+          "replace": "if false { return Err(Unsound::Frontier); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

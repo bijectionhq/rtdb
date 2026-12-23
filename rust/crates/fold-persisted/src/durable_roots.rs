@@ -26,6 +26,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
+mod fork_catalog;
 mod object_frame;
 pub mod publication;
 pub mod retained;
@@ -34,6 +35,7 @@ pub mod staged_selection;
 
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
+use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_layout::Marks;
 use rtdb_store::ObjectRead;
@@ -124,6 +126,15 @@ impl ForkCut {
             Self::Head => None,
         }
     }
+}
+
+fn unsound_catalog(why: Unsound) -> Anomaly {
+    malformed(match why {
+        Unsound::Frontier => "a fork root's version lies below its log position or below the cut that the child reads",
+        Unsound::InheritedLoss => "An inherited loss cut requires an unprojected fork of another database",
+        Unsound::FilteredCut => "The filtered catalog disagrees with the exact parent cut",
+        Unsound::SharedCatalog => "a capped shared fork must name its recorded catalog at the cap",
+    })
 }
 
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
@@ -241,29 +252,21 @@ impl ForkRoot {
             .or_else(|| self.shared.as_ref().map(|image| image.owner)).unwrap_or(self.parent)
     }
 
-    fn check_catalog(&self) -> Result<()> {
-        let selected = self.cut.exact().map(|cut| cut.position).max(self.filtered.as_ref().map(|image| image.position));
-        if self.frontier.0 < self.at || selected.is_some_and(|position| position > self.frontier.0) {
-            return Err(malformed("a fork root's version lies below its log position or below the cut that the child reads"));
-        }
-        if let ForkCut::DeclaredLoss { lost, inherited: Some(_) } = self.cut
-            && (lost == self.parent || self.shared.is_some() || self.filtered.is_some())
-        {
-            return Err(malformed("An inherited loss cut requires an unprojected fork of another database"));
-        }
-        if let (Some(image), ForkCut::Exact { position, time, .. }) = (&self.filtered, self.cut)
-            && (image.position, image.time) != (position, time)
-        {
-            return Err(malformed("The filtered catalog disagrees with the exact parent cut"));
-        }
-        let time = match self.cut {
-            ForkCut::Exact { time, .. } => Some(time),
-            _ => self.as_of(),
-        };
-        match (&self.filtered, &self.shared, time) {
-            (None, Some(image), Some(time)) if image.time == time && image.owner != self.parent => Ok(()),
-            (Some(_), None, _) | (None, None, _) => Ok(()),
-            _ => Err(malformed("a capped shared fork must name its recorded catalog at the cap")),
+    fn check_catalog(&self) -> Result<()> { fork_catalog::judge(self.catalog_facts()).map_err(unsound_catalog) }
+
+    fn catalog_facts(&self) -> CatalogFacts {
+        CatalogFacts {
+            at: self.at,
+            frontier: self.frontier.0,
+            cut: match self.cut {
+                ForkCut::Head => CutFacts::Head,
+                ForkCut::Exact { position, time, .. } => CutFacts::Exact(Point { position, time: time.0 }),
+                ForkCut::DeclaredLoss { lost, inherited } => CutFacts::Loss {
+                    of_parent: lost == self.parent, inherited: inherited.map(|cut| cut.position),
+                },
+            },
+            filtered: self.filtered.as_ref().map(|image| Point { position: image.position, time: image.time.0 }),
+            shared: self.shared.as_ref().map(|image| SharedFacts { time: image.time.0, of_parent: image.owner == self.parent }),
         }
     }
 
