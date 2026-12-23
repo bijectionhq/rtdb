@@ -982,6 +982,45 @@ It is definite only where the original log has ended (`DatabaseOpener::ended_rec
 A receipt replays through the ordinary Native conversion and an attachment recheck.
 Any unresolved lookup keeps prior use unknown.
 
+## Commutative adds on one hot row (proposal, not built)
+
+Every Bijection commit at a label adds one to the counter row of that label in `sys.version_frontiers`, with the limits 0 and `i64::MAX` and `Refuse`.
+No commit needs the number, and none takes a guard, claim or epoch from the row.
+Readers need the origin position and the origin database of the row to move with each commit.
+
+**Recommendation: leave it.**
+Neither way below changes how Bijection's commits are decided today, because another rule stops them first.
+`into_rebindable_adapter` in `tx/src/transact/state.rs` declines every commit that names a table with `place_by`.
+All of Bijection's record spaces have it, `sys.version_frontiers` included, and so do its fact tables apart from those with grouped expiry.
+It also declines bound puts, expiry, valid time and most index kinds.
+So these commits are decided in order whatever their footprints say.
+
+The possible gain is small as well.
+In the sustained cases of the [writer measurements](../../bench/scripts/writer-qualification-2026-12-16.csv) (candidate build, 8 to 64 clients), deciding takes 0.3 to 1.0 ms a write, out of 53 to 143 ms from offer to reply.
+It fills 3 to 22 % of the writer's burst time, and waiting for the log's quorum fills 57 to 78 %.
+Under saturation deciding reaches 36 %.
+These runs use plain one-row commits, so they do not measure a Bijection commit.
+A rebind saves only a part of the deciding: the census, the head and the frame's order still fold one commit after another.
+
+| | (a) An add outside the footprint | (b) A `touch` operation |
+|---|---|---|
+| Serializability | The decision must equal the one made at the predecessor. That holds if the row affects nothing but its own new version. Label, expiry, bindings and the limits are therefore checked again at ordering, and any guard or condition on the row keeps it in the footprint. | The same law, without the limits. The label check of the replaced row stays. |
+| `i64::MAX` | The step at ordering declines when the sum would pass the limit. The commit is then decided in order and refused as today. | Does not arise. |
+| Replay | Unchanged: the frame records the whole row as a put. The value, its index entries and its census size are patched at ordering, before the frame is written. | Unchanged: a recorded put of a constant row. |
+| Receipts | Unchanged: under `Refuse` the receipt holds the delta and never the number reached. | No add result. |
+| Feeds | One change for each commit, with the number. | One change for each commit, without a number. |
+| Cost | A new patch step in the rebind, and its proof. | The same step for the replaced version, and a wire change in both systems. |
+
+Both ways still need the predecessor's version of the row, because the new version closes the old one in the indexes and the census.
+A blind write does not remove that dependency; it only makes the patch smaller.
+A `touch` also needs no new operation: a put of a constant row already writes a version, moves both origins and is idempotent under the append's key.
+
+If deciding ever limits Bijection's throughput, the order of work is: measure `decide_us_per_write` on its commits, let the rebind take placed tables and bound puts, and then build (a).
+(a) keeps the wire and serves every counter that is far from its limits.
+
+A recorded answer that the reader throws away does cost something: the read checks the database's lease fence when it is admitted, reserved and confirmed, and stores one sealed lease object for each answer, with no barrier.
+The commit's footprint does not grow, so Bijection should read this row with `record_answers` off, in a read of its own.
+
 ## Internal layering of `rtdb-tx`
 
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
