@@ -1,5 +1,5 @@
 {
-  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing that lacks any of them (RTDB.Erase.LedgerCount), an erase is reported only once the mark reached it, and a root is published only when the mark reached the newest erase that its state folded. The entry that a mark is raised over closes exactly the units of the record. An entry is written only once the mark reached the erase before it, so a mark at no position over two entries was lost. A lost mark goes back only where the log and the ledger account for it. A ledger that reads as empty is compared with the newest erase that the head shows as committed on its own line and told. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, so is every erase at or below a root, its entry closes every unit of its record, and an entry that is read is an erase of the log.",
+  "summary": "What a masking mark says of its database's erase ledger. A mark moves over an erase only when it had reached the erase before it, a reader takes the entries through the mark and refuses a listing that lacks any of them (RTDB.Erase.LedgerCount), an erase is reported only once the mark reached it, and a root is published only when the mark reached the newest erase that its state folded. The entry that a mark is raised over closes exactly the units of the record. An entry is written only once the mark reached the erase before it, so a mark at no position over two entries was lost. A lost mark goes back only where the log and the ledger account for it. A ledger that reads as empty is compared with the newest erase that the head shows as committed on its own line and told. RTDB.System.Compose.EraseMark: an erase that is reported is read by every descendant, so is every erase at or below a root, its entry closes every unit of its record, and an entry that is read is an erase of the log. An erase follows the newer of the one that its notice names and the newest entry that was read, so a mark that stands behind either lets it not in.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -46,7 +46,8 @@
     "proof::decision::in_order": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::a_numbered_ledger_lost_nothing_older": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
     "proof::decision::newest_told": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-    "proof::decision::silent_erase": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
+    "proof::decision::silent_erase": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+    "proof::decision::entered_after": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
   },
   "controls": {
     "a_mark_passes_an_erase_without_an_entry": {
@@ -334,6 +335,23 @@
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
           "function": "silent_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_entry_is_forgotten": {
+      "defect": "An erase is entered over a mark that stands behind an entry that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if read < at && !at_or_above(named, read) { Some(read) } else { named }",
+          "replace": "if read < at && named.is_none() { Some(read) } else { named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "entered_after",
           "category": "postcondition not satisfied"
         }
       ]

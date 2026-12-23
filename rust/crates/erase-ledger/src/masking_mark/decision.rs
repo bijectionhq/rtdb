@@ -362,6 +362,21 @@ pub fn may_enter(mark: Option<u64>, after: Option<u64>, others: usize, retired: 
     may_pass(mark, after) && held
 }
 
+/// The erase that the mark has to have reached before the erase at `at` is entered ([`may_enter`]). `named` is the one that
+/// its notice follows, and `read` the newest entry that a reader of the ledger took. Whichever is newer counts, so a mark
+/// that fell behind an entry which was read lets no later erase in.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some ==> out == named || (out == read && out->0 < at),
+    forall|mark: Option<nat>| #[trigger] passes(mark, natural(out)) ==> passes(mark, natural(named)),
+    forall|mark: Option<nat>| read is Some && read->0 < at && #[trigger] passes(mark, natural(out)) ==> reaches(mark, read->0 as nat),
+))]
+pub fn entered_after(at: u64, read: Option<u64>, named: Option<u64>) -> Option<u64> {
+    match read {
+        Some(read) => if read < at && !at_or_above(named, read) { Some(read) } else { named },
+        None => named,
+    }
+}
+
 /// Whether the listed entries carry the `numbers` from `first` on without a gap, so none is lost between two that are listed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ranked(first as nat, numbers@)))]
 pub fn in_order(first: u64, numbers: &[u64]) -> bool {
@@ -656,6 +671,15 @@ mod tests {
         assert!(in_order(4, &[]) && in_order(4, &[4, 5, 6]));
         assert!(!in_order(4, &[4, 6]) && !in_order(4, &[5]) && !in_order(4, &[4, 4]));
         assert!(!in_order(u64::MAX, &[u64::MAX, 0]));
+    }
+
+    #[test]
+    fn an_erase_follows_the_newer_of_its_notice_and_the_entry_that_was_read() {
+        assert_eq!(entered_after(9, Some(7), Some(5)), Some(7));
+        assert_eq!(entered_after(9, Some(5), Some(7)), Some(7));
+        assert_eq!(entered_after(9, Some(7), None), Some(7), "the state was opened from a root above that erase");
+        assert_eq!(entered_after(9, Some(9), Some(5)), Some(5), "an erase does not follow itself");
+        assert_eq!(entered_after(9, None, None), None);
     }
 
     #[test]

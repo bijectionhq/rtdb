@@ -550,8 +550,7 @@ impl ErasureView<'_> {
     /// reader took. The notice names none where the state was opened from a root above that erase. An erase that only the
     /// catalog names is not asked for: it may never have had an entry, and then no later erase could be entered.
     fn entered_after(&self, owed: &rtdb_catalog::OwedNotice) -> Option<u64> {
-        let at = owed.at().0;
-        self.newest_read_entry().filter(|&before| before < at).max(owed.after().map(|after| after.0))
+        decision::entered_after(owed.at().0, self.newest_read_entry(), owed.after().map(|after| after.0))
     }
 
     /// Whether `refused` met a lost masking mark of this database, and the writer that holds the log at `epoch` put it back.
