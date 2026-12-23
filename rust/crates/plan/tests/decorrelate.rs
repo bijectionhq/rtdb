@@ -293,6 +293,28 @@ fn a_correlated_selection_on_a_grouping_column_moves_above_the_grouping() {
 }
 
 #[test]
+fn a_selection_that_can_tell_the_values_of_a_group_apart_stays_beneath_the_grouping() {
+    let float = LogicalType::Scalar(ScalarType::F64).maybe();
+    let score = typed(80, "score", float.clone());
+    let bound = Expr::Parameter { index: 0, data_type: float };
+    let scores = Arc::new(Relation::new(Schema::new(vec![score.clone()]).unwrap(), RelationNode::Values {
+        rows: [0.0, -0.0].map(|value| vec![Expr::Literal(Value::F64(value))]).to_vec(),
+    }).unwrap());
+    let input = Arc::new(Relation::new(Schema::new(vec![typed(81, "wanted", score.data_type.clone())]).unwrap(), RelationNode::Values {
+        rows: vec![vec![Expr::Literal(Value::F64(0.0))]],
+    }).unwrap());
+    let shifted = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::F64(1.0)), score.expression());
+    for (key, kept) in [(score.expression(), 0), (shifted, 1)] {
+        let groups = vec![NamedExpr { field: typed(82, "score_group", score.data_type.clone()), expr: score.expression() }];
+        let dependent = grouped(select(Arc::clone(&scores), equals(key, bound.clone())), groups,
+            vec![counted(per_customer(), AggregateFunction::CountStar, None, None)]);
+        let wanted = input.schema().fields()[0].expression();
+        let prepared = prepare(apply(&input, dependent, vec![(0, wanted)], ApplyKind::Left, None)).unwrap();
+        assert_eq!(applies(&prepared), kept, "{prepared:?}");
+    }
+}
+
+#[test]
 fn a_correlated_selection_beneath_an_unnest_moves_above_it() {
     let prepared = prepare(apply(&customers(), customer_tags(true, true), by_customer(), ApplyKind::Left, None)).unwrap();
     assert_eq!((applies(&prepared), joins(&prepared, JoinKind::Left)), (0, 1), "{prepared:?}");

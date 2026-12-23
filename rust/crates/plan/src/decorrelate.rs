@@ -1483,7 +1483,8 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             })?;
             Some(Lifted { base: Arc::new(unnested), filters, computed: Vec::new() })
         }
-        // A selection on grouping columns keeps the same groups whether it is evaluated before or after grouping.
+        // A selection on grouping columns keeps the same groups whether it is evaluated before or after grouping, if it
+        // answers alike for the values that a group puts together.
         // Without groups, an aggregate gives a row even over the empty input the selection would leave it.
         RelationNode::Aggregate { input, groups, aggregates } if !groups.is_empty() => {
             if relation.expressions().into_iter().any(|expression| correlation.in_expression(expression)) || correlation.in_fractions(aggregates) {
@@ -1497,6 +1498,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };
             let mut regrouped = Vec::with_capacity(filters.len());
             for mut filter in filters {
+                if !respects_groups(&filter) { return Ok(None); }
                 let mut copied = false;
                 filter.visit(&mut |expression| copied |= matches!(expression, Expr::RowCopy(_)));
                 if copied || !filter.referenced_columns().iter().all(|id| keys.iter().any(|(key, _)| key == id)) { return Ok(None); }
@@ -1512,6 +1514,29 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
         }
         _ => None,
     })
+}
+
+/// Whether `filter` answers alike for any two values that a group puts together, such as 0.0 and -0.0 or one instant in
+/// two time zones. A comparison and a null test do. Any other expression, such as a cast to text, can tell them apart.
+fn respects_groups(filter: &Expr) -> bool {
+    let varied = |expression: &Expr| usize::from(matches!(expression, Expr::Column { data_type, .. } if !equal_is_identical(data_type)));
+    let (mut read, mut compared) = (0, 0);
+    filter.visit(&mut |expression| {
+        read += varied(expression);
+        compared += match expression {
+            Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq
+                | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => varied(left.as_ref()) + varied(right.as_ref()),
+            Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull, expr } => varied(expr.as_ref()),
+            _ => 0,
+        };
+    });
+    read == compared
+}
+
+/// Whether two equal values of the type are the same value to every expression.
+fn equal_is_identical(data_type: &LogicalType) -> bool {
+    matches!(plain_type(data_type), LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16
+        | ScalarType::I32 | ScalarType::I64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::Uuid | ScalarType::DateDay))
 }
 
 /// Whether `predicate` would push below an uncorrelated `Unnest` in `relation` whose staged list expression can fail
