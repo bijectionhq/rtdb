@@ -1,6 +1,6 @@
 //! A read that takes blocks by their creation shows each sample exactly from the version that wrote it.
 
-use crate::block_dates::{dated, mask_refusal, origin_fits};
+use crate::block_dates::{dated, mask_refusal, origin_fits, repeat, Repeat, Shape};
 use crate::coord::Version;
 use vstd::prelude::*;
 
@@ -84,6 +84,48 @@ fn a_mask_hides_only_what_its_block_shows(created_at: Version, row_count: usize,
         admitted && greatest is Some && row <= greatest->Some_0 ==> row < row_count,
 {
     match mask_refusal(created_at, row_count, committed_at, greatest) { None => true, Some(_) => false }
+}
+
+/// The rows that a block hides: those of the base at every cut, and those of each dated mask from its version on.
+pub(crate) ghost struct Masks {
+    pub base: Set<u32>,
+    pub dated: Seq<(Version, Set<u32>)>,
+}
+
+impl Masks {
+    pub(crate) open spec fn hides(self, row: u32, cut: Version) -> bool {
+        self.base.contains(row)
+            || exists|i: int| 0 <= i < self.dated.len() && (#[trigger] self.dated[i]).0.0 <= cut.0 && self.dated[i].1.contains(row)
+    }
+}
+
+/// BLOCK-DATES-4: a held block that takes the dated masks of its repeat hides at each cut what one of the two hides there, so a
+/// repeat takes no sample out of a cut without a mask that is dated at or below it.
+fn a_merged_repeat_hides_what_one_of_the_two_hides(
+    held: Shape, again: Shape, same_source: bool, base_held: bool, Ghost(ours): Ghost<Masks>, Ghost(theirs): Ghost<Masks>,
+) -> (out: Repeat)
+    requires base_held == theirs.base.subset_of(ours.base),
+    ensures
+        out matches Repeat::Merges ==> held == again && forall|row: u32, cut: Version|
+            #[trigger] (Masks { base: ours.base, dated: ours.dated + theirs.dated }).hides(row, cut)
+                == (ours.hides(row, cut) || theirs.hides(row, cut)),
+{
+    let out = repeat(held, again, same_source, base_held);
+    proof {
+        let both = Masks { base: ours.base, dated: ours.dated + theirs.dated };
+        let count = ours.dated.len() as int;
+        if base_held {
+            assert forall|row: u32, cut: Version| #[trigger] both.hides(row, cut) == (ours.hides(row, cut) || theirs.hides(row, cut)) by {
+                assert forall|i: int| 0 <= i < ours.dated.len() implies #[trigger] ours.dated[i] == both.dated[i] by {}
+                assert forall|i: int| 0 <= i < theirs.dated.len() implies #[trigger] theirs.dated[i] == both.dated[count + i] by {}
+                if both.hides(row, cut) && !both.base.contains(row) {
+                    let i = choose|i: int| 0 <= i < both.dated.len() && (#[trigger] both.dated[i]).0.0 <= cut.0 && both.dated[i].1.contains(row);
+                    if i < count { assert(ours.dated[i] == both.dated[i]); } else { assert(theirs.dated[i - count] == both.dated[i]); }
+                }
+            }
+        }
+    }
+    out
 }
 
 }

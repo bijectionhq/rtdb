@@ -20,6 +20,27 @@ pub(super) enum MaskRefusal {
     OutOfBounds,
 }
 
+/// What a block says of its content beside its name and its source.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Shape {
+    pub(super) encoded_bytes: u64,
+    pub(super) row_count: usize,
+    pub(super) created_at: Version,
+}
+
+/// What becomes of a block that comes again under the name of a held one.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Repeat {
+    /// It is another block.
+    Conflicts,
+    /// It hides samples at every cut that the held one shows.
+    HidesUndated,
+    /// It is the held block, which takes its dated masks.
+    Merges,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -67,6 +88,27 @@ pub(super) fn origin_fits(
         && (origin.0 == created_at.0 || created_at.0 <= retained_floor)
 }
 
+/// What becomes of the block `again` that comes under the name of `held`, given whether both have one source and whether the
+/// held block already hides at every cut what `again` does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Repeat::Conflicts => !same_source || held != again,
+        Repeat::HidesUndated => same_source && held == again && !base_held,
+        Repeat::Merges => same_source && held == again && base_held,
+    },
+))]
+pub(super) fn repeat(held: Shape, again: Shape, same_source: bool, base_held: bool) -> Repeat {
+    let same = same_source && held.encoded_bytes == again.encoded_bytes && held.row_count == again.row_count
+        && held.created_at.0 == again.created_at.0;
+    if !same {
+        Repeat::Conflicts
+    } else if !base_held {
+        Repeat::HidesUndated
+    } else {
+        Repeat::Merges
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,6 +120,17 @@ mod tests {
         assert_eq!(refusal(5, None), None);
         assert_eq!(refusal(4, Some(2)), Some(MaskRefusal::Predates));
         assert_eq!(refusal(5, Some(3)), Some(MaskRefusal::OutOfBounds));
+    }
+
+    #[test]
+    fn a_block_comes_again_only_as_itself_and_hides_nothing_undated() {
+        let held = Shape { encoded_bytes: 9, row_count: 3, created_at: Version(5) };
+        assert_eq!(repeat(held, held, true, true), Repeat::Merges);
+        assert_eq!(repeat(held, held, true, false), Repeat::HidesUndated);
+        assert_eq!(repeat(held, held, false, true), Repeat::Conflicts);
+        for again in [Shape { encoded_bytes: 8, ..held }, Shape { row_count: 2, ..held }, Shape { created_at: Version(6), ..held }] {
+            assert_eq!(repeat(held, again, true, true), Repeat::Conflicts);
+        }
     }
 
     #[test]

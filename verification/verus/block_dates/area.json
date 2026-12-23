@@ -1,5 +1,5 @@
 {
-  "summary": "Which dates a block of an instant series may carry. A read takes a block by its creation, so an admitted block shows each sample exactly from the version that wrote it, later blocks hold only later samples, and a mask belongs to a block that exists at its cut and has its rows.",
+  "summary": "Which dates a block of an instant series may carry. A read takes a block by its creation, so an admitted block shows each sample exactly from the version that wrote it, later blocks hold only later samples, and a mask belongs to a block that exists at its cut and has its rows. A block that comes again under its name is the held one, and it adds only masks that carry a date.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
   ],
@@ -12,7 +12,9 @@
     "proof::laws::a_block_shows_its_samples_from_the_version_that_wrote_them": "verification/verus/block_dates/laws.rs",
     "proof::laws::all_fit": "verification/verus/block_dates/laws.rs",
     "proof::laws::a_later_block_holds_only_later_samples": "verification/verus/block_dates/laws.rs",
-    "proof::laws::a_mask_hides_only_what_its_block_shows": "verification/verus/block_dates/laws.rs"
+    "proof::laws::a_mask_hides_only_what_its_block_shows": "verification/verus/block_dates/laws.rs",
+    "proof::block_dates::repeat": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+    "proof::laws::a_merged_repeat_hides_what_one_of_the_two_hides": "verification/verus/block_dates/laws.rs"
   },
   "controls": {
     "a_block_above_the_floor_packs_older_samples": {
@@ -62,6 +64,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
           "function": "mask_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_with_an_undated_mask_is_merged": {
+      "defect": "A repeated block that hides a sample without a date is taken for the held one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "    } else if !base_held {",
+          "replace": "    } else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "function": "repeat",
           "category": "postcondition not satisfied"
         }
       ]

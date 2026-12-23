@@ -48,7 +48,7 @@ use super::page_reader::ZoneMapPruningStats;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod block_dates;
-use block_dates::{MaskRefusal, mask_refusal, origin_fits};
+use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod owed_end;
 use owed_end::{Settled, Unsettled, ends_with, settled};
@@ -82,6 +82,10 @@ pub struct PersistedTimeSeriesBlock {
 }
 
 impl PersistedTimeSeriesBlock {
+    fn shape(&self) -> Shape {
+        Shape { encoded_bytes: self.encoded_bytes, row_count: self.row_count, created_at: self.created_at }
+    }
+
     pub fn may_match(&self, filter: &ZoneMapFilter<'_>) -> bool {
         self.zone_map.may_match(Some(&self.zone_map_salt), filter)
     }
@@ -351,17 +355,13 @@ impl PersistedTimeSeriesStore {
         entry.validate()?;
         if let Some(&index) = self.by_id.get(&entry.block_id) {
             let existing = self.block(index);
-            if existing.source != entry.source
-                || existing.encoded_bytes != entry.encoded_bytes
-                || existing.row_count != entry.row_count
-                || existing.created_at != entry.created_at
-            {
-                return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id"));
-            }
             // The base of a repeat is part of the content that names the block, and the held base only grows. Another base
             // would hide samples at every cut, and the merge below takes only what is dated.
-            if !entry.retractions.base().is_subset(existing.retractions.base()) {
-                return Err(invalid("A repeated block hides samples that the held one shows"));
+            match repeat(existing.shape(), entry.shape(), existing.source == entry.source,
+                entry.retractions.base().is_subset(existing.retractions.base())) {
+                Repeat::Conflicts => return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id")),
+                Repeat::HidesUndated => return Err(invalid("A repeated block hides samples that the held one shows")),
+                Repeat::Merges => (),
             }
             for (ver, bm) in entry.retractions.deltas() {
                 if self.block_mut(index)?.retractions.record_delta(*ver, bm.clone()) != 0 {
