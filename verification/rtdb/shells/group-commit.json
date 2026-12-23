@@ -177,6 +177,33 @@
         "the writer's last decision is the queue's, over the durable cut": "pub\\(crate\\) fn decided_through\\(&self\\) -> u64 \\{\\s*self\\.predecessor\\(\\)\\.basis\\.position\\(\\)\\s*\\}[\\s\\S]*?pub\\(crate\\) fn predecessor\\(&self\\) -> Cut \\{\\s*self\\.in_flight\\.last_decided\\(self\\.durable\\.cut\\(\\)\\)\\s*\\}",
         "a candidate's record leaves it only once the queue holds its entry": "let pending = order::stage\\(&mut self\\.in_flight, pending\\)\\.map_err\\([\\s\\S]{0,300}?\\}\\)\\?;\\s*self\\.conflicts\\.record_written\\(footprint, Arc::clone\\(pending\\.write\\(\\)\\)\\);\\s*Ok\\(decision\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/leave.rs"
+      ],
+      "require": {
+        "a wait for room ends when the writer is asked to leave, and an append that finds room goes on": "let mut asks = self\\.0\\.subscribe\\(\\);\\s*tokio::select! \\{\\s*biased;\\s*\\(\\) = room => Ok\\(\\(\\)\\),\\s*_ = asks\\.wait_for\\(\\|asks\\| \\*asks > 0\\) => Err\\(AttemptError::BeforeAppend\\(withdrawn\\(\\)\\)\\),\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "every command that ends the writer asks it to leave before it is sent": "self\\.control\\(\\|reply\\| Control::Shutdown\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::End\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::FenceForMove\\(self\\.leave\\.ask\\(\\), basis, reply\\)\\)\\.await[\\s\\S]*?self\\.control\\.send\\(control\\(reply\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/append.rs",
+        "rust/crates/writer/src/pipeline/writer/submission.rs",
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+      ],
+      "forbid": {
+        "the writer waits for room only through its leave signal": "(?:db_log|seat\\.writer|seat|log)\\s*\\.ready\\(\\)\\s*\\.await"
+      }
     }
   ]
 }

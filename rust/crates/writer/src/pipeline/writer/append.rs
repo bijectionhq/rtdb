@@ -73,6 +73,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
     /// What the seat admits, which stands as long as the seat does.
     pub(super) admission: crate::WriterAdmission,
+    pub(super) leave: super::leave::LeaveAsks,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<DeadlineStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
@@ -242,8 +243,8 @@ impl Authority {
         )
     }
 
-    /// One batch with nothing of this authority's in flight: [`Self::prepare`], [`Self::send`] (waiting for room while
-    /// the seat is full), then its outcome: the clock bound after the append and the digest of the last record's bytes.
+    /// One batch with nothing of this authority's in flight: [`Self::prepare`], [`Self::send`] (waiting in [`Self::room`]
+    /// while the seat is full), then its outcome: the clock bound after the append and the digest of the last record's bytes.
     pub(in crate::pipeline) async fn append(
         &mut self,
         writes: Vec<Append>,
@@ -254,16 +255,17 @@ impl Authority {
                 Sending::Sent(sent) => return sent.await.map_err(AppendFailed::into_error),
                 Sending::Busy(prepared) => {
                     batch = prepared;
-                    self.db_log.ready().await;
+                    self.room().await?;
                 }
                 Sending::Refused(error, _) => return Err(error),
             }
         }
     }
 
-    /// Resolves once a send would claim (`SegmentLog::ready`): only with nothing of this authority's in flight.
-    pub(in crate::pipeline) async fn ready(&self) {
-        self.db_log.ready().await;
+    /// Resolves once a send would claim (`SegmentLog::ready`), or refuses once the writer is asked to leave: only with
+    /// nothing of this authority's in flight.
+    pub(super) async fn room(&self) -> std::result::Result<(), AttemptError> {
+        self.leave.room(self.db_log.ready()).await
     }
 
     /// Refreshes the published head coordinates and log budget when nothing of this authority's is in flight,

@@ -4,8 +4,8 @@ use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Orderin
 
 use futures::future::BoxFuture;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner,
-    WriteResult, Writer,
+    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, Refusal, ResealFailed, SegmentRef, Stamps, TenureSigner,
+    WriteError, WriteResult, Writer,
 };
 use tokio::sync::{oneshot, watch};
 
@@ -15,6 +15,10 @@ pub(crate) struct Gate {
     pub(crate) group_sizes: Mutex<Vec<usize>>,
     pub(crate) releases: Mutex<VecDeque<oneshot::Sender<()>>>,
     pub(crate) sent: watch::Sender<usize>,
+    /// Whether the node has no room for another append.
+    full: watch::Sender<bool>,
+    /// The appends that were refused for want of room.
+    pub(crate) busy: watch::Sender<usize>,
 }
 
 impl Gate {
@@ -22,10 +26,14 @@ impl Gate {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             armed: AtomicBool::new(false), group_sizes: Mutex::default(), releases: Mutex::default(), sent: watch::channel(0).0,
+            full: watch::channel(false).0, busy: watch::channel(0).0,
         })
     }
 
     pub(crate) fn arm(&self) { self.armed.store(true, Ordering::Release); }
+
+    /// Whether the node's shared memory is full from now on.
+    pub(crate) fn fill(&self, full: bool) { self.full.send_replace(full); }
 
     /// Holds no later group, and lets those it holds land.
     pub(crate) fn open(&self) {
@@ -47,8 +55,17 @@ pub(crate) struct GatedWriter {
 impl Writer for GatedWriter {
     fn segment(&self) -> &SegmentRef { self.inner.segment() }
     fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
-    fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
+    fn ready(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let _ = self.gate.full.subscribe().wait_for(|full| !full).await;
+            self.inner.ready().await;
+        })
+    }
     fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+        if *self.gate.full.borrow() {
+            self.gate.busy.send_modify(|busy| *busy += 1);
+            return Err(WriteError::Definite(Refusal::Busy));
+        }
         let len = records.len();
         let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
         if !self.gate.armed.load(Ordering::Acquire) {

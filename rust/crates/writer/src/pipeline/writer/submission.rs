@@ -618,8 +618,13 @@ async fn drive(
             }
             if !unclaimed.is_empty() && let Some(authority) = stage.authority() {
                 let waiting = clock.now();
-                authority.ready().await;
+                let room = authority.room().await;
                 time.capacity += clock.now() - waiting;
+                if let Err(error) = room {
+                    // The command that asked goes ahead of the writes in the queue, which would find no room either.
+                    if pending.is_none() { *pending = controls.try_recv().ok(); }
+                    stage.stop(Vec::new(), error);
+                }
                 tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                     log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
                 continue;
@@ -1024,7 +1029,7 @@ fn failed_behind(failed: AppendFailed) -> Anomaly {
 }
 
 /// A discarded speculative decision whose append definitely did not land.
-fn withdrawn() -> Anomaly {
+pub(super) fn withdrawn() -> Anomaly {
     Anomaly::from_code(
         Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn).code(),
         "The writer discarded the speculative decision before it committed",

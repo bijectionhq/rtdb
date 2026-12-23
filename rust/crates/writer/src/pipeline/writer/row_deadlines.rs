@@ -549,6 +549,7 @@ impl OwnerReactions {
 /// A passive append port for a group that may reserve deadline roots at the head.
 pub struct DeadlineWriter {
     seat: SeatedLog,
+    leave: super::leave::LeaveAsks,
     /// The database whose head holds the roots.
     db: Db,
     /// The database the pool knows the deadlines under (SHARD-v2 R4): home's, never a shard database, whose id carries no
@@ -564,6 +565,7 @@ impl Authority {
     pub(super) fn deadline_writer(&self) -> Option<DeadlineWriter> {
         Some(DeadlineWriter {
             seat: self.db_log.seat()?.clone(),
+            leave: self.leave.clone(),
             db: Db(self.db_log.database),
             reported: Db(self.db_log.database),
             objects: self.row_deadline_store.clone()?,
@@ -628,7 +630,7 @@ impl DeadlineWriter {
         cancel_guard: &mut super::append::CancelUnknownGuard,
     ) -> std::result::Result<(), DeadlineAppendFailure> {
         loop {
-            self.seat.writer.ready().await;
+            self.leave.room(self.seat.writer.ready()).await.map_err(DeadlineAppendFailure::Unsent)?;
             let stand = self.seat.stand();
             let segment = stand.segment.id;
             let reserved = self.reserve(
@@ -1595,6 +1597,7 @@ mod tests {
                     epoch: WriterEpoch(head.version.0),
                     witnessed: Arc::clone(&witnessed),
                 },
+                leave: Default::default(),
                 db: Db(database),
                 reported: Db(database),
                 objects: DeadlineStore::in_memory(),
@@ -1695,6 +1698,7 @@ mod tests {
         // 2. Dropping a multi-group `DeadlineWriter::append` after Group 0 lands marks stand unknown immediately.
         let deadline_writer = DeadlineWriter {
             seat: seated,
+            leave: Default::default(),
             db: Db(database),
             reported: Db(database),
             objects: DeadlineStore::in_memory(),
@@ -1763,6 +1767,7 @@ mod tests {
                 epoch: WriterEpoch(head.version.0),
                 witnessed: Arc::clone(&witnessed),
             },
+            leave: Default::default(),
             db: Db(database),
             reported: Db(database),
             objects: DeadlineStore::in_memory(),

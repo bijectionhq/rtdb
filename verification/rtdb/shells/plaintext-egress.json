@@ -156,7 +156,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "an ended writer drops its rows, its published head and the mirror before it answers": "(?s)let\\s+ended\\s+=\\s+desk\\.ended\\.take\\(\\);.*?drop\\(desk\\);\\s+if\\s+let\\s+Some\\(\\(reply,\\s+result\\)\\)\\s+=\\s+ended\\s+\\{\\s+let\\s+_\\s+=\\s+reply\\.send\\(result\\);\\s+\\}[\\s\\S]*?Submission::End\\(reply\\) => \\{[\\s\\S]{0,200}?database\\.clear_exact_mirror\\(\\);\\s*status\\.publish\\(database\\);\\s*\\*ended = Some\\(\\(reply, result\\)\\);"
+        "an ended writer drops its rows, its published head and the mirror before it answers": "(?s)let\\s+ended\\s+=\\s+desk\\.ended\\.take\\(\\);.*?drop\\(desk\\);\\s+if\\s+let\\s+Some\\(\\(reply,\\s+result\\)\\)\\s+=\\s+ended\\s+\\{\\s+let\\s+_\\s+=\\s+reply\\.send\\(result\\);\\s+\\}[\\s\\S]*?Submission::End\\(_leaving, reply\\) => \\{[\\s\\S]{0,200}?database\\.clear_exact_mirror\\(\\);\\s*status\\.publish\\(database\\);\\s*\\*ended = Some\\(\\(reply, result\\)\\);"
       }
     },
     {

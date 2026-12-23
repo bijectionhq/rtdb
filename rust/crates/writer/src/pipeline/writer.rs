@@ -7,6 +7,7 @@ mod cut_attempt;
 mod decisions;
 mod erase_hold;
 mod inquiry;
+mod leave;
 mod maintenance_authority;
 mod ports;
 mod publication;
@@ -150,9 +151,9 @@ enum Submission {
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(any(test, feature = "test-support"))]
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
-    Shutdown(Reply<()>),
-    End(Reply<()>),
-    FenceForMove(super::MoveBasis, Reply<super::FencedForMove>),
+    Shutdown(leave::Leaving, Reply<()>),
+    End(leave::Leaving, Reply<()>),
+    FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
@@ -168,9 +169,9 @@ enum Submission {
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
 enum Control {
-    Shutdown(Reply<()>),
-    End(Reply<()>),
-    FenceForMove(super::MoveBasis, Reply<super::FencedForMove>),
+    Shutdown(leave::Leaving, Reply<()>),
+    End(leave::Leaving, Reply<()>),
+    FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
@@ -639,6 +640,7 @@ const PREPARE_WIDTH: usize = 8;
 pub struct WriterHandle {
     input: mpsc::Sender<Submission>,
     control: mpsc::Sender<Control>,
+    leave: leave::LeaveAsks,
     _task: WriterActor,
     prepare_slots: Arc<tokio::sync::Semaphore>,
     database_id: [u8; 16],
@@ -1057,6 +1059,7 @@ impl WriterHandle {
         let (snapshots, snapshot) = watch::channel(None);
         let memory = Arc::clone(&database.options.memory);
         let prefetch_memory = Arc::clone(&database.write_state.prefetch_memory);
+        let leave = database.write_state.leave.clone();
         let observations = Observations {
             status: observations, fresh: Arc::clone(&fresh), register: Arc::clone(&register), snapshot: snapshots,
         };
@@ -1071,6 +1074,7 @@ impl WriterHandle {
         Self {
             input,
             control,
+            leave,
             _task: task,
             prepare_slots: Arc::new(tokio::sync::Semaphore::new(PREPARE_WIDTH)),
             database_id,
@@ -1339,7 +1343,7 @@ impl WriterHandle {
 
     /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.
     pub async fn shutdown(&self) -> Result<()> {
-        self.control(Control::Shutdown).await
+        self.control(|reply| Control::Shutdown(self.leave.ask(), reply)).await
     }
 
     /// [`Self::shutdown`], then drops the database this handle writes: its live rows, the head it published and the
@@ -1348,7 +1352,7 @@ impl WriterHandle {
     /// (`rtdb_query::HeldJudgement`). Every later request answers that no writer is here.
     pub async fn end(&self) -> Result<()> {
         self.ended.store(true, std::sync::atomic::Ordering::Release);
-        self.control(Control::End).await
+        self.control(|reply| Control::End(self.leave.ask(), reply)).await
     }
 
     /// The refusal of a request the actor never received.
@@ -1357,7 +1361,7 @@ impl WriterHandle {
     }
 
     pub async fn fence_for_move(&self, basis: super::MoveBasis) -> Result<super::FencedForMove> {
-        self.control(|reply| Control::FenceForMove(basis, reply)).await
+        self.control(|reply| Control::FenceForMove(self.leave.ask(), basis, reply)).await
     }
 
     pub async fn drain_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
@@ -1870,7 +1874,7 @@ impl WriterRecoverySchedule {
 impl CutSubmissionKind {
     fn of(submission: &Submission) -> Self {
         match submission {
-            Submission::Shutdown(_) | Submission::End(_) | Submission::FenceForMove(..) => Self::ShutdownOrMove,
+            Submission::Shutdown(..) | Submission::End(..) | Submission::FenceForMove(..) => Self::ShutdownOrMove,
             Submission::Flush(_)
             | Submission::Park(_)
             | Submission::AfterCut(_)
@@ -2125,9 +2129,9 @@ struct WriterDesk {
 impl From<Control> for Submission {
     fn from(control: Control) -> Self {
         match control {
-            Control::Shutdown(reply) => Self::Shutdown(reply),
-            Control::End(reply) => Self::End(reply),
-            Control::FenceForMove(basis, reply) => Self::FenceForMove(basis, reply),
+            Control::Shutdown(leaving, reply) => Self::Shutdown(leaving, reply),
+            Control::End(leaving, reply) => Self::End(leaving, reply),
+            Control::FenceForMove(leaving, basis, reply) => Self::FenceForMove(leaving, basis, reply),
             Control::DrainFenceLineage { namespace, rebuild, reply } => Self::DrainFenceLineage { namespace, rebuild, reply },
         }
     }
@@ -2277,18 +2281,18 @@ impl WriterDesk {
                     status.publish(database);
                 }
             }
-            Submission::Shutdown(reply) => {
+            Submission::Shutdown(_leaving, reply) => {
                 let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
                 status.publish(database);
                 let _ = reply.send(result);
             }
-            Submission::End(reply) => {
+            Submission::End(_leaving, reply) => {
                 let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
                 database.clear_exact_mirror();
                 status.publish(database);
                 *ended = Some((reply, result));
             }
-            Submission::FenceForMove(basis, reply) => {
+            Submission::FenceForMove(_leaving, basis, reply) => {
                 let result = Box::pin(database.seat_lifecycle().fence_for_move(basis)).await;
                 status.publish(database);
                 let _ = reply.send(result);
@@ -2471,7 +2475,7 @@ impl WriterDesk {
                         Err(_) => {}
                     }
                 }
-                if matches!(*pending, Some(Control::Shutdown(_) | Control::End(_) | Control::FenceForMove(..))) {
+                if matches!(*pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..))) {
                     turn.withdraw();
                 } else {
                     Box::pin(turn.commit(database, status)).await;
@@ -3196,6 +3200,7 @@ pub(super) struct WriteState {
     pub(super) unpublished: Arc<UnpublishedBudget>,
     /// Whether an erase waits for its stamp, closing the wall-clock append-bound path ([`erase_hold`]).
     erase_hold: erase_hold::EraseHold,
+    leave: leave::LeaveAsks,
     #[cfg(test)]
     pub(super) waiting_held: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -3224,6 +3229,7 @@ impl WriteState {
             prefetch_memory: memory.scope_with_limit(memory.limit_bytes() / 2),
             unpublished,
             erase_hold: erase_hold::EraseHold::default(),
+            leave: leave::LeaveAsks::default(),
             #[cfg(test)]
             waiting_held: Arc::default(),
         }
@@ -3497,6 +3503,7 @@ impl WriteView<'_> {
         Ok(Authority {
             db_log: self.database.db_log.clone(),
             admission: self.database.admission(),
+            leave: self.database.write_state.leave.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: Some(self.database.applied_head()?),
@@ -4366,7 +4373,7 @@ mod run_state_tests {
         let (send, reply) = oneshot::channel();
         assert!(Submission::Flush(send).admit_maintenance(&writer).is_none());
         assert!(reply.await.unwrap().is_err());
-        assert!(Submission::Shutdown(oneshot::channel().0).admit_maintenance(&writer).is_some());
+        assert!(Submission::Shutdown(writer.write_state.leave.ask(), oneshot::channel().0).admit_maintenance(&writer).is_some());
     }
 
     #[test]

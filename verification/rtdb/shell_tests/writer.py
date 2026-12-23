@@ -1447,6 +1447,22 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
+    def test_a_writer_that_waits_for_room_hears_the_command_that_ends_it(self):
+        waits = "a wait for room ends when the writer is asked to leave, and an append that finds room goes on"
+        asks = "every command that ends the writer asks it to leave before it is sent"
+        for law, original, mutant in (
+            (waits, "_ = asks.wait_for(|asks| *asks > 0) => Err(AttemptError::BeforeAppend(withdrawn())),", ""),
+            (waits, "biased;", ""),
+            (asks, "Control::FenceForMove(self.leave.ask(), basis, reply)", "Control::FenceForMove(LeaveAsks::default().ask(), basis, reply)"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+        for original, mutant in (
+            ("self.leave.room(self.db_log.ready()).await", "{ self.db_log.ready().await; Ok(()) }"),
+            ("self.leave.room(self.seat.writer.ready()).await.map_err(DeadlineAppendFailure::Unsent)?;", "self.seat.writer.ready().await; {}"),
+        ):
+            self.check_forbidden_replacements(
+                "group-commit", "the writer waits for room only through its leave signal", original, (mutant,))
+
     def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
         shell = "group-commit"
         for law, original, replacement in (

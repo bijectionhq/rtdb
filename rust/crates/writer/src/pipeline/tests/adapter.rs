@@ -7280,6 +7280,41 @@ async fn a_guard_sees_the_row_that_a_family_resolution_ended() {
     }
 }
 
+/// The memory that the writers of a node share is full, and nothing of this writer is in flight. A write and a flush wait for
+/// it without end, and a shutdown still ends the writer.
+#[tokio::test]
+async fn a_writer_that_waits_for_room_hears_a_shutdown() {
+    use crate::pipeline::test_support::gated::Gate;
+    use std::time::Duration;
+
+    for flushes in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let gate = Gate::new();
+        let writer = cell.logs.gated_writer(DATABASE, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+        let handle = std::sync::Arc::new(crate::WriterHandle::new(writer));
+        handle.transact(put(1, 1, "before")).await.unwrap();
+
+        gate.fill(true);
+        let mut busy = gate.busy.subscribe();
+        let waiting = tokio::spawn({
+            let handle = std::sync::Arc::clone(&handle);
+            async move {
+                if flushes { handle.flush().await.map(drop) } else { handle.transact(put(2, 2, "waits")).await.map(drop) }
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(30), busy.changed()).await.expect("the append meets a full node").unwrap();
+        for _ in 0..64 { tokio::task::yield_now().await; }
+        assert!(!waiting.is_finished(), "a full node refuses nothing");
+
+        tokio::time::timeout(Duration::from_secs(30), handle.shutdown()).await.expect("the writer hears the shutdown").unwrap();
+        let refused = waiting.await.unwrap().unwrap_err();
+        if !flushes {
+            assert_eq!(refused.kind, Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn));
+        }
+    }
+}
+
 /// A family erase met by a full pipeline is resolved after the writes in flight, although writes keep arriving: the
 /// writer takes no group behind them, and it resolves without the next flush. The writes in flight and the one that
 /// waited outside are applied.
