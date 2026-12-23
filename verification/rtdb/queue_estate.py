@@ -72,7 +72,7 @@ GATES = {
     "ledger": f"{RTDB}/queue_estate.py --ledger",
     "ledger-selftest": f"{RTDB}/queue_estate.py --selftest",
     # It builds the modules that this machine lacks.
-    "axioms": f"(cd verification/rtdb && {GUARD} lake build RTDB) && {GUARD} {RTDB}/audit_axioms.py --module RTDB",
+    "axioms": f"(cd verification/rtdb && {GUARD} lake build RTDB rtdb-oracle) && {GUARD} {RTDB}/audit_axioms.py --module RTDB",
     # Clippy compiles every target of every crate, so it holds what `cargo check` would.
     "lint/clippy": "cargo clippy --locked --workspace --all-targets -- -D warnings",
     "lint/docs": "cargo doc --locked --workspace --no-deps",
@@ -245,6 +245,8 @@ def run_by(command: str) -> str | None:
         return f"gate/terraform/{root}" if root in TERRAFORM else None
     elif words[0] == "promtool":
         return "gate/lint/alerts"
+    elif words[0] == "lake" and "rtdb-oracle" in words:
+        return "gate/axioms"
     elif "--logkeeper-root" in options:
         return "gate/shells/logkeeper" + ("-mutants" if "--selftest" in options else "")
     elif "unittest" in words and any(word.startswith(("shell_tests", "shell_gate")) for word in words):
@@ -289,6 +291,7 @@ class LedgerTests(unittest.TestCase):
     def test_a_command_goes_to_the_check_that_runs_it(self):
         for command, check in {
             "python3 verification/rtdb/shell_gate.py append-witness group-commit": "gate/landing",
+            "lake build RTDB.Query.All rtdb-oracle": "gate/axioms",
             "python3 -B verification/rtdb/shell_gate.py --selftest": "gate/landing",
             "cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_x": "gate/landing",
             "python3 verification/rtdb/shell_gate.py --logkeeper-root <checkout>": "gate/shells/logkeeper",
