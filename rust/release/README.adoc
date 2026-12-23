@@ -217,7 +217,9 @@ There is no default credential chain, and an executable `credential_process` pro
 The deployment's separate `trust` bundle verifies the issued node certificates.
 Every CA in it can let a process, a keeper or an operator connect.
 When the cell's CA changes, a former CA goes to `deployment.cloud.retiredTrust`, a list of `{caPem, retiredAt}`: RTDB then still opens databases whose roots, geneses and fork boundaries were signed under it by `retiredAt`, and accepts none of its certificates.
-Without it such a database does not open. link:../../aws/terraform/rtdb-cell/README.adoc[The cell module's README] has the order of a rotation, under "Rotate the cell's CA".
+`retiredAt` is compared with the time at which a segment was opened or a root was signed. It is the end of the last certificate that the CA issued plus five minutes, and a time in the future is refused, so the change waits until then.
+If the CA's key leaked, it is the time of the leak at the latest, which also refuses honest evidence signed after it.
+Without the entry such a database does not open. link:../../aws/terraform/rtdb-cell/README.adoc[The cell module's README] has the order of a rotation, under "Rotate the cell's CA".
 Operator commands use `--trust FILE` and either `--certificate FILE --private-key FILE` or `--identity-url URL --identity-ca FILE`.
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.

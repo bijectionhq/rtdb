@@ -20,6 +20,10 @@ A new optional field of the keeper's config, beside `ca` in `server/src/config.r
 
 - `pem` is a file with the anchors of one former CA. `retired_at_ms` is the last millisecond, by the signature's stated time, at which a signature under it counts.
 - `retired_at_ms` is required. Without it, the input would make a leaked key good again: whoever holds it could sign evidence dated today.
+- The stated time is when the segment was opened, or when the checkpoint, the fence or the root was signed. It is not when the certificate was issued, and a process signs until its certificate ends.
+  So the operator sets the end of the last certificate that the old CA issued plus five minutes for clocks, and makes the change only after that time.
+- After a leak of the CA's key, the operator sets the time of the leak at the latest. That also refuses honest evidence signed after it: a database whose last segment was fenced or checkpointed under the old CA after that time cannot open its next segment.
+  A later time lets it go on, and accepts whatever the holder of the key dated up to then.
 - The bound has a limit that the documentation should state. The stated time is the signer's own, so the holder of a leaked key can still write an earlier one.
 - The keeper refuses to start if a retired CA has the same public key as an anchor of `ca`, whatever its name, or if `retired_at_ms` is in the future. In both cases the input would not do what it says.
 - An empty or absent list behaves as today.
@@ -64,7 +68,7 @@ The config refuses unknown fields, so a keeper of an older build does not start 
 
 1. Logkeeper releases the input. RTDB raises its pin and its keeper image, and all keepers run that image. Nothing else changes.
 2. RTDB's `keeper-fleet` module writes the files and the field from `retired_ca_pem`, the variable that its own processes already read. An empty list writes no field.
-3. The operator follows "Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`. In one apply the old CA leaves `identity.ca_trust_pem` and enters `retired_ca_pem`.
+3. The operator follows "Rotate the cell's CA" in `aws/terraform/rtdb-cell/README.adoc`, and waits until `retired_at` has passed. In one apply the old CA leaves `identity.ca_trust_pem` and enters `retired_ca_pem`.
    RTDB and the keepers may restart in any order. A keeper that still has the old bundle accepts the old evidence, and one with the new bundle accepts it as well.
 4. RTDB removes the warning from that section.
 

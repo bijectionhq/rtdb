@@ -90,7 +90,11 @@ variable "retired_ca_pem" {
     accepts the roots, geneses and fork boundaries that were signed under one of them by then, and accepts none of their
     certificates for a connection. A database that rests on evidence of a CA that is neither here nor among the trust
     anchors does not open. The keepers do not read this list: before you move a CA here from the trust anchors, read the
-    warning in the README ("Rotate the cell's CA"), or databases stop taking writes. Remove an entry only when no retained evidence rests on it.
+    warning in the README ("Rotate the cell's CA"), or databases stop taking writes.
+    `retired_at` is compared with the time at which a segment was opened or a root was signed. Set the end of the last
+    certificate that the CA issued plus five minutes, and apply only after that: a time in the future is refused. If the
+    CA's key leaked, set the time of the leak at the latest. That also refuses honest evidence signed after it, so the
+    databases that rest on such evidence do not open. Remove an entry only when no retained evidence rests on it.
   EOT
   type = list(object({
     pem        = string

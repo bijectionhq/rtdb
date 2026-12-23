@@ -276,10 +276,17 @@ To rotate the CA of a supplied `identity`:
 . Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
 . Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply.
 . Wait until no process has a certificate of the old CA. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
-. Read the warning at the top again, and start every stopped keeper once, so that its own entry is signed under the new CA. Then remove the old CA from `identity.ca_trust_pem` and add it to `retired_ca_pem` in the same apply. Set `retired_at` to a time after the last process gave up its old certificate: evidence signed later than `retired_at` is refused. Restart every process again, and give partner cells the same list (`recovery_source.retired_ca_pem`).
+. Read the warning at the top again, and start every stopped keeper once, so that its own entry is signed under the new CA. Then remove the old CA from `identity.ca_trust_pem` and add it to `retired_ca_pem` in the same apply. Set `retired_at` as described below. Restart every process again, and give partner cells the same list (`recovery_source.retired_ca_pem`).
 . Run `rotate_founder_trust` with the new roots alone.
 
-RTDB refuses to start with a CA in both places, or with a `retired_at` in the future.
+*Which time to set as `retired_at`.* Take the end (`notAfter`) of the last certificate that the old CA issued, and add five minutes for clocks that differ.
+A certificate lives 24 hours, so that is at most 24 hours and five minutes after the old issuer issued its last one.
+What counts is when a segment was opened or a root was signed, not when the certificate was issued, and a process signs with its certificate until the certificate ends.
+An earlier time therefore refuses honest evidence, and the databases that rest on it do not open.
+RTDB also refuses to start with a `retired_at` in the future, so do step 6 only once that time has passed.
+If the key of the old CA leaked, choose the time by the rule at the end of this section instead.
+
+RTDB refuses to start with a CA in both places.
 
 If the CA is subordinate to a regional root that stays among the anchors, every certificate below that root still connects, those of the old subordinate included.
 Its certificate in `retired_ca_pem` does not change that.
@@ -298,6 +305,9 @@ Put the entry back and restart the process, and the database opens again. Nothin
 *If the key of a CA leaked.* Whoever holds the key can make certificates of any process and state any earlier time in a signature.
 
 * Take the CA out of the trust anchors at once, on the keepers too. Until then its holder can connect as a node, a keeper or an operator. Databases without a new segment then take no write, as the warning says.
+* Set `retired_at` to the time of the leak at the latest, not to the end of the last certificate. If you know only a range, take its start. That time has passed, so there is nothing to wait for.
+This also refuses honest evidence that was signed under the CA after that time. A database whose current root or segment was signed then does not open, nor does one that was born or forked then, even if it has opened a segment under the new CA since.
+A later `retired_at` opens them again, and it accepts whatever the holder of the key dated up to then. So decide that only after the check of the access logs below.
 * `retired_at` keeps out only what states a later time. It does not tell old evidence from forged evidence with an old date. Retained evidence under that CA is therefore as good as the access control of the register, object and key buckets, which a forger must also write to.
 * Check those buckets' access logs from the time of the leak. If somebody else wrote there, treat the evidence under that CA as unproved.
 
