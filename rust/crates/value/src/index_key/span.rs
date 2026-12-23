@@ -27,6 +27,29 @@ verus! {
 
 pub open spec fn ends_above(hi: Seq<u8>, key: Seq<u8>) -> bool { hi.len() == 0 || lex::before(key, hi) }
 
+pub open spec fn lies_in(range: (Vec<u8>, Vec<u8>), key: Seq<u8>) -> bool {
+    !lex::before(key, range.0@) && ends_above(range.1@, key)
+}
+
+/// A key below one of two starts is below the later one, and a key below the nearer of two ends is below both.
+spec fn nested(left: (Vec<u8>, Vec<u8>), right: (Vec<u8>, Vec<u8>), key: Seq<u8>) -> bool {
+    &&& lex::before(left.0@, right.0@) && lex::before(key, left.0@) ==> lex::before(key, right.0@)
+    &&& !lex::before(left.0@, right.0@) && lex::before(key, right.0@) ==> lex::before(key, left.0@)
+    &&& lex::before(left.1@, right.1@) && lex::before(key, left.1@) ==> lex::before(key, right.1@)
+    &&& !lex::before(left.1@, right.1@) && lex::before(key, right.1@) ==> lex::before(key, left.1@)
+}
+
+proof fn ends_nest(left: (Vec<u8>, Vec<u8>), right: (Vec<u8>, Vec<u8>), key: Seq<u8>)
+    ensures nested(left, right, key),
+{
+    lex::order(left.0@, right.0@);
+    lex::order(left.1@, right.1@);
+    if lex::before(left.0@, right.0@) && lex::before(key, left.0@) { lex::transitive(key, left.0@, right.0@); }
+    if lex::before(right.0@, left.0@) && lex::before(key, right.0@) { lex::transitive(key, right.0@, left.0@); }
+    if lex::before(left.1@, right.1@) && lex::before(key, left.1@) { lex::transitive(key, left.1@, right.1@); }
+    if lex::before(right.1@, left.1@) && lex::before(key, right.1@) { lex::transitive(key, right.1@, left.1@); }
+}
+
 impl KeySpan<'_> {
     pub closed spec fn low(self) -> Seq<u8> { self.lo@ }
 
@@ -71,6 +94,24 @@ impl<'a> KeySpan<'a> {
     }
 }
 
+/// The keys that both ranges hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|key: Seq<u8>| #[trigger] lies_in(out, key) == (lies_in(left, key) && lies_in(right, key)),
+))]
+pub fn intersection(left: (Vec<u8>, Vec<u8>), right: (Vec<u8>, Vec<u8>)) -> (Vec<u8>, Vec<u8>) {
+    let later = matches!(lex_native::compare(left.0.as_slice(), right.0.as_slice()), Ordering::Less);
+    let nearer = right.1.len() == 0
+        || (left.1.len() != 0 && matches!(lex_native::compare(left.1.as_slice(), right.1.as_slice()), Ordering::Less));
+    let both = (if later { right.0 } else { left.0 }, if nearer { left.1 } else { right.1 });
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|key: Seq<u8>| #[trigger] lies_in(both, key) == (lies_in(left, key) && lies_in(right, key)) by {
+            ends_nest(left, right, key);
+        }
+    }
+    both
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +127,20 @@ mod tests {
         assert!(!KeySpan::new(b"b", b"b").is_open() && !KeySpan::new(b"c", b"b").is_open());
         assert!(KeySpan::new(b"b", b"b\0").is_open() && KeySpan::new(b"b", b"").is_open() && KeySpan::new(b"", b"").is_open());
         assert_eq!(KeySpan::of(&(b"a".to_vec(), Vec::new())), KeySpan::new(b"a", b""));
+    }
+
+    #[test]
+    fn an_intersection_holds_what_both_ranges_hold() {
+        let ends = [&b""[..], b"a", b"b", b"b\0", b"c"];
+        let ranges = ends.iter().flat_map(|lo| ends.iter().map(move |hi| (lo.to_vec(), hi.to_vec()))).collect::<Vec<_>>();
+        for left in &ranges {
+            for right in &ranges {
+                let both = intersection(left.clone(), right.clone());
+                for key in ends.into_iter().chain([&[0xff][..]]) {
+                    assert_eq!(KeySpan::of(&both).holds(key), KeySpan::of(left).holds(key) && KeySpan::of(right).holds(key),
+                        "{key:?} in {left:?} and {right:?}");
+                }
+            }
+        }
     }
 }

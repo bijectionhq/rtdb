@@ -121,6 +121,11 @@ async fn an_order_reads_only_its_range_and_ranks_a_row_by_its_versions_in_the_ra
         assert_eq!(ids(session.query_sql(AFTER, vec![Value::Utf8(after.into())]).await.unwrap()).await, expected, "after {after}");
     }
     assert!(ids(session.query_sql(AFTER, vec![Value::Null]).await.unwrap()).await.is_empty());
+    const BETWEEN: &str = "SELECT _id FROM orders FOR ALL VALID_TIME WHERE customer > ? AND customer < ? ORDER BY customer DESC LIMIT 2";
+    for (after, before, expected) in [("b", "e", vec![20, 21]), ("c", "e", vec![20]), ("d", "z", vec![22]), ("d", "e", vec![]), ("e", "b", vec![])] {
+        let bounds = vec![Value::Utf8(after.into()), Value::Utf8(before.into())];
+        assert_eq!(ids(session.query_sql(BETWEEN, bounds).await.unwrap()).await, expected, "from {after} to {before}");
+    }
     drop(session);
     placed.stop().await;
 }

@@ -14,7 +14,8 @@
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/typed/src/summary_witness.rs",
     "rust/crates/typed/src/read.rs",
-    "rust/crates/typed/src/read/held.rs"
+    "rust/crates/typed/src/read/held.rs",
+    "rust/crates/sql-indexes/src/ordered.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -25,12 +26,48 @@
     "proof::span::KeySpan::holds": "rust/crates/value/src/index_key/span.rs",
     "proof::span::KeySpan::reaches": "rust/crates/value/src/index_key/span.rs",
     "proof::span::KeySpan::is_open": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::intersection": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::ends_nest": "rust/crates/value/src/index_key/span.rs",
     "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
     "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs",
     "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs",
     "proof::lex_native::bytes_in_order": "rust/crates/value/src/lex_native.rs"
   },
   "controls": {
+    "an_intersection_starts_at_the_earlier_start": {
+      "defect": "Two ranges meet from the lower of their starts, so keys of one range alone are read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "if later { right.0 } else { left.0 }",
+          "replace": "if later { left.0 } else { right.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unbounded_side_ends_the_intersection": {
+      "defect": "A range without an end is taken as the nearer end, so the end of the other range is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "right.1.len() == 0\n        || (left.1.len() != 0 && ",
+          "replace": "("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_end_holds_nothing": {
       "defect": "A range without an end is taken to end at the empty key, below every key.",
       "mutate": [

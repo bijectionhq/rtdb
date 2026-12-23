@@ -19,7 +19,7 @@ use rtdb_value::{
 
 use crate::common::{
     Candidates, OrderedCandidates, capture, check_cancellation, claim, declarations, decode_fixed,
-    encode_fixed, find_conjunct, fixed_operand, invalid_claim, ordered_shape, place_entries,
+    conjuncts, encode_fixed, fixed_operand, invalid_claim, ordered_shape, place_entries,
     read_array, read_text, write_bytes,
 };
 
@@ -141,7 +141,7 @@ impl ClaimProvider for SearchClaimProvider {
                 };
                 claims.push(claim(declaration, ordered_shape(first), 10, payload.encode()));
             }
-            if let Some((col_name, query)) = find_conjunct(context.predicates, |expr| {
+            if let Some((col_name, query)) = conjuncts(context.predicates).find_map(|expr| {
                 find_search_predicate(expr, &declaration.columns, spec.analyzer, context)
             }) {
                 let payload = SearchClaimPayload { column: col_name.to_owned(), query };

@@ -67,7 +67,7 @@ Where no key is found, the order counts as not total, and the page takes today's
 It needs unique keys in the plan, an operator that seeks with the comparator of the sort, and a new token format.
 
 One step of it is built, because it changes no format.
-When the leading column of an order also has a range predicate, the ordered claim of the index carries that predicate.
+When the leading column of an order also has range predicates, the ordered claim of the index carries all of them, so a range with two sides is read between them.
 A client that writes `WHERE k > $1 ORDER BY k LIMIT n` with a unique `k`, at an exact basis, then pays only for the rest of the index on each page.
 
 Until pages continue by key, a client that wants the whole answer asks without a page: the answer is one stream and costs one run.

@@ -51,8 +51,8 @@
         "rust/crates/sql-indexes/src/ordered.rs"
       ],
       "require": {
-        "a bound of another family narrows nothing": "Ok\\(atom\\.filter\\(\\|atom\\|\\ atom\\.family\\(\\)\\ ==\\ Some\\(\\*family\\)\\ \\&\\&\\ atom\\.borrowed\\(\\)\\.is_bound\\(\\)\\)\\.map\\(\\|atom\\|\\ \\(\\*op,\\ atom\\)\\)\\)",
-        "a range holds exactly the leading values that answer": "Some\\(\\(op,\\ atom\\)\\)\\ =>\\ compared_range\\(\\&place,\\ \\*op,\\ atom\\.borrowed\\(\\)\\.scalar\\(\\)\\),"
+        "a bound of another family narrows nothing": "narrowed\\.extend\\(atom\\.filter\\(\\|atom\\| atom\\.family\\(\\) == Some\\(\\*family\\) && atom\\.borrowed\\(\\)\\.is_bound\\(\\)\\)\\.map\\(\\|atom\\| \\(\\*op, atom\\)\\)\\);",
+        "a range holds exactly the leading values that answer": "comparisons\\.iter\\(\\)\\.map\\(\\|\\(op, atom\\)\\| compared_range\\(&place, \\*op, atom\\.borrowed\\(\\)\\.scalar\\(\\)\\)\\)\\s*\\.reduce\\(intersection\\)"
       }
     },
     {

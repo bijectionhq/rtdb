@@ -55,7 +55,7 @@ pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
-pub use span::KeySpan;
+pub use span::{KeySpan, intersection};
 
 #[inline]
 fn find_zero(bytes: &[u8]) -> Option<usize> {

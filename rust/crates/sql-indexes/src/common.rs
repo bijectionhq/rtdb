@@ -45,14 +45,17 @@ pub(crate) fn ordered_shape(sort: &SortExpr) -> ClaimShape {
     }
 }
 
-pub(crate) fn find_conjunct<'a, T>(predicates: &'a [Expr], mut find: impl FnMut(&'a Expr) -> Option<T>) -> Option<T> {
-    fn visit<'a, T>(expr: &'a Expr, find: &mut impl FnMut(&'a Expr) -> Option<T>) -> Option<T> {
-        match expr {
-            Expr::Binary { op: BinaryOp::And, left, right } => visit(left, find).or_else(|| visit(right, find)),
-            other => find(other),
+/// Every condition that a row must meet, from the first to the last, with each `AND` taken apart.
+pub(crate) fn conjuncts(predicates: &[Expr]) -> impl Iterator<Item = &Expr> {
+    let mut rest: Vec<&Expr> = predicates.iter().rev().collect();
+    std::iter::from_fn(move || {
+        let mut next = rest.pop()?;
+        while let Expr::Binary { op: BinaryOp::And, left, right } = next {
+            rest.push(right);
+            next = left;
         }
-    }
-    predicates.iter().find_map(|expr| visit(expr, &mut find))
+        Some(next)
+    })
 }
 
 pub(crate) fn fixed_operand<T>(expr: &Expr, literal: impl FnOnce(&Value) -> Option<T>) -> Option<Fixed<T>> {

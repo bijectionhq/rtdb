@@ -19,7 +19,7 @@ use rtdb_value::{
 
 use crate::common::{
     Candidates, capture, check_cancellation, claim, declarations, decode_fixed, encode_fixed,
-    find_conjunct, fixed_operand, invalid_claim, place_entries, posting_key, read_array, read_bytes,
+    conjuncts, fixed_operand, invalid_claim, place_entries, posting_key, read_array, read_bytes,
     read_text, write_bytes,
 };
 
@@ -247,7 +247,7 @@ impl ClaimProvider for SpatialClaimProvider {
         let mut claims = Vec::new();
         for declaration in declarations(context, SPATIAL_KIND) {
             let Some(column) = declaration.columns.first() else { continue; };
-            if let Some(payload) = find_conjunct(context.predicates, |expr| SpatialClaimPayload::of(expr, column, context)) {
+            if let Some(payload) = conjuncts(context.predicates).find_map(|expr| SpatialClaimPayload::of(expr, column, context)) {
                 claims.push(claim(declaration, ClaimShape::Narrow, 25, payload.encode()));
             }
         }

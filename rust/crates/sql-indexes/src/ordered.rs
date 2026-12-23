@@ -17,14 +17,14 @@ use rtdb_index::section::SignedEntry;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    index_key::{Comparison, KeyRange, compared_range, ordered_place, prefix_range},
+    index_key::{Comparison, KeyRange, compared_range, intersection, ordered_place, prefix_range},
     order::{Direction, OrderKey},
     value::Value,
 };
 
 use crate::common::{
-    Candidates, OrderedCandidates, capture, check_cancellation, claim, declarations, decode_fixed,
-    encode_fixed, find_conjunct, fixed_operand, invalid_claim, ordered_shape, place_entries, posting_key,
+    Candidates, OrderedCandidates, capture, check_cancellation, claim, conjuncts, declarations, decode_fixed,
+    encode_fixed, fixed_operand, invalid_claim, ordered_shape, place_entries, posting_key,
     read_array,
 };
 
@@ -69,68 +69,71 @@ impl IndexSpec for OrderedSpecCodec {
     }
 }
 
-/// One single-column range predicate carried on an ordered-index [`AccessClaim`].
+/// The comparisons with the leading column that an ordered-index [`AccessClaim`] carries. Every row of the answer meets each of
+/// them, so the reader reads the keys that all of their ranges hold. Without a comparison it reads the whole index.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OrderedClaimPayload(Vec<OrderedBound>);
+
+/// One comparison of the leading column with a bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OrderedClaimPayload {
-    FullOrder,
-    Predicate {
-        op: Comparison,
-        /// The family of every value in the column, and of the bound as planned.
-        family: Family,
-        bound: Fixed<Atom>,
-    },
+pub struct OrderedBound {
+    op: Comparison,
+    /// The family of every value in the column, and of the bound as planned.
+    family: Family,
+    bound: Fixed<Atom>,
 }
 
 impl OrderedClaimPayload {
+    /// The number of comparisons takes one byte. A comparison left out narrows less, and the query checks it on every row.
+    const MOST_BOUNDS: usize = u8::MAX as usize;
+
+    fn of(bounds: impl Iterator<Item = OrderedBound>) -> Self { Self(bounds.take(Self::MOST_BOUNDS).collect()) }
+
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        match self {
-            Self::FullOrder => out.push(0),
-            Self::Predicate { op, family, bound } => {
-                out.push(1);
-                out.push(*op as u8);
-                out.extend(family.code());
-                encode_fixed(bound, &mut out, |atom, out| KeyCodec::encode_atom(atom.borrowed(), out));
-            }
+        let mut out = vec![self.0.len() as u8];
+        for OrderedBound { op, family, bound } in &self.0 {
+            out.push(*op as u8);
+            out.extend(family.code());
+            encode_fixed(bound, &mut out, |atom, out| KeyCodec::encode_atom(atom.borrowed(), out));
         }
         out
     }
 
     pub fn decode(mut bytes: &[u8]) -> Result<Self> {
-        let payload = match read_array::<1>(&mut bytes)? {
-            [0] => Self::FullOrder,
-            [1] => {
-                let op = match read_array::<1>(&mut bytes)? {
-                    [0] => Comparison::Eq,
-                    [1] => Comparison::Lt,
-                    [2] => Comparison::LtEq,
-                    [3] => Comparison::Gt,
-                    [4] => Comparison::GtEq,
-                    _ => return Err(invalid_claim()),
-                };
-                let family = Family::of_code(read_array(&mut bytes)?).ok_or_else(invalid_claim)?;
-                let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
-                Self::Predicate { op, family, bound }
-            }
-            _ => return Err(invalid_claim()),
-        };
+        let [count] = read_array::<1>(&mut bytes)?;
+        let bounds = (0..count).map(|_| {
+            let op = match read_array::<1>(&mut bytes)? {
+                [0] => Comparison::Eq,
+                [1] => Comparison::Lt,
+                [2] => Comparison::LtEq,
+                [3] => Comparison::Gt,
+                [4] => Comparison::GtEq,
+                _ => return Err(invalid_claim()),
+            };
+            let family = Family::of_code(read_array(&mut bytes)?).ok_or_else(invalid_claim)?;
+            let bound = decode_fixed(&mut bytes, KeyCodec::decode_atom)?;
+            Ok(OrderedBound { op, family, bound })
+        }).collect::<Result<_>>()?;
         if !bytes.is_empty() {
             return Err(invalid_claim());
         }
-        Ok(payload)
+        Ok(Self(bounds))
     }
 
-    /// The comparison whose range answers the predicate, or `None` when only the whole index does.
+    /// The comparisons whose ranges hold every row of the answer.
     ///
     /// A parameter is bound after planning and may hold a value of another type, which SQL still compares with the
-    /// column. Its keys would lie elsewhere, so such a value narrows nothing.
-    fn narrowed(&self, parameters: &BoundParameters) -> Result<Option<(Comparison, Atom)>> {
-        let Self::Predicate { op, family, bound } = self else { return Ok(None) };
-        let atom = match bound {
-            Fixed::Literal(atom) => Some(atom.clone()),
-            Fixed::Parameter(index) => Atom::of(parameters.get(*index)?),
-        };
-        Ok(atom.filter(|atom| atom.family() == Some(*family) && atom.borrowed().is_bound()).map(|atom| (*op, atom)))
+    /// column. Its keys would lie elsewhere, so such a value narrows nothing, and the other comparisons still do.
+    fn narrowed(&self, parameters: &BoundParameters) -> Result<Vec<(Comparison, Atom)>> {
+        let mut narrowed = Vec::with_capacity(self.0.len());
+        for OrderedBound { op, family, bound } in &self.0 {
+            let atom = match bound {
+                Fixed::Literal(atom) => Some(atom.clone()),
+                Fixed::Parameter(index) => Atom::of(parameters.get(*index)?),
+            };
+            narrowed.extend(atom.filter(|atom| atom.family() == Some(*family) && atom.borrowed().is_bound()).map(|atom| (*op, atom)));
+        }
+        Ok(narrowed)
     }
 }
 
@@ -147,15 +150,17 @@ impl ClaimProvider for OrderedClaimProvider {
             let Some(lead) = declaration.columns.first() else {
                 continue;
             };
-            let predicate = find_conjunct(context.predicates, |expr| extract_ordered_predicate(expr, lead, context));
-            let payload = predicate.as_ref().map_or_else(|| OrderedClaimPayload::FullOrder.encode(), OrderedClaimPayload::encode);
+            let bounds = OrderedClaimPayload::of(
+                conjuncts(context.predicates).filter_map(|expr| extract_ordered_predicate(expr, lead, context)),
+            );
+            let payload = bounds.encode();
             if let Some([first, ..]) = context.order_by
                 && let Expr::Column { id, .. } = &first.expr
                 && context.column_name(*id) == Some(lead.as_str())
             {
                 claims.push(claim(declaration, ordered_shape(first), 12, payload.clone()));
             }
-            if predicate.is_some() {
+            if !bounds.0.is_empty() {
                 claims.push(claim(declaration, ClaimShape::Narrow, 30, payload));
             }
         }
@@ -167,7 +172,7 @@ fn extract_ordered_predicate(
     expr: &Expr,
     column: &str,
     context: &ClaimContext<'_>,
-) -> Option<OrderedClaimPayload> {
+) -> Option<OrderedBound> {
     match expr {
         Expr::Binary { op, left, right } => {
             let compared = match op {
@@ -194,19 +199,17 @@ fn extract_ordered_predicate(
                 Fixed::Parameter(_) => family(&rhs.data_type())?,
             };
             (family(data_type)? == bound_family)
-                .then_some(OrderedClaimPayload::Predicate { op: claim_op, family: bound_family, bound })
+                .then_some(OrderedBound { op: claim_op, family: bound_family, bound })
         }
         _ => None,
     }
 }
 
-/// The stored keys at one place whose leading value can answer the predicate.
-fn section_range(place: &[u8], predicate: Option<&(Comparison, Atom)>) -> KeyRange {
+/// The stored keys at one place whose leading value answers every comparison.
+fn section_range(place: &[u8], comparisons: &[(Comparison, Atom)]) -> KeyRange {
     let place = ordered_place(place);
-    match predicate {
-        None => prefix_range(place),
-        Some((op, atom)) => compared_range(&place, *op, atom.borrowed().scalar()),
-    }
+    comparisons.iter().map(|(op, atom)| compared_range(&place, *op, atom.borrowed().scalar()))
+        .reduce(intersection).unwrap_or_else(|| prefix_range(place.clone()))
 }
 
 fn section_lead(entry: &SignedEntry) -> Result<Atom> {
@@ -229,9 +232,9 @@ impl IndexReader for OrderedReader {
     ) -> Result<IndexAnswer> {
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
         let payload = OrderedClaimPayload::decode(&claim.payload)?;
-        let predicate = payload.narrowed(partition.parameters)?;
+        let comparisons = payload.narrowed(partition.parameters)?;
 
-        let range = |place: &[u8]| section_range(place, predicate.as_ref());
+        let range = |place: &[u8]| section_range(place, &comparisons);
         let held = capture(partition, declaration, 0, &range(b"")).await?;
         let read = held.read();
         let entries = place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]);
@@ -320,15 +323,15 @@ mod tests {
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 1, &mask);
         let scan = |op| {
-            let range = section_range(b"", Some(&(op, Atom::Integer(21))));
+            let range = section_range(b"", &[(op, Atom::Integer(21))]);
             read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 10)
                 .map(|entry| (entry.version.iid[0], section_lead(entry).unwrap())).collect::<Vec<_>>()
         };
         assert_eq!(scan(Comparison::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
         assert_eq!(scan(Comparison::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(i64::MAX)))]);
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let all = section_range(b"", None);
-        let equal = section_range(b"", Some(&(Comparison::Eq, Atom::Integer(21))));
+        let all = section_range(b"", &[]);
+        let equal = section_range(b"", &[(Comparison::Eq, Atom::Integer(21))]);
         let entries = |range| read.entries_bitemporal(range, ScanDirection::Forward, TemporalBounds::default(), 10);
         let union = entries(&equal).chain(entries(&all));
         let answer = Candidates::from_entries(union, &memory, || Ok(())).unwrap();
@@ -369,7 +372,7 @@ mod tests {
             .map(|row| row.iid).collect::<Vec<_>>();
         assert_eq!(resume(1, 10), [3, 2, 4].map(|i| Iid([i; 16])));
         assert_eq!(resume(2, 20), [3, 5, 2, 1, 4].map(|i| Iid([i; 16])));
-        let absent = section_range(b"", Some(&(Comparison::Eq, Atom::Integer(20))));
+        let absent = section_range(b"", &[(Comparison::Eq, Atom::Integer(20))]);
         assert!(IndexRead::new(&history, 2, &mask)
             .entries_bitemporal(&absent, ScanDirection::Forward, TemporalBounds::default(), 20)
             .next().is_none());
@@ -394,7 +397,7 @@ mod tests {
         let read = IndexRead::new(&sections, 1, &mask);
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         for (descending, best) in [(false, 10), (true, 30)] {
-            let range = section_range(b"", None);
+            let range = section_range(b"", &[]);
             let entries = read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 20);
             let answer = ordered_answer(entries, Direction::new(descending, false), &memory, || Ok(())).unwrap();
             let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
@@ -427,7 +430,7 @@ mod tests {
                         Comparison::Gt => value > bound,
                         Comparison::GtEq => value >= bound,
                     };
-                    let range = section_range(b"", Some(&(op, bound.clone())));
+                    let range = section_range(b"", &[(op, bound.clone())]);
                     for value in family {
                         assert_eq!(within(&range, &stored(value)), answers(value), "{value:?} {op:?} {bound:?}");
                     }
@@ -494,21 +497,27 @@ mod tests {
 
     #[test]
     fn a_parameter_of_another_family_reads_the_whole_index() {
-        let predicate = |family, bound| OrderedClaimPayload::Predicate { op: Comparison::Eq, family, bound };
+        let predicate = |family, bound| OrderedClaimPayload(vec![OrderedBound { op: Comparison::Eq, family, bound }]);
         let bound = |family, value| predicate(family, Fixed::Parameter(ParameterIndex(0)))
             .narrowed(&BoundParameters::bind(&[], vec![value]).unwrap()).unwrap();
-        assert_eq!(bound(Family::Integer, Value::I64(5)), Some((Comparison::Eq, Atom::Integer(5))));
+        assert_eq!(bound(Family::Integer, Value::I64(5)), [(Comparison::Eq, Atom::Integer(5))]);
         // SQL finds 5 equal to 5.0, whose key is a float's.
-        assert_eq!(bound(Family::Integer, Value::F64(5.0)), None);
-        assert_eq!(bound(Family::Day, Value::Timestamp {
+        assert!(bound(Family::Integer, Value::F64(5.0)).is_empty());
+        assert!(bound(Family::Day, Value::Timestamp {
             value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        }), None);
-        assert_eq!(bound(Family::Float, Value::F64(0.0)), None);
-        assert_eq!(bound(Family::Integer, Value::Null), None);
+        }).is_empty());
+        assert!(bound(Family::Float, Value::F64(0.0)).is_empty());
+        assert!(bound(Family::Integer, Value::Null).is_empty());
         let empty = BoundParameters::empty();
         assert_eq!(predicate(Family::Integer, Fixed::Literal(Atom::Integer(5))).narrowed(&empty).unwrap(),
-            Some((Comparison::Eq, Atom::Integer(5))));
-        assert_eq!(OrderedClaimPayload::FullOrder.narrowed(&empty).unwrap(), None);
+            [(Comparison::Eq, Atom::Integer(5))]);
+        assert!(OrderedClaimPayload::default().narrowed(&empty).unwrap().is_empty());
+
+        let side = |op, index| OrderedBound { op, family: Family::Integer, bound: Fixed::Parameter(ParameterIndex(index)) };
+        let between = OrderedClaimPayload(vec![side(Comparison::Gt, 0), side(Comparison::Lt, 1)]);
+        let with = |values| between.narrowed(&BoundParameters::bind(&[], values).unwrap()).unwrap();
+        assert_eq!(with(vec![Value::I64(2), Value::I64(5)]), [(Comparison::Gt, Atom::Integer(2)), (Comparison::Lt, Atom::Integer(5))]);
+        assert_eq!(with(vec![Value::F64(2.5), Value::I64(5)]), [(Comparison::Lt, Atom::Integer(5))], "the other side still narrows");
     }
 
     #[test]
@@ -520,7 +529,7 @@ mod tests {
         for zone in [apia, ZoneId::utc()] {
             for op in [Comparison::Eq, Comparison::Lt, Comparison::LtEq, Comparison::Gt, Comparison::GtEq] {
                 for bound in skipped - 2..=skipped + 3 {
-                    let range = section_range(b"", Some(&(op, Atom::Day(bound))));
+                    let range = section_range(b"", &[(op, Atom::Day(bound))]);
                     for day in skipped - 4..=skipped + 5 {
                         let order = OrderKey::from_day(day, zone).unwrap().cmp(&OrderKey::from_day(bound, zone).unwrap());
                         let answers = match op {
@@ -570,35 +579,35 @@ mod tests {
             let ordered = claims.iter().find(|claim| matches!(claim.shape, ClaimShape::Ordered { .. })).unwrap();
             OrderedClaimPayload::decode(&ordered.payload).unwrap()
         };
-        let range = |family, atom| OrderedClaimPayload::Predicate { op: Comparison::Gt, family, bound: Fixed::Literal(atom) };
-        assert_eq!(claimed(0, &[after(0, Value::I64(5))]), range(Family::Integer, Atom::Integer(5)));
-        assert_eq!(claimed(0, &[]), OrderedClaimPayload::FullOrder);
-        assert_eq!(claimed(0, &[after(1, Value::I64(5))]), OrderedClaimPayload::FullOrder, "a range on another column");
-        assert_eq!(claimed(0, &[after(0, Value::F64(5.0))]), OrderedClaimPayload::FullOrder, "another kind of number");
-        assert_eq!(claimed(0, &[after(0, Value::Null)]), OrderedClaimPayload::FullOrder);
+        let bound = |op, atom| OrderedBound { op, family: Family::Integer, bound: Fixed::Literal(Atom::Integer(atom)) };
+        let below = |value| Expr::Binary {
+            op: BinaryOp::Gt, left: Box::new(Expr::Literal(Value::I64(value))), right: Box::new(columns[0].expression()),
+        };
+        let and = |left, right| Expr::Binary { op: BinaryOp::And, left: Box::new(left), right: Box::new(right) };
+        assert_eq!(claimed(0, &[after(0, Value::I64(5))]), OrderedClaimPayload(vec![bound(Comparison::Gt, 5)]));
+        let both = OrderedClaimPayload(vec![bound(Comparison::Gt, 5), bound(Comparison::Lt, 9)]);
+        assert_eq!(claimed(0, &[after(0, Value::I64(5)), below(9)]), both);
+        assert_eq!(claimed(0, &[after(1, Value::I64(1)), and(after(0, Value::I64(5)), below(9))]), both);
+        assert_eq!(claimed(0, &[]), OrderedClaimPayload::default());
+        assert_eq!(claimed(0, &[after(1, Value::I64(5))]), OrderedClaimPayload::default(), "a range on another column");
+        assert_eq!(claimed(0, &[after(0, Value::F64(5.0))]), OrderedClaimPayload::default(), "another kind of number");
+        assert_eq!(claimed(0, &[after(0, Value::Null)]), OrderedClaimPayload::default());
         for unbounded in [0.0, -0.0, f64::NAN] {
-            assert_eq!(claimed(2, &[after(2, Value::F64(unbounded))]), OrderedClaimPayload::FullOrder, "{unbounded}");
+            assert_eq!(claimed(2, &[after(2, Value::F64(unbounded))]), OrderedClaimPayload::default(), "{unbounded}");
         }
     }
 
     #[test]
     fn ordered_claim_payload_round_trips_literal_and_parameter() {
-        let lit = OrderedClaimPayload::Predicate {
-            op: Comparison::GtEq,
-            family: Family::Integer,
-            bound: Fixed::Literal(Atom::Integer(42)),
-        };
-        assert_eq!(OrderedClaimPayload::decode(&lit.encode()).unwrap(), lit);
-
-        let param = OrderedClaimPayload::Predicate {
-            op: Comparison::Eq,
-            family: Family::Decimal128(38, -2),
-            bound: Fixed::Parameter(ParameterIndex(2)),
-        };
-        assert_eq!(OrderedClaimPayload::decode(&param.encode()).unwrap(), param);
+        let literal = OrderedBound { op: Comparison::GtEq, family: Family::Integer, bound: Fixed::Literal(Atom::Integer(42)) };
+        let parameter = OrderedBound { op: Comparison::Lt, family: Family::Decimal128(38, -2), bound: Fixed::Parameter(ParameterIndex(2)) };
+        for bounds in [vec![literal.clone()], vec![parameter.clone()], vec![literal, parameter]] {
+            let payload = OrderedClaimPayload(bounds);
+            assert_eq!(OrderedClaimPayload::decode(&payload.encode()).unwrap(), payload);
+        }
         assert_eq!(
-            OrderedClaimPayload::decode(&OrderedClaimPayload::FullOrder.encode()).unwrap(),
-            OrderedClaimPayload::FullOrder
+            OrderedClaimPayload::decode(&OrderedClaimPayload::default().encode()).unwrap(),
+            OrderedClaimPayload::default()
         );
     }
 }
