@@ -77,9 +77,13 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed {
         mutation: 0, binding_ref_index: 0, binding_ref: binding,
     })));
-    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different)]);
-    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
+    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different.clone())]);
+    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind.clone()).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert_eq!(read_unit(stored_rows(&writer).await), fresh);
+    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"plain"), carrier(b"next", different)]);
+    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, twice, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(read_unit(stored_rows(&writer).await), fresh);
+    assert_eq!(read_unit(stored_rows(&cell.reader(DATABASE).await).await), fresh);
 }
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).

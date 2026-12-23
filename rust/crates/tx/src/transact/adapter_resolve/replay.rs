@@ -940,22 +940,17 @@ fn check_binding_writes(
         }
     }
     if recorded != expected { return Err(invalid_record()); }
+    // A batch may put one row more than once, so some put of the row carries these units and not each. The effects match the
+    // writes one by one, with their units.
     for (table, key, bindings, units) in carriers() {
         let has_attachment = writes.iter().any(|write| match write {
             adapter::Write::Put { table: target, row: applied } if target == table && applied.key() == key => {
-                let effect_units = effects.iter().find_map(|effect| match effect {
-                    Effect::Put { table: target, cells, .. } if *target == table.table_ref()
-                        && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) =>
-                            Some(erased_units::row_units(cells.get(typed::UNITS))),
-                    _ => None,
-                });
                 let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
                 let carried = match units {
                     Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),
                     None => bound.is_subset(&applied.units),
                 };
-                let effect_has_units = effect_units.is_some_and(|units| units.into_iter().eq(applied.units.iter().cloned()));
-                effect_has_units && !bindings.is_empty() && carried
+                !bindings.is_empty() && carried
             }
             _ => false,
         });
