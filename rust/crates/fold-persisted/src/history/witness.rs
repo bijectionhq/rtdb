@@ -24,7 +24,7 @@ pub(super) open spec fn encoded(time: Option<Timestamp>) -> Option<i64> {
 }
 
 // lean-link: witnessed_floor = RTDB.System.OpenedHead.raise
-pub(super) open spec fn combine(prior: Option<Timestamp>, lo: Timestamp) -> Option<Timestamp> {
+pub open spec fn combine(prior: Option<Timestamp>, lo: Timestamp) -> Option<Timestamp> {
     match prior {
         Some(prev) => if prev.0 >= lo.0 { prior } else { Some(lo) },
         None => Some(lo),
@@ -33,7 +33,7 @@ pub(super) open spec fn combine(prior: Option<Timestamp>, lo: Timestamp) -> Opti
 
 /// `next` refuses every key that `held` refuses.
 // lean-link: witnessed_floor = RTDB.Core.DecidedOnce.Covers
-pub(super) open spec fn covering(next: Option<Timestamp>, held: Option<Timestamp>) -> bool {
+pub open spec fn covering(next: Option<Timestamp>, held: Option<Timestamp>) -> bool {
     held matches Some(h) ==> (next matches Some(n) && h.0 <= n.0)
 }
 
