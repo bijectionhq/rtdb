@@ -83,6 +83,66 @@ pub(super) fn told<A, D>(seen: Seen<A, D>) -> Told<A, D> {
     }
 }
 
+/// An event beside what a watch depends on whole. A definition lies in the catalog, so any row of it can redefine an index.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub(super) enum Notice {
+    Erased,
+    Schema { catalog: bool, watched: bool },
+    /// A put, a delete or a touch.
+    Row { catalog: bool },
+}
+
+/// Why a watch keeps nothing across an event.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub(super) enum Void {
+    Erased,
+    Redefined,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(Void::Erased) <==> notice is Erased,
+        out == Some(Void::Redefined) <==> match notice {
+            Notice::Erased => false,
+            Notice::Schema { catalog, watched } => catalog || watched,
+            Notice::Row { catalog } => catalog,
+        },
+))]
+pub(super) fn voided(notice: Notice) -> Option<Void> {
+    match notice {
+        Notice::Erased => Some(Void::Erased),
+        Notice::Schema { catalog, watched } => if catalog || watched { Some(Void::Redefined) } else { None },
+        Notice::Row { catalog } => if catalog { Some(Void::Redefined) } else { None },
+    }
+}
+
+/// What a joined watch does once both of its sides have stepped.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub(super) enum JoinedStep {
+    /// The pairs are as they were.
+    Quiet,
+    /// The watch holds no pairs, and only keeps the keys that a partner's change must not touch.
+    Guard,
+    Recompute,
+    Refill,
+}
+
+/// A watch without every partner of its keys cannot tell the pairs of another left side.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Refill <==> !partners && left_changed,
+        out is Guard <==> !partners && !left_changed,
+        out is Recompute <==> partners && (left_changed || repaired),
+        out is Quiet <==> partners && !left_changed && !repaired,
+))]
+pub(super) fn joined_step(partners: bool, left_changed: bool, repaired: bool) -> JoinedStep {
+    match (partners, left_changed || repaired) {
+        (true, true) => JoinedStep::Recompute,
+        (true, false) => JoinedStep::Quiet,
+        (false, _) => if left_changed { JoinedStep::Refill } else { JoinedStep::Guard },
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -90,6 +150,14 @@ mod tests {
     fn put(covered: bool, images: usize, same: bool) -> Told<(), ()> { told(Seen::Put { after: (), covered, images, same }) }
 
     fn delete(covered: bool, images: usize, same: bool) -> Told<(), ()> { told(Seen::Delete { at: (), covered, images, same }) }
+
+    #[test]
+    fn every_change_of_the_catalog_voids_a_watch() {
+        assert_eq!(voided(Notice::Row { catalog: true }), Some(Void::Redefined));
+        assert_eq!(voided(Notice::Row { catalog: false }), None);
+        assert_eq!(voided(Notice::Schema { catalog: false, watched: false }), None);
+        assert_eq!(voided(Notice::Erased), Some(Void::Erased));
+    }
 
     #[test]
     fn a_covered_touch_always_asks_for_a_refill() {

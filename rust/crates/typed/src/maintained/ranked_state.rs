@@ -40,7 +40,7 @@ use super::{
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
         PartnerRepairStep, PartnerStored, keyset_held_bytes,
     },
-    prior::{Prior, Seen, Told, told},
+    prior::{JoinedStep, Notice, Prior, Seen, Told, Void, joined_step, told, voided},
     ranked_answer::digest,
     ranked_plan::check_window,
     text_top_k::{
@@ -2138,28 +2138,21 @@ impl RankedInner {
 
     /// Apply one already-clear commit group's events. Returns `Ok(true)` iff the observable
     /// ranked output may have changed, `Ok(false)` if proven quiet, or `Err(reason)` if
-    /// refilling or rebaselining is required.
+    /// refilling or rebaselining is required. After an error parts of the state can be stepped and others not, so
+    /// [`MaintainedRankedState::step_page`] invalidates the whole of it.
     fn step_group(&mut self, events: &[RankedChangeEvent], max_bytes: u64) -> Result<bool, RefillReason> {
-        // Common structural/erasure/custody checks first across every event in the group.
         for event in events {
-            match event {
-                RankedChangeEvent::Erased { .. } => {
-                    self.invalidate_with(RefillReason::ErasureInvalidated);
-                    return Err(RefillReason::ErasureInvalidated);
-                }
-                RankedChangeEvent::Schema { table }
-                    if is_sys_catalog(table) || self.watches_table(table) =>
-                {
-                    self.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                }
+            let notice = match event {
+                RankedChangeEvent::Erased { .. } => Notice::Erased,
+                RankedChangeEvent::Schema { table } =>
+                    Notice::Schema { catalog: is_sys_catalog(table), watched: self.watches_table(table) },
                 RankedChangeEvent::Put { table, .. } | RankedChangeEvent::Delete { table, .. }
-                    if is_sys_catalog(table) =>
-                {
-                    self.invalidate_with(RefillReason::IndexVersionChanged);
-                    return Err(RefillReason::IndexVersionChanged);
-                }
-                _ => {}
+                | RankedChangeEvent::Touched { table, .. } => Notice::Row { catalog: is_sys_catalog(table) },
+            };
+            match voided(notice) {
+                None => {}
+                Some(Void::Erased) => return Err(RefillReason::ErasureInvalidated),
+                Some(Void::Redefined) => return Err(RefillReason::IndexVersionChanged),
             }
         }
 
@@ -2173,7 +2166,6 @@ impl RankedInner {
                         Told::Nothing => {}
                         Told::Left => changes.extend(images.into_iter().map(leaves)),
                         Told::Refill | Told::Put(_, Prior::Unknown) | Told::Deleted { known: false, .. } => {
-                            operator.invalidate_with(RefillReason::MissingPriorImage);
                             return Err(RefillReason::MissingPriorImage);
                         }
                         Told::Deleted { at: RankedRowAt { id, place }, known: true } => {
@@ -2183,7 +2175,6 @@ impl RankedInner {
                             let key = (after.row.id.clone(), after.row.place.clone());
                             // A held row contradicts the event that says no row was there.
                             if prior == Prior::Absent && operator.contains_key(&key) {
-                                operator.invalidate_with(RefillReason::MissingPriorImage);
                                 return Err(RefillReason::MissingPriorImage);
                             }
                             if prior == Prior::Moved {
@@ -2198,10 +2189,7 @@ impl RankedInner {
                                     changes.push(TopKChange::Upsert { key, score: rank, row: projected(retained_projection, after) });
                                 }
                                 Ok(None) => changes.push(TopKChange::Delete { key }),
-                                Err(_) => {
-                                    operator.invalidate_with(RefillReason::InvalidSeed);
-                                    return Err(RefillReason::InvalidSeed);
-                                }
+                                Err(_) => return Err(RefillReason::InvalidSeed),
                             }
                         }
                     }
@@ -2216,16 +2204,10 @@ impl RankedInner {
                 }
             }
             Self::Vector { leg, query_f32, retained_projection, operator } => {
-                let batch = match row_changes(
+                let batch = row_changes(
                     &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
                     |_, after, _| projected(retained_projection, after),
-                ) {
-                    Ok(batch) => batch,
-                    Err(reason) => {
-                        operator.invalidate_with(reason);
-                        return Err(reason);
-                    }
-                };
+                )?;
                 if batch.is_empty() {
                     return Ok(false);
                 }
@@ -2236,16 +2218,10 @@ impl RankedInner {
                 }
             }
             Self::Text { leg, query, terms, retained_projection, operator } => {
-                let batch = match row_changes(
+                let batch = row_changes(
                     &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
                     |_, after, _| projected(retained_projection, after),
-                ) {
-                    Ok(batch) => batch,
-                    Err(reason) => {
-                        operator.invalidate_with(reason);
-                        return Err(reason);
-                    }
-                };
+                )?;
                 if batch.is_empty() {
                     return Ok(false);
                 }
@@ -2262,32 +2238,20 @@ impl RankedInner {
                 for leg in legs.iter() {
                     match leg {
                         FusedLegRuntime::Vector { leg, query_f32, retained_projection } => {
-                            let batch = match row_changes(
+                            let batch = row_changes(
                                 &leg.predicate, events, |row| Ok(eval_vector_row(leg, query_f32, row)),
                                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
-                            ) {
-                                Ok(b) => b,
-                                Err(reason) => {
-                                    operator.invalidate_with(reason);
-                                    return Err(reason);
-                                }
-                            };
+                            )?;
                             if !batch.is_empty() {
                                 any_non_empty = true;
                             }
                             leg_batches.push(FusedLegChange::Vector(batch));
                         }
                         FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
-                            let batch = match row_changes(
+                            let batch = row_changes(
                                 &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
                                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
-                            ) {
-                                Ok(b) => b,
-                                Err(reason) => {
-                                    operator.invalidate_with(reason);
-                                    return Err(reason);
-                                }
-                            };
+                            )?;
                             if !batch.is_empty() {
                                 any_non_empty = true;
                             }
@@ -2303,23 +2267,9 @@ impl RankedInner {
                     arc_ranked_entry_row_bytes,
                     |table, entry| check_fused_ceilings(ceilings, table, &entry.row),
                 ) {
-                    FusedTopKStep::Quiet => {
-                        match operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()) {
-                            Ok(bytes) if bytes <= max_bytes => Ok(false),
-                            _ => {
-                                operator.invalidate_with(RefillReason::MemoryBound);
-                                Err(RefillReason::MemoryBound)
-                            }
-                        }
-                    }
-                    FusedTopKStep::Changed { .. } => {
-                        match operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()) {
-                            Ok(bytes) if bytes <= max_bytes => Ok(true),
-                            _ => {
-                                operator.invalidate_with(RefillReason::MemoryBound);
-                                Err(RefillReason::MemoryBound)
-                            }
-                        }
+                    step @ (FusedTopKStep::Quiet | FusedTopKStep::Changed { .. }) => {
+                        within_bound(operator.retained_bytes_dedup_checked(|entry| entry.held_bytes()), max_bytes)?;
+                        Ok(matches!(step, FusedTopKStep::Changed { .. }))
                     }
                     FusedTopKStep::NeedsRefill(reason) => Err(reason),
                 }
@@ -2335,21 +2285,8 @@ impl RankedInner {
                 }) {
                     return Err(RefillReason::PartnerMutation);
                 }
-                let partner_changes = match partner_row_changes(partner, events) {
-                    Ok(changes) => changes,
-                    Err(reason) => {
-                        left.invalidate_with(reason);
-                        join_state.invalidate_with(reason);
-                        return Err(reason);
-                    }
-                };
-                let left_changed = match left.step_group(events, max_bytes) {
-                    Ok(changed) => changed,
-                    Err(reason) => {
-                        join_state.invalidate_with(reason);
-                        return Err(reason);
-                    }
-                };
+                let partner_changes = partner_row_changes(partner, events)?;
+                let left_changed = left.step_group(events, max_bytes)?;
 
                 // Retire unused buckets before applying this commit's additions.
                 // Only keys still referenced at the new cut consume partner slots.
@@ -2372,64 +2309,44 @@ impl RankedInner {
                     match join_state.step_partner_changes(partner_changes) {
                         PartnerRepairStep::Quiet => false,
                         PartnerRepairStep::Repaired => true,
-                        PartnerRepairStep::Rebaseline(reason) => {
-                            left.invalidate_with(reason);
-                            return Err(reason);
-                        }
+                        PartnerRepairStep::Rebaseline(reason) => return Err(reason),
                     }
                 } else {
                     false
                 };
 
-                if !join_state.is_partner_complete() {
-                    // Guard-only mode: any observable left change requires native recomputation;
-                    // quiet left refreshes resident keys (lookahead) and stays quiet.
-                    if left_changed {
-                        left.invalidate_with(RefillReason::PartnerMutation);
-                        join_state.invalidate_with(RefillReason::PartnerMutation);
-                        return Err(RefillReason::PartnerMutation);
+                let recomputed = match joined_step(join_state.is_partner_complete(), left_changed, partner_repaired) {
+                    JoinedStep::Refill => return Err(RefillReason::PartnerMutation),
+                    JoinedStep::Quiet => return Ok(false),
+                    JoinedStep::Guard => {
+                        let left_complete = left.is_complete() && !left.truncated();
+                        let left_keys = left.collect_resident_join_keys(partner)?;
+                        join_state.update_guard_left_keys(left_complete, left_keys);
+                        false
                     }
-                    let left_complete = left.is_complete() && !left.truncated();
-                    let left_keys = left.collect_resident_join_keys(partner)?;
-                    join_state.update_guard_left_keys(left_complete, left_keys);
-                    let total = left.checked_retained_bytes().and_then(|l| {
-                        join_state
-                            .retained_bytes_dedup_checked(|entry| entry.held_bytes())
-                            .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
-                    });
-                    return match total {
-                        Ok(bytes) if bytes <= max_bytes => Ok(false),
-                        _ => {
-                            left.invalidate_with(RefillReason::MemoryBound);
-                            join_state.invalidate_with(RefillReason::MemoryBound);
-                            Err(RefillReason::MemoryBound)
-                        }
-                    };
-                }
-
-                if !left_changed && !partner_repaired {
-                    return Ok(false);
-                }
-                let keys = match visible {
-                    Some(keys) => keys,
-                    None => left.left_visible_join_keys(partner)?,
+                    JoinedStep::Recompute => {
+                        let keys = match visible {
+                            Some(keys) => keys,
+                            None => left.left_visible_join_keys(partner)?,
+                        };
+                        join_state.recompute_output(&keys)? || left_changed
+                    }
                 };
-                let output_changed = join_state.recompute_output(&keys)?;
-                let total = left.checked_retained_bytes().and_then(|l| {
-                    join_state
-                        .retained_bytes_dedup_checked(|entry| entry.held_bytes())
-                        .and_then(|g| l.checked_add(g).ok_or(RefillReason::MemoryBound))
+                let total = left.checked_retained_bytes().and_then(|left| {
+                    let joined = join_state.retained_bytes_dedup_checked(|entry| entry.held_bytes())?;
+                    left.checked_add(joined).ok_or(RefillReason::MemoryBound)
                 });
-                match total {
-                    Ok(bytes) if bytes <= max_bytes => Ok(left_changed || output_changed),
-                    _ => {
-                        left.invalidate_with(RefillReason::MemoryBound);
-                        join_state.invalidate_with(RefillReason::MemoryBound);
-                        Err(RefillReason::MemoryBound)
-                    }
-                }
+                within_bound(total, max_bytes)?;
+                Ok(recomputed)
             }
         }
+    }
+}
+
+fn within_bound(retained: Result<u64, RefillReason>, max_bytes: u64) -> Result<(), RefillReason> {
+    match retained {
+        Ok(bytes) if bytes <= max_bytes => Ok(()),
+        _ => Err(RefillReason::MemoryBound),
     }
 }
 
@@ -4672,6 +4589,11 @@ mod tests {
             assert!(matches!(state.step_page(&page), RankedStateStep::Changed { .. }));
         }
 
+        let touched = |name: &str| clear_page(vec![RankedChangeEvent::Touched {
+            table: TableName::new("sys", name).unwrap(), place: b"p2".to_vec(),
+        }]);
+        assert_eq!(state.step_page(&touched("other")), RankedStateStep::Quiet);
+
         // Before-image gap on Delete must poison with MissingPriorImage.
         let gap = state.step_page(&clear_page(vec![RankedChangeEvent::Delete {
             table: table("places"),
@@ -5087,13 +5009,13 @@ mod tests {
             ])
             .is_ok());
         assert_eq!(
-            state2.step_page(&clear_page(vec![RankedChangeEvent::Put {
-                table: TableName::new("sys", "catalog").unwrap(),
-                after: RankedEntry { row: mk_row("cat", "sys", []), origin: origin(4) },
-                before: Vec::new(),
+            state2.step_page(&clear_page(vec![RankedChangeEvent::Touched {
+                table: TableName::new("sys", "catalog").unwrap(), place: b"sys".to_vec(),
             }])),
             RankedStateStep::NeedsRefill(RefillReason::IndexVersionChanged),
         );
+        assert!(state2.is_poisoned());
+        assert_eq!(state2.retained_bytes(), 0);
     }
 
     #[test]

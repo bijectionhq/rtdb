@@ -1,5 +1,5 @@
 {
-  "summary": "What an event proves of the row that a ranked watch held before. A touch at a covered place always asks for a refill. A prior row is known only from the one image of its own address.",
+  "summary": "What an event proves of the row that a ranked watch held before. A touch at a covered place always asks for a refill. A prior row is known only from the one image of its own address. Every change of the catalog, of a watched table's schema and every erasure ends the watch. A joined watch recomputes its pairs exactly where a side changed, and asks for a refill where its left side changed and it lacks partners.",
   "caller_sources": [
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/maintained.rs"
@@ -8,7 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::prior::told": "rust/crates/typed/src/maintained/prior.rs"
+    "proof::prior::told": "rust/crates/typed/src/maintained/prior.rs",
+    "proof::prior::voided": "rust/crates/typed/src/maintained/prior.rs",
+    "proof::prior::joined_step": "rust/crates/typed/src/maintained/prior.rs"
   },
   "controls": {
     "covered_touch_is_ignored": {
@@ -75,6 +77,57 @@
         {
           "file": "rust/crates/typed/src/maintained/prior.rs",
           "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_row_is_ignored": {
+      "defect": "Keep a watch across a change of a catalog row, which can redefine its index.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "if catalog { Some(Void::Redefined) } else { None }",
+          "replace": "{ let _ = catalog; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "voided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_left_side_keeps_its_pairs": {
+      "defect": "Keep a watch whose left side changed though it does not hold every partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "if left_changed { JoinedStep::Refill } else { JoinedStep::Guard }",
+          "replace": "JoinedStep::Guard"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "joined_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repaired_partner_is_quiet": {
+      "defect": "Answer that nothing changed after a partner was repaired.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "find": "match (partners, left_changed || repaired)",
+          "replace": "match (partners, left_changed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/prior.rs",
+          "function": "joined_step",
           "category": "postcondition not satisfied"
         }
       ]

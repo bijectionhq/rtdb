@@ -2645,6 +2645,7 @@ entity ReadWithEpoch {
 -- The deltas of a batch that restores the answer start from the groups published before the overflow, so they may be empty.
 -- A failed state refuses every later batch and read, and only a new baseline replaces it.
 -- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
+-- Any event on a row of the catalog, a touch without images included, asks a maintained ranked state for a refill, as it can redefine an index.
 -- That digest is of the snapshot itself, every field of it: the text statistics, the fused hits that require_all drops, and the left hits without a pair.
 -- Equal digests are of snapshots that show the same, where SHA-256 separates their encodings, but for the origins that the projection excludes (READ-PAGE-13, Verus ranked_answer).
 -- The snapshot carries an excluded origin all the same, so one kept over a quiet step can name an earlier version of a row than the version that shows the same now.
