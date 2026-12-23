@@ -791,13 +791,6 @@ impl PoolLog {
 
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
-    /// A fixture's node keeps one served log across all the pool logs it makes, as [`Self::for_node`] does for a process.
-    #[cfg(any(test, feature = "memory"))]
-    pub fn with_claims(mut self, claims: ClaimKeeper) -> Self {
-        self.claims = claims;
-        self
-    }
-
     /// Who keeps what this process serves from the pool's unended tails ([`crate::served`]).
     pub fn claims(&self) -> &ClaimKeeper { &self.claims }
 
