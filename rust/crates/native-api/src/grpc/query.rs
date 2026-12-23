@@ -125,7 +125,7 @@ impl NativeService {
         now: Timestamp,
         valid_at: Timestamp,
     ) -> Result<AdmittedQuery, Status> {
-        admitted.query(at, &request.sql, request.track.then_some(valid_at), now).await.map_err(rtdb_wire::grpc::anomaly)
+        admitted.query(at, request.track.then_some(valid_at), now).await.map_err(rtdb_wire::grpc::anomaly)
     }
 
     pub async fn v1_query(
@@ -369,12 +369,8 @@ impl NativeService {
         let now = self.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
-        let AdmittedQuery { read, cut: read_cut, .. } = replica
-            .read
-            .admit_sql(at, &call.database, &request.sql, now, &call.cancellation)
-            .await
-            .map_err(rtdb_wire::grpc::anomaly)?;
-        let cut = read_cut.recorded_time.unwrap_or(Timestamp::MIN);
+        let read = replica.read.admit(at, now, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let cut = read.cut().recorded_time.unwrap_or(Timestamp::MIN);
         let clock = if exact { cut } else { clock };
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);

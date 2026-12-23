@@ -198,7 +198,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector, read_tokens::ReadTokens};
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
-    use rtdb_session::{AdmittedQuery, serving::Attachment};
+    use rtdb_session::serving::Attachment;
     use rtdb_value::labels::LabelScope;
     use tokio_util::sync::CancellationToken;
 
@@ -232,11 +232,9 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             self.inner.read_tokens()
         }
 
-        async fn admit_sql(
-            &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancel: &CancellationToken,
-        ) -> Result<AdmittedQuery> {
+        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancel: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
             self.opens.fetch_add(1, Ordering::Relaxed);
-            self.inner.admit_sql(at, database, sql, now, cancel).await
+            self.inner.admit(at, now, cancel).await
         }
 
         async fn clear_erased_since(&self, basis: &InflightBasis, cancel: &CancellationToken) -> Result<rtdb_database::delivery::cleared::Cleared<()>> {
@@ -653,15 +651,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             self.inner.placed().clear_erased_since(basis, cancellation).await
         }
 
-        async fn admit_sql(
-            &self,
-            at: rtdb_database::read_selector::ReadSelector,
-            database: &str,
-            sql: &str,
-            now: Timestamp,
-            cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_session::AdmittedQuery> {
-            self.inner.query().admit_sql(at, database, sql, now, cancellation).await
+        async fn admit(&self, at: rtdb_database::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
+            self.inner.query().admit(at, now, cancellation).await
         }
 
     }
@@ -2850,7 +2841,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
             rtdb_database::read_selector::ReadSelector::linearizable(),
-            "SELECT 1::BIGINT FROM protected_rows", None, node.now(),
+            None, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,

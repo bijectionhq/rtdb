@@ -43,14 +43,6 @@ pub struct AdmittedQuery {
     pub reader_scope: ReaderScope,
 }
 
-impl AdmittedQuery {
-    /// An unscoped read at the admitted read's own cut.
-    pub fn unscoped(read: HeldRead, claim: Option<Claim>) -> Self {
-        let cut = read.cut();
-        Self { read, cut, claim, reader_scope: ReaderScope::Unrestricted }
-    }
-}
-
 /// The engine's database over an admitted read, whose statements each open the tables they scan.
 pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
     DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)?.with_definitions().await

@@ -283,18 +283,17 @@ impl Admitted<'_> {
         authority.release_page(ports.principal, ports.database, ports.node)
     }
 
-    /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
+    /// The read `at` admits for statements: at the database's own cut, routed across shards by their bound scans; label
     /// scoped, at the raw cut its projected selection names. Its statements each open the tables they scan.
     /// `track_labels` is the current valid time of a tracked statement, which the claim of a label-scoped read carries.
-    pub async fn query(&self, at: ReadSelector, sql: &str, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
+    pub async fn query(&self, at: ReadSelector, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match &self.coordinates {
             ReadCoordinates::Main { .. } => {
-                let mut admitted = query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await?;
-                admitted.reader_scope = self.reader_scope().clone();
-                Ok(admitted)
+                let read = query.admit(at, now, ports.cancellation).await?;
+                Ok(AdmittedQuery { cut: read.cut(), read, claim: None, reader_scope: self.reader_scope().clone() })
             }
             ReadCoordinates::Projected(scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
         }

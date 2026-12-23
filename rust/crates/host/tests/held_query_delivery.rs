@@ -82,7 +82,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let query = admitted.query(rtdb_database::read_selector::ReadSelector::latest(), "SELECT 1", Some(node.now()), node.now()).await.unwrap();
+    let query = admitted.query(rtdb_database::read_selector::ReadSelector::latest(), Some(node.now()), node.now()).await.unwrap();
     assert!(query.claim.is_none());
 
     let _reopen = node.reopen("tenant");

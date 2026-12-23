@@ -1753,7 +1753,6 @@ rust/crates/native-api/src/grpc/client.rs	ready	shell	waits for the connection t
 rust/crates/native-api/src/grpc/client.rs	transact	shell	one unary call of the client
 rust/crates/native-api/src/grpc/client.rs	tx_status	shell	one unary call of the client
 rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	admits the attachment through admit_attached and passes the basis to check_query_delivery of rtdb-session; both decide
-rust/crates/native-api/src/grpc/replica.rs	admit_sql	shell	passes the call to the query service
 rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the call to the placed read, which decides
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides
 rust/crates/native-api/src/grpc/session_service.rs	changes	shell	builds the call and passes the body to v1_changes

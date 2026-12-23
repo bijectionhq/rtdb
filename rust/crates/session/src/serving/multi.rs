@@ -169,17 +169,10 @@ impl QueryPort<'_> {
         }).await.ok_or_else(interrupted)?
     }
 
-    /// Admits a cut for a statement.
+    /// Admits a cut for a statement. The read carries no reader scope: who opens a statement over it names the scope that
+    /// its caller was admitted with.
     pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.0.admit_query(at, cancellation).await
-    }
-
-    /// Admits SQL statements at the selected cut.
-    pub async fn admit_sql(
-        &self, at: ReadSelector, _database: &str, _sql: &str, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<AdmittedQuery> {
-        let read = self.0.admit_query(at, cancellation).await?;
-        Ok(AdmittedQuery::unscoped(read, None))
     }
 
     /// The read a session write resolves against ([`Attachment::write_read`]).
