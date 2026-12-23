@@ -314,10 +314,7 @@ impl MemoryDatabase {
         let identity = identity.into_inner().ok_or(Refusal::EvidenceUnavailable)?;
         let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
         let incompatible = |table: TableName| {
-            let ops = decided.branch().and_then(|branch| request.selected_ops(branch)).expect("a judged branch was submitted");
-            let mutation = ops.iter().position(|op| op.definition().is_some_and(|defined| defined.table == table))
-                .expect("a refused definition was submitted");
-            Refusal::IncompatibleDefinition { mutation, table }
+            decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };
         self.state.admit_visibility(decided.applied_writes(), &erased).map_err(&incompatible)?;
         let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)?;

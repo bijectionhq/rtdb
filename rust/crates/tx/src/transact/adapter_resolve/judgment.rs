@@ -253,13 +253,20 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit.selected_ops(*branch).ok_or_else(invalid_record)?);
-            then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted))
-                .map_err(|error| {
+            match then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted)) {
+                Ok(()) => {}
+                Err(NotApplied::Definition { table, .. }) => {
+                    let refusal = TableName::new(&table.schema, &table.table)
+                        .and_then(|table| submit.incompatible_definition(*branch, &table)).ok_or_else(invalid_record)?;
+                    return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+                }
+                Err(NotApplied::Failed(error)) => {
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
                     });
-                    if resolved { crate::errors::binding_replan() } else { error }
-                })?;
+                    return Err(if resolved { crate::errors::binding_replan() } else { error });
+                }
+            }
             then.record_binding_premises(bindings)?;
             then.check_constraints(visibility)?;
             let mut decided = then.into_decided();

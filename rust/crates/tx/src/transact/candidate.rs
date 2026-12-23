@@ -47,6 +47,35 @@ enum Written<'w> {
     Delete(&'w BTreeSet<Vec<u8>>),
 }
 
+/// Why the operations of a typed submission were not applied.
+pub(super) enum NotApplied {
+    /// The catalog keeps another declaration of `table` than its submitted definition makes.
+    Definition { table: TableRef, error: Anomaly },
+    Failed(Anomaly),
+}
+
+impl NotApplied {
+    /// The cause of a declaration of `table`. A first visibility over rows, another visibility than the declared one, and
+    /// a domain that the head cannot hold are refusals of the definition, and every other error is a failure.
+    fn declaring(table: &TableRef, error: Anomaly) -> Self {
+        if error.code == crate::errors::VISIBILITY_DECLARATION || error.code == rtdb_value::errors::DOMAIN_INVALID {
+            Self::Definition { table: table.clone(), error }
+        } else {
+            Self::Failed(error)
+        }
+    }
+}
+
+impl From<Anomaly> for NotApplied {
+    fn from(error: Anomaly) -> Self { Self::Failed(error) }
+}
+
+impl From<NotApplied> for Anomaly {
+    fn from(cause: NotApplied) -> Self {
+        match cause { NotApplied::Definition { error, .. } | NotApplied::Failed(error) => error }
+    }
+}
+
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: DbHead,
@@ -284,8 +313,8 @@ impl<'a> Candidate<'a> {
 
     /// The decision: its metadata, which the head folds ahead of its rows (Pass B §3.4), then its row effects in
     /// decision order, then the tallies they moved. A definition takes effect at the transaction's start: a typed batch
-    /// whose definition adds a column to a table it already put to is refused `IncompatibleDefinition`, and a visibility
-    /// declared after rows is refused here, so a put is staged under the definition decision order gave it.
+    /// whose definition adds a column to a table it already put to is refused `IncompatibleDefinition`, as is a visibility
+    /// declared after rows ([`NotApplied::Definition`]), so a put is staged under the definition decision order gave it.
     pub(super) fn into_decided(mut self) -> Decided {
         self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
         self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
@@ -328,13 +357,17 @@ impl<'a> Candidate<'a> {
     /// Applies the operations that a typed submission or a decision of the database's own lowers to.
     pub(super) fn execute_adapter(
         &mut self, ops: super::adapter_resolve::Lowered, author: Author,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), NotApplied> {
         self.author = author;
         let cut = self.terms();
         for op in ops {
             match op {
-                super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(&effect, true)?,
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, domain } => self.define_typed_storage(&table, &columns, domain)?,
+                super::adapter_resolve::LoweredOp::Catalog(effect) => {
+                    let CatalogEffect::Declare { table, .. } = &effect;
+                    self.execute_catalog(&effect, true).map_err(|error| NotApplied::declaring(table, error))?;
+                }
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, domain } =>
+                    self.define_typed_storage(&table, &columns, domain).map_err(|error| NotApplied::declaring(&table, error))?,
                 super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells } => {
                     if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
                         && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
@@ -345,8 +378,8 @@ impl<'a> Candidate<'a> {
                     // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
                     let definition = if rtdb_typed::seek::is_changes(&table) { self.erase_definition(&table)? } else { self.write_definition(&table)? };
                     if let Some(visibility) = &definition.visibility {
-                        if !cells.contains_key(&visibility.column) { return Err(invalid_label()); }
-                        if !valid.is_some_and(ValidTime::is_literal) { return Err(labelled_time_error()); }
+                        if !cells.contains_key(&visibility.column) { return Err(invalid_label().into()); }
+                        if !valid.is_some_and(ValidTime::is_literal) { return Err(labelled_time_error().into()); }
                     }
                     let valid = effective_valid(valid, cut.system_time)?;
                     cells.sort_keys();
@@ -384,7 +417,7 @@ impl<'a> Candidate<'a> {
                 }
                 super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
                     if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
-                        return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor"));
+                        return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor").into());
                     }
                     self.effects.push(Effect::FoldExpired {
                         table, place, projection, events,
@@ -392,7 +425,7 @@ impl<'a> Candidate<'a> {
                 }
             }
         }
-        self.fold_tallies()
+        Ok(self.fold_tallies()?)
     }
 
     pub(super) fn record_binding_premises(
@@ -957,7 +990,10 @@ impl<'a> Candidate<'a> {
                 validate_label_column(&definition.schema, visibility)?;
                 if definition.ttl_micros.is_some() { return Err(labelled_time_error()); }
                 if definition.visibility.as_ref() != Some(visibility) {
-                    if definition.visibility.is_some() || !self.entities(table)?.is_empty() {
+                    // A deletion holds no label, and it stays in the history when a drop ends the table that held the row.
+                    let holds_rows = self.entities(table)?.iter()
+                        .any(|(_, history)| history.iter().any(|version| version.cells.is_some()));
+                    if definition.visibility.is_some() || holds_rows {
                         return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "Declare a stable visibility column before writing the table"));
                     }
                     definition.visibility = Some(visibility.clone());

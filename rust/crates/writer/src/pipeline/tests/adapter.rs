@@ -7391,6 +7391,40 @@ async fn purge_newest(cell: &Cell, root: &WriterCore) {
 
 fn drop_adapter_table() -> adapter::Mutation { adapter::Mutation::DropTable { table: adapter_table(), permit: [7; 32] } }
 
+#[tokio::test]
+async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion_before_a_drop_is_no_row() {
+    use rtdb_value::labels::Visibility;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let governed = |column: &str| adapter::Mutation::DefineGoverned {
+        def: adapter_definition(), visibility: Visibility { column: column.into() },
+    };
+    let place = rtdb_typed::model::PLACE;
+    let refused = |mutation| Some(Evidence::Unrecorded(Refusal::IncompatibleDefinition { mutation, table: adapter_table() }));
+    let steps = [
+        (vec![put_value(b"k", b"one"), governed(place)], refused(1)),
+        (vec![put_value(b"k", b"one")], None),
+        (vec![governed(place)], refused(0)),
+        (vec![delete(b"k")], None),
+        (vec![governed(place)], refused(0)),
+        (vec![drop_adapter_table()], None),
+        (vec![governed(place), put_value(b"k", b"two")], None),
+        (vec![delete(b"k"), governed("value")], refused(1)),
+        (vec![drop_adapter_table()], None),
+        (vec![governed("value")], refused(0)),
+    ];
+    for (retry, (ops, expected)) in (1..).zip(steps) {
+        let write = submission(&cell, &writer, retry, vec![], ops);
+        let receipt = submit(&mut writer, epoch, write).await;
+        match expected {
+            None => assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{retry}: {receipt:?}"),
+            expected => assert_eq!(receipt.adapter, expected, "{retry}"),
+        }
+    }
+}
+
 /// Unrun. A drop hides the rows of its table and deletes none of them, also where the table is defined again. An erase by
 /// unit names them, and the purge leaves no stored copy, although a pin still holds an instant of the old generation.
 #[tokio::test]

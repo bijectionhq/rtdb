@@ -15,7 +15,7 @@ use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
 use rtdb_value::labels::RowAccess;
 
-use super::candidate::{Candidate, Decided};
+use super::candidate::{Candidate, Decided, NotApplied};
 use super::decide::{Decision, TypedArtifacts};
 use rtdb_value::coord::TimedCut as Cut;
 use super::db_writer::{event_after, event_version, point, typed_point, whole_table};

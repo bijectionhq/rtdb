@@ -1182,6 +1182,13 @@ impl Submit {
         }
     }
 
+    /// The refusal of the definition of `table` in the selected branch, by an engine whose catalog keeps another declaration.
+    pub fn incompatible_definition(&self, branch: Branch, table: &TableName) -> Option<Refusal> {
+        let mutation = self.selected_ops(branch)?.iter().position(|op| op.definition().is_some_and(|def| def.table == *table))?;
+        let refusal = Refusal::IncompatibleDefinition { mutation, table: table.clone() };
+        Some(if self.alternative.is_some() { refusal.at(branch.into()) } else { refusal })
+    }
+
     /// Input records for the writer's scheduling estimate, before an arm is selected.
     /// Each arm observation occupies one operation slot, already included in its arm.
     pub fn decision_records(&self) -> usize {
