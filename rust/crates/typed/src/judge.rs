@@ -18,6 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
 mod fence;
+mod unique;
 pub mod write_gate;
 pub use fence::judge_fence_claims;
 mod bounds;
@@ -2023,6 +2024,29 @@ fn materialize<'v, V: Predecessor>(
     }))
 }
 
+/// One value for each column of a unique index at one place, asked at the time of a commit.
+struct UniqueTuple<'a> {
+    columns: &'a [String],
+    place: &'a [u8],
+    values: &'a [Value],
+    time: i64,
+}
+
+impl<'a> UniqueTuple<'a> {
+    /// The tuple, where each value is one that its column can store.
+    fn admitted(def: &TableDef, columns: &'a [String], place: &'a [u8], values: &'a [Value], time: i64) -> Option<Self> {
+        let stored = |name: &String, value: &Value| def.column(name)
+            .is_some_and(|column| column.ty.admits(value) || value.is_null() && column.nullable);
+        (columns.len() == values.len() && columns.iter().zip(values).all(|(name, value)| stored(name, value)))
+            .then_some(Self { columns, place, values, time })
+    }
+
+    fn held_by(&self, row: &Row) -> bool {
+        row.valid.contains(self.time) && row.live_at(self.time) && row.place == self.place
+            && self.columns.iter().zip(self.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value)
+    }
+}
+
 fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
     use crate::{index_projection, model::{IndexKind, MAX_KEY_BYTES, PLACE}};
 
@@ -2056,15 +2080,8 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
         return Err(invalid());
     };
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
-    if place.is_empty() || place.len() > MAX_KEY_BYTES || values.len() != columns.len() {
-        return Err(invalid());
-    }
-    for (column, value) in columns.iter().zip(values) {
-        let column = def.column(column).ok_or_else(invalid)?;
-        if !(column.ty.admits(value) || *value == Value::Null && column.nullable) {
-            return Err(invalid());
-        }
-    }
+    if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
+    let tuple = UniqueTuple::admitted(&def, columns, place, values, time).ok_or_else(invalid)?;
     let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     let label_column = overlay.label_column(table);
     let label = match label_column {
@@ -2080,15 +2097,10 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
     let mut count = if fresh_table { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced })?
     };
-    let matches = |rows: &[Row]| rows.iter().any(|row| row.valid.contains(time) && row.live_at(time) && row.place == *place
-        && columns.iter().zip(values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value));
+    let matches = |rows: &[Row]| rows.iter().any(|row| tuple.held_by(row));
     for ((_, key), after) in overlay.rows.range((table.clone(), Vec::new())..).take_while(|((name, _), _)| name == table) {
-        if !fresh_table && matches(&overlay.view.view.versions(table, key)?) {
-            count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;
-        }
-        if matches(after) {
-            count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
-        }
+        let before = !fresh_table && matches(&overlay.view.view.versions(table, key)?);
+        count = unique::counted(count, before, matches(after)).ok_or(Refusal::EvidenceUnavailable)?;
     }
     if count > 1 { return Err(Refusal::Duplicate {
         table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
@@ -2139,11 +2151,7 @@ fn scoped_unique_fits<V: Predecessor>(
     let mut evidence_matches = true;
     let mut fits = true;
     for tuple in tuples {
-        if tuple.values.len() != columns.len() { return Err(invalid()); }
-        for (column, value) in columns.iter().zip(&tuple.values) {
-            let column = def.column(column).ok_or_else(invalid)?;
-            if !(column.ty.admits(value) || *value == Value::Null && column.nullable) { return Err(invalid()); }
-        }
+        let wanted = UniqueTuple::admitted(&def, columns, scope.scope(), &tuple.values, time).ok_or_else(invalid)?;
         let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
         let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: def.valid_time() || def.expires };
         match predecessor.unique_holders(&read) {
@@ -2155,14 +2163,12 @@ fn scoped_unique_fits<V: Predecessor>(
             }
             Err(cause) => return Err(cause),
         }
-        let matches = |row: &Row| row.valid.contains(time) && row.live_at(time) && row.place.as_slice() == scope.scope()
-            && columns.iter().zip(&tuple.values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value);
         let mut final_holders = additions.get(&prefix).cloned().unwrap_or_default();
         for held in &tuple.holders {
             let key = row_key(scope.scope(), &held.id);
             let read = ScopedHolderRead { table: table.clone(), key: key.clone(), time: Timestamp(time) };
             match predecessor.scoped_holder(&read) {
-                Ok(Some((stamp, row))) if stamp == *held && matches(&row) => {
+                Ok(Some((stamp, row))) if stamp == *held && wanted.held_by(&row) => {
                     if !changed.contains_key(key.as_slice()) {
                         final_holders.insert(held.id.as_slice(), held.custody);
                     }

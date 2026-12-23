@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -184,7 +184,8 @@
     "proof::pool::charged": "rust/crates/typed/src/bound/pool.rs",
     "proof::pool::stored": "rust/crates/typed/src/bound/pool.rs",
     "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::unique::counted": "rust/crates/typed/src/judge/unique.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -2395,6 +2396,40 @@
         {
           "file": "rust/crates/typed/src/bound/pool.rs",
           "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_holder_still_counts": {
+      "defect": "A batch that ends the holder of a unique tuple is refused as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unique.rs",
+          "find": "(true, false) => count.checked_sub(1),",
+          "replace": "(true, false) => Some(count),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unique.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_holder_is_evidence": {
+      "defect": "A count that lacks the stored holder of a key is taken as evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unique.rs",
+          "find": "if count == 0 { None } else { Some(count) }",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unique.rs",
+          "function": "counted",
           "category": "postcondition not satisfied"
         }
       ]

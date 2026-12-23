@@ -31,7 +31,7 @@ use rtdb_typed::{
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
-    interest::{ChangeProjection, IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
+    interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{judge_step::{RetryRoute, retry_route}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},

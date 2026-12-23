@@ -29,6 +29,8 @@ mod pool;
 mod span;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
 mod prefix;
+#[path = "../../../rust/crates/typed/src/judge/unique.rs"]
+mod unique;
 #[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
 mod debits;
 #[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]
