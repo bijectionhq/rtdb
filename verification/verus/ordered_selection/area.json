@@ -798,6 +798,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "later_confuses_ordering_less": {
+      "defect": "`later` answers `a` where it must answer `b` for `Ordering::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "Ordering::Less => b,",
+          "replace": "Ordering::Less => a,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_confuses_ordering_less": {
+      "defect": "`earlier` answers `b` where it must answer `a` for `Ordering::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "find": "Ordering::Less => a,",
+          "replace": "Ordering::Less => b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

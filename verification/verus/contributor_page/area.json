@@ -867,6 +867,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "frame_counting_answers_true": {
+      "defect": "`counting` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "Self { charge: 0, bytes: Vec::new(), keep: false }",
+          "replace": "Self { charge: 0, bytes: Vec::new(), keep: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "counting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_keeping_answers_false": {
+      "defect": "`keeping` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "let out = Self { charge: 0, bytes: Vec::new(), keep: true };",
+          "replace": "let out = Self { charge: 0, bytes: Vec::new(), keep: false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "self.bytes\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

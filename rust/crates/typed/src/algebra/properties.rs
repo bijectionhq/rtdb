@@ -57,6 +57,11 @@ pub open spec fn tie_broken(order: Order) -> bool {
 
 pub open spec fn exact(answer: Approximation) -> bool { answer is Exact || answer is ExactFallback }
 
+/// A recall-bounded ranking that left candidates out.
+pub open spec fn cut_short(approximation: Approximation) -> bool {
+    approximation matches Approximation::RecallBounded { truncated } && truncated
+}
+
 /// A router calibration must wake the watchers.
 pub open spec fn calibrated(mode: Maintenance) -> bool { mode == (Maintenance::RankedLookahead { calibrated: true }) }
 
@@ -453,6 +458,7 @@ impl Approximation {
         ensures
             exact(out) == (exact(self) && exact(other)),
             out is RecallBounded == (self is RecallBounded || other is RecallBounded),
+            cut_short(out) == (cut_short(self) || cut_short(other)),
     ))]
     pub const fn join(self, other: Self) -> Self {
         match self {
@@ -902,6 +908,8 @@ impl FastPathRefusal {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is ErasureUnitUnsafe == (self is ErasureUnitSensitive || self is ContinuationForbidden),
+            out is ApproximateNotAllowed == (self is NotExact),
+            out is OrderNotTieBroken == (self is OrderNotTieBroken),
             !(out is InconsistentDelivery),
     ))]
     pub const fn into_composition_refusal(self) -> CompositionRefusal {

@@ -145,6 +145,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "joined_always_0": {
+      "defect": "`joined` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "left | right\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "beyond_inverts_left_right": {
+      "defect": "`beyond` takes `left & !right` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "left & !right\n}",
+          "replace": "left & right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_always_0": {
+      "defect": "`single` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "1u64 << (bucket as u64)\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_omits_partitioned": {
+      "defect": "`every` never takes the branch of `partitioned`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "if partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }",
+          "replace": "if false && partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

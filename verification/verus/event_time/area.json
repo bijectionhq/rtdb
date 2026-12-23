@@ -274,6 +274,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "interval_intersection_forgets_some_lower_timestamp_lower_upper": {
+      "defect": "`intersection` answers `None` in place of `Some(Self { lower: Timestamp(lower), upper: Timestamp(upper) })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "Some(Self { lower: Timestamp(lower), upper: Timestamp(upper) })",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_instant_is_never_reached": {
+      "defect": "The instant before the last is followed by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 == i64::MAX { self }",
+          "replace": "if self.0 >= i64::MAX - 1 { self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "following_or_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

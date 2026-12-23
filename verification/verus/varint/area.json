@@ -314,6 +314,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "consume_u128_always_ok_0": {
+      "defect": "`consume_u128` always ends with the answer `Ok(0)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "*cursor = after;\n    Ok(n)",
+          "replace": "*cursor = after;\n    Ok(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "consume_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

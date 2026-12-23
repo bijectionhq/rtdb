@@ -41,6 +41,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "next_u32_confuses_some_next": {
+      "defect": "`next_u32` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
+          "replace": "pub fn next_u32<E, F: FnOnce() -> E>(n: u32, refuse: F) -> Result<u32, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_usize_confuses_some_next": {
+      "defect": "`next_usize` answers `Err(refuse())` where it must answer `Ok(next)` for `Some(next)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Ok(next),",
+          "replace": "pub fn next_usize<E, F: FnOnce() -> E>(n: usize, refuse: F) -> Result<usize, E> {\n    match n.checked_add(1) {\n        Some(next) => Err(refuse()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_usize",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

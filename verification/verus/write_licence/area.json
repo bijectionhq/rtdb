@@ -177,6 +177,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "owntable_owner_confuses_parents_blocks_times_ends": {
+      "defect": "`owner` answers `Owner::Bindings` where it must answer `Owner::Bounds` for `Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/own_write.rs",
+          "find": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bounds,",
+          "replace": "Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bindings,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/own_write.rs",
+          "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -486,6 +486,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_version_holds_the_instant_it_ends_at": {
+      "defect": "A version still holds the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "if span.0 <= at && at < span.1 { return Some(k); }",
+          "replace": "if span.0 <= at && at <= span.1 { return Some(k); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "first_holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

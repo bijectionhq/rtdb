@@ -271,6 +271,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "exactsum_special_without_positive_infinity_0": {
+      "defect": "`special` no longer asks for `self.positive_infinity > 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { Some(QUIET_NAN) }",
+          "replace": "if self.nan > 0 || (self.negative_infinity > 0) { Some(QUIET_NAN) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "special",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "}\n        with_sign(negative, near)",
+          "replace": "}\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "add_limb_moves_the_bound_of_wide_0_x1_0000_0000_0000_0000": {
+      "defect": "`add_limb` compares `wide >= 0x1_0000_0000_0000_0000` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "(wide as u64, wide >= 0x1_0000_0000_0000_0000)",
+          "replace": "(wide as u64, wide > 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_limb_moves_the_bound_of_wide_0_x1_0000_0000_0000_0000": {
+      "defect": "`take_limb` compares `wide < 0x1_0000_0000_0000_0000` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "(wide as u64, wide < 0x1_0000_0000_0000_0000)",
+          "replace": "(wide as u64, wide <= 0x1_0000_0000_0000_0000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "take_limb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrapped_always_0": {
+      "defect": "`wrapped` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "out\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "wrapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exactsum_is_multiset_without_nan_0": {
+      "defect": "`is_multiset` no longer asks for `self.nan >= 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.nan >= 0 && self.positive_infinity >= 0 && self.negative_infinity >= 0",
+          "replace": "self.positive_infinity >= 0 && self.negative_infinity >= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "is_multiset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "linearsum_is_multiset_without_floats_0": {
+      "defect": "`is_multiset` no longer asks for `self.floats >= 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.floats >= 0 && self.contributors >= self.floats && numbers",
+          "replace": "self.contributors >= self.floats && numbers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "is_multiset",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

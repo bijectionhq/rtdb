@@ -284,6 +284,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "meter_set_limit_omits_limit_limit": {
+      "defect": "`set_limit` omits `self.limit = limit`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn set_limit(&mut self, limit: u64) { self.limit = limit; }",
+          "replace": "pub fn set_limit(&mut self, limit: u64) { ; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "set_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_meter_judges_without_its_ceiling": {
+      "defect": "A meter passes over the ceiling that its caller names.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "{ judge(self.held, bytes, ceiling, self.limit) }",
+          "replace": "{ judge(self.held, bytes, None, self.limit) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_meter_is_unlimited": {
+      "defect": "A new meter forgets the limit that it was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "{ Self { limit, held: 0, peak: 0 } }",
+          "replace": "{ Self { limit: u64::MAX, held: 0, peak: 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

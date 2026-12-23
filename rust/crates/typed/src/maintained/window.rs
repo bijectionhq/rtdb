@@ -40,9 +40,10 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         Seen { kept: maps::kept(self.entries), count: maps::number(self.entries) as int, cut: self.cutoff }
     }
 
-    /// The window has room for an entry, and each key has the place of its one entry.
+    /// The window has room for an entry, its entries hold no more bytes than it may, and each key has the place of its one entry.
     pub(super) closed spec fn sound(self) -> bool {
         &&& 0 < self.capacity && maps::number(self.entries) <= self.capacity
+        &&& self.retained_bytes <= self.max_bytes
         &&& forall|rank: RankedKey<S, K>| #[trigger] maps::kept(self.entries)(rank)
             == (maps::placed_at(self.places, maps::key_of(rank)) == Some(rank))
         &&& forall|key: K| #[trigger] maps::placed_at(self.places, key) matches Some(rank) ==> maps::key_of(rank) == key
@@ -270,7 +271,9 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
 
     /// Whether the first `limit` entries of the window are those of its source.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out ==> forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
+        ensures
+            out == (self.seen().cut is None || self.seen().count > limit),
+            out ==> forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
             ==> answers(maps::order::<S, K>(), self.seen(), source, limit as int),
     ))]
     pub(super) fn is_certified(&self, limit: usize) -> bool {

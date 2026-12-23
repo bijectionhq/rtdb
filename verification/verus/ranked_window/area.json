@@ -236,6 +236,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "window_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "pub(super) fn len(&self) -> usize { maps::len(&self.entries) }",
+          "replace": "pub(super) fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_score_always_none": {
+      "defect": "`score` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "pub(super) fn score(&self, key: &K) -> Option<&S> { maps::score(&self.places, key) }",
+          "replace": "pub(super) fn score(&self, key: &K) -> Option<&S> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_admit_omits_retained_max_bytes": {
+      "defect": "`admit` omits the check `retained > self.max_bytes`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "if retained > self.max_bytes { return false; }",
+          "replace": "if false && retained > self.max_bytes { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_certified_window_refuses": {
+      "defect": "A window that keeps enough entries never answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "        let out = certified(complete, kept, limit);\n",
+          "replace": "        let out = false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_certified",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

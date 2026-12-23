@@ -901,6 +901,346 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "maintainedscopebinding_new_omits_same_read_digest_0_u8_32": {
+      "defect": "`new` omits the check `same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32])`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "if same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32]) {",
+          "replace": "if false && (same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32])) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_admit_omits_eligible_disclosure_clear_fields_only": {
+      "defect": "`admit` omits the check `!eligible.disclosure.clear_fields_only`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "if !eligible.disclosure.clear_fields_only {",
+          "replace": "if false && !eligible.disclosure.clear_fields_only {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_bind_maintained_scope_forgets_some_scope": {
+      "defect": "`bind_maintained_scope` answers `None` in place of `Some(scope)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Self { requested: self.requested, eligible: self.eligible, maintained_scope: Some(scope) }",
+          "replace": "Self { requested: self.requested, eligible: self.eligible, maintained_scope: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "bind_maintained_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_can_use_retained_pages_always_ok": {
+      "defect": "`can_use_retained_pages` always ends with the answer `Ok(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.eligible.can_use_retained_pages()",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "can_use_retained_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_can_use_maintained_answers_always_ok": {
+      "defect": "`can_use_maintained_answers` always ends with the answer `Ok(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.eligible.can_use_maintained_answers()",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "can_use_maintained_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_can_use_ordered_seek_always_ok": {
+      "defect": "`can_use_ordered_seek` always ends with the answer `Ok(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.eligible.can_use_ordered_seek()",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "can_use_ordered_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_can_use_ranked_top_k_maintenance_always_ok": {
+      "defect": "`can_use_ranked_top_k_maintenance` always ends with the answer `Ok(())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.eligible.can_use_ranked_top_k_maintenance()",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "can_use_ranked_top_k_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_owes_time_bound_answers_true": {
+      "defect": "`owes_time_bound` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Ok(false)",
+          "replace": "Ok(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "owes_time_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_check_source_omits_outcome_approximation_is_recall_bounded": {
+      "defect": "`check_source` omits the check `outcome.approximation.is_recall_bounded()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "ExecutionSource::MaintainedRankedHit(evidence) => {\n                if outcome.approximation.is_recall_bounded() {",
+          "replace": "ExecutionSource::MaintainedRankedHit(evidence) => {\n                if false && outcome.approximation.is_recall_bounded() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "check_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_check_delivery_omits_outcome_approximation_is_recall_bounded_requested_approx": {
+      "defect": "`check_delivery` omits the check `outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() ...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "if outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() && last) {",
+          "replace": "if false && outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() && last) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "check_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_join_wants_both_of_calibrated_too": {
+      "defect": "`join` wants both sides of `calibrated || too` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "Self::RankedLookahead { calibrated: too } => Self::RankedLookahead { calibrated: calibrated || too },",
+          "replace": "Self::RankedLookahead { calibrated: too } => Self::RankedLookahead { calibrated: calibrated && too },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dependency_join_wants_both_of_clock_bound_other_clock_bound": {
+      "defect": "`join` wants both sides of `self.clock_bound || other.clock_bound` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "clock_bound: self.clock_bound || other.clock_bound,",
+          "replace": "clock_bound: self.clock_bound && other.clock_bound,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "approximation_join_wants_both_of_truncated_too": {
+      "defect": "`join` wants both sides of `truncated || too` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "Self::RecallBounded { truncated: too } => Self::RecallBounded { truncated: truncated || too },",
+          "replace": "Self::RecallBounded { truncated: too } => Self::RecallBounded { truncated: truncated && too },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_join_without_work_charged": {
+      "defect": "`join` no longer asks for `self.work_charged`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "work_charged: self.work_charged && other.work_charged,",
+          "replace": "work_charged: other.work_charged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "properties_can_use_retained_pages_omits_approximation_is_exact": {
+      "defect": "`can_use_retained_pages` omits the check `!self.approximation.is_exact()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {\n        if !self.approximation.is_exact() {",
+          "replace": "pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {\n        if false && !self.approximation.is_exact() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "can_use_retained_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "properties_can_use_maintained_answers_omits_disclosure_per_row_admitted": {
+      "defect": "`can_use_maintained_answers` omits the check `self.disclosure.per_row_admitted`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "return Err(refusal);\n        }\n        if self.disclosure.per_row_admitted {",
+          "replace": "return Err(refusal);\n        }\n        if false && self.disclosure.per_row_admitted {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "can_use_maintained_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "properties_can_use_ranked_top_k_maintenance_omits_approximation_is_recall_bounded_matches": {
+      "defect": "`can_use_ranked_top_k_maintenance` omits the check `self.approximation.is_recall_bounded() || matches!(self.dependency.maintenance, Maintenance::Rank...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "if self.approximation.is_recall_bounded()\n            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true })",
+          "replace": "if false && (self.approximation.is_recall_bounded()\n            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "can_use_ranked_top_k_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fastpathrefusal_into_composition_refusal_confuses_notexact": {
+      "defect": "`into_composition_refusal` answers `CompositionRefusal::DisclosureUnsatisfied` where it must answer `CompositionRefusal::ApproximateNotAllowed` for `Self::NotExact`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "Self::NotExact => CompositionRefusal::ApproximateNotAllowed,",
+          "replace": "Self::NotExact => CompositionRefusal::DisclosureUnsatisfied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "into_composition_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refined_plan_forgets_its_scope": {
+      "defect": "A plan whose properties are refined loses the scope that it was bound to.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "eligible: refined.eligible, maintained_scope: self.maintained_scope })",
+          "replace": "eligible: refined.eligible, maintained_scope: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "refine_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_basis_forgets_a_disclosure": {
+      "defect": "A join rests on the disclosure of its first input alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "            disclosure: self.disclosure.join(other.disclosure),\n",
+          "replace": "            disclosure: self.disclosure,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

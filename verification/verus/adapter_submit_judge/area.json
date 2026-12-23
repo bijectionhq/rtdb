@@ -2535,6 +2535,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prefix_total_always_0": {
+      "defect": "`total` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "pub(super) fn total(&self) -> i128 { self.delta }",
+          "replace": "pub(super) fn total(&self) -> i128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "groups_find_always_none": {
+      "defect": "`find` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "found.copied()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "denied_always_none": {
+      "defect": "`denied` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "find": "selected\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/fit.rs",
+          "function": "denied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_granted_total_is_unknown": {
+      "defect": "The total of the granted blocks is told as past its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "find": "    Some(total)\n}\n",
+          "replace": "    None\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/exposure.rs",
+          "function": "granted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_part_has_no_tag": {
+      "defect": "A part of a scope is written without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "    out.push(value);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "put_tag",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

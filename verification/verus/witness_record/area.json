@@ -268,6 +268,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_put_keeps_the_version": {
+      "defect": "A put names the version that it replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "{ None } else { Some(version + 1) },",
+          "replace": "{ None } else { Some(version) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "next_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

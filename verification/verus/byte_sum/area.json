@@ -94,6 +94,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "bytesum_of_forgets_some_bytes": {
+      "defect": "`of` answers `None` in place of `Some(bytes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "find": "pub fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }",
+          "replace": "pub fn of(bytes: usize) -> Self { Self { bytes: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytesum_plus_confuses_some_bytes": {
+      "defect": "`plus` answers `None` where it must answer `bytes.checked_add(more)` for `Some(bytes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "find": "Some(bytes) => bytes.checked_add(more),",
+          "replace": "Some(bytes) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytesum_get_always_none": {
+      "defect": "`get` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "find": "pub fn get(self) -> Option<usize> { self.bytes }",
+          "replace": "pub fn get(self) -> Option<usize> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

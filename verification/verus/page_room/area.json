@@ -118,6 +118,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_full_page_holds_another_row": {
+      "defect": "A page that wants no row holds another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if self.wants() == 0 || self.candidates == usize::MAX { return false; }",
+          "replace": "if self.candidates == usize::MAX { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_edit_costs_one": {
+      "defect": "A history of two edits costs as one whose supersessions are free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "if temporal && edits > 0 { Some(edits - 1 + edits) }",
+          "replace": "if temporal && edits > 2 { Some(edits - 1 + edits) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "history_cost",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

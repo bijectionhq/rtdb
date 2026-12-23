@@ -271,6 +271,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "outcome_undecided_confuses_fate_refused": {
+      "defect": "`undecided` answers `Self::Transient(cause)` where it must answer `Self::Refused(cause)` for `Fate::Refused`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Fate::Refused => Self::Refused(cause),",
+          "replace": "Fate::Refused => Self::Transient(cause),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "undecided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_private_cause_reaches_its_audience": {
+      "defect": "A cause that its audience may not read reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "let told = if audience.withholds(hidden) { stand_in(fate) } else { cause };",
+          "replace": "let told = cause;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "redact_for_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

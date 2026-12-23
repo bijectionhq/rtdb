@@ -216,6 +216,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rowbatch_into_steps_always_vec_new": {
+      "defect": "`into_steps` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "self.steps\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "into_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_key_has_no_place": {
+      "defect": "A row key is written without its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "find": "    key.extend_from_slice(place);\n    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec(",
+          "replace": "    key.extend_from_slice(id);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= row_key_spec("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "function": "row_key_into",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

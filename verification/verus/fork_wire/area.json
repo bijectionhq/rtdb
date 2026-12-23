@@ -199,6 +199,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "put_signed_omits_put_number_out_key_varint_zigzag": {
+      "defect": "`put_signed` omits `put_number(out, key, varint::zigzag(n))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "put_number(out, key, varint::zigzag(n));",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "take_bytes_confuses_some_value_rest": {
+      "defect": "`take_bytes` answers `Err(FieldError::Malformed(key))` where it must answer `Ok((value, rest))` for `Some((value, rest))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "Some((value, rest)) => Ok((value, rest)),",
+          "replace": "Some((value, rest)) => Err(FieldError::Malformed(key)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_has_no_key": {
+      "defect": "A numeric field is written without its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    out.push(key);\n    varint::append(out, n);\n",
+          "replace": "    varint::append(out, n);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_number",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

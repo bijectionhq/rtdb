@@ -65,6 +65,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "settle_confuses_place_first_at": {
+      "defect": "`settle` answers `proved` where it must answer `Proved { first: Some(earlier(proved.first, at)), open: proved.open }` for `Place::First(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "Place::First(at) => Proved { first: Some(earlier(proved.first, at)), open: proved.open },",
+          "replace": "Place::First(at) => proved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

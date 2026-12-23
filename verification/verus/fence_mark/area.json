@@ -140,6 +140,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "raised_confuses_some_mark": {
+      "defect": "`raised` answers `Some(at)` where it must answer `if below(mark.held, held) { Some(latest(mark.raised_at, at)) } else { None }` for `Some(mark)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "find": "Some(mark) => if below(mark.held, held) { Some(latest(mark.raised_at, at)) } else { None },",
+          "replace": "Some(mark) => Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/mark.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

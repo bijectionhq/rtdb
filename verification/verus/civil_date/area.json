@@ -154,6 +154,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "civildate_on_day_omits_epoch_day_min_epoch_day_epoch_day_max_epoch_day": {
+      "defect": "`on_day` omits the check `epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "if epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY { return Err(refuse()); }",
+          "replace": "if false && (epoch_day < MIN_EPOCH_DAY || epoch_day > MAX_EPOCH_DAY) { return Err(refuse()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "on_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

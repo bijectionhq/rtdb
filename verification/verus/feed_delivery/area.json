@@ -1027,6 +1027,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "writerchangecursor_receipt_confuses_writercommitend_receipt_receipt": {
+      "defect": "`receipt` answers `None` where it must answer `Some(receipt)` for `WriterCommitEnd::Receipt(receipt)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => Some(receipt),",
+          "replace": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_past_a_receipt_starts_before_it": {
+      "defect": "The last receipt of a cursor is the first one there is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "            WriterCommitEnd::Receipt(receipt) => receipt,\n",
+          "replace": "            WriterCommitEnd::Receipt(receipt) => [0; 32],\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "function": "last_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
