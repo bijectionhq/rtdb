@@ -379,6 +379,35 @@ message Refusal {
     // Never repeat such a request.
     Remedy remedy = 1;
   }
+  // The first work that was found left in the pool. More can be left. The server leaves out
+  // what it does not know, and one of an earlier build sends no field at all.
+  message PoolNotEmpty {
+    enum Kind {
+      // Never sent.
+      KIND_UNSPECIFIED = 0;
+      // The route of a database names the pool. Move or drop the database.
+      KIND_ROUTE = 1;
+      // The attach of a fork that was prepared in the pool is open. Finish it or
+      // discard the fork.
+      KIND_ATTACH = 2;
+      // A timer is armed in the pool, for a fork that expires or for what a dropped
+      // database still owes. Only a node of the pool fires it, so keep one running.
+      KIND_TIMER = 3;
+      // A database that left the pool still has segments on its keepers. Keep a node
+      // of the pool running until it has freed them.
+      KIND_SEGMENTS = 4;
+    }
+    optional Kind kind = 1;
+    // The database that the work is for. Set only for a chain that may also list the
+    // databases of the cell: every pool, coverage of the whole cell, and Read.
+    optional bytes database_id = 2;
+    // When that timer fires next. Another one can fire earlier. Absent for the other
+    // kinds.
+    optional sint64 next_at_micros = 3;
+    // True if the pool drains: it takes nothing new and never opens again. False if
+    // it stays open.
+    optional bool draining = 4;
+  }
   // How the caller cures a refusal. rtdb.error.v1.Remedy has the same form.
   message Remedy {
     enum Repeat {
@@ -738,8 +767,8 @@ message Refusal {
     Expired expired = 70;
     RowAbsent row_absent = 71;
     IndexBuilding index_building = 72;
-    // DEFINITE: a route register entry still names the pool requested for retirement.
-    Empty pool_not_empty = 73;
+    // DEFINITE: a node of the pool requested for retirement still has work to do.
+    PoolNotEmpty pool_not_empty = 73;
     // DEFINITE: a route claim or move targets a permanently closed pool.
     Empty pool_closed = 74;
     // DEFINITE: the root is absent or the rotation names a superseded version.

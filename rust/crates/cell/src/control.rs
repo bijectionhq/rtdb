@@ -875,16 +875,19 @@ impl ControlPlane {
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
         let principal = rtdb_trust::actor::retirement_principal(permit.actor().revocation_principal());
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        let now = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
+        let (now, lists_databases) = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
         self.advance_operator(permit).await?;
         self.desk.retire_pool(pool, mode, &key, now.as_millis(), budget).await
+            .map_err(|refused| if lists_databases { refused } else { refused.without_pool_database() })
     }
 
+    /// Admits the chain, and says whether it may also list the databases of the cell. That takes the grant that reads the
+    /// route journal: every pool, the whole cell and Read.
     async fn admit_pool_retirement(
         &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<logkeeper_contract::effects::WallTime> {
-        use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
+    ) -> Result<(logkeeper_contract::effects::WallTime, bool)> {
+        use rtdb_trust::{capability::{AccessTarget, PoolRoots}, rights::Right, trust_roots::TrustRootFreshness};
         use rtdb_domain::names::CellName;
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
@@ -898,7 +901,9 @@ impl ControlPlane {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
         }
         permit.check(self.wall.now())?;
-        Ok(now)
+        let lists_databases = matches!(permit.leaf().pool_ceiling, PoolCeiling::CellWide)
+            && permit.rights_on(AccessTarget::Cell, now)?.contains(Right::Read);
+        Ok((now, lists_databases))
     }
 
     pub async fn authorize_operator(

@@ -8,6 +8,8 @@ pub use code::Code;
 mod diagnostics;
 pub use diagnostics::Diagnostics;
 mod kind;
+mod pool_need;
+pub use pool_need::{PoolNeed, PoolWork};
 mod remedy;
 pub use remedy::{Remedy, Repeat};
 pub use kind::{

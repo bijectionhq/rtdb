@@ -264,7 +264,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ScopedEvidenceMoved(Empty {}),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
-        Reason::PoolNotEmpty(Empty {}),
+        Reason::PoolNotEmpty(refusal::PoolNotEmpty::default()),
         Reason::PoolClosed(Empty {}),
         Reason::GrantRootRotationStale(Default::default()),
         Reason::GrantRootRotationNotAuthorized(Empty {}),

@@ -177,7 +177,8 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "Control verifies the live grant for the target pool before retirement": "(?s)PoolRoots::new\\(cell, target_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\).*?let permit = current\\.admit\\(chain, proved_key, now\\)\\?;.*?if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\).*?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;.*?Ok\\(now\\)"
+        "a refused retirement names a database only to a caller that may list them": "\\.map_err\\(\\|refused\\| if lists_databases \\{ refused \\} else \\{ refused\\.without_pool_database\\(\\) \\}\\)",
+        "Control verifies the live grant for the target pool before retirement": "(?s)PoolRoots::new\\(cell, target_pool\\.clone\\(\\), self\\.grant_root_set\\(\\)\\.await\\?, None\\).*?let permit = current\\.admit\\(chain, proved_key, now\\)\\?;.*?if !permit\\.leaf\\(\\)\\.admits_pool_retirement\\(target_pool\\).*?permit\\.check\\(self\\.wall\\.now\\(\\)\\)\\?;.*?let lists_databases = matches!\\(permit\\.leaf\\(\\)\\.pool_ceiling, PoolCeiling::CellWide\\)\\s+&& permit\\.rights_on\\(AccessTarget::Cell, now\\)\\?\\.contains\\(Right::Read\\);\\s+Ok\\(\\(now, lists_databases\\)\\)"
       }
     },
     {

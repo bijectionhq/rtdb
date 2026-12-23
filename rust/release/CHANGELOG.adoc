@@ -136,6 +136,16 @@ The reasons and the status codes stay the same.
 `appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
 A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.
 
+=== A pool that cannot retire yet says why
+
+`PoolNotEmpty` was empty, and only the log of Control said what still needs the pool.
+It now carries the `kind` of the work that was found first: `KIND_ROUTE`, `KIND_ATTACH`, `KIND_TIMER` or `KIND_SEGMENTS`.
+`next_at_micros` says when a timer that was found fires next, and `draining` whether the pool drains and so never opens again.
+`database_id` is set only for a chain that may also list the databases of the cell, which takes every pool, the whole cell and Read.
+A field that is absent is not known: a Control process of an earlier build sends none.
+The reason, the status code and the effect stay the same, and an older client reads the same refusal as before.
+In Rust, `Reason::PoolNotEmpty` holds a `PoolNotEmpty` in place of `Empty`.
+
 === A capability chain that is too long is refused as that
 
 A chain header of more than 7168 bytes was refused `UNAUTHENTICATED`, as if another login would help.

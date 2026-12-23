@@ -428,7 +428,8 @@ When the class owner finds a Closed pool without references, its journal appende
 The scan covers what a node of the pool still has to do (`pool_still_needed`): the routes that name it, the attaches of forks that were prepared in it, every armed timer, and the segments that a moved database left.
 No timer belongs to the pool itself, so each one that holds it names a database.
 A disposal can wait without a bound, for a legal hold or for the last fork that reads a file of the dropped database, and holds the pool as long, because no other pool takes it over. One node is enough for that.
-A refused `RetireIfEmpty` answers `PoolNotEmpty`, and the log of the control process that appends to the pool's journal says what still needs the pool, with the kind, the database and the next time of a timer. `RtdbDueOverdue` tells of a timer that keeps failing.
+A refused `RetireIfEmpty` answers `PoolNotEmpty`, which says what was found first (a route, an attach, a timer or segments that were left), when a timer fires next, and whether the pool drains.
+The database is named only to a chain that may also list the databases of the cell: every pool, the whole cell and Read. The log of the control process that appends to the pool's journal names it always, together with the kind of the timer. `RtdbDueOverdue` tells of a timer that keeps failing.
 A pool drains before the scan that lets it close, and a preparation and the claim of an attach write their own record before they ask whether the pool drains, so one of the two finds the other (`RTDB.System.Multi.PoolRetirement`).
 A retirement that finds the pool in use only after it drained is refused and leaves the pool draining.
 Nothing opens a draining pool again. A pool that is wanted back needs a new name.

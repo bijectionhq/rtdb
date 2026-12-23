@@ -2625,6 +2625,8 @@ rule RetirePoolAtTheSettledRouteTip {
     -- Control advances the same operator permit before dispatch.
     -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
     -- A populated pool refuses PoolNotEmpty without a closure entry.
+    -- The refusal says which kind of work was found first, when a timer that was found fires next, and whether the pool drains.
+    -- It names the database only to a chain that also covers every pool and reads the whole cell, as the route journal asks for.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
     -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
     -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.

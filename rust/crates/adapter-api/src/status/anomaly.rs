@@ -3,7 +3,7 @@
 use rtdb_history::history_pin::earliest_until;
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, PublicationMoveCause, Remedy as NativeRemedy, Repeat as NativeRepeat, ReservationStock, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, PoolNeed, PoolWork, PublicationMoveCause, Remedy as NativeRemedy, Repeat as NativeRepeat, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
 use crate::data::v1 as proto;
@@ -286,7 +286,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
         Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
             Reason::StagedRestored(proto::refusal::StagingRelease { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
-        Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
+        Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(error.pool_need().map(wire_pool_need).unwrap_or_default()),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {
             current_root_version: error.context.get("current-root-version").and_then(|version| version.as_u64()),
@@ -352,6 +352,20 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return None,
     })
+}
+
+fn wire_pool_need(need: PoolNeed) -> proto::refusal::PoolNotEmpty {
+    use proto::refusal::pool_not_empty::Kind as Work;
+    let kind = match need.work {
+        PoolWork::Route => Work::Route,
+        PoolWork::Attach => Work::Attach,
+        PoolWork::Timer => Work::Timer,
+        PoolWork::Segments => Work::Segments,
+    };
+    proto::refusal::PoolNotEmpty {
+        kind: Some(kind.into()), database_id: need.database.map(|id| id.to_vec().into()),
+        next_at_micros: need.next_at_micros, draining: Some(need.draining),
+    }
 }
 
 fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
@@ -465,6 +479,29 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 mod tests {
     use super::*;
     use rtdb_value::error::{Code, UnsupportedKind};
+    #[test]
+    fn a_pool_that_is_still_needed_says_for_which_work() {
+        use proto::refusal::{PoolNotEmpty, pool_not_empty::Kind as Work};
+
+        let refusal = Anomaly::from_code(Kind::Conflict(ConflictKind::PoolNotEmpty).code(), "refused");
+        let told = |error: &Anomaly| match reason_for_anomaly(error) {
+            Reason::PoolNotEmpty(told) => told,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(told(&refusal), PoolNotEmpty::default(), "an earlier build names nothing, and the kind is absent");
+        for (work, kind) in [
+            (PoolWork::Route, Work::Route), (PoolWork::Attach, Work::Attach), (PoolWork::Timer, Work::Timer),
+            (PoolWork::Segments, Work::Segments),
+        ] {
+            let need = PoolNeed { work, database: Some([7; 16]), next_at_micros: Some(9_000), draining: true };
+            let named = PoolNotEmpty {
+                kind: Some(kind.into()), database_id: Some(vec![7; 16].into()), next_at_micros: Some(9_000), draining: Some(true),
+            };
+            assert_eq!(told(&refusal.clone().with_pool_need(need)), named);
+            assert_eq!(told(&refusal.clone().with_pool_need(need).without_pool_database()), PoolNotEmpty { database_id: None, ..named });
+        }
+    }
+
     #[test]
     fn invalid_predicate_preserves_cause_through_status() {
         use prost::Message;
@@ -833,7 +870,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::RowAbsent), Reason::RowAbsent(RowAbsent { mutation_index: None })),
             (Kind::Interrupted(InterruptedKind::Withdrawn), Reason::Withdrawn(Empty {})),
             (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(CapacityExceeded::default())),
-            (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Empty {})),
+            (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Default::default())),
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),
             (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),

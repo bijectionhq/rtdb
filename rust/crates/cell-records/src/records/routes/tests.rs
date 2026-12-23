@@ -424,12 +424,15 @@ async fn a_pool_does_not_retire_over_an_armed_timer() {
     let armed = records.due_items().cas(&timer, None, &DueItemState::Pending { due_at_micros: 1 }).await.unwrap().applied().unwrap();
     let subject = fork.to_string();
     let queued = ControlFamily::DueTimeIndex.key(pool.as_str(), &["0000", "00000000000000000009", "fork", &subject, "a"]).unwrap();
-    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(), Some(format!("a timer of {fork} is armed in it, and only a node of this pool fires it")));
+    let need = |next_at_micros, draining| Some(PoolNeed {
+        work: PoolWork::Timer, database: Some(*fork.0.as_bytes()), next_at_micros, draining,
+    });
+    let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
+    assert_eq!((refused.pool_need(), refused.code), (need(None, false), crate::errors::POOL_NOT_EMPTY));
     records.store().cas(queued.as_str(), None, Vec::new()).await.unwrap().applied().unwrap();
-    assert_eq!(records.pool_still_needed(&cell, &pool).await.unwrap(),
-        Some(format!("the timer fork of {fork} is armed in it and fires next at 9 (milliseconds of the epoch). Only a node of this pool fires it")));
     records.drain_route_pool(&cell, &pool).await.unwrap();
-    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    let refused = records.retire_route_pool(&cell, &pool).await.unwrap_err();
+    assert_eq!((refused.pool_need(), refused.code), (need(Some(9_000), true), crate::errors::POOL_NOT_EMPTY));
     records.due_items().delete_tagged(&timer, &armed).await.unwrap();
     assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap(), RoutePosition(2));
 }
@@ -830,12 +833,12 @@ async fn aborting_an_admitted_balance_releases_only_the_owning_destination_refer
     records.reserve_route_move(&cell, &from, &to, child, RouteGeneration::FIRST, &owner, MoveAdmission::Order { name: None }).await.unwrap();
     records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(Uuid::new_v4())).await.unwrap();
     assert!(records.holds_move_reservation(&cell, child, &owner).await.unwrap());
-    assert!(records.route_pool_has_entries(&cell, &to).await.unwrap());
+    assert_eq!(records.route_in_pool(&cell, &to).await.unwrap(), Some(child));
 
     records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(order)).await.unwrap();
     records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(order)).await.unwrap();
     assert!(!records.holds_move_reservation(&cell, child, &owner).await.unwrap());
-    assert!(!records.route_pool_has_entries(&cell, &to).await.unwrap());
+    assert_eq!(records.route_in_pool(&cell, &to).await.unwrap(), None);
     assert_eq!(records.read_route(&cell, child).await.unwrap().unwrap().value.pool, from);
     assert_eq!(changes(&page(&records, &cell, &to, RoutePosition(1), 16).await), [
         (child, RouteChange::MoveAborted { from, to }, RouteGeneration(2)),
@@ -848,7 +851,7 @@ async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
     let (from, to) = (Pool::new("p1"), Pool::new("p2"));
     records.bind_name(&cell, &from, "orders", db(1), RouteClaim::Claim).await.unwrap();
     let observed = records.settled_route_tip(&cell, &to).await.unwrap();
-    assert!(!records.route_pool_has_entries(&cell, &to).await.unwrap());
+    assert_eq!(records.route_in_pool(&cell, &to).await.unwrap(), None);
     let close = RouteEntry {
         position: next_position(observed.as_ref()).unwrap(),
         event: RouteEvent::PoolClosed { pool: to.clone() },

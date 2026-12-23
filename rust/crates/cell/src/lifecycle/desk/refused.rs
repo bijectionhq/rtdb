@@ -24,6 +24,9 @@ impl OrderRefused {
     /// Whether no attempt under the key of the order took effect.
     pub fn is_without_effect(&self) -> bool { self.without_effect }
 
+    /// The same refusal for a caller that may not learn which database still needs a pool.
+    pub fn without_pool_database(self) -> Self { Self { error: self.error.without_pool_database(), ..self } }
+
     /// The same refusal, where an earlier attempt can have taken effect.
     pub fn open(self) -> Self { Self { without_effect: false, ..self } }
 }
