@@ -1,26 +1,33 @@
 use crate::fence::{FenceClaim, FenceIncarnation, FenceRefusal, FenceRegister, FenceValue};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod claims;
+
+use claims::{Observed, Refused, first_refused};
+
 /// The claims are common to both arms and are judged before either arm's mutations.
+#[allow(clippy::indexing_slicing, reason = "`first_refused` names one of the observed claims, and each claim is observed once.")]
 pub fn judge_fence_claims(
     predecessor: &FenceRegister,
     incarnation: FenceIncarnation,
     open_enrolled: bool,
     claims: &[FenceClaim],
 ) -> Result<(), FenceRefusal> {
-    for &FenceClaim { fence, value } in claims {
-        if !open_enrolled
-            || !predecessor.claim_enrollment(fence.namespace, fence.key.lineage.ledger)
-                .is_some_and(|tag| tag.lineage == fence.key.lineage)
-        {
-            return Err(FenceRefusal::FencesUnenrolled { fence });
-        }
-        if !predecessor.confirms(fence, incarnation) {
-            return Err(FenceRefusal::FencesUnconfirmed { fence });
-        }
-        let current = predecessor.get(fence);
-        if !current.is_some_and(|state| state.value == FenceValue::At(value)) {
-            return Err(FenceRefusal::Fenced { fence, current });
-        }
-    }
-    Ok(())
+    let observed: Vec<_> = claims.iter().map(|&FenceClaim { fence, value }| Observed {
+        enrolled: open_enrolled && predecessor.claim_enrollment(fence.namespace, fence.key.lineage.ledger)
+            .is_some_and(|tag| tag.lineage == fence.key.lineage),
+        confirmed: predecessor.confirms(fence, incarnation),
+        current: predecessor.get(fence).and_then(|state| match state.value {
+            FenceValue::At(current) => Some(current.get()),
+            FenceValue::Sealed => None,
+        }),
+        claimed: value.get(),
+    }).collect();
+    let Some((at, why)) = first_refused(&observed) else { return Ok(()); };
+    let fence = claims[at].fence;
+    Err(match why {
+        Refused::Unenrolled => FenceRefusal::FencesUnenrolled { fence },
+        Refused::Unconfirmed => FenceRefusal::FencesUnconfirmed { fence },
+        Refused::Fenced => FenceRefusal::Fenced { fence, current: predecessor.get(fence) },
+    })
 }

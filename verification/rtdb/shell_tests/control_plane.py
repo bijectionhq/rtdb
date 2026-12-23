@@ -5104,7 +5104,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "tenure-fences", "the open and the folded tag both gate a claim (R84 Appendix F G1)",
-            "if !open_enrolled", ("if false",),
+            "enrolled: open_enrolled && ", ("enrolled: ",),
         )
         self.check_rejected_replacements(
             "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",

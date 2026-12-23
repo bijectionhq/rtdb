@@ -1,0 +1,68 @@
+{
+  "summary": "Whether every fence claim of a submission stands. judge_fence_claims reads the predecessor and asks first_refused, which passes only if each claim has an enrolled ledger, a confirmed lineage and a fence at exactly the claimed value. So two holders of one fence are never both admitted, and a fence that moved on refuses its old holder.",
+  "caller_sources": [
+    "rust/crates/typed/src/judge/fence.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::claims::judged": "rust/crates/typed/src/judge/fence/claims.rs",
+    "proof::claims::first_refused": "rust/crates/typed/src/judge/fence/claims.rs",
+    "proof::laws::two_holders_are_never_both_admitted": "verification/verus/fence_claims/laws.rs",
+    "proof::laws::a_moved_fence_refuses_its_old_holder": "verification/verus/fence_claims/laws.rs"
+  },
+  "controls": {
+    "a_later_value_admits_the_old_holder": {
+      "defect": "A claim passes although its fence has moved on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "find": "if current == claim.claimed { None }",
+          "replace": "if current >= claim.claimed { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_claim_passes": {
+      "defect": "A claim passes on a lineage that this incarnation has not confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "find": "    if !claim.confirmed { return Some(Refused::Unconfirmed); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_a_refusal_is_looked_at_late": {
+      "defect": "The first claim is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "find": "let mut next: usize = 0;",
+          "replace": "let mut next: usize = if claims.len() > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/fence/claims.rs",
+          "function": "first_refused",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

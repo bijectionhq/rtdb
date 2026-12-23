@@ -199,7 +199,7 @@
         "rust/crates/typed/src/judge/fence.rs"
       ],
       "require": {
-        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "if !open_enrolled\\s*\\|\\| !predecessor\\.claim_enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\)\\s*\\{\\s*return Err\\(FenceRefusal::FencesUnenrolled \\{ fence \\}\\);"
+        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "enrolled: open_enrolled && predecessor\\.claim_enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\),[\\s\\S]*?first_refused\\(&observed\\)[\\s\\S]*?Refused::Unenrolled => FenceRefusal::FencesUnenrolled \\{ fence \\}"
       }
     },
     {
