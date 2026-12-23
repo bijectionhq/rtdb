@@ -31,9 +31,12 @@ pub mod position;
 extern crate self as rtdb_typed;
 pub mod changes {
     pub use crate::delivery::is_within;
+    pub use crate::replaced::PutOrigin;
 }
 #[path = "../../../rust/crates/database/src/feeds/page_start.rs"]
 mod page_start;
+#[path = "../../../rust/crates/database/src/feeds/row_commit.rs"]
+mod row_commit;
 
 mod laws;
 

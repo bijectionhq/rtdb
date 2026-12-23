@@ -1,5 +1,5 @@
 {
-  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again. `signed_line` keeps the first version from which every commit of a line signed the addresses of its rows, through an admission, a fork, a replacement, a restore and a raised floor. A page that lists changes by address alone starts no lower (`a_covered_window_misses_no_commit`), and looks for the records that sign none by their kind (`a_whole_window_misses_no_change`). The gate of a reaction judges the commits that the addresses of a place name, and leaves out none that the reaction is matched with (`a_judged_range_leaves_no_matched_commit_out`). `keep` chooses the receipts of a page that reads several places: they are the least of all it has seen, and it ends before the first one it leaves (`a_page_keeps_the_least`, `a_full_page_leaves_nothing_before_its_end`). `PageStart` gives the first version that a page can hold an event of and how far it may read, so the scan of an index names the versions that `within` admits (`the_scan_starts_where_the_page_does`), and a page with a version in reach goes past its cursor (`a_page_with_a_version_in_reach_advances`). `holds_until` keeps the versions of a page on one side of a drop. `floor_after` names a floor after the cursor that a feed refuses. `told_of_put` and `told_of_end` say what a selection is told of a change, so a follower that applies it holds the row exactly if the selection shows it (RTDB System.Compose.FeedCopy `told_row`).",
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again. `signed_line` keeps the first version from which every commit of a line signed the addresses of its rows, through an admission, a fork, a replacement, a restore and a raised floor. A page that lists changes by address alone starts no lower (`a_covered_window_misses_no_commit`), and looks for the records that sign none by their kind (`a_whole_window_misses_no_change`). The gate of a reaction judges the commits that the addresses of a place name, and leaves out none that the reaction is matched with (`a_judged_range_leaves_no_matched_commit_out`). `keep` chooses the receipts of a page that reads several places: they are the least of all it has seen, and it ends before the first one it leaves (`a_page_keeps_the_least`, `a_full_page_leaves_nothing_before_its_end`). `PageStart` gives the first version that a page can hold an event of and how far it may read, so the scan of an index names the versions that `within` admits (`the_scan_starts_where_the_page_does`), and a page with a version in reach goes past its cursor (`a_page_with_a_version_in_reach_advances`). `holds_until` keeps the versions of a page on one side of a drop. `floor_after` names a floor after the cursor that a feed refuses. `told_of_put` and `told_of_end` say what a selection is told of a change, so a follower that applies it holds the row exactly if the selection shows it (RTDB System.Compose.FeedCopy `told_row`). `RowCommit` says whether a commit or the marker of an erase ends an image that the erase hides, and lets a put state what it replaced only where no erase can have taken the trace of an image.",
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
@@ -79,7 +79,12 @@
     "proof::told::told_of_end": "rust/crates/typed/src/changes/told.rs",
     "proof::laws::a_follower_of_a_put_holds_what_is_shown": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_follower_of_an_end_holds_nothing": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::a_reader_is_told_nothing_of_a_row_that_it_cannot_see": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::a_reader_is_told_nothing_of_a_row_that_it_cannot_see": "verification/verus/feed_delivery/laws.rs",
+    "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::row_commit::RowCommit::is_settled": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::row_commit::RowCommit::origin": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::laws::a_hidden_image_is_ended_once": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_put_states_nothing_that_an_erase_can_have_taken": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
     "a_repeated_put_reads_as_new": {
@@ -632,6 +637,40 @@
         {
           "file": "rust/crates/typed/src/changes/told.rs",
           "function": "told_of_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_ended_by_its_marker_ends_again": {
+      "defect": "A commit after the erase names the row as erased, which ends the slices that the marker put again.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "find": "        self.discloses && match self.newest_erase { Some(erase) => self.at < erase, None => !redacted }\n",
+          "replace": "        self.discloses && match self.newest_erase { Some(_) => true, None => !redacted }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "function": "replaced_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_erase_settles_a_put": {
+      "defect": "A put says that it replaced nothing although a later erase took the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "find": "        match self.newest_erase { Some(erase) => erase < self.at, None => true }\n",
+          "replace": "        match self.newest_erase { Some(_) => true, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "function": "is_settled",
           "category": "postcondition not satisfied"
         }
       ]

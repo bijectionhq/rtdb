@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart};
+use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -1269,21 +1269,16 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             return Err(cursor_expired());
         }
         let mut before = Vec::new();
-        let mut masked_before = false;
+        let commit = RowCommit { at, newest_erase, discloses: disclose_redaction };
+        let (mut masked_before, mut whole_before) = (false, false);
         // The declaration in force at this commit judges the images that the commit replaces, whatever they were written under.
         let reads_prior = |previous: &StoredEvent| readable_at(head, table, previous, event.system_from, Some(at), scope);
         let generation = generation_at(head, table, at);
         let prior = events.iter().skip(index + 1).take_while(move |previous| of_generation(previous, generation));
         if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {
             let deleting = matches!(change, AdapterChange::Delete);
-            // An image that an erase took before this commit is no image that the commit replaced: the marker of that erase
-            // ended it, and put again what the row still held. To name the row as erased here would end those slices too, and
-            // no later marker puts them again. An erase that no ledger entry names any more is older than every open cursor.
-            let ended_before = |previous: &StoredEvent| match newest_erase {
-                Some(erase) => erase <= at,
-                None => matches!(previous.operation, StoredOperation::Redacted),
-            };
-            let masked = |previous: &StoredEvent| (disclose_redaction && !ended_before(previous)).then_some(PriorImage::Masked);
+            let masked = |previous: &StoredEvent| commit.replaced_hidden(matches!(previous.operation, StoredOperation::Redacted))
+                .then_some(PriorImage::Masked);
             let edits = prior.map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Redacted => masked(previous),
@@ -1303,6 +1298,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     let Some(cells) = image else { continue; };
                     budget.charge((4 * size_of::<(Interval, StructFields<Value>)>()) as u64)?;
                     let cells = request.retained_image(cells, budget)?;
+                    whole_before |= valid == valid_slice(event.valid_time);
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
                 }
                 visible |= deleting && !before.is_empty();
@@ -1328,19 +1324,17 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             .then_some(event.admission.as_ref()).flatten();
         if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
         let admission = admission.cloned();
-        // An erase at or after the put can have taken the only trace of an image. The floor takes none: a page is open only
-        // if every version after its cursor is held, the first cursor included (`open_window`).
-        let settled = latest_erasure.is_none_or(|erase| erase < at);
+        // An erase alone can have taken the only trace of an image. The floor takes none: a page is open only if every version
+        // after its cursor is held, the first cursor included (`open_window`).
         let origin = match &change {
-            AdapterChange::Put { .. } if disclose_redaction && (settled || masked_before || !before.is_empty()) =>
-                PutOrigin::Written { masked: masked_before },
+            AdapterChange::Put { .. } => commit.origin(masked_before, whole_before),
             _ => PutOrigin::Unstated,
         };
         // The visibility of this result must not distinguish hidden history from absence.
         // In particular a scoped redaction projects as a delete even when masked_before is false.
         let local = Basis::new(head.cut().basis.database_id(), at);
         let transition_cut = (disclose_redaction && visible && !source_redacted && !masked_before
-            && settled
+            && commit.is_settled()
             && clear_history(events, index, local, before.len())).then_some(local);
         touches.push(AdapterTouch {
             at, event_key: receipt, key: key.to_vec(), change, admission, before, origin,
@@ -2420,6 +2414,59 @@ mod tests {
                     assert_eq!(touch.origin, PutOrigin::Written { masked }, "erase at {erase}");
                 }
             }
+        }
+    }
+
+    /// The erase at 5 took the image of version 2 from the store, and the page ends at 4. The put at 3 must not say that it
+    /// replaced nothing, nor that it shows every image, unless one image that it shows covers its whole interval.
+    #[tokio::test]
+    async fn a_put_says_nothing_of_images_that_an_erase_after_the_page_can_have_taken() {
+        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
+        use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
+
+        let database = [1; 16];
+        let table = TableRef::new("sys", "held");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let iid = Iid([1; 16]);
+        let slice = |from, to| Interval::from_micros(from, to).unwrap();
+        let row = |version, valid_time| StoredEvent {
+            admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: Timestamp(version * 10), valid_time, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))])),
+        };
+        let mark = EraseMark { time: Timestamp(20), version: 2, ordinal: 1 };
+        let key = row_key(b"queue", b"job");
+        let stated = PutOrigin::Written { masked: false };
+        for (erase, older, before, origin) in [
+            (None, None, 0, stated), (Some(2u64), None, 0, stated), (Some(5), None, 0, PutOrigin::Unstated),
+            (Some(5), Some(slice(0, 20)), 1, PutOrigin::Unstated), (Some(5), Some(slice(0, 40)), 1, stated),
+        ] {
+            let mut masks = LineageErasures::default();
+            if let Some(erase) = erase {
+                masks.record_boundaries(database, &ErasedSubjects {
+                    version: erase, t_e: Timestamp(erase as i64 * 10), tables: BTreeMap::new(),
+                    versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([mark]))]))]),
+                });
+            }
+            let head = CapturedHead::from(CapturedHead::empty_in_memory(database).fold().with_lineage_erasures(Arc::new(masks)));
+            let request = AdapterChangesRequest {
+                columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ReaderScope::Unrestricted,
+            };
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let events = std::iter::once(row(3, slice(0, 40))).chain(older.map(|valid| row(1, valid))).collect::<Vec<_>>();
+            let mut touches = Vec::new();
+            project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
+                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
+                4, &|at| at == 3, &|_| false, &|_, _| true,
+                &|_| async { Ok(Timestamp(30)) }, &mut touches,
+            ).await.unwrap();
+            let [touch] = touches.as_slice() else { panic!("one put in the page: {touches:?}") };
+            assert_eq!((touch.before.len(), touch.origin), (before, origin), "erase at {erase:?}, older image {older:?}");
+            assert!(erase != Some(5) || touch.transition_cut.is_none());
         }
     }
 

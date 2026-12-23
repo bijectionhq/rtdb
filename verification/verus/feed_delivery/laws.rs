@@ -8,6 +8,7 @@ use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
 use crate::told::{PutSeen, PutTold, told_of_end, told_of_put};
+use crate::row_commit::RowCommit;
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
@@ -547,6 +548,28 @@ pub fn a_reader_is_told_nothing_of_a_row_that_it_cannot_see(whole: bool) {
     let put = told_of_put(PutSeen { shown: false, ended: false, masked: false });
     let end = told_of_end(false, false, whole);
     assert(put is Nothing && !end);
+}
+
+/// An image that an erase hides is told exactly once: by the commit that replaced it, or by the marker of an erase that came no
+/// later (Lean `System.Compose.FeedCopy.Awaits`).
+pub fn a_hidden_image_is_ended_once(commit: RowCommit, redacted: bool)
+    requires commit.discloses,
+{
+    let here = commit.replaced_hidden(redacted);
+    assert(match commit.newest_erase { Some(erase) => here == !(erase <= commit.at), None => true });
+}
+
+/// A put that shows no image over its whole interval, and that knows of none hidden, states nothing while an erase at the
+/// commit or after it can have taken an image. So `Replaced::Nothing` and `Replaced::Shown` hold of what the commit replaced
+/// (Lean `Read.FeedReplaced.nothing_is_said_of_a_new_row`).
+pub fn a_put_states_nothing_that_an_erase_can_have_taken(commit: RowCommit, erase: u64)
+    requires
+        match commit.newest_erase { Some(newest) => erase <= newest, None => false },
+        commit.at <= erase,
+{
+    let origin = commit.origin(false, false);
+    let settled = commit.is_settled();
+    assert(origin is Unstated && !settled);
 }
 
 } // verus!

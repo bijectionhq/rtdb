@@ -464,6 +464,11 @@ A maintenance rewrite may have removed the row since. Erase the unit again to ob
 No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
 A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. Delete the row, and put its content through a typed submission.
 
+=== What a put replaced
+
+A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. It now says `REPLACED_UNSPECIFIED`.
+A count that a consumer keeps from these statements can be too high from such a page. Count the rows again if the consumer read pages from behind an erase.
+
 === Erased deletes in change feeds
 
 A delete over an erased image is now an `erased` event with the place and the id of the row, where it was an `erased_address` without a name.

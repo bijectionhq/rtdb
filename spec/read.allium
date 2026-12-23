@@ -1290,9 +1290,9 @@ entity SealedSnapshotRead {
 -- An erase counts before expiry, and expiry before selection.
 -- The history floor changes no such statement: a page from the first cursor is open only while the floor passed no version, so it says the same after the floor is first raised.
 -- Each source of a put names its origin, and the statement is a total match on it: a put of the commit, a put that the erase of one row repeats, and a put that the erase of a range repeats.
--- An image that an erase hides counts as replaced, whether the erase came before or after the put.
+-- An image that an erase hides counts as replaced where the erase came after the put. The marker of an earlier erase ended the image itself.
 -- A put may also say nothing, and then no conclusion holds from the images that it shows.
--- That is so for a keys-only change, a latest-row interest, an erase at or after a put that left no trace of an image, an embedded commit that both erases and writes the row, and a server that does not know the statement.
+-- That is so for a keys-only change, a latest-row interest, an erase at or after a put that can have left no trace of an image, also one after the end of the page, an embedded commit that both erases and writes the row, and a server that does not know the statement.
 -- A label-restricted reader is never given the statement, whether or not an image is hidden, so what it receives of a put is the same whether or not a hidden image existed (`RTDB.Read.FeedReplaced`).
 -- A label-restricted reader of a row gets the marker of an erase of that row and then the row's surviving slices as puts; the marker tells it of the erase, and the puts add nothing to that.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
