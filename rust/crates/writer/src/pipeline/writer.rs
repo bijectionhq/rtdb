@@ -97,7 +97,7 @@ use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
 use super::bound_seed;
-use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
+use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -1487,18 +1487,17 @@ impl WriterHandle {
 
     /// Keep the original, unwitnessed request across retries. A cut may change the
     /// catalog while this caller is preparing an entry or while it is queued.
+    /// No caller bounds the wait, so [`prepare_again`] does.
     async fn offer_publication(
         &self, request: PublicationRequest, job: Option<(&rtdb_maintenance::jobs::JobRoot, CheckpointOwner)>,
     ) -> Result<CatalogDecision> {
+        let offered = self.monotonic.now();
         loop {
             let mut prepared = self.prefetch_publication(request.clone()).await?;
             if let Some((root, owner)) = job { prepared.bind_job(root, owner)?; }
-            let result = self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await;
-            match result {
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved {
-                    cause: rtdb_value::error::PublicationMoveCause::Root,
-                })) => continue,
-                result => return result,
+            match self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await {
+                Err(error) => prepare_again(error, self.monotonic.now().saturating_duration_since(offered))?,
+                decided => return decided,
             }
         }
     }
@@ -1608,6 +1607,16 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
             }
         }
     }
+}
+
+/// Whether a publication first offered `waited` ago is prepared again after `error`, or what its caller reads.
+/// A job's upload lease begins before its first offer, so after one lease the writer could not publish its objects.
+fn prepare_again(error: Anomaly, waited: std::time::Duration) -> Result<()> {
+    let moved = Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Root });
+    if !error.is(&moved) { return Err(error); }
+    if waited < WRITER_UPLOAD_LEASE { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+        "The ordered prefix moved under the publication for a whole upload lease. Replan at a fresh root"))
 }
 
 /// Passive: a builder's derived publications through a writer's pipeline, each planned against the erase ledgers as

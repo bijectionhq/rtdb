@@ -49,6 +49,7 @@
 -- The submitting task prepares a built publication and may pin its catalog page before it queues the job.
 -- The writer decides using the current table and horizon and rechecks the ledger before append.
 -- A stale or absent prefetched page cannot authorize or refuse a publication.
+-- A publication that the ordered prefix overtakes is prepared again for at most one writer upload lease after its first offer, and is then refused rtdb/root-overtaken so its job is planned again at a fresh root.
 
 -- The writer gets worker identities through the job port and tries them in affinity order.
 -- A remote worker must be live in the writer's pool and verified over mutual TLS after resolving its advertised address.

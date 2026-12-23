@@ -5112,3 +5112,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Nothing was elaborated. Owed: Lean `RTDB.Read.CatalogHistory` and the rendered index tables.
 - `test(tx)` states that a table of instant series declares no domain, with one test per engine and two sentences in `spec/writer.allium`.
   Owes `cargo test --locked -p rtdb-tx a_table_of_series_declares_no_domain` and the same filter in `-p rtdb-typed-memory`.
+- `fix(writer)` bounds the retry of `WriterHandle::offer_publication` by one upload lease and then refuses `rtdb/root-overtaken`.
+  Owes a build, `cargo test --locked -p rtdb-writer a_moved_publication_is_prepared_again_only_within_one_upload_lease`, the writer and maintenance publication tests, the shells over `writer.rs` with their mutants and clippy.

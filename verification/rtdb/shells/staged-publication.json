@@ -320,7 +320,7 @@
       ],
       "require": {
         "each section group reacquires the serving prefix before reserving any positions": "async fn append_entries\\([^)]*\\) -> Result<Lsn> \\{\\s*self\\.database\\.require_settled_epoch\\(writer_epoch\\)\\?;\\s*let mut writes = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*for sections in entries \\{\\s*let mut write = self\\.reserve_control\\(writer_epoch, Record::Beacon\\)\\?;",
-        "every retry binds the original job before submission": "let mut prepared = self\\.prefetch_publication\\(request\\.clone\\(\\)\\)\\.await\\?;\\s*if let Some\\(\\(root, owner\\)\\) = job \\{ prepared\\.bind_job\\(root, owner\\)\\?; \\}\\s*let result = self\\.request\\(\\|reply\\| Submission::Publication"
+        "every retry binds the original job before submission": "let mut prepared = self\\.prefetch_publication\\(request\\.clone\\(\\)\\)\\.await\\?;\\s*if let Some\\(\\(root, owner\\)\\) = job \\{ prepared\\.bind_job\\(root, owner\\)\\?; \\}\\s*match self\\.request\\(\\|reply\\| Submission::Publication"
       }
     },
     {

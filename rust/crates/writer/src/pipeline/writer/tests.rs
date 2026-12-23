@@ -2252,3 +2252,16 @@ async fn a_writer_that_panicked_vacates_its_seat_and_wakes_its_residency() {
     let refused = writer.transact(put(1, 1, "after the panic")).await.unwrap_err();
     assert_eq!(refused.code.name, crate::errors::WRITE_PIPELINE_CLOSED.name);
 }
+
+#[test]
+fn a_moved_publication_is_prepared_again_only_within_one_upload_lease() {
+    use rtdb_value::error::PublicationMoveCause;
+
+    let moved = |cause| Anomaly::publication_moved(cause, "moved");
+    let last = WRITER_UPLOAD_LEASE - std::time::Duration::from_nanos(1);
+    assert!(prepare_again(moved(PublicationMoveCause::Root), last).is_ok());
+    assert_eq!(prepare_again(moved(PublicationMoveCause::Root), WRITER_UPLOAD_LEASE).unwrap_err().code, crate::errors::ROOT_OVERTAKEN);
+    for error in [moved(PublicationMoveCause::Lease), no_writer()] {
+        assert_eq!(prepare_again(error.clone(), std::time::Duration::ZERO).unwrap_err(), error);
+    }
+}
