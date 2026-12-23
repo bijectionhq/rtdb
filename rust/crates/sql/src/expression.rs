@@ -820,7 +820,7 @@ impl ExpressionBinder<'_, '_> {
             [ast::CallArg::Expr(expr)] => Some(self.relational_expr(expr, input, &BTreeMap::new())?),
             _ => return Err(error("Aggregate requires one expression or COUNT(*)")),
         };
-        let argument = if kind == AggregateFunction::Sum { argument.map(exact_sum_input) } else { argument };
+        let argument = if kind == AggregateFunction::SqlSum { argument.map(exact_sum_input) } else { argument };
         let argument = argument
             .map(|expr| self.aggregate_input(input, expr, format!("_aggregate_in_{index}")))
             .transpose()?;
@@ -841,7 +841,7 @@ impl ExpressionBinder<'_, '_> {
             && !matches!(
                 kind,
                 AggregateFunction::Count
-                    | AggregateFunction::Sum
+                    | AggregateFunction::SqlSum
                     | AggregateFunction::Average
                     | AggregateFunction::Min
                     | AggregateFunction::Max
@@ -1099,7 +1099,7 @@ fn exact_sum_input(input: Expr) -> Expr {
 
 pub(crate) fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
     let output = rtdb_lang::aggregate::output_type_for(function.id(), argument, false, false)?;
-    Ok(if *function == AggregateFunction::Sum { sum_type(output) } else { output })
+    Ok(if *function == AggregateFunction::SqlSum { sum_type(output) } else { output })
 }
 
 /// The type of an SQL SUM. A total can have more digits than its input, so a decimal one declares every digit that its
@@ -1485,7 +1485,7 @@ pub(crate) fn binary_operator(operator: ast::BinaryOp) -> Result<BinaryOp> {
 fn aggregate_function(name: &str) -> Option<AggregateFunction> {
     Some(match name.to_lowercase().as_str() {
         "count" => AggregateFunction::Count,
-        "sum" => AggregateFunction::Sum,
+        "sum" => AggregateFunction::SqlSum,
         "avg" => AggregateFunction::Average,
         "min" => AggregateFunction::Min,
         "max" => AggregateFunction::Max,

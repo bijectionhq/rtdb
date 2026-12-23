@@ -213,6 +213,8 @@ pub enum AggregateFunction {
     /// Sorts the nonnull column in `AggregateExpr.argument`; DISTINCT and `AggregateExpr.order_by` must be absent.
     /// Continuous output is nullable F64; discrete output retains the nullable input type.
     Percentile { kind: PercentileKind, fraction: PercentileFraction, descending: bool },
+    /// The SUM of SQL. It refuses a finite floating total outside the range of its type, where `Sum` gives an infinity.
+    SqlSum,
 }
 
 impl AggregateFunction {
@@ -225,7 +227,7 @@ impl AggregateFunction {
         match self {
             Self::Count => I::Count,
             Self::CountStar => I::CountStar,
-            Self::Sum => I::Sum,
+            Self::Sum | Self::SqlSum => I::Sum,
             Self::Average => I::Avg,
             Self::Min => I::Min,
             Self::Max => I::Max,
@@ -244,7 +246,7 @@ impl AggregateFunction {
     /// Returns the canonical factory symbol used by plan descriptions.
     pub fn name(&self) -> &str {
         match self {
-            Self::Count => "count", Self::CountStar => "row-count", Self::Sum => "sum", Self::Average => "avg", Self::Min => "min", Self::Max => "max",
+            Self::Count => "count", Self::CountStar => "row-count", Self::Sum | Self::SqlSum => "sum", Self::Average => "avg", Self::Min => "min", Self::Max => "max",
             Self::ArrayAgg => "array-agg", Self::VecAgg => "vec_agg", Self::Every => "every", Self::Any => "bool_or",
             Self::VariancePopulation => "var_pop", Self::VarianceSample => "var_samp", Self::StddevPopulation => "stddev_pop", Self::StddevSample => "stddev_samp",
             Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont", Self::Percentile { .. } => "percentile_disc",
@@ -684,7 +686,7 @@ impl Relation {
                     if aggregate.argument.as_ref().is_some_and(|argument| !matches!(argument, Expr::Column { .. })) || aggregate.order_by.iter().any(|order| !matches!(order.expr, Expr::Column { .. })) {
                         return invalid("Aggregate inputs and ordering expressions must be projected to columns before filtering");
                     }
-                    if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
+                    if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::SqlSum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
                         return invalid("The aggregate factory does not support DISTINCT");
                     }
                     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) && (aggregate.distinct || !aggregate.order_by.is_empty()) {

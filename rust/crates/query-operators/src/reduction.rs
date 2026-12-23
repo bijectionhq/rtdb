@@ -45,7 +45,7 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
     };
     let filtered = matches!(mode, EmissionMode::Execution) && expression.filter.is_some();
     let output = rtdb_lang::aggregate::output_type_for(expression.function.id(), &typed, !global, filtered)?;
-    let output = if expression.function == AggregateFunction::Sum { with_digits(output, &expression.field.data_type) } else { output };
+    let output = if matches!(expression.function, AggregateFunction::Sum | AggregateFunction::SqlSum) { with_digits(output, &expression.field.data_type) } else { output };
     Ok(AggregateTypes { input, output: mode.field_type(&output), declared_output: output })
 }
 
@@ -210,6 +210,18 @@ fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
         (LogicalType::Scalar(ScalarType::F32), Total::Float(sum)) => Value::F32(sum as f32),
         _ => return Err(sum_state()),
     })
+}
+
+/// [`linear_value`] under the rule of SQL: an infinity comes only from one among the inputs, and a finite sum outside
+/// the range of the floating type is refused.
+fn sql_linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
+    let value = linear_value(sum, output)?;
+    let infinite = match value {
+        Value::F64(value) => value.is_infinite(),
+        Value::F32(value) => value.is_infinite(),
+        _ => false,
+    };
+    if infinite && !sum.is_special() { Err(overflow()) } else { Ok(value) }
 }
 
 /// One aggregate's state. `squares` is the exact sum of squares a variance reads (`ScalarState::Linear`), empty
@@ -568,6 +580,7 @@ impl ScalarAccumulator {
                     Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?)
                 }
                 ScalarState::Retained(value, _) => value.clone(),
+                ScalarState::Linear(sum, _) if aggregate.function == A::SqlSum => sql_linear_value(sum, ty)?,
                 ScalarState::Linear(sum, _) => linear_value(sum, ty)?,
             },
         };

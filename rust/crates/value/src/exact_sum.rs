@@ -128,6 +128,10 @@ impl LinearSum {
         }
     }
 
+    /// Whether a NaN or an infinity among the contributors decides the total. Where none does, an infinite
+    /// [`Total::Float`] is a finite sum that no double holds.
+    pub fn is_special(&self) -> bool { matches!(self.chosen(), Chosen::Exact(sum) if sum.special().is_some()) }
+
     /// The canonical text of the exact sum of every contributor, integers included ([`ExactSum::text`]): `None` when empty.
     /// Unlike [`Self::total`] it never leaves the representable range.
     pub fn exact_text(&self) -> Option<String> {

@@ -225,6 +225,8 @@ enum VectorizedKind {
     SumI64,
     AvgI64,
     SumF64,
+    /// Refuses a finite sum that no double holds.
+    SqlSumF64,
     AvgF64,
     MinI64,
     MaxI64,
@@ -239,9 +241,10 @@ impl VectorizedKind {
         use ScalarType as S;
         let (LogicalType::Scalar(input), LogicalType::Scalar(output)) = (input, output) else { return None };
         Some(match (function, input, output) {
-            (AggregateFunction::Sum, S::I64, S::I64) => Self::SumI64,
+            (AggregateFunction::Sum | AggregateFunction::SqlSum, S::I64, S::I64) => Self::SumI64,
             (AggregateFunction::Average, S::I64, S::F64) => Self::AvgI64,
             (AggregateFunction::Sum, S::F64, S::F64) => Self::SumF64,
+            (AggregateFunction::SqlSum, S::F64, S::F64) => Self::SqlSumF64,
             (AggregateFunction::Average, S::F64, S::F64) => Self::AvgF64,
             (AggregateFunction::Min, S::I64, S::I64) => Self::MinI64,
             (AggregateFunction::Max, S::I64, S::I64) => Self::MaxI64,
@@ -257,7 +260,7 @@ impl VectorizedKind {
     fn input(self) -> (ScalarType, DataType) {
         match self {
             Self::SumI64 | Self::AvgI64 | Self::MinI64 | Self::MaxI64 => (ScalarType::I64, DataType::Int64),
-            Self::SumF64 | Self::AvgF64 | Self::MinF64 | Self::MaxF64 => (ScalarType::F64, DataType::Float64),
+            Self::SumF64 | Self::SqlSumF64 | Self::AvgF64 | Self::MinF64 | Self::MaxF64 => (ScalarType::F64, DataType::Float64),
             Self::MinUtf8 | Self::MaxUtf8 => (ScalarType::Utf8, DataType::Utf8),
         }
     }
@@ -267,7 +270,7 @@ impl VectorizedKind {
     fn storage(self) -> AccStorage {
         match self {
             Self::SumI64 | Self::AvgI64 => AccStorage::Linear { sums: Vec::new(), counts: Vec::new() },
-            Self::SumF64 | Self::AvgF64 => AccStorage::ExactFloat { sums: Vec::new(), fraction_bytes: 0 },
+            Self::SumF64 | Self::SqlSumF64 | Self::AvgF64 => AccStorage::ExactFloat { sums: Vec::new(), fraction_bytes: 0 },
             Self::MinI64 | Self::MaxI64 => AccStorage::I64 { values: Vec::new(), valid: Vec::new() },
             Self::MinF64 | Self::MaxF64 => AccStorage::F64 { values: Vec::new(), valid: Vec::new() },
             Self::MinUtf8 | Self::MaxUtf8 => AccStorage::Utf8 { values: Vec::new(), string_bytes: 0 },
@@ -494,7 +497,7 @@ impl VectorizedAccumulator {
                     }
                 }
             }
-            (VectorizedKind::SumF64 | VectorizedKind::AvgF64, AccStorage::ExactFloat { sums, .. }) => {
+            (VectorizedKind::SumF64 | VectorizedKind::SqlSumF64 | VectorizedKind::AvgF64, AccStorage::ExactFloat { sums, .. }) => {
                 let average = self.kind == VectorizedKind::AvgF64;
                 for (dst, sum) in groups.values.iter_mut().zip(sums) {
                     if sum.contributors() != 0 {
@@ -542,6 +545,7 @@ impl VectorizedAccumulator {
             work.check_cancelled()?;
         }
         let average = matches!(self.kind, VectorizedKind::AvgI64 | VectorizedKind::AvgF64);
+        let sql_sum = self.kind == VectorizedKind::SqlSumF64;
         let memory = work.memory();
         match self.storage {
             AccStorage::Linear { sums, counts } if average => {
@@ -563,6 +567,7 @@ impl VectorizedAccumulator {
                 match sum.total() {
                     Total::Empty => None,
                     Total::Integer(value) => Some(value as f64),
+                    Total::Float(value) if sql_sum && value.is_infinite() && !sum.is_special() => return Err(overflow()),
                     Total::Float(value) => Some(value),
                 }
             })), field, memory),

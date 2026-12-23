@@ -447,6 +447,8 @@ A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -
 A stride below zero is refused, and a stride with days counts 24 hours for each in every time zone. It moved by calendar days, so bins across a change of the clock differ.
 * `EXTRACT(SECOND ...)` and `EXTRACT(EPOCH ...)` keep the fraction: the second of 00:01:05.25 is `5.250000`, and was `5`.
 Their type is `DECIMAL`, and was `INTEGER` for `SECOND` and `BIGINT` for `EPOCH`. Cast to an integer type where a client needs one; the cast rounds, and `FLOOR` cuts off.
+* `SUM` over `DOUBLE` or `REAL` refuses a finite total outside the range with `rtdb.lang/overflow-error`, and gave an infinity.
+A total is infinite only where an input is. Cast the argument to `DOUBLE` where a `REAL` total is too large.
 * An infinity as text is `Infinity` or `-Infinity`, in a cast to text, `CONCAT`, `STR` and `FORMAT`, and was `inf` or `-inf`.
 Look for a text column that compares with `'inf'`.
 

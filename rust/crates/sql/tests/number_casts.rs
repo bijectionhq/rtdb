@@ -173,3 +173,21 @@ async fn an_infinity_is_written_as_the_word_that_reads_back() {
     assert_eq!(answer("(SELECT ARRAY_AGG(CAST(v AS TEXT) ORDER BY i) FROM (VALUES (1, 'Infinity'::DOUBLE), (2, 0.5::DOUBLE), (3, '-Infinity'::DOUBLE)) AS t(i, v))", vec![]).await.unwrap(),
         Value::list(vec![text("Infinity"), text("0.5"), text("-Infinity")]));
 }
+
+#[tokio::test]
+async fn a_finite_sum_outside_the_range_is_refused_and_an_infinite_input_answers() {
+    let sum = |ty: &str, values: [&str; 3], group: &str| format!(
+        "SELECT SUM(v) AS s FROM (VALUES (1, '{}'::{ty}), (1, '{}'::{ty}), (1, '{}'::{ty})) AS t(g, v){group}", values[0], values[1], values[2]);
+    for group in ["", " GROUP BY g"] {
+        for (ty, most) in [("DOUBLE", "1.7976931348623157e308"), ("REAL", "3.4028235e38")] {
+            for sign in ["", "-"] {
+                let most = format!("{sign}{most}");
+                let error = first(&sum(ty, [&most, &most, "0"], group), vec![]).await.unwrap_err();
+                assert_eq!(error.code, rtdb_value::errors::OVERFLOW_ERROR, "{ty} {most}");
+            }
+            assert!(first(&sum(ty, [most, most, &format!("-{most}")], group), vec![]).await.is_ok(), "{ty}");
+        }
+        assert_eq!(first(&sum("DOUBLE", ["Infinity", "1", "2"], group), vec![]).await.unwrap(), Value::F64(f64::INFINITY));
+        assert_eq!(first(&sum("REAL", ["-Infinity", "1", "2"], group), vec![]).await.unwrap(), Value::F32(f32::NEG_INFINITY));
+    }
+}

@@ -256,7 +256,7 @@ impl ScalarGroups {
     ) -> Result<()> {
         use AggregateFunction as A;
         match aggregate.function {
-            A::Sum | A::Average => {
+            A::Sum | A::SqlSum | A::Average => {
                 let summer = SumFactory::new(types.input(), types.output_type())?;
                 self.ensure(group_count)?;
                 self.sum_page(page, mapping, selected, argument, &summer, work)?;
