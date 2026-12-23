@@ -1,5 +1,5 @@
 {
-  "summary": "Which log segments a writer lets go. drop_end is the last position that the root of the checkpoint holds and a suspension has read. owed_outside takes a journalled segment outside the tail only up to there, withheld keeps every other journalled key from the sweep below a purged segment, and journalled_drop says how a listed segment goes on. The laws join them to settles_before_barrier. That the root register selects the checkpoint and its object holds the cut is TrimCut of rtdb_log_release. That a reader needs nothing below the newest root is the premise.",
+  "summary": "Which log segments a writer lets go. drop_end is the last position that the root of the checkpoint holds and a suspension has read. drop_through ends the drop of the own tail at the last boundary up to there with a root that the register keeps, since a recovery needs the root at the new floor. owed_outside takes a journalled segment outside the tail only up to there, withheld keeps every other journalled key from the sweep below a purged segment, and journalled_drop says how a listed segment goes on. The laws join them to settles_before_barrier. That the root register selects the checkpoint and its object holds the cut is TrimCut of rtdb_log_release. That a reader needs nothing below the newest root is the premise.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/reclaim-ledger/src/collection/retirement.rs"
@@ -9,15 +9,34 @@
   ],
   "required_functions": {
     "proof::drop_scope::drop_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::drop_through": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::owed_outside": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::withheld": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::journalled_drop": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::laws::a_needed_segment_is_never_owed": "verification/verus/drop_scope/laws.rs",
     "proof::laws::a_needed_segment_is_withheld_from_the_sweep": "verification/verus/drop_scope/laws.rs",
     "proof::laws::the_sweep_settles_no_withheld_segment": "verification/verus/drop_scope/laws.rs",
+    "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs",
     "proof::laws::only_a_live_key_is_dropped": "verification/verus/drop_scope/laws.rs"
   },
   "controls": {
+    "the_floor_moves_to_an_unprotected_boundary": {
+      "defect": "The log begins after a segment without a kept root, and a recovery that finds a trust record there refuses to open.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "        if boundary.protected && boundary.end <= drop_end {",
+          "replace": "        if boundary.end <= drop_end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "drop_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unread_segment_goes": {
       "defect": "A suspended writer drops a segment whose records nobody read.",
       "mutate": [

@@ -1,6 +1,6 @@
 // Which log segments a writer lets go (`rtdb_writer` `FlushWriter::drop_prepared_segments`), and that the sweep below a purged
 // segment (`rtdb_reclaim_ledger::collection::retirement`) agrees with it.
-use crate::drop_scope::{JournalledKey, drop_end, journalled_drop, needed_by_no_one, owed_outside, withheld};
+use crate::drop_scope::{Boundary, JournalledKey, drop_end, drop_through, journalled_drop, needed_by_no_one, owed_outside, withheld};
 use crate::retirement::{SegmentExtent, SegmentRetirementState, settles_before_barrier};
 use vstd::prelude::*;
 
@@ -31,6 +31,16 @@ pub fn the_sweep_settles_no_withheld_segment(
     let settles = settles_before_barrier(state, extent, barrier_base, limit);
     let kept = withheld(extent.base, extent.end, limit, barrier_base);
     assert(!(settles && kept));
+}
+
+/// The writer's own tail loses only segments that nobody needs, and the log then begins right after a root that the
+/// register keeps.
+pub fn the_tail_drop_ends_at_a_protected_root(published: bool, boundaries: &[Boundary], covered: u64, read: u64)
+{
+    let limit = drop_end(covered, read);
+    let through = drop_through(published, boundaries, limit);
+    assert(through matches Some(end) ==> needed_by_no_one(end, covered, read)
+        && exists|i: int| 0 <= i < boundaries@.len() && (#[trigger] boundaries@[i]).end == end && boundaries@[i].protected);
 }
 
 /// A segment whose key no home holds, or that is already being destroyed, is never sent a new drop.

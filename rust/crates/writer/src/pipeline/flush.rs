@@ -18,7 +18,7 @@ use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
-use self::drop_scope::{JournalledDrop, JournalledKey, drop_end, journalled_drop, owed_outside, withheld};
+use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
@@ -2037,17 +2037,14 @@ impl FlushWriter<'_> {
             .flat_map(|register| register.root_published())
             .map(|(through, _)| Lsn(through))
             .collect();
-        // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
-        let through = if published_reference.is_none() {
-            None
-        } else {
-            stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
-                .take(stand.tail.len())
-                .map(|segment| segment.genesis.predecessor_end())
-                .filter(|end| protected_bases.contains(end))
-                .last()
-        };
+        let boundaries: Vec<_> = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
+            .take(stand.tail.len())
+            .map(|segment| segment.genesis.predecessor_end())
+            .map(|end| Boundary { end: end.0, protected: protected_bases.contains(&end) })
+            .collect();
         let drop_limit = Lsn(drop_end(coverage.through.0, self.database.drop_limit()?.0));
+        // The new floor needs a protected basis at its own predecessor only, whatever the earlier boundaries hold.
+        let through = drop_through(published_reference.is_some(), &boundaries, drop_limit.0).map(Lsn);
         let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
         let retirements = records.segment_retirements(self.database.options.database).await?;
         let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
@@ -2292,16 +2289,13 @@ impl FlushWriter<'_> {
                 Err(error) => Err(error),
                 Ok(()) if blocked_tail => Ok(()),
                 Ok(()) => match through {
-                    Some(through) => match database.drop_limit() {
-                        Ok(limit) => database.db_log.drop_covered(coverage, through.min(limit), |segment, end| async move {
-                            ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {
-                                let writes = database.write_view();
-                                writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
-                                writes.puncture_segment_records(log, &segment, end, basis).await
-                            }).await
-                        }).await,
-                        Err(error) => Err(DropCoveredError::Evidence(error)),
-                    },
+                    Some(through) => database.db_log.drop_covered(coverage, through, |segment, end| async move {
+                        ledger.drop_journalled_segment(log, &segment, end, basis, roots, || async {
+                            let writes = database.write_view();
+                            writes.keep_segment_evidence(writer_epoch, log, &segment, end).await?;
+                            writes.puncture_segment_records(log, &segment, end, basis).await
+                        }).await
+                    }).await,
                     None => Ok(()),
                 },
             }

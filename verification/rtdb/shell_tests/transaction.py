@@ -85,7 +85,7 @@ class TransactionShellTests(ShellCase):
             ("active trim keeps a published basis at the successor floor predecessor",
              "reporter.arm_erase_collection(db).await", "Ok(())"),
             ("active trim keeps a published basis at the successor floor predecessor",
-             ".filter(|end| protected_bases.contains(end))", ""),
+             "protected: protected_bases.contains(&end)", "protected: true"),
             ("active trim keeps a published basis at the successor floor predecessor",
              "settle_segment_drops(&self.log,", "reconcile_segment_drops(&self.log,"),
             ("active trim keeps a published basis at the successor floor predecessor",
