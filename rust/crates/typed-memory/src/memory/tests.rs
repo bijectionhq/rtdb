@@ -2988,7 +2988,7 @@ fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+            guards: vec![sealed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
         };
         db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
     };
