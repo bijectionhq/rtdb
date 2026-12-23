@@ -129,6 +129,16 @@ fn find_field(schema: &Schema, name: &str) -> Option<usize> {
     schema.fields().iter().position(|field| field.name() == name)
 }
 
+/// The optional columns that stand behind an event's own, in the order that every page stores them.
+const OPTIONAL_COLUMNS: [&str; 5] =
+    [EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD, RETRY_HORIZON_FIELD];
+
+/// Where the optional column `name` goes: before the first one behind it that the page has.
+fn optional_column_place(schema: &Schema, name: &str) -> usize {
+    OPTIONAL_COLUMNS.iter().skip_while(|column| **column != name).skip(1)
+        .find_map(|later| find_field(schema, later)).unwrap_or(schema.fields().len())
+}
+
 impl EventBatch {
     pub fn new(batch: RecordBatch) -> Result<Self> {
         let schema = batch.schema();
@@ -1229,16 +1239,14 @@ fn with_retry_horizons<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory
 
 /// A fixed segment schema preserves the column even when a page has no surviving write admission.
 pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let index = find_field(batch.schema(), DELETE_UNITS_FIELD)
-        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
-        .unwrap_or(batch.num_columns());
+    let index = optional_column_place(batch.schema(), WRITE_ADMISSION_FIELD);
     let (field, column) = (write_admission_field(), empty_evidence(batch, memory)?);
     batch.with_inserted_column(index, field, column)
 }
 
 /// A fixed segment schema preserves the column even when a page has no delete that carries units.
 pub fn append_empty_delete_units(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let index = find_field(batch.schema(), RETRY_HORIZON_FIELD).unwrap_or(batch.num_columns());
+    let index = optional_column_place(batch.schema(), DELETE_UNITS_FIELD);
     batch.with_inserted_column(index, delete_units_field(), empty_evidence(batch, memory)?)
 }
 
@@ -1294,9 +1302,7 @@ pub fn append_put_admission(batch: &FundedBatch, admission: &EventAdmission, mem
     let credit = Credit::with_chunk(memory, 0);
     let mut builder = FundedBinaryBuilder::with_capacity(&credit, rows, admission.encoded().len())?;
     builder.append_option(Some(admission.encoded()))?;
-    let index = find_field(batch.schema(), DELETE_UNITS_FIELD)
-        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
-        .unwrap_or(batch.num_columns());
+    let index = optional_column_place(batch.schema(), WRITE_ADMISSION_FIELD);
     batch.with_inserted_column(index, write_admission_field(), builder.finish()?)
 }
 
@@ -1332,11 +1338,7 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
         }
     }
     let column = writer.finish()?;
-    let index = find_field(batch.schema(), EVENT_POSITION_FIELD)
-        .or_else(|| find_field(batch.schema(), WRITE_ADMISSION_FIELD))
-        .or_else(|| find_field(batch.schema(), DELETE_UNITS_FIELD))
-        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
-        .unwrap_or(batch.num_columns());
+    let index = optional_column_place(batch.schema(), EVENT_ORIGIN_FIELD);
     batch.with_inserted_column(index, event_origin_field(), column)
 }
 
@@ -1384,10 +1386,7 @@ pub fn append_event_positions(
     match find_field(batch.schema(), EVENT_POSITION_FIELD) {
         Some(index) => batch.with_replaced_column(index, column),
         None => {
-            let index = find_field(batch.schema(), WRITE_ADMISSION_FIELD)
-                .or_else(|| find_field(batch.schema(), DELETE_UNITS_FIELD))
-                .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
-                .unwrap_or(batch.num_columns());
+            let index = optional_column_place(batch.schema(), EVENT_POSITION_FIELD);
             batch.with_inserted_column(index, field, column)
         }
     }
@@ -1724,6 +1723,24 @@ mod tests {
         assert!(masked.admission.is_none());
         assert_eq!(masked.origin, event.origin);
         assert!(!format!("{page:?}").contains("0, 254"));
+    }
+
+    #[test]
+    fn optional_columns_keep_one_order_whatever_the_order_they_came_in() {
+        let memory = MemoryBudget::new(1 << 20);
+        let event = StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, iid: Iid([4; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
+        };
+        let page = FundedBatch::admit_raw(build_event_batch(&[event], None, None).unwrap(), &memory).unwrap();
+        let page = append_empty_retry_horizons(&page, &memory).unwrap();
+        let page = append_origins(&page, [Some(EventOrigin([1; 32]))], &memory).unwrap();
+        let page = append_empty_delete_units(&page, &memory).unwrap();
+        let position = EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: 0 };
+        let page = append_event_positions(&page, [position], &memory).unwrap();
+        let page = append_empty_write_admissions(&page, &memory).unwrap();
+        let names: Vec<_> = page.schema().fields().iter().map(|field| field.name().as_str()).collect();
+        assert_eq!(names[names.len() - OPTIONAL_COLUMNS.len()..], OPTIONAL_COLUMNS);
     }
 
     #[test]
