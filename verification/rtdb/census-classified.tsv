@@ -2675,17 +2675,3 @@ rust/crates/writer/src/speculation.rs	root	shell	builds the value from its own a
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	passes the call on with its own arguments; open callees: settle_erased_staging (writer/src/pipeline/writer/publication.rs or writer/src/speculation.rs)
 rust/crates/writer/src/speculation/conflict_window.rs	live_token	shell	gives back what it holds
-rust/crates/cell/src/control/pool_kek.rs	ask_pool_kek	shell	next_ask decides after each node; the last error stands; open callees: resolve_dispatch (cell-membership/src/membership.rs), request_writer_peer (cell/src/peer.rs)
-rust/crates/cell/src/control/pool_kek.rs	read_pool_kek	shell	reads the generation and the two orders next to it; log_pool refuses an unknown pool
-rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	passes the call to the seats; open callees: birth (cell/src/lifecycle/region_recovery/source.rs or cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/pool_reads.rs	reaches_pool	shell	asks the pool ceiling of the capability about the pool; a name that is no pool name is not reached; open callees: try_from (cell/src/peer.rs)
-rust/crates/erase-ledger/src/erase_ledger.rs	current	shell	hands out the held masks, or none
-rust/crates/erase-ledger/src/erase_ledger.rs	fresh	shell	reads the mark and keeps it with the time before the read
-rust/crates/erase-ledger/src/erase_ledger.rs	read	shell	reads the register; an absent mark is the default one
-rust/crates/fold-persisted/src/history/restore.rs	last_restore_commit	shell	reads the newest held marker time; open callees: restore_links (this file)
-rust/crates/fold-persisted/src/history/restore.rs	require_goes_back	shell	RestoreCut::goes_back decides; names its refusal; open callees: restore_links (this file)
-rust/crates/fold-persisted/src/history/restore.rs	restore_links	shell	lists the held restores and then the evicted ones
-rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_event_position	shell	ReadCaps::admits decides
-rust/crates/reclaim-ledger/src/collection.rs	living_descendants	shell	lists the descendants and asks is_disposed of each; open callees: is_disposed (this file)
-rust/crates/session/src/connection/attached_connection.rs	open_write	shell	checks, admits and opens one write with the caller's settings; open callees: admit_write (this file), open_placed_write (session/src/connection/placed_write.rs)
-rust/crates/writer/src/pipeline/writer.rs	new	shell	wires the channels and the actor of a writer; open callees: publish (this file), spawn (this file), scope_with_limit (budget/src/memory.rs)
