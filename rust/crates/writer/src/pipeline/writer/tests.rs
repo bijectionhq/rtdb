@@ -972,7 +972,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
         alternative: None, within: None,
     });
     let previous = writer.state().head;
-    let receipt = writer.apply_transaction(&request).await.unwrap();
+    let receipt = cell.erase(&mut writer, &request).await.unwrap();
     assert!(receipt.erasure.is_some());
     assert_eq!(writer.state().head.0, previous.0 + 1);
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -1042,7 +1042,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
                 fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
                 alternative: None, within: None,
             });
-            assert!(root.apply_transaction(&request).await.unwrap().erasure.is_some());
+            assert!(cell.erase(&mut root, &request).await.unwrap().erasure.is_some());
         }
         let install = StagingRootInstall::Stage {
             units: &units, staging_limit: 4096, manifest: staged.manifest, lease_until: None, lease_cutoff: None,
@@ -1258,7 +1258,7 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], alternative: None, within: None,
         ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes(), older.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
     });
-    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    let receipt = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(receipt.erasure.is_some());
 
     let part = |proposed: &[BoundUnit]| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
@@ -1381,7 +1381,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
         alternative: None, within: None,
     });
-    let receipt = writer.apply_transaction(&erase).await.unwrap();
+    let receipt = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(receipt.erasure.is_some());
     let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, manifest: [0; 32], lease_until: None, lease_cutoff: None };
     let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();

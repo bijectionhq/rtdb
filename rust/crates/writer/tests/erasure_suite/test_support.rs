@@ -524,14 +524,28 @@ impl Cell {
         self.at(self.time.load(Ordering::SeqCst) + micros);
     }
 
+    /// Lets time pass until `micros`. A write may have let more pass already ([`Self::erase`]), and time never runs back.
     pub fn at(&self, micros: i64) {
-        self.time.store(micros, Ordering::SeqCst);
+        let micros = micros.max(self.time.fetch_max(micros, Ordering::SeqCst));
         self.logs.set_keeper_interval(micros, micros);
     }
 
-    /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
-    pub fn reach(&self, micros: i64) {
-        self.at(micros.max(self.time.load(Ordering::SeqCst)));
+    /// Commits `request`, which erases, as a client does. An erase is stamped at what the keepers have witnessed, so one
+    /// that follows a write in the same instant is refused until that write lies in the past: this waits as long as the
+    /// refusal says and sends the same request again. A test about that wait sends its erase itself.
+    pub async fn erase(&self, writer: &WriterHandle, request: rtdb_tx::transact::GuardedWrite) -> Result<rtdb_tx::transact::Receipt> {
+        loop {
+            match writer.transact(request.clone()).await {
+                Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => self.wait_out(&pending),
+                answered => return answered,
+            }
+        }
+    }
+
+    /// Lets the time pass for which `pending`, the refusal of an erase, says its stamp is pending.
+    pub fn wait_out(&self, pending: &Anomaly) {
+        let wait = pending.retry_after().expect("a pending stamp names how long it is pending");
+        self.advance_by(i64::try_from(wait.as_micros()).unwrap().max(1));
     }
 }
 

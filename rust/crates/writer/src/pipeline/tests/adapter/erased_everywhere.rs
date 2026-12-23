@@ -600,7 +600,7 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
 
-    let position = root.apply_transaction(&super::super::erase(3, 1)).await.unwrap().basis.position();
+    let position = world.cell.erase(&mut root, &super::super::erase(3, 1)).await.unwrap().basis.position();
     assert!(child.apply_lineage_masks().await.unwrap());
     world.park(child).await;
     world.park(root).await;

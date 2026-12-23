@@ -1539,7 +1539,7 @@ mod local_head_tests {
             first.apply_transaction(&put(2, 2, "somebody else")).await.unwrap();
             first.flush_writer().flush().await.unwrap();
             let below = first.applied_head().unwrap().cut().system_time;
-            let erased = first.apply_transaction(&erase(3, 1)).await.unwrap();
+            let erased = cell.erase(&mut first, &erase(3, 1)).await.unwrap();
             let restored = first.forks().restore_to(below).await.unwrap();
             assert!(restored.cap < erased.system_time, "the restore goes below the erase");
             if parked {

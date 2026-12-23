@@ -185,7 +185,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         ops: vec![Mutation::Define(def), row(b"a", 5)],
     })).await.unwrap();
     writer.kept_evidence.measured(u64::MAX);
-    writer.apply_transaction(&erase(1, None)).await.expect("the evidence of other writes holds back no erase");
+    cell.erase(&mut writer, &erase(1, None)).await.expect("the evidence of other writes holds back no erase");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1);
     assert_eq!(writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
     let empty = writer.apply_transaction(&erase(3, Some(row(b"b", 6)))).await.unwrap_err();
@@ -194,7 +194,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     writer.apply_transaction(&erase(5, Some(row(b"b", 6)))).await.expect("a submit that erases a stored row commits whole");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 2, "one submit is one record");
     writer.kept_evidence.erasures_past_limit().set(crate::pipeline::cut_evidence::ERASURE_RESERVE_RECORDS);
-    assert_eq!(writer.apply_transaction(&erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
+    assert_eq!(cell.erase(&mut writer, &erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
 }
 
 /// Another node quarantines the head of a serving writer. The roll for space seals nothing over it, and the writer is

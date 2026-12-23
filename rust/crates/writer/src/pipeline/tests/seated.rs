@@ -408,7 +408,7 @@ async fn a_kept_segment_of_a_suspended_writer_raises_an_incident_once_an_open_er
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    first.apply_transaction(&super::erase(2, 1)).await.unwrap();
+    cell.erase(&mut first, &super::erase(2, 1)).await.unwrap();
     let (s1, mut second) = rolled_under(&cell, &log, &handle, first, suspended_at(0)).await;
     let erase_by = second.require_prefix().unwrap().transactions.head().meta.earliest_erase_by(u64::MAX).expect("the erase is open");
 
@@ -4274,7 +4274,7 @@ async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits()
     }
 
     let mut lost = wake_db(&cell, &handle, CHILD).await;
-    lost.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    cell.erase(&mut lost, &super::erase(3, 1)).await.unwrap();
     assert_eq!(super::visible_docs(&lost).await, 1);
     drop(lost);
 
@@ -4614,7 +4614,7 @@ async fn a_writer_holding_an_acknowledged_erase_reseals_and_reopens_with_the_row
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     first.apply_transaction(&put(2, 2, "kept")).await.unwrap();
-    first.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    cell.erase(&mut first, &super::erase(3, 1)).await.unwrap();
     log.lose_member(segment(&handle).await.id);
     let won = reseal(&cell, &mut first).await;
     let mut second = writer_database(&cell).await;
@@ -4634,7 +4634,7 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     first.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     let writer_epoch = first.authority().unwrap();
     let upload = first.flush_writer().begin_cut(writer_epoch, crate::pipeline::flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    first.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    cell.erase(&mut first, &super::erase(3, 1)).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
     first.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");
     assert_eq!(super::visible_docs(&first).await, 1);
@@ -5870,7 +5870,7 @@ async fn a_failover_never_publishes_the_unpublished_root_it_opened_from() {
     let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
     let writer_epoch = first.authority().unwrap();
     first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
-    first.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    cell.erase(&mut first, &super::erase(3, 1)).await.unwrap();
     drop(first);
     let staged = newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().expect("the staged root's checkpoint");
     assert!(staged.through > published.through());
@@ -6029,7 +6029,7 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
         let mut writer = wake(&cell, &handle, cold).await;
         writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
-        writer.apply_transaction(&super::erase(3, 1)).await.unwrap();
+        cell.erase(&mut writer, &super::erase(3, 1)).await.unwrap();
         writer.flush_writer().flush().await.unwrap();
         let (before, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
 
@@ -6089,7 +6089,7 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         assert_eq!(first.state().holds_unrooted_publication(), !rooted);
         let holding = written_holding_subject(&cell, &before).await;
         assert!(!holding.is_empty(), "the flush wrote the row");
-        first.apply_transaction(&erase_subject(3)).await.unwrap();
+        cell.erase(&mut first, &erase_subject(3)).await.unwrap();
         let time = first.keeper_time_source().unwrap();
         first.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
         assert_eq!(still_holding_subject(&cell, &holding).await.is_empty(), rooted, "a job reaches only files a root names");
@@ -6418,7 +6418,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_past_the_sealed_end_hid
         let log = Mem::new();
         let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
         if erased {
-            second.apply_transaction(&erase_subject(2)).await.unwrap();
+            cell.erase(&mut second, &erase_subject(2)).await.unwrap();
         }
         drop(second);
 
@@ -6441,7 +6441,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_re
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
-    first.apply_transaction(&erase_subject(2)).await.unwrap();
+    cell.erase(&mut first, &erase_subject(2)).await.unwrap();
     let erased = first.state().transactions.head().catalog().last_erase(&super::table());
     assert!(erased.is_some());
     let version = handle.observe_head().await.unwrap().head.version;
@@ -6468,7 +6468,7 @@ async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published
     let observed = handle.observe_head().await.unwrap();
     let end = segment(&handle).await.genesis.predecessor_end();
     let mut reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
-    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    cell.erase(&mut second, &erase_subject(2)).await.unwrap();
     drop(second);
 
     reader.writerless_boundary(&handle, &observed).await.unwrap();
@@ -6510,7 +6510,7 @@ async fn sealed_over_an_unmarked_erase(cell: &Cell, log: &Mem, entry_written: bo
     if !entry_written {
         cell.faults.fail_next_write("/erase-ledger/");
     }
-    assert!(first.apply_transaction(&erase_subject(2)).await.is_err(), "no receipt answers an erase whose mark did not rise");
+    assert!(cell.erase(&mut first, &erase_subject(2)).await.is_err(), "no receipt answers an erase whose mark did not rise");
     cell.marks.failing.store(false, Ordering::SeqCst);
     let version = handle.observe_head().await.unwrap().head.version;
     drop(first);
@@ -6634,7 +6634,7 @@ async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
-    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    cell.erase(&mut second, &erase_subject(2)).await.unwrap();
     drop(second);
     let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
     for entry in cell.store.list(Some(&ledger)).await.unwrap() {
@@ -6653,7 +6653,7 @@ async fn a_recovery_stopped_at_its_root_object_leaves_a_masked_pending_root_and_
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
-    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    cell.erase(&mut second, &erase_subject(2)).await.unwrap();
     drop(second);
     let before = super::unit_names(&cell).await;
     let observed = handle.observe_head().await.unwrap();

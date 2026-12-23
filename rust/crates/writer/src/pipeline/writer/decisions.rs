@@ -2180,7 +2180,7 @@ pub(super) mod tests {
             let request = put(1, 1, "original");
             let original = database.apply_transaction(&request).await.unwrap();
             script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
-            let unknown = database.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
+            let unknown = cell.erase(&mut database, &crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
             assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
             assert!(database.seat.phase.recovering());
 
@@ -2245,7 +2245,7 @@ pub(super) mod tests {
         assert!(reader.db_log.seat().is_some());
         let applied = reader.state().head;
 
-        writer.apply_transaction(&crate::pipeline::tests::erase(2, 1)).await.unwrap();
+        cell.erase(&mut writer, &crate::pipeline::tests::erase(2, 1)).await.unwrap();
         assert!(reader.db_log.seat().unwrap().writer.owes_no_row_above(applied).is_none());
         assert!(reader.current_receipts().await.unwrap_err().prior_use_unknown());
         reader.refresh().await.unwrap();

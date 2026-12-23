@@ -3306,6 +3306,8 @@ async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
     let stage = RouterCommit { basis: written.basis, change: RouterChange::Stage { scope, training } };
     pipeline.commit_router(epoch, LedgerMark::empty(), stage).await.unwrap();
 
+    let (last, ..) = pipeline.speculative_head(Some(epoch), None).await.unwrap();
+    cell.reach(last.cut().system_time.0 + 1);
     let (erased, _) = submit(erase).await.unwrap();
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     let (later, _) = submit(after).await.unwrap();
@@ -3479,6 +3481,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
 
     let (applied, _) = submit(write.clone(), Some(generation), &sent).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    cell.reach(applied.system_time.0 + 1);
     let (erased, _) = submit(erase, None, &erasing).await.unwrap();
     assert!(sent.is_decided() && erasing.is_decided());
     let (_, current, _) = writer.speculative_head(Some(epoch), None).await.unwrap();
@@ -3762,9 +3765,9 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     let ticketed = |write| rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
         .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
     let erase = ticketed(submission(&cell, &suspended, 2, vec![], vec![erase_unit(UNIT)]));
-    let erased = suspended.apply_transaction(&erase).await.unwrap();
+    let erased = cell.erase(&mut suspended, &erase).await.unwrap();
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })) && !erased.replayed, "{erased:?}");
-    assert!(suspended.apply_transaction(&erase).await.unwrap().replayed, "a retry reads its receipt");
+    assert!(cell.erase(&mut suspended, &erase).await.unwrap().replayed, "a retry reads its receipt");
     assert_eq!(suspended.head().meta.reservation_register().reservations().count(), 1);
     let write = ticketed(submission(&cell, &suspended, 3, vec![], vec![put_value(b"k", b"v")]));
     assert_eq!(suspended.apply_transaction(&write).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
@@ -3778,14 +3781,14 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     resumed.options.reservation_policy = long_turns();
     let turns = |writer: &WriterCore| writer.head().meta.reservation_register().reservations().count();
     let before = resumed.require_prefix().unwrap().head;
-    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "the erase is not applied again after the resume");
+    assert!(cell.erase(&mut resumed, &erase).await.unwrap().replayed, "the erase is not applied again after the resume");
     assert_eq!((resumed.require_prefix().unwrap().head, turns(&resumed)), (before, 1), "a retry writes nothing and ends no turn");
     let write = ticketed(submission(&cell, &resumed, 4, vec![], vec![put_value(b"k", b"v")]));
     assert!(!resumed.apply_transaction(&write).await.unwrap().replayed);
     assert_eq!(turns(&resumed), 0, "the next commit under the ticket ends the turn");
     let late = ticketed(submission(&cell, &resumed, 5, vec![], vec![put_value(b"k", b"w")]));
     assert_eq!(resumed.apply_transaction(&late).await.unwrap_err().code.name, rtdb_tx::errors::RESERVATION_INVALID.name);
-    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
+    assert!(cell.erase(&mut resumed, &erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
 }
 
 /// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while
@@ -4252,14 +4255,14 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
 
     let erase = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]))
         .with_decision(Some(rtdb_typed::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
-    let erased = writer.apply_transaction(&erase).await.unwrap();
+    let erased = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(matches!(&erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
 
     let reopened = cell.reader(DATABASE).await;
     assert_eq!(reopened.head().cut(), writer.head().cut());
     assert_eq!(reopened.head().meta.staging_root().charged_bytes(), 0);
-    let replayed = writer.apply_transaction(&erase).await.unwrap();
+    let replayed = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.adapter, erased.adapter);
 }

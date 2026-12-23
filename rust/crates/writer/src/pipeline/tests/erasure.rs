@@ -11,12 +11,12 @@ async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_record
     // A row and its boundary.
     let one_erase = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     writer.options.erase_ledger_bytes = one_erase;
-    writer.apply_transaction(&erase(4, 1)).await.expect("an erase that fills the setting exactly fits");
+    cell.erase(&mut writer, &erase(4, 1)).await.expect("an erase that fills the setting exactly fits");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), 1, "the operator is told before the first refusal");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL), 0);
 
     let head = writer.head().cut();
-    let error = writer.apply_transaction(&erase(5, 2)).await.unwrap_err();
+    let error = cell.erase(&mut writer, &erase(5, 2)).await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase));
     let text = error.message.unwrap();
     assert!(text.contains("domainStorage.eraseLedgerBytes") && text.contains(&format!("at least {}", 2 * one_erase)), "{text}");
@@ -28,21 +28,21 @@ async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_record
     let mut writer = cell.writer(DATABASE, 2).await;
 
     writer.options.erase_ledger_bytes = 2 * one_erase;
-    writer.apply_transaction(&erase(5, 2)).await.expect("the same request erases once the setting is what the refusal asked for");
+    cell.erase(&mut writer, &erase(5, 2)).await.expect("the same request erases once the setting is what the refusal asked for");
 }
 
 /// A fork cannot refuse what its ancestors erase, so no size of their ledgers stops its reads, its writes or its next writer.
 #[tokio::test(start_paused = true)]
 async fn a_fork_reads_and_writes_on_however_much_its_ancestors_erase() {
     let (cell, mut parent, mut child) = erased_in_a_family().await;
-    parent.apply_transaction(&erase(5, 2)).await.unwrap();
+    cell.erase(&mut parent, &erase(5, 2)).await.unwrap();
     cell.past_lease();
     child.options.erase_ledger_bytes = 1;
     let told = cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL);
     child.erasure_work().refresh_ledgers().await.expect("the ledgers of the ancestors are read whole");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), told + 1, "the operator is told");
     child.apply_transaction(&put(6, 3, "the child's own")).await.expect("a fork writes on");
-    let error = child.apply_transaction(&erase(7, 3)).await.unwrap_err();
+    let error = cell.erase(&mut child, &erase(7, 3)).await.unwrap_err();
     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Erase), "its own new erase is refused");
     drop(child);
     let mut child = cell.writer(CHILD, 2).await;
@@ -173,7 +173,7 @@ async fn a_projection_is_overtaken_by_an_ancestors_erase_acknowledged_after_its_
     let planned = child.erasure_reader.reading().unwrap().mark().clone();
     assert!(child.erasure_work().masking_current(&planned).await.unwrap(), "no ledger of the chain moved");
     cell.at(4_000);
-    parent.apply_transaction(&erase(5, 2)).await.unwrap();
+    cell.erase(&mut parent, &erase(5, 2)).await.unwrap();
     assert!(!child.erasure_work().masking_current(&planned).await.unwrap());
     let moved = child.erasure_reader.reading().unwrap().mark().clone();
     assert!(child.erasure_work().masking_current(&moved).await.unwrap(), "the next attempt masks under what was just read");
@@ -231,17 +231,17 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
             requested_at: None,
         })],
     });
-    let erased = writer.apply_transaction(&erase).await.unwrap();
+    let erased = cell.erase(&mut writer, &erase).await.unwrap();
     let by = writer.options.erase_inflight.acknowledge_by(erased.system_time).unwrap();
 
     cell.at(by.0 - 1);
-    let inside = writer.apply_transaction(&erase).await.unwrap();
+    let inside = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(inside.replayed);
     assert_eq!(inside.basis, erased.basis);
 
     cell.at(by.0);
     let incidents = cell.incidents.count(crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL);
-    let late = writer.apply_transaction(&erase).await.unwrap_err();
+    let late = cell.erase(&mut writer, &erase).await.unwrap_err();
     assert_eq!(late.context.get("position").and_then(|value| value.as_u64()), Some(erased.basis.position()));
     assert_eq!(late.context.get("acknowledge-by").and_then(|value| value.as_i64()), Some(by.0));
     assert!(cell.incidents.count(crate::incidents::ERASE_ACKNOWLEDGED_LATE_TOTAL) > incidents, "the late reply raises its incident");
@@ -265,8 +265,8 @@ async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() 
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
 
@@ -309,8 +309,8 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
-    writer.apply_transaction(&erase(4, 1)).await.unwrap();
-    writer.apply_transaction(&erase(5, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(5, 2)).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
@@ -322,7 +322,7 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     let mut writer = cell.writer(DATABASE, 2).await;
     assert!(writer.state().transactions.owed_notice().is_none(), "the root covers both erases");
     cell.faults.fail_next_write("/erase-ledger/");
-    assert!(writer.apply_transaction(&erase(6, 3)).await.unwrap_err().prior_use_unknown());
+    assert!(cell.erase(&mut writer, &erase(6, 3)).await.unwrap_err().prior_use_unknown());
     let owed = writer.state().transactions.owed_notice().unwrap();
     let third = owed.at().0;
     assert_eq!((owed.after(), owed.before().map(|at| at.0)), (None, Some(second)));
@@ -355,7 +355,7 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
-    writer.apply_transaction(&erase(4, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 1)).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [only] = entries[..] else { panic!("the erase has its entry: {entries:?}") };
@@ -404,7 +404,7 @@ async fn a_database_whose_old_erase_never_had_an_entry_opens_reads_and_erases() 
     let (old, ..) = an_erase_that_only_the_head_names(&cell).await;
     let mut writer = cell.writer(DATABASE, 2).await;
     writer.erasure().read_masks().await.expect("it reads as before");
-    writer.apply_transaction(&erase(5, 2)).await.expect("the next erase asks for no mark of the old one");
+    cell.erase(&mut writer, &erase(5, 2)).await.expect("the next erase asks for no mark of the old one");
     let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     assert!(matches!(entries[..], [next] if next > old), "{entries:?}");
     writer.flush_writer().flush().await.unwrap();
@@ -436,7 +436,7 @@ async fn a_fork_with_no_erase_of_its_own_is_no_loss_and_one_with_its_own_is() {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     for id in 1..=3 { parent.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
-    parent.apply_transaction(&erase(4, 1)).await.unwrap();
+    cell.erase(&mut parent, &erase(4, 1)).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -449,7 +449,7 @@ async fn a_fork_with_no_erase_of_its_own_is_no_loss_and_one_with_its_own_is() {
     assert_eq!(silent_erase_of(&cell, CHILD).await, None);
 
     cell.at(3_000);
-    child.apply_transaction(&erase(6, 2)).await.unwrap();
+    cell.erase(&mut child, &erase(6, 2)).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
     let own = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", CHILD).await.unwrap();
     drop(child);
@@ -465,7 +465,7 @@ async fn a_restored_database_still_misses_the_ledger_of_an_erase_after_the_resto
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, before, _) = written_past(&cell).await;
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     let entries = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     writer.forks().restore_to(before).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
@@ -490,7 +490,7 @@ async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again(
     let mut writer = cell.writer(CHILD, 1).await;
     assert!(writer.head().meta.succeeds_loss().is_some() && writer.head().meta.ancestors().is_empty());
     for id in 1..=3 { writer.apply_transaction(&put(id, id.into(), "row")).await.unwrap(); }
-    for (key, id) in [(4, 1), (5, 2)] { writer.apply_transaction(&erase(key, id)).await.unwrap(); }
+    for (key, id) in [(4, 1), (5, 2)] { cell.erase(&mut writer, &erase(key, id)).await.unwrap(); }
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     drop(writer);
     cell.writer(CHILD, 2).await;
@@ -509,14 +509,14 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     let first = writer.state().transactions.head().meta.earliest_erase_by(u64::MAX).unwrap();
     drop(writer);
 
     let closes = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
     cell.at(2_000 + 2 * i64::try_from(closes.as_micros()).unwrap());
     let mut writer = cell.writer(DATABASE, 2).await;
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let head = writer.state().transactions.head();
     assert!(head.meta.closed_own_erase().is_some() && head.meta.earliest_erase_by(u64::MAX) > Some(first));
 
@@ -550,8 +550,8 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let entries = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = entries[..] else { panic!("each erase has its entry: {entries:?}") };
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{first:016x}", DATABASE.simple())).unwrap();

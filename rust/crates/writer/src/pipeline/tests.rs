@@ -305,14 +305,14 @@ async fn an_armed_erase_retry_is_answered_before_parking_refuses_admission() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
-    let decision = writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let decision = cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     assert_eq!(decision.erasure, rtdb_history::erasure_time::legal_erase_by(decision.system_time));
 
     let head = writer.db_log.head().await.unwrap();
     writer.seat.phase.begin_parking().unwrap();
     let withheld = rtdb_tx::ledger::retry_unverifiable(decision.basis.position()).kind;
     for row in [1, 2] {
-        assert_eq!(writer.apply_transaction(&erase(3, row)).await.unwrap_err().kind, withheld);
+        assert_eq!(cell.erase(&mut writer, &erase(3, row)).await.unwrap_err().kind, withheld);
     }
     assert_eq!(writer.db_log.head().await.unwrap(), head);
 }
@@ -1374,7 +1374,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup_keyrings = output_keyrings(&built);
     assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
 
-    let erased = writer.apply_transaction(&request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
+    let erased = cell.erase(&mut writer, &request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &WriterCore| {
@@ -1659,7 +1659,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell).await;
-    writer.apply_transaction(&erase(4, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 1)).await.unwrap();
     writer.forks().restore_to(c).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 0, "the erase is never undone, and the row after the restore's time is hidden");
 }
@@ -2321,7 +2321,7 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     child.write_view().drop_parked_history(&cell.logs.observer(CHILD), &sealed, cold.value.checkpoint().unwrap()).await.unwrap();
     let before = cell.logs.observer(CHILD).observe_head().await.unwrap();
 
-    parent.apply_transaction(&erase(3, 2)).await.unwrap();
+    cell.erase(&mut parent, &erase(3, 2)).await.unwrap();
     let log = cell.logs.observer(CHILD);
     let mut stale_reader = cell.storage.recorded_reader_state_at_head(log, before.head.clone()).await.unwrap();
     assert!(!stale_reader.confirm_recorded_masks(before.head.value.recorded().0).await.unwrap(),
@@ -2357,7 +2357,7 @@ async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_ma
     writer.flush_writer().flush().await.unwrap();
     let time = writer.head().cut().system_time;
     writer.forks().pin_time("nightly", time, longest(time)).await.unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let child = capped_fork(&cell, &mut writer, time).await;
     assert_eq!(visible_docs(&child).await, 1, "before the rewrite, the erase is absent at the pin's time");
@@ -2555,7 +2555,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
     let due = Arc::new(DueItems::default());
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     assert!(due.has(DATABASE, &DueKey::Erase), "the erase's reply waits for its armed job");
     assert_eq!(due.report_of(DATABASE), Some(writer.erasure().due_report(false, Disposition::Serving).await.unwrap()), "the reporter holds the full set, not a delta");
 }
@@ -2566,7 +2566,7 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     let visible = writer.apply_transaction(&put(3, 2, "visible")).await.unwrap();
     let state = writer.state();
     let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
@@ -2587,7 +2587,7 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
     assert_eq!(current.head.applied_version(), writer.durable_transactions().unwrap().head().applied_version());
     assert_eq!(prior.head.applied_version(), visible.basis.version());
     assert!(current.ledgers_unchanged().await.unwrap());
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     assert!(!current.ledgers_unchanged().await.unwrap());
     assert!(!prior.ledgers_unchanged().await.unwrap());
 }
@@ -2603,7 +2603,7 @@ async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_fa
     writer.apply_transaction(&put(1, 1, "erase")).await.unwrap();
     let marks = cell.storage.masking_marks().cloned().unwrap();
     cell.faults.fail_next_write("/erase-ledger/");
-    let unacknowledged = writer.apply_transaction(&erase(2, 1)).await.unwrap_err();
+    let unacknowledged = cell.erase(&mut writer, &erase(2, 1)).await.unwrap_err();
     assert!(unacknowledged.prior_use_unknown(), "the erase is durable, so its failure is no refusal");
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     assert!(writer.erasure_reader.reading().unwrap().erasures().unresolved().is_empty());
@@ -2661,7 +2661,7 @@ async fn a_head_root_and_a_fork_wait_for_the_mark_of_the_erase_below_them() {
     writer.flush_writer().flush().await.unwrap().unwrap();
     let newest = writer.state().newest_root().unwrap().at;
     cell.marks.failing.store(true, Ordering::SeqCst);
-    assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
+    assert!(cell.erase(&mut writer, &erase(2, 1)).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     let refused = writer.apply_transaction(&put(3, 2, "later")).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::ERASE_UNFINISHED);
@@ -2686,7 +2686,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erase first")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     let visible = writer.apply_transaction(&put(3, 2, "erase on recovery")).await.unwrap();
     let cut = rtdb_value::coord::TimedCut { basis: visible.basis, system_time: visible.system_time };
     assert_eq!(visible_docs_at(&writer, cut).await, 1);
@@ -2694,7 +2694,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let before = marks.read(DATABASE).await.unwrap().erase.unwrap();
 
     cell.marks.failing.store(true, Ordering::SeqCst);
-    assert!(writer.apply_transaction(&erase(4, 2)).await.is_err());
+    assert!(cell.erase(&mut writer, &erase(4, 2)).await.is_err());
     let pending = writer.state().transactions.owed_notice().unwrap().at().0;
     let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), DATABASE).unwrap();
     let key = rtdb_blob::key::ObjectKey::new(format!("{entries}/{pending:016x}")).unwrap();
@@ -2720,7 +2720,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     due.failing.store(true, Ordering::SeqCst);
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    let receipt = writer.apply_transaction(&erase(2, 1)).await.expect("the committed erase is acknowledged");
+    let receipt = cell.erase(&mut writer, &erase(2, 1)).await.expect("the committed erase is acknowledged");
     assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time), "the erase committed: {:?}", receipt.erasure);
     assert!(due.report_of(DATABASE).is_none());
 
@@ -2782,7 +2782,7 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let (before, _) = writer.erasure().due_report(false, Disposition::Serving).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     let (armed, _) = due.report_of(DATABASE).expect("the erase reported its set");
     assert!(armed.sealed_lsn() > before.sealed_lsn(), "the erase's set is folded at a later head");
     drop(writer);
@@ -2806,7 +2806,7 @@ async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     let parked = writer.flush_writer().park().await.unwrap();
     assert!(parked.due.by_key().contains_key(&DueKey::Erase));
 }
@@ -3431,7 +3431,7 @@ async fn an_erase_of_a_row_by_its_id_takes_the_model_of_its_table_with_it() {
     let both = BTreeSet::from([table(), other.clone()]);
     assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [both.clone(), both]);
 
-    let erased = pipeline.transact(erase(3, 1)).await.unwrap();
+    let erased = cell.erase_through(&pipeline, erase(3, 1)).await.unwrap();
     assert!(erased.erasure.is_some());
     let kept = BTreeSet::from([other]);
     let reader = cell.reader(DATABASE).await;
@@ -3439,7 +3439,7 @@ async fn an_erase_of_a_row_by_its_id_takes_the_model_of_its_table_with_it() {
     let entry = rtdb_erase_ledger::erase_ledger::entry(reader.store.as_ref(), &reader.options.domain, DATABASE, erased.basis.position()).await.unwrap();
     assert!(entry.tables.iter().any(|(table, _)| *table == rtdb_tx::typed::routers::router_models_table()), "so the receipt waits for its removal");
 
-    pipeline.transact(erase(4, 2)).await.unwrap();
+    cell.erase_through(&pipeline, erase(4, 2)).await.unwrap();
     assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [kept.clone(), kept], "a second erase finds no model");
 }
 
@@ -3462,7 +3462,7 @@ async fn a_fork_erases_the_models_that_it_trained_before_it_records_an_erase_in_
     child.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), second).await.unwrap();
     child.flush().await.unwrap();
 
-    let erased = parent.apply_transaction(&erase(3, 1)).await.unwrap().basis.position();
+    let erased = cell.erase(&mut parent, &erase(3, 1)).await.unwrap().basis.position();
     assert!(child.apply_lineage_masks().await.unwrap());
     let reader = cell.reader(CHILD).await;
     assert_eq!(routed_tables(&reader).await, [BTreeSet::new(), BTreeSet::new()]);
@@ -3489,7 +3489,7 @@ async fn a_fork_without_a_model_answers_an_erase_in_its_parent_with_its_mask_alo
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.writes().adapter_writer().await.unwrap();
-    let erased = parent.apply_transaction(&erase(3, 1)).await.unwrap().basis.position();
+    let erased = cell.erase(&mut parent, &erase(3, 1)).await.unwrap().basis.position();
 
     assert!(child.apply_lineage_masks().await.unwrap());
     assert!(child.head().meta.erase_on_history(*DATABASE.as_bytes(), erased).is_some());
@@ -3652,7 +3652,7 @@ async fn policy_flush_remasks_an_overtaken_upload_and_accepts_writes_before_keyr
     tokio::time::timeout(Duration::from_secs(10), async {
         pipeline.transact(put(1, 1, "erased")).await.unwrap();
         let frontier = pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await;
-        pipeline.transact(erase(2, 1)).await.unwrap();
+        cell.erase_through(&pipeline, erase(2, 1)).await.unwrap();
         uploads.add_permits(2);
         naming.wait().await;
         assert_eq!(uploads.available_permits(), 0);
@@ -3677,10 +3677,10 @@ async fn policy_flush_rejects_tables_if_another_erase_displaces_the_prepared_wit
     writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
     let epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
     let prepared = plan.prepare().await.unwrap();
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let before = writer.state().head;
     let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
     assert_eq!(error.code, crate::errors::ROOT_OVERTAKEN);
@@ -3700,7 +3700,7 @@ async fn a_remasked_plan_commits_under_the_mark_its_own_refreeze_read() {
     let epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
     let at = writer.state().cut.as_ref().unwrap().at;
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
     let prepared = plan.prepare().await.unwrap();
     let cut = writer.flush_writer().commit_tables(epoch, prepared).await.unwrap().expect("the remasked tables commit");
@@ -3722,10 +3722,10 @@ async fn a_refused_table_group_resumes_its_logged_cut_without_a_fresh_one() {
     let epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
     let at = writer.state().cut.as_ref().unwrap().at;
-    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
     let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
     let prepared = plan.prepare().await.unwrap();
-    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    cell.erase(&mut writer, &erase(4, 2)).await.unwrap();
     let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
     assert_eq!(error.code, crate::errors::ROOT_OVERTAKEN);
     assert!(writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().is_some(),
@@ -4125,7 +4125,7 @@ async fn a_derived_file_is_published_only_after_the_mark_of_the_erase_that_it_ap
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().unwrap();
     cell.marks.failing.store(true, Ordering::SeqCst);
-    assert!(writer.apply_transaction(&erase(2, 1)).await.unwrap_err().prior_use_unknown());
+    assert!(cell.erase(&mut writer, &erase(2, 1)).await.unwrap_err().prior_use_unknown());
     let position = writer.state().transactions.owed_notice().unwrap().at().0;
     let planned = async |writer: &WriterCore| {
         cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().into_iter()
@@ -5346,7 +5346,7 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    cell.erase(&mut writer, &erase(2, 1)).await.unwrap();
     writer.apply_transaction(&put(3, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
 

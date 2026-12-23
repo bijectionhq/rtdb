@@ -1104,6 +1104,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert_eq!(unresolved.len(), 1);
     assert_eq!((unresolved[0].issuer, unresolved[0].position), (DATABASE.into_bytes(), position.0));
     let before_resolution = replacement.head().cut().basis.version();
+    cell.pass_writes_of(&replacement);
     replacement.erasure_work().hold_family_closure().await.unwrap();
     let held = Arc::clone(replacement.erasure_reader.reading().unwrap().erasures());
     let resolved = held.first_resolution(DATABASE.into_bytes(), position.0).unwrap();
@@ -1340,6 +1341,7 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
     drop(interrupted);
 
     let mut next = cell.writer(REPLACEMENT, 2).await;
+    cell.pass_writes_of(&next);
     next.flush_writer().flush().await.unwrap();
     let roots: Vec<_> = root_objects(cell.store.as_ref(), REPLACEMENT).await.unwrap().into_iter()
         .filter_map(|(_, root)| match root.unwrap() { ColdRoot::Root(root) => Some(root), _ => None }).collect();
@@ -1371,6 +1373,7 @@ async fn a_fork_at_the_boundary_of_an_imported_parent_hides_the_erase_that_the_p
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     drop(cell.writer(REPLACEMENT, 1).await);
     let mut parent = cell.writer(REPLACEMENT, 2).await;
+    cell.pass_writes_of(&parent);
     parent.flush_writer().flush().await.unwrap();
     parent.erasure_work().hold_family_closure().await.unwrap();
     assert!(parent.erasure_reader.reading().unwrap().erasures().unresolved().is_empty());
@@ -1563,7 +1566,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         let mut lost = cell.writer(REPLACEMENT, 1).await;
         if erased {
             let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
-            lost.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(4, 1, "") }).await.unwrap();
+            cell.erase(&mut lost, &GuardedWrite { then: Effects::from(erase), ..put(4, 1, "") }).await.unwrap();
         }
         drop(lost);
 
@@ -1626,7 +1629,7 @@ async fn a_replacement_whose_birth_root_retired_enters_its_erases_and_opens_agai
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     cell.lose(rtdb_fold_persisted::durable_roots::birth_object_path(REPLACEMENT).unwrap().key()).await;
     let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Integer(1)], permit_digest: None };
-    writer.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(5, 1, "") }).await.unwrap();
+    cell.erase(&mut writer, &GuardedWrite { then: Effects::from(erase), ..put(5, 1, "") }).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     drop(writer);
     cell.writer(REPLACEMENT, 2).await;

@@ -175,8 +175,8 @@ macro_rules! erased_family_fixture {
             child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
             child.retained_root(None).await.unwrap();
             let written = child.applied_head().await.unwrap().cut().system_time;
-            cell.reach(written.0 + 1);
-            parent.transact(erase(4, 1)).await.unwrap();
+            cell.at(written.0 + 1);
+            cell.erase(&parent, erase(4, 1)).await.unwrap();
             let erased = parent.applied_head().await.unwrap().cut().system_time;
             assert!(written < erased, "child write {written:?} must precede parent erase {erased:?}");
             parent.retained_root(None).await.unwrap();

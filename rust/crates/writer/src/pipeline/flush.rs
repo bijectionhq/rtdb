@@ -3280,7 +3280,7 @@ pub(super) mod publication_tests {
             let mut changed_twice = vec![true; tries.len()];
             for (ticket, id) in [(5, 1), (6, 4)] {
                 cell.at(41 * DAY + i64::from(ticket) * 120_000_000);
-                branch.apply_transaction(&erase(ticket, id)).await.unwrap();
+                cell.erase(&mut branch, &erase(ticket, id)).await.unwrap();
                 branch.forks().retained_root(None).await.unwrap();
                 rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
                 cell.past_lease();
