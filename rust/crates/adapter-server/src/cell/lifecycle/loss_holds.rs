@@ -2,15 +2,14 @@
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::lifecycle::desk::{
-    AboveEnd, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LossDecisionRefusal, LossHoldDecision,
+    AboveEnd, LossDecisionRefusal, LossHoldDecision,
     LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
 };
 use rtdb_cell_records::records::{Cell, Db};
-use rtdb_value::error::Anomaly;
 use tonic::Status;
 use uuid::Uuid;
 
-use super::{BoundLifecycle, Reply};
+use super::{BoundLifecycle, BoundLifecycleReads, Reply};
 use crate::protocol::{lifecycle::refusal, proto::{self, Empty, loss_holds_reply::Answer, refusal::Reason}};
 
 type Decoded<T> = std::result::Result<T, Status>;
@@ -133,32 +132,28 @@ impl TryFrom<&proto::DecideLossHoldsRequest> for LossHoldsOrder {
     }
 }
 
-impl BoundLifecycle {
-    /// Who may ask or decide about the holds on a lost database. Both calls take their right here and nowhere else.
-    ///
-    /// Nobody may yet. The decision destroys what a legal hold can cover, so it needs an access bit of its own, which only a
-    /// grant over exactly the lost database carries, and the access field of a grant has none. No other bit stands in for it,
-    /// and the configured operator is refused too. Until the bit exists no decision is recorded, and the remains stay.
-    fn admit_loss_holds(&self, _lost: Db) -> Reply<()> { Err(Reason::Forbidden(Empty {})) }
+/// Who may ask or decide about the holds on a lost database. Both calls take their right here and nowhere else.
+///
+/// Nobody may yet. The decision destroys what a legal hold can cover, so it needs an access bit of its own, which only a
+/// grant over exactly the lost database carries, and the access field of a grant has none. No other bit stands in for it,
+/// and the configured operator is refused too. Until the bit exists no decision is recorded, and the remains stay.
+fn admit_loss_holds(_lost: Db) -> Reply<()> { Err(Reason::Forbidden(Empty {})) }
 
+impl BoundLifecycleReads {
     /// Any node of the pool answers: the record lies in the storage domain, and no writer holds it.
     pub(crate) async fn read_loss_holds(&self, asked: LossHoldsQuestion) -> Reply<Answer> {
-        self.admit_loss_holds(asked.database)?;
-        let desk = self.api.desk();
+        admit_loss_holds(asked.database)?;
+        let desk = &self.reads.desk;
         if asked.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
-        let name = self.api.resolve_name_for_db(asked.database).await.map_err(|error| refusal(&error))?;
-        let read = LifecycleRead::LossHolds { db: asked.database };
-        match desk.read(&self.caller, LifecycleReadRequest { name, pool: self.api.pool().clone(), read }).await {
-            Ok(LifecycleReadAnswer::LossHolds(holds)) => {
-                Ok(answered(desk.cell(), holds.map_or(LossHoldsAnswer::NotOpen, LossHoldsAnswer::Holds)))
-            }
-            Ok(_) => Err(refusal(&Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Expected the answer about a declared loss"))),
-            Err(error) => Err(refusal(&error)),
-        }
+        let name = self.reads.resolve_name_for_db(asked.database).await.map_err(|error| refusal(&error))?;
+        let holds = desk.loss_holds(&self.caller, name, &self.reads.pool, asked.database).await.map_err(|error| refusal(&error))?;
+        Ok(answered(desk.cell(), holds.map_or(LossHoldsAnswer::NotOpen, LossHoldsAnswer::Holds)))
     }
+}
 
+impl BoundLifecycle {
     pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> Reply<Answer> {
-        self.admit_loss_holds(Db(order.loss.database))?;
+        admit_loss_holds(Db(order.loss.database))?;
         let desk = self.api.desk();
         if order.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         desk.decide_loss_holds(&self.caller, self.api.pool(), order.loss, order.decision).await

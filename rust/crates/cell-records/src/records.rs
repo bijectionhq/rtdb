@@ -65,6 +65,8 @@ pub use receipt_reclamation::{
 };
 mod quarantine;
 mod rebuildable;
+mod reads;
+pub use reads::RecordReads;
 pub use rebuildable::Rebuildable;
 mod restore;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

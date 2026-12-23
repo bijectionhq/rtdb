@@ -93,7 +93,7 @@ pub enum LifecycleVerb {
     DecideLossHolds,
     EditCensusRegister,
     RaiseStaleWorkBound,
-    /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
+    /// Any [`LifecycleRead`]: it carries no order of its caller, so it leaves no receipt.
     Read,
 }
 
@@ -728,7 +728,8 @@ impl LifecycleAct {
 }
 
 /// A lifecycle read the holding node answers from the committed head or its writer (Pass C §3.2:
-/// the desk keeps receipts only for acts, so a read changes nothing and is answered fresh).
+/// the desk keeps receipts only for acts, and a read is answered fresh). A read never carries out an order of its caller.
+/// `Suspension`, `Forks` and `ReplayRestore` may end a restore that was left pending.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleRead {
     /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
@@ -1027,7 +1028,9 @@ impl LifecycleDesk {
 mod admission;
 mod loss;
 mod operations;
+mod reads;
 pub use admission::OwnOrder;
+pub use reads::DeskReads;
 pub(crate) use loss::LossDeclaration;
 
 #[cfg(test)]

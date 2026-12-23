@@ -222,12 +222,14 @@ class ProtocolsShellTests(ShellCase):
     def test_a_delete_answers_gone_only_without_a_birth_record(self):
         law = "a delete answers gone only without a birth record, and follows the route of the name"
         for original, mutants in (
-            ("NamePlace::Unserved { db, head, .. } => Err(self.unserved(db, head, |_| true).await),",
+            ("NamePlace::Unserved { db, head, .. } => Err(self.reads.unserved(db, head, |_| true).await),",
              ("NamePlace::Unserved { .. } => Err(gone(GoneCause::Unspecified)),",)),
             ("| NamePlace::Dropped { db, route } if route.pool == self.pool =>", ("| NamePlace::Dropped { db, .. } =>",)),
-            ("match gone_answer(head, false, stands) {", ("match gone_answer(head, false, false) {",)),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, mutants)
+        self.check_rejected_replacements("disposal-tombstone",
+            "a lifecycle call answers gone only by the one rule, with the birth record that it read",
+            "match gone_answer(head, false, stands) {", ("match gone_answer(head, false, false) {",))
 
     def test_initial_name_admission_mutants(self):
         for law, original, mutant in (

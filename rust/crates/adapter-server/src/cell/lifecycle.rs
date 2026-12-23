@@ -1,12 +1,14 @@
 mod hosted;
 mod loss_holds;
+mod reads;
 mod verb_step;
 
 use hosted::LifecycleApi;
+pub use reads::BoundLifecycleReads;
 pub(crate) use loss_holds::{LossHoldsOrder, LossHoldsQuestion};
 pub use verb_step::Verb;
 use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
-use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
@@ -21,9 +23,9 @@ use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind, Re
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
+use crate::protocol::{Outcome as Reply, lifecycle::{refusal, unavailable}};
 
-/// A lifecycle request mapped onto `LifecycleRequest` or `LifecycleRead` by [`LifecycleApi`].
+/// A lifecycle order, which [`LifecycleApi`] maps onto a `LifecycleRequest`.
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
     Create(DecodedCreate),
@@ -34,8 +36,6 @@ enum Request {
     Restore(DecodedRestore),
     SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
-    ReadSuspension(DecodedReadSuspension),
-    ListForks(DecodedListForks),
     Resume(DecodedResume),
 }
 
@@ -49,8 +49,6 @@ enum Done {
     Restored(proto::RestoreDone),
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
-    SuspensionRead(SuspensionRead),
-    ForksListed(proto::ForksPage),
     Resumed(proto::ResumptionReceipt),
 }
 
@@ -74,10 +72,21 @@ impl Request {
             Self::SealTerminal(request) if !request.evidence.split_children.is_empty() => Verb::Split,
             Self::SealTerminal(_) => Verb::SealTerminal,
             Self::Suspend(_) => Verb::Suspend,
-            Self::ReadSuspension(_) => Verb::ReadSuspension,
-            Self::ListForks(_) => Verb::ListForks,
             Self::Resume(_) => Verb::Resume,
         }
+    }
+}
+
+/// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
+/// earlier attempt, nor about any database.
+fn admit(verb: Verb, capability: Option<&AdmittedCapability>, wall: &dyn WallClock) -> Reply<Gate> {
+    let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
+    let Some(capability) = capability else { return Ok(Gate::Admitted) };
+    let covers = capability.admits_lifecycle(access, wall.now()).map_err(|error| refusal(&error))?;
+    let holds = capability.access().is_some_and(|held| held.admits(access));
+    match gate(verb, covers, holds) {
+        Gate::Refused => Err(Reason::Forbidden(Empty {})),
+        admitted => Ok(admitted),
     }
 }
 
@@ -100,18 +109,15 @@ impl BoundLifecycle {
         self.api.replication
     }
 
-    /// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
-    /// earlier attempt, nor about any database.
-    fn admit(&self, verb: Verb) -> Reply<Gate> {
-        let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
-        let Some(capability) = &self.capability else { return Ok(Gate::Admitted) };
-        let covers = capability.admits_lifecycle(access, self.wall.now()).map_err(|error| refusal(&error))?;
-        let holds = capability.access().is_some_and(|held| held.admits(access));
-        match gate(verb, covers, holds) {
-            Gate::Refused => Err(Reason::Forbidden(Empty {})),
-            admitted => Ok(admitted),
+    /// The part of this caller's rights that can only ask.
+    pub fn reads(&self) -> BoundLifecycleReads {
+        BoundLifecycleReads {
+            reads: Arc::clone(&self.api.reads), caller: self.caller.clone(), capability: self.capability.clone(),
+            creator: self.creator.clone(), wall: Arc::clone(&self.wall),
         }
     }
+
+    fn admit(&self, verb: Verb) -> Reply<Gate> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
     async fn run(&self, request: Request) -> Reply<Done> {
         let gate = self.admit(request.verb())?;
@@ -198,20 +204,6 @@ impl BoundLifecycle {
     pub async fn suspend(&self, request: DecodedSuspend) -> Reply<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
-        match self.run(Request::ReadSuspension(request)).await? {
-            Done::SuspensionRead(read) => Ok(read),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub async fn list_forks(&self, request: DecodedListForks) -> Reply<proto::ForksPage> {
-        match self.run(Request::ListForks(request)).await? {
-            Done::ForksListed(page) => Ok(page),
             _ => Err(unavailable()),
         }
     }

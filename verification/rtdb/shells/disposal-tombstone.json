@@ -309,7 +309,15 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),[\\s\\S]*?match gone_answer\\(head, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
+        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.reads\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/reads.rs"
+      ],
+      "require": {
+        "a lifecycle call answers gone only by the one rule, with the birth record that it read": "match gone_answer\\(head, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
       }
     }
   ]

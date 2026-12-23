@@ -25,7 +25,7 @@
       ],
       "require": {
         "node heads derive the fence actor from the principal in the node's own cell": "pub fn fence_actor\\(&self, principal: &Principal\\) -> Result<rtdb_typed::fence::FenceActor> \\{\\s*let realm = rtdb_domain::names::CellName::try_from\\(self\\.access\\.cell\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*principal\\.fence_actor\\(&realm\\)\\.map\\(rtdb_typed::fence::FenceActor::new\\)",
-        "every bound lineage swap and enrollment listing keys its lineage by the stable fence actor": "FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)[\\s\\S]*?swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)[\\s\\S]*?fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)",
+        "every bound lineage swap and enrollment listing keys its lineage by the stable fence actor": "FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)[\\s\\S]*?fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)[\\s\\S]*?swap_fence_lineage\\(self\\.0\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)",
         "a bound principal's reported fence actor is the node's derivation for that principal": "pub fn fence_actor\\(&self\\) -> Result<rtdb_typed::fence::FenceActor> \\{\\s*self\\.heads\\.fence_actor\\(&self\\.principal\\)\\s*\\}"
       }
     },

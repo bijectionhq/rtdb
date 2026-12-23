@@ -52,7 +52,7 @@ use rtdb_budget::{
 };
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, cleared::Cleared, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
-use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
+use crate::cell::heads::route::{BoundFenceLineage, BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
@@ -1245,6 +1245,13 @@ impl DataService {
         match &self.0.routes {
             DataRoutes::Pool(pool) => Ok(pool.heads.bind(Arc::clone(admitted.principal()), writer_epoch)),
             DataRoutes::Catalog => Err(unsupported_status("data.directory", "Data directory reads are not served on this listener")),
+        }
+    }
+
+    fn fence_lineage(&self, admitted: &Admitted) -> Result<BoundFenceLineage, Status> {
+        match &self.0.routes {
+            DataRoutes::Pool(pool) => Ok(pool.heads.bind_fence_lineage(Arc::clone(admitted.principal()))),
+            DataRoutes::Catalog => Err(unsupported_status("data.directory", "Fence lineages are not served on this listener")),
         }
     }
 

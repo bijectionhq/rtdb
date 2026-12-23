@@ -512,12 +512,12 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     // The wrong right, for a member of the audience.
     let readers = bound(8, Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::ERASE).union(Access::EXPORT));
     assert_eq!(readers.suspend(suspend(own)).await, Err(forbidden.clone()));
-    assert_eq!(readers.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
+    assert_eq!(readers.reads().read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
     assert_eq!(readers.resume(resume(own)).await, Err(forbidden.clone()));
     // The wrong audience. Nobody learns whether the database exists.
     for db in [foreign, unattached, absent] {
         assert_eq!(owner.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
-        assert_eq!(owner.read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(owner.reads().read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
         assert_eq!(owner.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
     }
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
@@ -526,7 +526,7 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     // The caller's own suspension carries its principal, and a repeat gets the same receipt.
     let suspended = owner.suspend(suspend(own)).await.unwrap();
     assert_eq!(owner.suspend(suspend(own)).await, Ok(suspended.clone()));
-    assert!(owner.read_suspension(DecodedReadSuspension(scope(own))).await.is_ok());
+    assert!(owner.reads().read_suspension(DecodedReadSuspension(scope(own))).await.is_ok());
     let resumed = owner.resume(resume(own)).await.unwrap();
     assert_eq!(owner.resume(resume(own)).await, Ok(resumed.clone()));
     // Disposal deletes the birth record. A repeat of an applied order still gets its receipt, and nothing else is admitted.
@@ -603,30 +603,30 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
     let list = |after: Option<u128>| DecodedListForks { scope: ScopeRef { database_id: id(1), writer_epoch: 2 }, after: after.map(id) };
     let named = |page: &proto::ForksPage| page.forks.iter().map(|fork| (fork.database_id.clone(), fork.state(), fork.attached)).collect::<Vec<_>>();
 
-    let first = owner.list_forks(list(None)).await.unwrap();
+    let first = owner.reads().list_forks(list(None)).await.unwrap();
     assert!(matches!(first.more, Some(More::Suspended(_))));
     assert_eq!(named(&first), [(super::wire(id(4)), State::Lost, true)]);
     assert_eq!(first.forks[0].successor, super::wire(id(9)));
     assert_eq!((first.withheld, &first.next), (2, &super::wire(id(4))), "the withheld fork behind the cursor is not counted yet");
-    let last = owner.list_forks(list(Some(4))).await.unwrap();
+    let last = owner.reads().list_forks(list(Some(4))).await.unwrap();
     assert_eq!(named(&last), [(super::wire(id(6)), State::Living, false)]);
     assert_eq!((last.withheld, last.next.is_empty()), (3, true), "one without a birth record is counted too");
 
     // Another suspension than the one asked for ends the paging.
     let later = DecodedListForks { scope: ScopeRef { database_id: id(1), writer_epoch: 3 }, ..list(Some(4)) };
-    assert!(matches!(owner.list_forks(later).await, Err(Reason::Suspended(_))));
+    assert!(matches!(owner.reads().list_forks(later).await, Err(Reason::Suspended(_))));
     // A dropped database answers under any epoch, and is final.
     let dropped = ForksView { head: head(&Standing::Ended(TerminalDecision::Dropped { end_position: 0 })), growth: ForkGrowth::Never, ..page(vec![], None) };
     dispatcher.forks.lock().insert(None, dropped);
-    let ended = owner.list_forks(DecodedListForks { after: None, ..later }).await.unwrap();
+    let ended = owner.reads().list_forks(DecodedListForks { after: None, ..later }).await.unwrap();
     assert_eq!(ended.more, Some(More::Never(Empty {})));
 
     dispatcher.forks.lock().clear();
-    assert_eq!(owner.list_forks(list(None)).await, Err(Reason::Unavailable(Empty {})), "a birth without a head yet is no end");
+    assert_eq!(owner.reads().list_forks(list(None)).await, Err(Reason::Unavailable(Empty {})), "a birth without a head yet is no end");
 
     let reads = dispatcher.reads.lock().len();
-    assert_eq!(stranger.list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
-    assert_eq!(bound(8, Access::SHAPE).list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(stranger.reads().list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(bound(8, Access::SHAPE).reads().list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(dispatcher.reads.lock().len(), reads, "a refused call reaches no pool");
 }
 
@@ -669,7 +669,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
         let (grant, forbidden) = (&grant, forbidden.clone());
         async move {
             assert_eq!(grant.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
-            assert_eq!(grant.read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
+            assert_eq!(grant.reads().read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
             assert_eq!(grant.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
             assert_eq!(grant.drop_database(drop(db)).await, Err(forbidden), "{db}");
         }
@@ -679,7 +679,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
 
     assert!(grant.suspend(suspend(own)).await.is_ok());
-    assert!(grant.read_suspension(DecodedReadSuspension(scope(own))).await.is_ok());
+    assert!(grant.reads().read_suspension(DecodedReadSuspension(scope(own))).await.is_ok());
     assert!(grant.resume(resume(own)).await.is_ok());
     assert!(grant.drop_database(drop(own)).await.is_ok());
     let acts = dispatcher.acts.lock().len();
@@ -690,7 +690,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     // The same id at another birth. No receipt of the caller names these orders.
     records.create_named(&Cell::new("cell-1"), own, &birth("orders", 7)).await.unwrap();
     assert_eq!(grant.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
-    assert_eq!(grant.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden));
+    assert_eq!(grant.reads().read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden));
     assert_eq!(dispatcher.acts.lock().len(), acts);
 }
 

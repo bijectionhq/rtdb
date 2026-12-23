@@ -8,19 +8,19 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_cell::lifecycle::placement::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
-    CallerScope, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
+    CallerScope, DeskReads, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, OutsiderStep, OwnOrder, TerminalReplay,
 };
 use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
-use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
+use rtdb_cell_records::gone_answer::HeadSeen;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
-    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, NamedRecord, Pool, ScopeRef,
+    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty, TerminalDecision};
+use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use logkeeper_contract::effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::SealedBirth;
@@ -31,13 +31,14 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
-use super::{Done, ForkedChild, Request, custody_seal};
+use super::{Done, ForkedChild, Request, custody_seal, reads::LifecycleReads};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
+use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
 
 pub(super) struct LifecycleApi {
     desk: Arc<LifecycleDesk>,
+    pub(super) reads: Arc<LifecycleReads>,
     pool: Pool,
     wall: Arc<dyn WallClock>,
     placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
@@ -67,7 +68,8 @@ impl LifecycleApi {
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,
     ) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall, placement, frame_facts, replication })
+        let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk)), pool.clone()));
+        Arc::new(Self { desk, reads, pool, wall, placement, frame_facts, replication })
     }
 
 
@@ -88,15 +90,6 @@ impl LifecycleApi {
     fn receipt_key(&self, caller: &CallerScope, retry_key: &[u8]) -> Reply<(i64, ReceiptKey)> {
         let key = ReceiptKey::issued(caller.principal(), retry_key).map_err(|error| refusal(&error))?;
         Ok((self.now_millis(), key))
-    }
-
-    pub(super) async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
-        if let Some(binding) = self.desk.records().binding(self.desk.cell(), db).await?
-            && let Some(name) = binding.birth.name.as_deref()
-        {
-            return DatabaseName::parse(name);
-        }
-        DatabaseName::parse(&db.to_string())
     }
 
     async fn fork_time_lower(&self, caller: &CallerScope, name: &DatabaseName) -> Result<i64> {
@@ -184,21 +177,8 @@ impl LifecycleApi {
             NamePlace::Bound { db, route } | NamePlace::Dropped { db, route } if route.pool == self.pool => Ok(db),
             NamePlace::Bound { route, .. } | NamePlace::Dropped { route, .. } => Err(crate::cell::heads::moved(route.pool, route.generation)),
             NamePlace::Moving(_) => Err(unavailable()),
-            NamePlace::Unserved { db, head, .. } => Err(self.unserved(db, head, |_| true).await),
-            NamePlace::Unrouted => Err(self.unserved(asked, HeadSeen::Unread, |birth| birth.name.as_deref() == Some(name.as_str())).await),
-        }
-    }
-
-    /// The answer about a database that no name serves, by the rule of the cell ([`gone_answer`]). `tells` says whether
-    /// the caller may learn from the birth record that it stands. To anybody else it is absent.
-    async fn unserved(&self, db: Db, head: HeadSeen, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
-        let stands = match self.desk.records().binding(self.desk.cell(), db).await {
-            Ok(binding) => binding.is_some_and(|binding| tells(&binding.birth)),
-            Err(error) => return refusal(&error),
-        };
-        match gone_answer(head, false, stands) {
-            GoneAnswer::Gone => gone(GoneCause::Unspecified),
-            GoneAnswer::Moved | GoneAnswer::UnderWay => unavailable(),
+            NamePlace::Unserved { db, head, .. } => Err(self.reads.unserved(db, head, |_| true).await),
+            NamePlace::Unrouted => Err(self.reads.unserved(asked, HeadSeen::Unread, |birth| birth.name.as_deref() == Some(name.as_str())).await),
         }
     }
 
@@ -218,85 +198,7 @@ impl LifecycleApi {
         Ok(())
     }
 
-    /// Whether a hosted caller may order something of `database`: its `actor` is in the audience that the birth recorded, and
-    /// its grant covers that birth, compared by id and birth key and never by name. A database that this cell does not know
-    /// has no audience, so a caller cannot tell it from another tenant's. Coverage of the whole cell says nothing about whose
-    /// a database is.
-    async fn reaches(
-        &self, capability: &AdmittedCapability, actor: Option<&TenantSelector>, database: Db,
-    ) -> Reply<bool> {
-        let Some(member) = actor.and_then(|actor| actor.member_in(capability.cell())) else { return Ok(false) };
-        let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
-        Ok(binding.is_some_and(|binding| binding.access.admits(Some(member))
-            && capability.covers_database(database.0.into_bytes(), &binding.birth.feed_key)))
-    }
-
-    /// One page of the forks of the database in `scope`. A fork that nobody was given yet is named, because it holds data of
-    /// this database. One in an audience that the caller is not in is only counted, also where its birth record is gone.
-    async fn list_forks(
-        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>,
-        scope: ScopeRef, mut after: Option<Db>,
-    ) -> Reply<proto::ForksPage> {
-        use proto::forks_page::More;
-        use rtdb_database::serving::AttachmentAccess;
-
-        let fault = |error: Anomaly| refusal(&error);
-        let name = self.resolve_name_for_db(scope.database_id).await.map_err(fault)?;
-        let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
-        let mut page = proto::ForksPage::default();
-        // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
-        let mut trailing = 0;
-        loop {
-            let read = LifecycleReadRequest {
-                name: name.clone(), pool: self.pool.clone(), read: LifecycleRead::Forks { db: scope.database_id, after },
-            };
-            let view = match self.desk.read(caller, read).await {
-                Ok(LifecycleReadAnswer::Forks(Some(view))) => view,
-                Ok(LifecycleReadAnswer::Forks(None)) => return Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
-                Ok(_) => return Err(unavailable()),
-                Err(error) => return Err(refusal(&error)),
-            };
-            let more = render_growth(scope, &view, &self.pool, self.desk.cell()).unwrap_or_else(|error| Err(refusal(&error)))?;
-            if page.more.is_none() || matches!(more, More::Open(_)) { page.more = Some(more); }
-            if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.standing {
-                page.successor = wire(Db(*successor));
-            }
-            for fork in &view.forks {
-                let access = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(fault)?.map(|binding| binding.access);
-                let attached = !matches!(&access, None | Some(AttachmentAccess::Closed));
-                let named = capability.is_none() || access.is_some_and(|access| !attached || access.admits(member));
-                if !named {
-                    trailing += 1;
-                    continue;
-                }
-                page.withheld += std::mem::take(&mut trailing);
-                page.forks.push(render_fork(fork, attached));
-            }
-            let Some(next) = view.next else {
-                page.withheld += trailing;
-                return Ok(page);
-            };
-            if let Some(last) = page.forks.last() {
-                page.next = last.database_id.clone();
-                return Ok(page);
-            }
-            after = Some(next);
-        }
-    }
-
-    /// Refuses a hosted caller that does not reach `database`, before anything of the database is read or changed. The
-    /// refusal is the same for another tenant's database, one outside the grant, an unattached one, an unknown one and one
-    /// whose disposal deleted its birth record. The configured operator presents no capability and belongs to no audience.
-    async fn require_reach(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
-    ) -> Reply<()> {
-        match capability {
-            Some(capability) if !self.reaches(capability, actor, database).await? => Err(Reason::Forbidden(Empty {})),
-            _ => Ok(()),
-        }
-    }
-
-    /// [`Self::require_reach`] for an order that keeps a receipt. Disposal deletes the birth record, so a repeat of the
+    /// [`LifecycleReads::require_reach`] for an order that keeps a receipt. Disposal deletes the birth record, so a repeat of the
     /// caller's own admitted order is known by its receipt, which then answers it. Once the pool's watermark has passed the
     /// key, that receipt may be gone, so the answer is KeyExpired. Forbidden from here means that the order did nothing under
     /// this key in this pool. A grant that names another database is refused before any receipt is read, because callers can share one
@@ -309,7 +211,7 @@ impl LifecycleApi {
         if capability.is_some_and(|capability| !capability.may_cover_database(database.0.into_bytes())) {
             return Err(Reason::Forbidden(Empty {}));
         }
-        match self.require_reach(capability, actor, database).await {
+        match self.reads.require_reach(capability, actor, database).await {
             Err(Reason::Forbidden(_)) => self.require_own_order(key, order).await,
             answer => answer,
         }
@@ -341,7 +243,7 @@ impl LifecycleApi {
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, error: &Anomaly,
     ) -> Reason {
         if !error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) { return refusal(error); }
-        match self.require_reach(capability, actor, database).await {
+        match self.reads.require_reach(capability, actor, database).await {
             Ok(()) => Reason::DatabaseIdTaken(Empty {}),
             Err(refused) => refused,
         }
@@ -391,19 +293,6 @@ impl LifecycleApi {
                 OutsiderStep::Replay
             )),
         }
-    }
-
-    /// What a reader of `db` is told of the `decision` that ended it. A lost database lives on in its successor, so it is
-    /// never told as ended.
-    async fn decided_end(&self, db: Db, decision: &TerminalDecision) -> Reason {
-        let loss = match decision {
-            TerminalDecision::Lost { .. } => match self.desk.records().loss_record(self.desk.cell(), db).await {
-                Ok(loss) => loss,
-                Err(error) => return refusal(&error),
-            },
-            TerminalDecision::Dropped { .. } | TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. } => None,
-        };
-        told_end(db, &DatabaseEnd::decided(decision, loss))
     }
 
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
@@ -477,7 +366,7 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut).await?;
-                    let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
+                    let parent_name = self.reads.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                     let log_cut = Some((parent_db, req.cut, req.evidence));
                     let read_req = LifecycleReadRequest {
                         name: parent_name,
@@ -646,15 +535,15 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;
                 self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
-                    let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
+                    let name = self.reads.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
                     let read_req = LifecycleReadRequest {
                         name,
                         pool: self.pool.clone(),
                         read: LifecycleRead::ReplayTerminal { db },
                     };
                     return match self.desk.read(caller, read_req).await {
-                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(self.decided_end(db, &decision).await),
-                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(self.unserved(db, HeadSeen::Absent, |_| true).await),
+                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(self.reads.decided_end(db, &decision).await),
+                        Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(self.reads.unserved(db, HeadSeen::Absent, |_| true).await),
                         Ok(LifecycleReadAnswer::Terminal(replay)) => {
                             render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(refusal(&e)))
                         }
@@ -682,31 +571,6 @@ impl LifecycleApi {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
-            }
-            Request::ReadSuspension(req) => {
-                let scope = req.0;
-                self.require_reach(capability, creator, scope.database_id).await?;
-                let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
-                let read_req = LifecycleReadRequest {
-                    name,
-                    pool: self.pool.clone(),
-                    read: LifecycleRead::Suspension { db: scope.database_id },
-                };
-                match self.desk.read(caller, read_req).await {
-                    Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView { standing: Standing::Ended(decision), .. }))) =>
-                        Err(self.decided_end(scope.database_id, &decision).await),
-                    Ok(LifecycleReadAnswer::Head(Some(view))) => {
-                        render_standing_read(scope, view.writer_epoch, &view.standing, &self.pool, self.desk.cell())
-                            .unwrap_or_else(|error| Err(refusal(&error)))
-                    }
-                    Ok(LifecycleReadAnswer::Head(None)) => Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
-                    Ok(_) => Err(unavailable()),
-                    Err(error) => Err(refusal(&error)),
-                }
-            }
-            Request::ListForks(req) => {
-                self.require_reach(capability, creator, req.scope.database_id).await?;
-                self.list_forks(caller, capability, creator, req.scope, req.after).await.map(Done::ForksListed)
             }
             Request::Resume(req) => {
                 let scope = req.scope;
@@ -958,7 +822,7 @@ impl LifecycleApi {
     }
 }
 
-fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
+pub(super) fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
     crate::cell::heads::name_gone(rtdb_cell::head_evidence::NameGone::of_end(db, end))
 }
 
@@ -966,7 +830,7 @@ fn told_end(db: Db, end: &DatabaseEnd) -> Reason {
 /// asks what became of its suspension must not be told that its scope still runs. That refusal carries the scope of the
 /// `current` epoch, so that nobody takes the database for an ended one. A suspension of another epoch is refused with its own
 /// scope.
-fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<Done>> {
+pub(super) fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Reply<SuspensionRead>> {
     if let Standing::Live { service, .. } = standing
         && asked.writer_epoch <= service.retired_through()
         && service.suspension_identity().is_none_or(|identity| identity.writer_epoch != asked.writer_epoch)
@@ -985,18 +849,18 @@ fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool
         Standing::Live {
             service: Service::Suspended { identity, fence, fence_sealed, .. },
             ..
-        } => Ok(Done::SuspensionRead(SuspensionRead::Suspended(
+        } => Ok(SuspensionRead::Suspended(
             render_suspension_receipt(identity, fence, fence_sealed.as_deref(), pool, cell)?,
-        ))),
+        )),
         // No sealed head carries it (`Standing::read_live` refuses one), so there is no receipt to answer yet.
         Standing::Live { service: Service::Suspending { .. }, .. } => Err(unavailable()),
         Standing::Live { service: Service::Resuming { identity, selected, .. }, .. } => {
-            Ok(Done::SuspensionRead(SuspensionRead::Suspended(render_suspension_receipt(
+            Ok(SuspensionRead::Suspended(render_suspension_receipt(
                 identity, &selected.fence, selected.fence_sealed.as_deref(), &selected.pool, cell,
-            )?)))
+            )?))
         }
         Standing::Live { service: Service::Serving { .. }, .. } => {
-            Ok(Done::SuspensionRead(SuspensionRead::Running(placed_scope(asked, pool, cell))))
+            Ok(SuspensionRead::Running(placed_scope(asked, pool, cell)))
         }
         Standing::Ended(decision) => Err(told_end(asked.database_id, &DatabaseEnd::decided(decision, None))),
     })
@@ -1004,13 +868,13 @@ fn render_standing_read(asked: ScopeRef, current: u64, standing: &Standing, pool
 
 /// Whether another fork can begin. A database that has not ended is judged for the scope `asked` as a read of its suspension
 /// is, so a page never answers for another suspension than the pages before it.
-fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell: &Cell) -> Result<Reply<proto::forks_page::More>> {
+pub(super) fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell: &Cell) -> Result<Reply<proto::forks_page::More>> {
     use proto::forks_page::More;
 
     let receipt = if view.head.standing.is_ended() { None } else {
         match render_standing_read(asked, view.head.writer_epoch, &view.head.standing, pool, cell)? {
-            Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))) => Some(receipt),
-            Ok(_) => None,
+            Ok(SuspensionRead::Suspended(receipt)) => Some(receipt),
+            Ok(SuspensionRead::Running(_)) => None,
             Err(reason) => return Ok(Err(reason)),
         }
     };
@@ -1021,7 +885,7 @@ fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell: &Cell) ->
     }))
 }
 
-fn render_fork(fork: &ForkEntry, attached: bool) -> proto::ForkListing {
+pub(super) fn render_fork(fork: &ForkEntry, attached: bool) -> proto::ForkListing {
     use proto::fork_listing::State;
 
     let (state, successor) = match fork.state {
@@ -1149,7 +1013,7 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .ok_or_else(|| Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A installation's database id is 16 nonzero bytes"))
 }
 
-fn wire(db: Db) -> Bytes {
+pub(super) fn wire(db: Db) -> Bytes {
     Bytes::copy_from_slice(db.0.as_bytes())
 }
 
@@ -1179,6 +1043,7 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_cell_records::standing::TerminalDecision;
 
     #[test]
     fn standing_read_maps_suspended_and_serving_cleanly() {
@@ -1198,7 +1063,7 @@ mod tests {
             retired_move: None,
         };
         let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, 4, &suspended, &pool, &cell).unwrap().unwrap();
-        let Done::SuspensionRead(SuspensionRead::Suspended(receipt)) = read else {
+        let SuspensionRead::Suspended(receipt) = read else {
             panic!("expected suspended read");
         };
         assert_eq!(receipt.fence_cut.as_ref().map(|c| c.position), Some(7));
@@ -1218,7 +1083,7 @@ mod tests {
 
         let asked = ScopeRef { database_id: db, writer_epoch: 5 };
         let running = render_standing_read(asked, 5, &resumed, &pool, &cell).unwrap().unwrap();
-        let Done::SuspensionRead(SuspensionRead::Running(scope)) = running else {
+        let SuspensionRead::Running(scope) = running else {
             panic!("expected running read");
         };
         assert_eq!(super::super::placed_ref(Some(&scope)).map(|s| s.writer_epoch), Some(5));

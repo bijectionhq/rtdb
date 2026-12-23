@@ -29,7 +29,7 @@ use crate::protocol::decode::cell::{
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
-use crate::cell::lifecycle::{BoundLifecycle, LossHoldsOrder, LossHoldsQuestion, Verb as LifecycleVerb};
+use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, LossHoldsOrder, LossHoldsQuestion, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,
@@ -1673,7 +1673,7 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
 }
 
 pub async fn read_suspension(
-    backend: &BoundLifecycle, request: proto::ReadSuspensionRequest,
+    backend: &BoundLifecycleReads, request: proto::ReadSuspensionRequest,
 ) -> Result<proto::ReadSuspensionReply, Status> {
     use proto::read_suspension_reply::State;
     let verb = Verb::ReadSuspension;
@@ -1693,7 +1693,7 @@ pub async fn read_suspension(
     Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
 }
 
-pub async fn list_forks(backend: &BoundLifecycle, request: proto::ListForksRequest) -> Result<proto::ListForksReply, Status> {
+pub async fn list_forks(backend: &BoundLifecycleReads, request: proto::ListForksRequest) -> Result<proto::ListForksReply, Status> {
     use proto::{forks_page::More, list_forks_reply::Result as Answer};
     let decoded = DecodedListForks::try_from(&request)?;
     let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
@@ -1725,7 +1725,7 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     Ok(proto::ResumeReply { database_id, result: Some(result) })
 }
 
-pub async fn read_loss_holds(backend: &BoundLifecycle, request: proto::ReadLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
+pub async fn read_loss_holds(backend: &BoundLifecycleReads, request: proto::ReadLossHoldsRequest) -> Result<proto::LossHoldsReply, Status> {
     use proto::loss_holds_reply::Answer;
     let lost = LossHoldsQuestion::try_from(&request)?;
     let answer = backend.read_loss_holds(lost).await

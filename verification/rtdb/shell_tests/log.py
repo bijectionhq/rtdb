@@ -490,7 +490,7 @@ class LogShellTests(ShellCase):
             ("a loss leaves nothing only once no keeper of either segment that it gave up holds any of it",
              "[Some(last), replaced]", "[Some(last)]"),
             ("both calls about a loss take their right first",
-             "        self.admit_loss_holds(Db(order.loss.database))?;\n", ""),
+             "        admit_loss_holds(Db(order.loss.database))?;\n", ""),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
         self.check_rejected_replacements("reclaim-wiring", "orphan collection deletes only on the kernel Delete",

@@ -75,7 +75,7 @@
       ],
       "require": {
         "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> Result<rtdb_typed::fence::FenceNamespace> \\{\\s*Ok\\(rtdb_typed::fence::FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)\\)\\s*\\}[\\s\\S]*?self\\.heads\\.access\\.fence_enrollments\\(self\\.fence_namespace\\(lineage\\)\\?, after, limit\\)\\.await",
-        "an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> Result<rtdb_typed::fence::FenceNamespace> \\{\\s*Ok\\(rtdb_typed::fence::FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)\\)\\s*\\}[\\s\\S]*?self\\.heads\\.access\\.swap_fence_lineage\\(self\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)\\.await"
+        "an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)": "pub fn fence_namespace\\(&self, lineage: &rtdb_typed::fence::FenceLineageName\\) -> Result<rtdb_typed::fence::FenceNamespace> \\{\\s*Ok\\(rtdb_typed::fence::FenceNamespace::of_lineage\\(self\\.heads\\.fence_actor\\(&self\\.principal\\)\\?, lineage\\)\\)\\s*\\}[\\s\\S]*?self\\.0\\.heads\\.access\\.swap_fence_lineage\\(self\\.0\\.fence_namespace\\(lineage\\)\\?, proposal, database\\)\\.await"
       }
     },
     {

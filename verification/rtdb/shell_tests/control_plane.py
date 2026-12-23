@@ -370,11 +370,20 @@ class ControlPlaneShellTests(ShellCase):
              "began_by: sender(caller, capability),",
              "began_by: SuspensionParty::operator(caller.principal()),"),
             ("a hosted suspension read checks the audience before it reads the database",
-             "self.require_reach(capability, creator, scope.database_id).await?;",
-             ""),
+             "self.require_reach(capability, actor, scope.database_id).await?;\n        let name",
+             "let name"),
             ("a hosted fork list checks the audience of the parent first",
-             "self.require_reach(capability, creator, req.scope.database_id).await?;\n                self.list_forks(",
-             "self.list_forks("),
+             "self.require_reach(capability, actor, scope.database_id).await?;\n        let fault",
+             "let fault"),
+            ("a call that reads the lifecycle asks the verb gate before anything else",
+             "        admit(Verb::ListForks, self.capability.as_ref(), self.wall.as_ref())?;\n",
+             ""),
+            ("the read view of the desk keeps the desk to itself",
+             "pub struct DeskReads(Arc<LifecycleDesk>);",
+             "pub struct DeskReads(pub Arc<LifecycleDesk>);"),
+            ("the read view of the records keeps the records to itself",
+             "pub struct RecordReads<'a>(&'a ControlRecords);",
+             "pub struct RecordReads<'a>(pub &'a ControlRecords);"),
             ("a hosted fork list names no fork of another audience",
              "access.is_some_and(|access| !attached || access.admits(member));",
              "access.is_some();"),
@@ -477,10 +486,13 @@ class ControlPlaneShellTests(ShellCase):
             "self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;",
             "self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;",
             "self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;",
-            "self.require_reach(capability, creator, scope.database_id).await?;",
         ):
             for law in (unasked, late):
                 self.check_forbidden_replacements("lifecycle-receipts", law, original, ("",))
+        self.check_forbidden_replacements("lifecycle-receipts", "a lifecycle read that holds something which can order",
+            "    pub(super) desk: DeskReads,", ("    pub(super) desk: Arc<LifecycleDesk>,",))
+        self.check_forbidden_replacements("lifecycle-receipts", "a read view that hands out what it wraps, or an order",
+            "    pub fn cell(&self) -> &Cell { self.0.cell() }", ("    pub fn desk(&self) -> &LifecycleDesk { &self.0 }",))
         # A new request that asks nothing, one that asks too late, and one that hides under a wildcard.
         first = "            Request::Suspend(req) => {\n"
         self.check_forbidden_replacements("lifecycle-receipts", unasked, first, (
@@ -1488,7 +1500,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a name is bound only to a birth that has not ended",
              "head.standing.is_ended()) {\n            self.records.drop_name", ("false) {\n            self.records.drop_name",)),
             ("that another birth holds an id is told only to a caller that reaches it",
-             "match self.require_reach(capability, actor, database).await {\n            Ok(()) => Reason::DatabaseIdTaken",
+             "match self.reads.require_reach(capability, actor, database).await {\n            Ok(()) => Reason::DatabaseIdTaken",
              ("match Ok(()) {\n            Ok(()) => Reason::DatabaseIdTaken",)),
             ("an anomaly alone never tells that another birth holds an id",
              "Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),",
@@ -4995,8 +5007,8 @@ class ControlPlaneShellTests(ShellCase):
             ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)", derive,
              "FenceNamespace::of_lineage(rtdb_typed::fence::FenceActor::new(crate::protocol::principal::submit_principal(&self.principal)), lineage)"),
             ("an ordinary lineage swap acts only in the authenticated actor's named lineage (R84 Section 3.1)",
-             "self.heads.access.swap_fence_lineage(self.fence_namespace(lineage)?, proposal, database)",
-             "self.heads.access.swap_fence_lineage(rtdb_typed::fence::FenceNamespace([0; 32]), proposal, database)"),
+             "self.0.heads.access.swap_fence_lineage(self.0.fence_namespace(lineage)?, proposal, database)",
+             "self.0.heads.access.swap_fence_lineage(rtdb_typed::fence::FenceNamespace([0; 32]), proposal, database)"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

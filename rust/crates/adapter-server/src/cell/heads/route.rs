@@ -233,6 +233,9 @@ pub struct BoundHeads {
     writer_epoch: Option<u64>,
 }
 
+/// The change that a caller may order through the heads: a swap of its own fence lineage. [`BoundHeads`] offers only reads.
+pub struct BoundFenceLineage(BoundHeads);
+
 impl BoundHeads {
     pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
@@ -254,13 +257,6 @@ impl BoundHeads {
     /// The bound principal's stable actor's lineage of `lineage`. The actor half is never taken from a request.
     pub fn fence_namespace(&self, lineage: &rtdb_typed::fence::FenceLineageName) -> Result<rtdb_typed::fence::FenceNamespace> {
         Ok(rtdb_typed::fence::FenceNamespace::of_lineage(self.heads.fence_actor(&self.principal)?, lineage))
-    }
-
-    pub async fn swap_fence_lineage(
-        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
-        database: &rtdb_database::serving::HostedDatabase,
-    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
-        self.heads.access.swap_fence_lineage(self.fence_namespace(lineage)?, proposal, database).await
     }
 
     pub async fn fence_enrollments(
@@ -296,6 +292,15 @@ impl BoundHeads {
             self.heads.resolve_database(&self.principal, id).await.map_err(|error| refusal(&error))?
                 .map(|binding| binding.pool)
         }
+    }
+}
+
+impl BoundFenceLineage {
+    pub async fn swap_fence_lineage(
+        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
+        database: &rtdb_database::serving::HostedDatabase,
+    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
+        self.0.heads.access.swap_fence_lineage(self.0.fence_namespace(lineage)?, proposal, database).await
     }
 }
 
@@ -631,6 +636,11 @@ impl NodeHeads {
     /// database it answers is authorized as a read of that database.
     pub fn bind(self: &Arc<Self>, principal: Arc<Principal>, writer_epoch: Option<u64>) -> BoundHeads {
         BoundHeads { heads: Arc::clone(self), principal, writer_epoch }
+    }
+
+    /// The fence lineages of one authenticated principal, for the one call that swaps them.
+    pub fn bind_fence_lineage(self: &Arc<Self>, principal: Arc<Principal>) -> BoundFenceLineage {
+        BoundFenceLineage(self.bind(principal, None))
     }
 
     /// The authenticated stable actor that owns `principal`'s fence lineages in this node's cell.

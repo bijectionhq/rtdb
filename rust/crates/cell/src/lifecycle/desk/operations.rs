@@ -27,7 +27,7 @@ impl LifecycleDesk {
     }
 
     /// Answers `request` under `caller`: the same pool scope and access question as an act, with
-    /// no receipt, since a read changes nothing.
+    /// no receipt, since a read carries out no order of its caller.
     pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {
         self.read_until(caller, request, &DispatchBudget::standard(&self.monotonic)).await
     }

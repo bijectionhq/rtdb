@@ -177,13 +177,14 @@ fn capability_admits(admitted: &Admitted, call: CellCall) -> Result<(), Status> 
 }
 
 macro_rules! lifecycle {
-    ($(#[$doc:meta])* $name:ident, $verb:ident, $request:ty, $reply:ty) => {
+    ($(#[$doc:meta])* $name:ident, $verb:ident, $request:ty, $reply:ty $(, $part:ident)?) => {
         $(#[$doc])*
         async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, Status> {
             let admitted = Admitted::of(&request)?;
             let body = request.into_inner();
             let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
             let backend = self.lifecycle(&admitted)?;
+            $(let backend = backend.$part();)?
             Ok(Response::new(run(&admitted, verbs::$name(&backend, body), lifecycle_effect(Verb::$verb)).await??))
         }
     };
@@ -518,10 +519,10 @@ impl CellService {
     lifecycle!(restore, Restore, proto::RestoreRequest, proto::RestoreReply);
     lifecycle!(seal_terminal, SealTerminal, proto::SealTerminalRequest, proto::SealTerminalReply);
     lifecycle!(suspend, Suspend, proto::SuspendRequest, proto::SuspendReply);
-    lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
-    lifecycle!(list_forks, ListForks, proto::ListForksRequest, proto::ListForksReply);
+    lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply, reads);
+    lifecycle!(list_forks, ListForks, proto::ListForksRequest, proto::ListForksReply, reads);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
-    lifecycle!(read_loss_holds, ReadLossHolds, proto::ReadLossHoldsRequest, proto::LossHoldsReply);
+    lifecycle!(read_loss_holds, ReadLossHolds, proto::ReadLossHoldsRequest, proto::LossHoldsReply, reads);
     lifecycle!(decide_loss_holds, DecideLossHolds, proto::DecideLossHoldsRequest, proto::LossHoldsReply);
 }
 

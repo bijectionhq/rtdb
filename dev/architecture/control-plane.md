@@ -908,6 +908,9 @@ A child that is lost comes with its successor, and one whose disposal finished i
 For forks of forks the caller asks for the fork in turn, and suspends it first if it lives.
 A fork that ended or was lost can have living forks of its own.
 It needs no Suspend, answers under any writer epoch, and keeps its records until the last fork of it is gone, because its disposal waits for them.
+
+`ReadSuspension`, `ListForks` and `ReadLossHolds` hold `DeskReads` and `RecordReads`, which offer no order, so none of them can carry out a change that its caller ordered.
+The node that answers `ReadSuspension` or `ListForks` may still finish or take back a restore that another caller left pending, because it hides the head.
 `Forbidden` never says that no fork is left: a hosted caller also gets it once the disposal removed the birth record.
 A replacement that another Cell imported after the loss of a region is not on the list.
 A caller sees the forks of its own audience and those that nobody was given yet, and only the number of the others.

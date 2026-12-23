@@ -501,7 +501,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?match self\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => Reason::DatabaseIdTaken\\(Empty \\{\\}\\),\\s+Err\\(refused\\) => refused,\\s+\\}"
+        "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?match self\\.reads\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => Reason::DatabaseIdTaken\\(Empty \\{\\}\\),\\s+Err\\(refused\\) => refused,\\s+\\}"
       }
     },
     {
