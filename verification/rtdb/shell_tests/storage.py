@@ -399,6 +399,15 @@ class StorageShellTests(ShellCase):
 
     def test_replica_frozen_inventory_mutants(self):
         for law, original, mutant in (
+            ('a replacement binding names the certified position and version of its source',
+             "!database.is_taken_over_at(self.covered_position, self.covered_version)",
+             "!database.is_taken_over_at(self.covered_position, database.covered_version)"),
+            ('a replacement binding names the certified position and version of its source',
+             "SourceCut { position: self.covered_position, version: self.covered_version }",
+             "SourceCut { position: self.covered_position, version: self.covered_position }"),
+            ('an import installs only over the certified position and version of its source',
+             "!certified.is_taken_over_at(intent.covered_position, intent.covered_version)",
+             "!certified.is_taken_over_at(intent.covered_position, certified.covered_version)"),
             ("unknown shipment coverage cannot settle the replica surface",
              "if !journal.shipments_frozen(&head, erase).await? {\n            return Ok(Self::Pending);",
              "if !journal.shipments_frozen(&head, erase).await? {\n            return Ok(Self::Settled);"),

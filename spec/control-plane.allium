@@ -350,6 +350,7 @@
 -- A changed pool without authenticated birth enrollment, missing singleton or changed commitment refuses regional correspondence.
 -- Missing evidence after settlement leaves prior use unknown and preserves the receipt for retry.
 -- The replacement is born as the declared-loss successor of the source database at the certified logical cut, and serves only after its receipt is recorded.
+-- The import names that cut by its position and its version, both as the certificate covers them, and the first version that the replacement writes follows it.
 
 use "./history.allium" as history
 use "./log.allium" as log

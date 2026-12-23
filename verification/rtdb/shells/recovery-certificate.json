@@ -142,6 +142,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/installer.rs"
       ],
       "require": {
+        "an import installs only over the certified position and version of its source": "pub\\(super\\) async fn install\\([^{]*\\{\\s*let certified = cut\\.database\\(intent\\.source\\)\\?;\\s*if !certified\\.is_taken_over_at\\(intent\\.covered_position, intent\\.covered_version\\)\\s*\\|\\| certified\\.certificate_digest != intent\\.database_certificate_digest\\s*\\{\\s*return Err\\(another_import\\(\\)\\);",
         "a settled birth is checked under the recorded Control that signed it": "Some\\(installed\\) if installed\\.proof == \\*proof => Ok\\(Some\\(self\\.history\\.certified_key\\(&installed\\.control\\)\\.await\\?\\)\\),",
         "the signed import binding must verify before the named record is reachable": "if\\s*proof\\.binding\\s*!=\\s*intent\\.bind_birth\\(digest\\)\\s*\\{\\s*return\\s*Err\\(another_import\\(\\)\\);[\\s\\S]*?let\\s*signer\\s*=\\s*self\\.signer_of\\(intent,\\s*&proof\\)\\.await\\?\\.ok_or_else\\(another_import\\)\\?;\\s*proof\\.verify\\(cut,\\s*view,\\s*&self\\.imports\\.cell,\\s*intent\\.replacement,\\s*digest,\\s*&signer\\)\\?;\\s*let\\s*certified\\s*=\\s*cut\\.database\\(intent\\.source\\)\\?;\\s*let\\s*source\\s*=\\s*rtdb_value::coord::TimedCut\\s*\\{\\s*basis:\\s*rtdb_value::coord::Cut::new\\(intent\\.source\\.into_bytes\\(\\),\\s*certified\\.covered_version\\),\\s*system_time:\\s*certified\\.covered_time,\\s*\\};\\s*self\\.history\\.admit\\(source,\\s*&proof\\)\\.await\\?;"
       }
@@ -184,6 +185,7 @@
         "rust/crates/keys/src/family_head/recovery/cell.rs"
       ],
       "require": {
+        "a replacement binding names the certified position and version of its source": "pub fn is_taken_over_at\\(&self, position: u64, version: u64\\) -> bool \\{\\s*takes_over\\(SourceCut \\{ position, version \\}, SourceCut \\{ position: self\\.covered_position, version: self\\.covered_version \\}\\)[\\s\\S]*?if !database\\.is_taken_over_at\\(self\\.covered_position, self\\.covered_version\\)\\s*\\|\\| self\\.database_certificate_digest != database\\.certificate_digest",
         "a recovery reader is admitted only on a keeper round that began before its grant ended": "(?s)pub fn reader_live\\(expires_at: Timestamp, now: OnlineBounds\\) -> Result<\\(\\)> \\{\\s*match IrreversibleDeadline::at\\(expires_at\\.0\\)\\.judge\\(now\\.into_bounded_interval\\(\\)\\) \\{\\s*DeadlineVerdict::NotYet => Ok\\(\\(\\)\\),\\s*DeadlineVerdict::Past => Err"
       }
     },

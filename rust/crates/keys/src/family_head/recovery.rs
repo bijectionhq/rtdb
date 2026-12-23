@@ -30,6 +30,7 @@ mod destroyed;
 mod fence_step;
 mod opened;
 mod shipped;
+mod succession_step;
 mod verified;
 pub use opened::EligibleBucket;
 pub use shipped::{confirm_shipped_cut, confirm_unchanged_cut};

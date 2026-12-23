@@ -1,0 +1,50 @@
+{
+  "summary": "Which cut of a lost region's database its replacement takes over, and that the versions of the replacement follow it. The two callers compare the certificate digest and the identities themselves.",
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/cell.rs",
+    "rust/crates/history/src/frame_header.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::succession_step::takes_over": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+    "proof::laws::a_replacement_writes_above_the_certified_cut": "verification/verus/regional_succession/laws.rs"
+  },
+  "controls": {
+    "an_import_names_another_version": {
+      "defect": "An import takes over a cut whose version the certificate does not cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+          "find": "named.version == certified.version && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_source_without_a_commit_is_succeeded": {
+      "defect": "A replacement takes over a source that certified no commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+          "find": " && certified.version != 0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

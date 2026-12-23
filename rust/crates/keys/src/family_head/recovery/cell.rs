@@ -11,6 +11,7 @@ use super::{
     Bucket, ClosureLink, IssuerMark, RecoveryActivation, Window, canonical, check_live_bucket, fault,
 };
 use super::fence_step::{CellWriters, FenceStep, fence_step};
+use super::succession_step::{SourceCut, takes_over};
 use async_trait::async_trait;
 use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_blob::ObjectKey;
@@ -53,6 +54,11 @@ impl DatabaseCut {
             return Err(fault("A database recovery prefix must be a literal regional grant prefix"));
         }
         ObjectKey::new(prefix).map_err(|_| fault("Invalid database recovery prefix"))
+    }
+
+    /// Whether an import that names this position and version of the source takes over what the certificate covers.
+    pub fn is_taken_over_at(&self, position: u64, version: u64) -> bool {
+        takes_over(SourceCut { position, version }, SourceCut { position: self.covered_position, version: self.covered_version })
     }
 
     pub fn check_live(&self, live: &LiveBucket, now: Timestamp) -> Result<()> {
@@ -672,8 +678,7 @@ impl BirthBinding {
     pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
         self.fence.loss.check(cut)?;
         let database = cut.database(self.source_database)?;
-        if self.covered_version == 0 || self.covered_position != database.covered_position
-            || self.covered_version != database.covered_version
+        if !database.is_taken_over_at(self.covered_position, self.covered_version)
             || self.database_certificate_digest != database.certificate_digest
             || self.replacement_database.is_nil()
             || cut.manifest().names(self.replacement_database)
