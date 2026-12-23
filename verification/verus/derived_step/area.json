@@ -1,0 +1,69 @@
+{
+  "summary": "What the writer does with the files of a derived job. keeps_judgement says when the catalog judgement of the preparation still stands, and derived_step publishes only an applied record with its sketches and at its planning root. The objects, the upload lease and the erase ledger are checked by the caller after it.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::derived_step::keeps_judgement": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+    "proof::derived_step::derived_step": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+    "proof::laws::only_a_current_record_is_published": "verification/verus/derived_step/laws.rs",
+    "proof::laws::a_refusal_is_answered": "verification/verus/derived_step/laws.rs",
+    "proof::laws::a_judgement_of_another_head_is_made_again": "verification/verus/derived_step/laws.rs"
+  },
+  "controls": {
+    "an_old_head_judges": {
+      "defect": "Files are published on a judgement made at a head that moved since.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "find": "-> bool {\n    exact && prepared_horizon == horizon\n",
+          "replace": "-> bool {\n    prepared_horizon == horizon\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "function": "keeps_judgement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sketches_are_not_needed": {
+      "defect": "An erase rewrite is published without the sketches of its output.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "find": "    if lacks_sketches { return DerivedStep::SketchesMoved; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "function": "derived_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_offload_ignores_its_root": {
+      "defect": "A cold offload is published against another root than it was planned at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "find": "    if lacks_sketches { return DerivedStep::SketchesMoved; }\n    match root {\n        PlanningRoot::Unknown => DerivedStep::NoWriter,\n        PlanningRoot::Moved => DerivedStep::RootMoved,",
+          "replace": "    if lacks_sketches { return DerivedStep::SketchesMoved; }\n    match root {\n        PlanningRoot::Unknown => DerivedStep::NoWriter,\n        PlanningRoot::Moved => DerivedStep::Publish,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_step.rs",
+          "function": "derived_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -17,6 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
+use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
 use self::drop_scope::{JournalledDrop, JournalledKey, drop_end, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
@@ -49,6 +50,7 @@ use rtdb_log::segment_log::next;
 
 mod commit_step;
 mod cut_root;
+mod derived_step;
 mod drop_scope;
 mod idle_root;
 pub use cut_root::CutRoot;
@@ -1733,8 +1735,7 @@ impl FlushWriter<'_> {
         let sectioned = request.record().cold_successor().cloned();
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
-        let decision = if exact
-            && compaction_horizon == horizon
+        let decision = if keeps_judgement(exact, horizon.0, compaction_horizon.0)
             && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
         {
             decision?
@@ -1745,63 +1746,71 @@ impl FlushWriter<'_> {
         if let Decision::Unaccounted { name, recorded, read } = decision {
             return Err(rtdb_maintenance::UnaccountedFile::refuse_record(resident.catalog(), request.record(), name, recorded, read));
         }
-        if decision == Decision::Applied && missing_sketches {
-            return Err(Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
-                "An erase rewrite needs its output sketches at the new ordered prefix"));
+        let planning_root = match &cold {
+            None => PlanningRoot::Unbound,
+            Some(cold) => match self.database.flush_read().job_root() {
+                None => PlanningRoot::Unknown,
+                Some(root) if (root.digest, root.through, root.frontier()) == (cold.root, cold.through, cold.frontier) => PlanningRoot::Same,
+                Some(_) => PlanningRoot::Moved,
+            },
+        };
+        match derived_step(decision == Decision::Applied, missing_sketches, planning_root) {
+            DerivedStep::Publish => {}
+            DerivedStep::Answer => return Ok(decision),
+            DerivedStep::SketchesMoved => return Err(Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
+                "An erase rewrite needs its output sketches at the new ordered prefix")),
+            DerivedStep::NoWriter => return Err(no_writer()),
+            DerivedStep::RootMoved => {
+                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"));
+            }
         }
-        if decision == Decision::Applied {
-            if let Some(cold) = cold {
-                let Some(root) = self.database.flush_read().job_root() else { return Err(no_writer()); };
-                if (root.digest, root.through, root.frontier()) != (cold.root, cold.through, cold.frontier) {
-                    return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"));
-                }
-                resident.check_cold_archive(&cold)?;
+        if let Some(cold) = cold {
+            resident.check_cold_archive(&cold)?;
+        }
+        // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
+        // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
+        // were derived under the planning ledger, which `ledger_overtaken` checks below. It stays valid across roots.
+        if let Some(cold) = sectioned {
+            resident.check_cold_successor(&cold)?;
+        }
+        // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
+        let files = files.map_err(|error| {
+            if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) {
+                Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
+            } else {
+                error
             }
-            // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
-            // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections
-            // were derived under the planning ledger, which `ledger_overtaken` checks below. It stays valid across roots.
-            if let Some(cold) = sectioned {
-                resident.check_cold_successor(&cold)?;
-            }
-            // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
-            let files = files.map_err(|error| {
-                if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) {
-                    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
-                } else {
-                    error
-                }
-            })?.claimed(Claim {
-                database: self.database.db_log.database_id(), epoch: writer_epoch.epoch, expires: upload_expires,
-            });
-            // The prepared pages are pinned on this resident head. Check the
-            // actual encoded publication before the tail claim and final ledger read.
-            for sections in files.named().entries() {
-                resident.step(at, &prepared_publication(sections)?)?;
-            }
-            // Confirm the lease still covered every claim write. After this handoff the
-            // tail protects the objects even if the final ledger read stalls.
-            CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
-            let Some(files) = self.database.flush_read().publishable(files).await?
-                .filter(|_| !(upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
-            else {
-                return Err(Anomaly::from_code(
-                    crate::errors::ROOT_OVERTAKEN,
-                    "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
-                ));
-            };
-            let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-            if self.database.ledger_overtaken(descent, &planned).await? {
-                return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
-            }
-            self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
-            self.database.writes().append_files(writer_epoch, files).await?;
-            self.database.erasure_work().masked_under(&planned);
-            if matches!(checkpoint, CheckpointOwner::Writer)
-                && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
-                && let Err(error) = self.publish_catalog(writer_epoch).await
-            {
-                tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
-            }
+        })?.claimed(Claim {
+            database: self.database.db_log.database_id(), epoch: writer_epoch.epoch, expires: upload_expires,
+        });
+        // The prepared pages are pinned on this resident head. Check the
+        // actual encoded publication before the tail claim and final ledger read.
+        for sections in files.named().entries() {
+            resident.step(at, &prepared_publication(sections)?)?;
+        }
+        // Confirm the lease still covered every claim write. After this handoff the
+        // tail protects the objects even if the final ledger read stalls.
+        CollectionRecords::new(self.database.store.as_ref()).claim_log_tail(self.database.options.database, successor, &keys).await?;
+        let Some(files) = self.database.flush_read().publishable(files).await?
+            .filter(|_| !(upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
+        else {
+            return Err(Anomaly::from_code(
+                crate::errors::ROOT_OVERTAKEN,
+                "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
+            ));
+        };
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        if self.database.ledger_overtaken(descent, &planned).await? {
+            return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
+        }
+        self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
+        self.database.writes().append_files(writer_epoch, files).await?;
+        self.database.erasure_work().masked_under(&planned);
+        if matches!(checkpoint, CheckpointOwner::Writer)
+            && !rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000)
+            && let Err(error) = self.publish_catalog(writer_epoch).await
+        {
+            tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
         }
         Ok(decision)
     }

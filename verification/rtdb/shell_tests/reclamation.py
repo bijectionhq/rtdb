@@ -868,7 +868,7 @@ class ReclamationShellTests(ShellCase):
              "self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",
              ("later.await?; self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;",)),
             ("the prepared verdict needs the same predecessor and current horizon",
-             "exact\n            && compaction_horizon == horizon", ("exact\n            ", " compaction_horizon == horizon")),
+             "keeps_judgement(exact, horizon.0, compaction_horizon.0)", ("exact", "horizon.0 == compaction_horizon.0")),
             ("the prepared verdict needs the same predecessor and current horizon",
              "self.catalog.ptr_eq(&Arc::downgrade(head.catalog()))", ("true",)),
             ("the prepared verdict needs the same predecessor and current horizon",
