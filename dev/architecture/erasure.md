@@ -1159,6 +1159,9 @@ The place, the series id, the key and the label can each name a person, so none 
 Such an edit keeps its position in its commit and its table (`Edit::erased`), so the commit is still named.
 It keeps an address only where it ended a sample that stands, or one that its own commit had put before it, because the history check holds the end of that sample against the edit.
 Its extent and its label are then those of the samples that stand.
+A removal that hit no sample, such as a repeated delete, names the same person. It loses its address when an erase takes any sample of its series, unless it ended one that stands.
+A fork with a valid-time cap inherits only the removals that ended a sample it holds (`capped_valid_time`). Any other would name a sample that no erase finds in the fork.
+A removal of a series that holds no sample at all has nothing that leads an erase to it. That one goes only as the read floor passes a later series edit.
 The units of a removal need no field of their own: a block keeps a removed sample with its units until an erase takes it, so the erase finds the removal through the sample.
 An image is clean only when this rewrite changes nothing in it (`images::resolved`), so no receipt settles over a retained key that an erased sample still leads to.
 One decision, `changes::edit_keeps`, says for both stores what such an edit keeps.

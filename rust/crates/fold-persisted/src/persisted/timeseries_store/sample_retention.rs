@@ -265,6 +265,8 @@ impl InstantSeriesManifest {
     /// its position in its commit and its table. It keeps an address only where it is the end of a sample that stands, or
     /// removed one that its own commit had put. The place, the series, the extent and the label are then those of the samples
     /// that stand, and the key is gone.
+    /// A removal that hit no sample, such as a repeated delete, loses its address too where the erase took any sample of its
+    /// series. It says of the person what the other edits said.
     /// `gone` holds the erased samples of the blocks by series and instant, and `ended` the label of each standing one by the
     /// commit that ended it. A put that a later edit of its commit replaced has no slot there and is found here.
     /// `lost` is told of each such edit, because the feed can no longer say it.
@@ -288,30 +290,57 @@ impl InstantSeriesManifest {
                 }
                 let Some((first, last)) = edit.op.extent() else { continue };
                 let key = address(edit);
-                if !gone.get(&key).is_some_and(|instants| instants.range(first..=last).next().is_some()) { continue; }
-                lost(&key, &edit.label);
+                let Some(instants) = gone.get(&key) else { continue };
                 let standing = ended.get(&key).into_iter()
                     .flat_map(|ends| ends.range((version, first)..=(version, last))).map(|((_, at), label)| (*at, label.as_slice()))
                     .chain(put.get(&key).into_iter().flat_map(|puts| puts.range(first..=last)).map(|(at, label)| (*at, label.as_slice())))
                     .collect::<BTreeMap<_, _>>();
+                if !standing.is_empty() && instants.range(first..=last).next().is_none() { continue; }
+                lost(&key, &edit.label);
                 // The blocks and the retained puts hold every sample that an edit of this history removed.
                 edit.forget(EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
             }
         }
     }
 
+    /// The history of the samples up to `limit`, for a fork. A removal stays only where it ended a sample that the fork holds.
+    /// Of any other its place and its series would name a sample that no cut of the fork shows and that no later erase finds here.
     pub(crate) fn capped_valid_time(&self, limit: i64) -> Result<Self> {
-        let mut next = self.retain_samples(|_, sample, _| sample.at_micros <= limit)?;
-        next.events.retain(|_, edits| {
-            edits.retain_mut(|(_, edit)| match &mut edit.op {
-                Op::Put(sample) => sample.at_micros <= limit,
-                Op::Point(at) => *at <= limit,
-                Op::Span { from, to } => {
-                    if let Some(end) = limit.checked_add(1) {
-                        *to = Some(to.unwrap_or(end).min(end));
+        let floor = Version(self.retained_floor);
+        let mut ended = BTreeMap::<InstantSeriesKey, BTreeSet<(Version, i64)>>::new();
+        let mut next = self.retain_samples(|key, sample, end| {
+            if sample.at_micros > limit { return false; }
+            // The floor commit can have ended a sample that is sealed since.
+            let at = match end {
+                SlotEnd::At(at) => Some(at),
+                SlotEnd::Sealed => Some(floor),
+                SlotEnd::Live => None,
+            };
+            if let Some(at) = at { ended.entry(key.clone()).or_default().insert((at, sample.at_micros)); }
+            true
+        })?;
+        next.events.retain(|&version, edits| {
+            let mut put = BTreeMap::<InstantSeriesKey, BTreeSet<i64>>::new();
+            edits.retain_mut(|(_, edit)| {
+                if edit.names_no_series() { return true; }
+                let key = address(edit);
+                let clipped = match &mut edit.op {
+                    Op::Put(sample) => {
+                        let kept = sample.at_micros <= limit;
+                        if kept { put.entry(key).or_default().insert(sample.at_micros); }
+                        return kept;
                     }
-                    *from <= limit
-                }
+                    Op::Point(at) => (*at, (*at).min(limit)),
+                    Op::Span { from, to } => {
+                        if let Some(end) = limit.checked_add(1) { *to = Some(to.unwrap_or(end).min(end)); }
+                        (*from, to.map_or(i64::MAX, |end| end.saturating_sub(1)))
+                    }
+                };
+                let (first, last) = clipped;
+                first <= last && (
+                    ended.get(&key).is_some_and(|ends| ends.range((version, first)..=(version, last)).next().is_some())
+                        || put.get(&key).is_some_and(|puts| puts.range(first..=last).next().is_some())
+                )
             });
             !edits.is_empty()
         });
@@ -765,7 +794,7 @@ mod tests {
         assert_eq!(left(2), [(false, b"stands".to_vec(), (5, 5)), blank.clone()]);
         assert_eq!(left(3), [blank], "the edit that removed the sample carried its key too");
         assert_eq!(left(4), [(false, vec![], (5, 5)), (false, vec![], (5, 5))], "both reach the sample that stands and ended with this commit");
-        assert_eq!(left(5), [(false, b"other".to_vec(), (77, 77))]);
+        assert_eq!(left(5), [(true, vec![], (0, 0))], "a removal that hit no sample names the series too");
         clean.require_history(Version(6), 0, std::iter::empty())?;
         assert_eq!(InstantSeriesManifest::decode_standalone(&clean.encode_standalone()?)?, clean);
         assert_eq!(clean.rewrite_excluding(&closed)?, clean);
@@ -773,6 +802,30 @@ mod tests {
         let clean = clean.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
         assert!(clean.events[&Version(1)].iter().all(|(_, edit)| edit.names_no_series() && edit.key_payload.is_empty()));
         clean.require_history(Version(6), 0, std::iter::empty())
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_fork_with_a_valid_time_cap_names_no_sample_that_it_does_not_hold() -> Result<()> {
+        let first = put(1, 1);
+        let table = first.table.table_ref();
+        let tx = |v, edits| InstantSeriesDelta::Transaction { version: Version(v), registrations: vec![table.clone()], edits };
+        let span = |id: u8, from, to| Edit { series_id: vec![id], op: Op::Span { from, to: Some(to) }, ..first.clone() };
+        let manifest = InstantSeriesManifest::replay(&[
+            // Series 7 has a sample above the cap only, and series 2 one on each side.
+            tx(1, vec![Edit { series_id: vec![7], ..put(30, 1) }, put(10, 2), put(30, 1)]),
+            tx(2, vec![span(7, 5, 40), span(2, 5, 40)]),
+            tx(3, vec![span(2, 5, 40)]),
+        ])?;
+        let child = manifest.capped_valid_time(20)?;
+        let edits = |manifest: &InstantSeriesManifest| manifest.events.iter()
+            .flat_map(|(at, edits)| edits.iter().map(|(_, edit)| (at.0, edit.series_id.clone(), edit.op.extent().unwrap()))).collect::<Vec<_>>();
+        assert_eq!(edits(&child), [(1, vec![2], (10, 10)), (2, vec![2], (5, 20))]);
+        child.require_history(Version(3), 0, std::iter::empty())?;
+        let mut settled = manifest;
+        settled.compact_through(Version(2))?;
+        assert_eq!(edits(&settled.capped_valid_time(20)?), [(2, vec![2], (5, 20))], "the floor commit ended the sealed sample");
+        Ok(())
     }
 
     /// Unrun.

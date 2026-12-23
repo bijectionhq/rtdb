@@ -86,7 +86,8 @@ pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands |
 /// What a rewrite after an erase finds of an edit that shows no standing sample: a removal, or a put whose sample the erase took.
 #[derive(Clone, Copy)]
 pub struct EditSeen {
-    /// The erase took the sample that the edit put, or a sample of its series in its extent.
+    /// The erase took the sample that the edit put, a sample of its series in its extent, or, where the edit ended no sample that
+    /// stands, any sample of its series.
     pub reached: bool,
     /// Nothing that is stored shows what the edit removed.
     pub unseen: bool,

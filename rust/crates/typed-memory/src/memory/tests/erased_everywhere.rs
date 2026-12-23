@@ -27,6 +27,12 @@ fn sample() -> Mutation {
     })
 }
 
+/// A trim of the same series that hits no sample. It names the series all the same.
+fn empty_trim() -> Mutation {
+    let Mutation::InstantSeries(edit) = sample() else { unreachable!() };
+    Mutation::InstantSeries(Edit { op: Op::Span { from: 40, to: Some(50) }, ..edit })
+}
+
 /// A database whose retained cuts hold each marker.
 fn written() -> MemoryDatabase {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -41,7 +47,7 @@ fn written() -> MemoryDatabase {
         vec![put(1, ERASED[0], UNIT), put(2, ERASED[2], UNIT), put(3, KEPT, b"unit/kept"), sample()],
         vec![put(1, ERASED[1], UNIT), Mutation::Delete {
             table: table(), place: b"one".to_vec(), id: vec![2], units: [UNIT.to_vec()].into(),
-        }],
+        }, empty_trim()],
     ];
     for (time, ops) in (1..).zip(steps) { assert!(matches!(apply(&mut db, time, ops), Evidence::Applied { .. })); }
     db

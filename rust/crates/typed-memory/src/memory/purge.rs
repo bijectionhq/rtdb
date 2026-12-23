@@ -98,6 +98,9 @@ impl<'u> SeriesInstants<'u> {
     /// ([`rtdb_typed::changes::edit_keeps`]). The edit keeps an address only where it ended a sample that stands, and then the
     /// extent and the label of that one. No retained cut shows what an edit of the oldest one removed, so there only a sample
     /// that stands keeps the key.
+    ///
+    /// A removal that ended no sample that stands, such as a repeated delete, counts as reached where the erase took any sample
+    /// of its series, because it names the same series.
     pub(super) fn forget(&self, edit: &mut Edit, ordinal: u64, cut: &EndedHere<'_>) {
         let put = match &edit.op {
             Op::Put(sample) if !self.closes(sample) => return,
@@ -108,8 +111,11 @@ impl<'u> SeriesInstants<'u> {
         let key = Self::key(edit);
         let within = |instants: &BTreeMap<SeriesKey, BTreeSet<i64>>| instants.get(&key)
             .is_some_and(|instants| instants.range(first..=last).next().is_some());
-        let reached = put || within(&self.gone);
-        let ended = if reached { cut.standing(&key, (first, last), ordinal) } else { BTreeMap::new() };
+        let hit = put || within(&self.gone);
+        let named = hit || self.gone.contains_key(&key);
+        let ended = if named { cut.standing(&key, (first, last), ordinal) } else { BTreeMap::new() };
+        let kept = !ended.is_empty() || cut.before.is_none() && within(&self.standing);
+        let reached = hit || named && !kept;
         let stands = if reached { !ended.is_empty() } else { within(&self.standing) };
         edit.forget(EditSeen { reached, unseen: cut.before.is_none(), stands }, &ended);
     }

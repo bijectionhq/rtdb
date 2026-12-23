@@ -1698,6 +1698,7 @@ invariant AlignedBirth {
 -- The head keeps the time of each retained edit commit for this, so writer, followers and roots settle a series at the same commit.
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.
+-- It inherits a removal only where that ended a sample that the birth keeps, so it names no sample that a later erase could not find in it.
 -- Filtered births use the series identifier as the row id for the table and place selector.
 -- A filtered birth takes a retained count or grouped residue only at a place an entry selects whole, and leaves out those of every other place.
 -- A filtered birth takes no named global of its parent, whose name and change versions no selected row stands behind, and only the census declaration in force at its cut.
