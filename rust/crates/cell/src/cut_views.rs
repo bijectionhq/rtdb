@@ -247,7 +247,9 @@ mod tests {
         let views = CutViews::new(pool, cell.logs().observer_pool(), cell.storage().clone(), memory, 2 << 20, 1);
         let BasisRead { source, inflight, permit: _permit, .. } =
             views.open_at_basis(DatabaseId::from(id), None, ReaderScope::Unrestricted).await.unwrap();
-        source.check_erased_since(&inflight).await.expect("a parked database is served");
+        for _ in 0..3 {
+            source.check_erased_since(&inflight).await.expect("each delivery of a parked database is served");
+        }
 
         cell.logs().end(id).await.unwrap();
         let refused = source.check_erased_since(&inflight).await.expect_err("the drop ends every answer of the view");

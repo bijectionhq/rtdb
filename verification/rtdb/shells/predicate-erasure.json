@@ -147,7 +147,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_current\\(\\)\\.await\\?;\\s*db\\.require_unended\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
+        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_for_delivery\\(\\)\\.await\\?;\\s*let head = db\\.applied_head\\(\\)\\?;\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
       }
     },
     {
