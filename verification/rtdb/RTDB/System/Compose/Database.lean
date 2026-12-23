@@ -184,7 +184,10 @@ inductive Command where
   | installed (epoch : Nat)
   | checkpoint (through : Nat)
   | replay (through : Nat)
-  | submit (basis : Nat) (digest : Core.Digest)
+  /-- One group: a record with `digest` behind `basis`, and one behind it for each digest of `rest`. -/
+  | submit (basis : Nat) (digest : Core.Digest) (rest : List Core.Digest := []) (burst : Writer.Session.Burst := {})
+  /-- What the writer is told of the groups in flight. The model takes any report, a wrong one too. -/
+  | failed (ends : List Writer.BurstStep.Ended)
   | head
   deriving DecidableEq, Repr
 
@@ -193,7 +196,8 @@ def Command.event : Command → Option Writer.Session.Event
   | .reply evidence => some evidence.event
   | .installed epoch => some (.ledgerInstalled epoch)
   | .checkpoint through | .replay through => some (.applied through)
-  | .submit basis _ => some (.submit basis)
+  | .submit basis _ rest burst => some (.submit basis rest.length burst)
+  | .failed ends => some (.failed ends)
   | .head => none
 
 structure Replica where
@@ -212,7 +216,7 @@ def Command.effects (command : Command) (replica : Replica) : List Writer.Sessio
 
 def Command.allows {Value : Type} (journal : Journal Value) (ledger : Option Ledger)
     (id : SessionId) (replica : Replica) : Command → Prop
-  | .claim _ _ | .submit _ _ | .head => True
+  | .claim _ _ | .submit _ _ _ _ | .failed _ | .head => True
   | .reply (.claimed epoch cover proposal) =>
       replica.ballot = some ⟨epoch, proposal⟩ ∧ journal.observed id (.claimed epoch cover proposal)
   | .reply (.readBack epoch through digest matching) =>
@@ -240,9 +244,10 @@ def Command.logRequest (command : Command) (replica : Replica) (proposal : Nat) 
     Writer.Session.Effect → Option Request.Kind
   | .claim epoch guard => some (.claim epoch guard proposal)
   | .append epoch position => match command with
-      | .submit _ digest => do
+      | .submit basis digest rest _ => do
         let ballot ← replica.ballot
-        if ballot.epoch = epoch then some (.append epoch position ballot.proposal digest) else none
+        let own ← (digest :: rest)[position - basis - 1]?
+        if ballot.epoch = epoch then some (.append epoch position ballot.proposal own) else none
       | _ => none
   | _ => none
 
@@ -261,40 +266,103 @@ def Command.step (command : Command) (replica : Replica) (proposal : Nat) : Repl
         | _ => none
       ({ replica with writer, ballot := active, writes := replica.writes ++ submitted }, requests)
 
-/-- Exact emission guard for the successor. The command itself is enabled even
-while a claim is outstanding. Only the matching writable ballot emits a request. -/
+/-- An append request names one record of the submitted group, under the ballot of this replica. -/
+theorem Command.logRequest_append {command : Command} {replica : Replica}
+    {next sentEpoch sentPosition epoch position proposal : Nat} {digest : Core.Digest}
+    (asked : command.logRequest replica next (.append sentEpoch sentPosition) =
+      some (.append epoch position proposal digest)) :
+    sentEpoch = epoch ∧ sentPosition = position ∧ replica.ballot = some ⟨epoch, proposal⟩ ∧
+      ∃ basis first rest burst, command = .submit basis first rest burst ∧
+        (first :: rest)[position - basis - 1]? = some digest := by
+  cases command with
+  | submit basis first rest burst =>
+    simp only [Command.logRequest, Option.bind_eq_bind, Option.bind_eq_some_iff] at asked
+    obtain ⟨⟨ballotEpoch, ballotProposal⟩, owned, own, named, sent⟩ := asked
+    split at sent
+    · next same =>
+      cases sent
+      cases same
+      exact ⟨rfl, rfl, owned, basis, first, rest, burst, rfl, named⟩
+    · cases sent
+  | _ => simp [Command.logRequest] at asked
+
+/-- A record goes out behind the last position sent, and joins the groups in flight. -/
+theorem Command.submit_step (r : Replica) (basis : Nat) (digest : Core.Digest) (next epoch cover : Nat)
+    (flight : List Nat) (proposal : Nat) (phase : r.writer.phase = .writable epoch cover flight)
+    (behind : Writer.Session.sentEnd flight r.writer.applied = basis) (room : basis < 2 ^ 64 - 1)
+    (ballot : r.ballot = some ⟨epoch, proposal⟩) :
+    (Command.submit basis digest).step r next =
+      ({ r with writer := { r.writer with phase := .writable epoch cover (flight ++ [basis + 1]) },
+                writes := r.writes ++ [(epoch, digest)] }, [.append epoch (basis + 1) proposal digest]) := by
+  have stepped : Writer.Session.step r.writer (.submit basis 0 {}) =
+      ({ r.writer with phase := .writable epoch cover (flight ++ [basis + 1]) }, [.append epoch (basis + 1)]) :=
+    Writer.Session.submit_sends phase behind room rfl
+  have event : (Command.submit basis digest).event = some (.submit basis 0 {}) := rfl
+  have asked : (Command.submit basis digest).logRequest r next (.append epoch (basis + 1)) =
+      some (.append epoch (basis + 1) proposal digest) := by
+    simp [Command.logRequest, ballot]
+  simp [Command.step, event, stepped, asked, Request.Kind.ticket]
+
+/-- Applying through `through` sends nothing and keeps the groups that end behind it in flight. -/
+theorem Command.replay_step (r : Replica) (through next epoch cover : Nat) (flight : List Nat)
+    (phase : r.writer.phase = .writable epoch cover flight) :
+    (Command.replay through).step r next =
+      ({ r with writer := { r.writer with
+          applied := max r.writer.applied through
+          phase := .writable epoch cover
+            (flight.filter fun last => decide (max r.writer.applied through < last)) } }, []) := by
+  have stepped := Writer.Session.applied_keeps (p := through) phase
+  have event : (Command.replay through).event = some (.applied through) := rfl
+  simp only [Command.step, event, stepped, List.filterMap_nil, List.findSome?_nil, List.append_nil]
+
+/-- Replaying the only record in flight empties the flight. -/
+theorem Command.replay_lands (r : Replica) (basis next epoch cover : Nat)
+    (phase : r.writer.phase = .writable epoch cover [basis + 1]) (cursor : r.writer.applied = basis) :
+    (Command.replay (basis + 1)).step r next =
+      ({ r with writer := { r.writer with applied := basis + 1, phase := .writable epoch cover [] } }, []) := by
+  rw [Command.replay_step r (basis + 1) next epoch cover [basis + 1] phase, cursor,
+    Nat.max_eq_right (Nat.le_add_right basis 1)]
+  simp
+
+/-- Exact emission guard of a single record. The command itself is enabled even while a claim is outstanding. Only the
+matching writable ballot emits a request, and only behind the last position sent. -/
 theorem Command.submit_iff (r : Replica) (basis : Nat) (digest : Core.Digest) (next epoch proposal : Nat) :
     ((Command.submit basis digest).step r next).2 = [.append epoch (basis + 1) proposal digest] ↔
-      (∃ cover, r.writer.phase = .writable epoch cover) ∧ r.writer.applied = basis ∧
+      (∃ cover flight, r.writer.phase = .writable epoch cover flight ∧
+        Writer.Session.sentEnd flight r.writer.applied = basis) ∧
       basis < 2 ^ 64 - 1 ∧ r.ballot = some ⟨epoch, proposal⟩ := by
-  cases phase : r.writer.phase with
-  | writable current cover =>
-    by_cases valid : basis = r.writer.applied ∧ basis < 2 ^ 64 - 1
-    · have hlt : r.writer.applied < 18446744073709551615 := by omega
-      cases ballot : r.ballot with
-      | none => simp [Command.step, Command.event, Writer.Session.step, phase, valid, hlt, Command.logRequest, ballot]
-      | some ticket =>
-        cases ticket with
-        | mk te tp =>
-          by_cases same : te = current <;>
-            simp [Command.step, Command.event, Writer.Session.step, phase, valid, hlt, Command.logRequest,
-              ballot, same] <;> grind
-    · simp [Command.step, Command.event, Writer.Session.step, phase, valid] <;> grind
-  | _ => simp [Command.step, Command.event, Writer.Session.step, phase]
+  constructor
+  · intro issued
+    have there : Request.Kind.append epoch (basis + 1) proposal digest ∈
+        ((Command.submit basis digest).step r next).2 := by
+      rw [issued]
+      exact List.mem_cons_self
+    simp only [Command.step, Command.event, List.mem_filterMap] at there
+    obtain ⟨effect, sent, asked⟩ := there
+    cases effect with
+    | append sentEpoch sentPosition =>
+      obtain ⟨sameEpoch, _, owned, _⟩ := Command.logRequest_append asked
+      subst sameEpoch
+      obtain ⟨cover, flight, phase, behind, room, _⟩ := Writer.Session.sent_behind sent
+      exact ⟨⟨cover, flight, phase, behind.symm⟩, room, owned⟩
+    | _ => simp [Command.logRequest] at asked
+  · rintro ⟨⟨cover, flight, phase, behind⟩, room, ballot⟩
+    rw [Command.submit_step r basis digest next epoch cover flight proposal phase behind room ballot]
 
 /-- Neither a matching local ticket nor an already replayed end bypasses
-the outstanding claim, installation or replay. -/
+the outstanding claim, installation, replay or recovery. -/
 theorem Command.unsettled_submit (r : Replica) (basis : Nat) (digest : Core.Digest) (next : Nat)
-    (waiting : (∀ epoch cover, r.writer.phase ≠ .writable epoch cover)) :
-    (Command.submit basis digest).step r next = (r, []) := by
+    {rest : List Core.Digest} {burst : Writer.Session.Burst}
+    (waiting : ∀ epoch cover flight, r.writer.phase ≠ .writable epoch cover flight) :
+    (Command.submit basis digest rest burst).step r next = (r, []) := by
   cases phase : r.writer.phase with
-  | writable epoch cover => exact (waiting epoch cover phase).elim
+  | writable epoch cover flight => exact (waiting epoch cover flight phase).elim
   | _ => simp [Command.step, Command.event, Writer.Session.step, phase]
 
 def ledgerAllows (session : Writer.Session.State) : Ledger.Action → Prop
   | .update _ _ (.install epoch) => ∃ cover, session.phase = .install epoch cover
   | .update _ epoch op => op.writerOnly = true →
-      ∃ e cover, session.phase = .writable e cover ∧ epoch = some e
+      ∃ e cover flight, session.phase = .writable e cover flight ∧ epoch = some e
 
 structure State (Value : Type) where
   journal : Journal Value

@@ -30,7 +30,7 @@ private def writer (seed : Nat) : Nat :=
   let (current, promoted) := Liveness.Default.advance state promotion
   let mode := part seed 16500 4
   let workload : List Session.Event := match current.phase with
-    | .writable epoch _ =>
+    | .writable epoch _ _ =>
       if mode = 0 then [.observe epoch (current.applied - 1) current.applied true]
       else
         let next := current.applied + 1
@@ -40,7 +40,7 @@ private def writer (seed : Nat) : Nat :=
   let (final, written) := Liveness.Default.advance current workload
   let phase := match final.phase with
     | .follower => 0 | .claiming .. => 1 | .install .. => 2 | .installed .. => 3
-    | .writable .. => 4 | .withdrawn => 5 | .regressed => 6
+    | .writable .. => 4 | .withdrawn => 5 | .regressed => 6 | .recovering .. => 7
   (promoted ++ written).foldl (fun code effect => 128 * code + effectCode effect)
     (phase + 8 * final.seen + 128 * final.applied)
 

@@ -23,7 +23,8 @@ The deployed state is the model's state and what only production holds: on each 
   `production_cut_step`), only where it admits the event. Also the model's `idle`.
 * `writer`: a writer command on a running node (`Next.replica`). A submission is dispatched only by the writer its
   seat serves (`Phase::Writing`): the seat guards the writer arm (`unseated_submit_refused`). It is the model's
-  submission, which waits for the group before it. The shipped burst does not (`Execution.OneInFlight`).
+  submission: one group behind those in flight, let go by `BurstStep.maySend` (link `burst_step` `link_sends_next`).
+  What the writer is told of a failed group is its `failed` command, with `BurstStep.holdsNone`.
 * `ledger` and `object`: the root register and object store under the provider assumptions (`Next.ledger`,
   `Next.object`).
 * `crash` and `restart`: process loss drops the node's replicas, seats and cuts (`Next.crash`, `Next.restart`).
@@ -85,7 +86,7 @@ inductive Moves {backend : Backend Value} : Deployed backend → Step backend �
       command.allows (backend.journal d.model.log db) (d.model.store.ledgers db) ⟨node, boot⟩ (replicas db) →
       ((command.step (replicas db) d.model.nextProposal).2.any Request.Kind.opens = true →
         d.model.nextProposal ≤ maxProposal) →
-      (∀ basis digest, command = .submit basis digest → ∃ epoch, (d.seats node db).serving = some epoch) →
+      (∀ basis digest rest burst, command = .submit basis digest rest burst → ∃ epoch, (d.seats node db).serving = some epoch) →
       Moves d (.writer db node command) { d with model := d.model.applyCommand db ⟨node, boot⟩ replicas command }
   | ledger {d : Deployed backend} {db : DatabaseId} {node : NodeId} {boot : Nat}
       {replicas : DatabaseId → Database.Replica} {action : Ledger.Action} {ledger : Option Ledger} :
@@ -215,12 +216,13 @@ theorem serving_running {backend : Backend Value} (run : Run (production backend
 
 /-- A submission the seat does not serve is no production step. -/
 theorem unseated_submit_refused {backend : Backend Value} {d e : Deployed backend} {db : DatabaseId} {node : NodeId}
-    {basis : Nat} {digest : Core.Digest} (unseated : (d.seats node db).serving = none) :
-    ¬ Moves d (.writer db node (.submit basis digest)) e := by
+    {basis : Nat} {digest : Core.Digest} {rest : List Core.Digest} {burst : RTDB.Writer.Session.Burst}
+    (unseated : (d.seats node db).serving = none) :
+    ¬ Moves d (.writer db node (.submit basis digest rest burst)) e := by
   intro moved
   cases moved with
   | writer _ _ _ seated =>
-    obtain ⟨epoch, serving⟩ := seated basis digest rfl
+    obtain ⟨epoch, serving⟩ := seated basis digest rest burst rfl
     rw [unseated] at serving
     cases serving
 

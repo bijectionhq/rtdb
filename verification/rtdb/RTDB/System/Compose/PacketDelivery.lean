@@ -168,7 +168,7 @@ theorem shortPage {t basis : Nat} (page : Log.Logkeeper.VerifiedPage Multi.Histo
   have inside := (List.getElem?_eq_some_iff.mp receipt.returned).1
   omega
 
-private theorem fromPage {t basis : Nat}
+private theorem fromPage {t basis : Nat} {flight : List Nat}
     (page : Log.Logkeeper.VerifiedPage Multi.HistoryA.hash [] (states slots t))
     (selected : Selected slots t (basis + 1))
     (epoch : ((line slots).prefixAt t).tenure.epochOf 1 = 1) (start : page.after = 0)
@@ -176,20 +176,20 @@ private theorem fromPage {t basis : Nat}
     (opened : slots (basis + 1) = some f)
     (action : run.action t = .replica db node (SuccessorAppend.reply 1 basis f))
     (live : (run.state t).nodes node = .running boot replicas)
-    (phase : (replicas db).writer.phase = .writable 1 1)
+    (phase : (replicas db).writer.phase = .writable 1 1 flight)
     (applied : basis + 1 ≤ (replicas db).writer.applied)
     (position : f.pos = basis + 1)
     (journal : (backend.journal (run.state t).log db).view.history[basis]? = some (some f)) :
     Receipt slots f run db node boot replicas page basis := by
   refine ⟨selected, epoch, Nat.le_trans (Nat.le_of_eq start) (Nat.zero_le _), ?_, position, journal,
-    action, live, Acknowledges.iff.mpr ⟨node, boot, replicas, 1, f.stored.digest, 1, action, live,
+    action, live, Acknowledges.iff.mpr ⟨node, boot, replicas, 1, f.stored.digest, 1, flight, action, live,
       phase, Nat.zero_lt_succ _, applied⟩⟩
   rw [start, Nat.sub_zero, read, opened]
 
-theorem receiptA (opened : slots 2 = some f)
+theorem receiptA {flight : List Nat} (opened : slots 2 = some f)
     (action : run.action 9 = .replica db node (SuccessorAppend.reply 1 1 f))
     (live : (run.state 9).nodes node = .running boot replicas)
-    (phase : (replicas db).writer.phase = .writable 1 1)
+    (phase : (replicas db).writer.phase = .writable 1 1 flight)
     (applied : 2 ≤ (replicas db).writer.applied)
     (position : f.pos = 2)
     (journal : (backend.journal (run.state 9).log db).view.history[1]? = some (some f)) :
@@ -197,10 +197,10 @@ theorem receiptA (opened : slots 2 = some f)
   ⟨reported2 slots, fromPage slots f run db node boot replicas (t := 9) (basis := 1)
     (page2 slots) (deliveryA slots) rfl rfl (pageSlotA slots) opened action live phase applied position journal⟩
 
-theorem receiptB (opened : slots 3 = some f)
+theorem receiptB {flight : List Nat} (opened : slots 3 = some f)
     (action : run.action 13 = .replica db node (SuccessorAppend.reply 1 2 f))
     (live : (run.state 13).nodes node = .running boot replicas)
-    (phase : (replicas db).writer.phase = .writable 1 1)
+    (phase : (replicas db).writer.phase = .writable 1 1 flight)
     (applied : 3 ≤ (replicas db).writer.applied)
     (position : f.pos = 3)
     (journal : (backend.journal (run.state 13).log db).view.history[2]? = some (some f)) :

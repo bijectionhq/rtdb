@@ -78,6 +78,9 @@ theorem sent_again_is_held_nowhere {ends : List Ended} {rewinds resent stopped :
 theorem first_group_may_go (depth : Nat) : maySend (some .opened) 0 depth false = true := by
   cases depth <;> simp [maySend]
 
+/-- With an open gate and no bound of its own, a burst can send behind any number of groups. -/
+@[simp] theorem unbounded_may_go (inFlight : Nat) : maySend (some .opened) inFlight 0 false = true := rfl
+
 #print axioms holdsNone_iff
 #print axioms everyAbsent_iff
 #print axioms sent_again_is_held_nowhere

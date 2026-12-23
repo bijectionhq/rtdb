@@ -64,19 +64,19 @@ theorem restart_separates_running_sessions {Value : Type} {backend : Backend Val
 
 def DemandsJournal : Database.Command → Prop
   | .claim .. | .submit .. | .head => True
-  | .reply .. | .installed .. | .checkpoint .. | .replay .. => False
+  | .reply .. | .installed .. | .checkpoint .. | .replay .. | .failed .. => False
 
 private theorem silent_command_emits_no_requests {command : Database.Command}
     (quiet : ¬ DemandsJournal command) (replica : Database.Replica) (proposal : Nat) :
     (command.step replica proposal).2 = [] := by
   cases command with
-  | claim _ _ | submit _ _ | head => exact False.elim (quiet trivial)
+  | claim _ _ | submit _ _ _ _ | head => exact False.elim (quiet trivial)
   | reply observation =>
     cases observation <;> cases phase : replica.writer.phase <;>
       simp [Database.Command.step, Database.Command.event, Database.Observation.event,
-        Writer.Session.step, phase, Database.Command.logRequest] <;>
+        Writer.Session.step, Writer.Session.recovered, phase, Database.Command.logRequest] <;>
       repeat' first | (solve | simp_all) | split
-  | installed _ | checkpoint _ | replay _ =>
+  | installed _ | checkpoint _ | replay _ | failed _ =>
     cases phase : replica.writer.phase <;>
       simp [Database.Command.step, Database.Command.event, Writer.Session.step, phase,
         Database.Command.logRequest, Writer.Session.ready_eq] <;>

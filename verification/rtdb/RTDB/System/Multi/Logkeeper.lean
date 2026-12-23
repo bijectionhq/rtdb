@@ -159,10 +159,10 @@ theorem reopening_fences_acknowledged_writer {W D R X : Type}
     ack.tenure < current.epochOf segment ∧
     (∀ cover applied, Writer.Session.mayServe (some (current.epochOf segment))
       ack.tenure cover applied = false) ∧
-    (∀ basis applied, Writer.Session.mayAppend (some (current.epochOf segment))
-      ack.tenure basis applied = false) ∧
-    (∀ (session : Writer.Session.State) cover through sameIdentity,
-      session.phase = .writable (current.epochOf segment) cover →
+    (∀ basis sent, Writer.Session.mayAppend (some (current.epochOf segment))
+      ack.tenure basis sent = false) ∧
+    (∀ (session : Writer.Session.State) cover flight through sameIdentity,
+      session.phase = .writable (current.epochOf segment) cover flight →
       Writer.Session.step session (.readBack ack.tenure through sameIdentity) = (session, [])) := by
   have epoch := (current.opener_installed _ _ opened).2
   have starts : current.opener (current.epochOf first) = some first := by
@@ -175,16 +175,16 @@ theorem reopening_fences_acknowledged_writer {W D R X : Type}
   refine ⟨older, ?_, ?_, ?_⟩
   · intro cover applied
     simp [Writer.Session.mayServe, different]
-  · intro basis applied
+  · intro basis sent
     simp [Writer.Session.mayAppend, different]
-  · intro session cover through sameIdentity writable
+  · intro session cover flight through sameIdentity writable
     simp [Writer.Session.step, writable, different]
 
 /-- The same applied position and matching content can acknowledge over
 an in-place roll, but an identical callback after reopening is stale. -/
 theorem readback_distinguishes_roll_from_return :
-    let rolled : Writer.Session.State := ⟨.writable 7 11, 7, 11⟩
-    let reopened : Writer.Session.State := ⟨.writable 9 11, 9, 11⟩
+    let rolled : Writer.Session.State := ⟨.writable 7 11 [], 7, 11⟩
+    let reopened : Writer.Session.State := ⟨.writable 9 11 [], 9, 11⟩
     let reply := Writer.Session.Event.readBack 7 11 true
     Writer.Session.step rolled reply = (rolled, [.ack 11]) ∧
       Writer.Session.step reopened reply = (reopened, []) ∧

@@ -981,7 +981,9 @@ rule GroupCommitQueuedWrites {
     -- If keeper reads have yet to expose the acknowledged reservation's batch, root settlement waits for the evidence of that reservation.
     -- A failed flush reports a pending boundary root only when the retained prefix still names the boundary cut.
     -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
+    -- A batch goes out behind the last position sent, and a write is acknowledged only once it is applied (RTDB.Writer.Safety.append_behind_sent, ack_only_committed_applied_own; RTDB.System.Execution.GroupsInFlight.two_in_flight).
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
+    -- When the log ends inside a batch, that batch stays in flight until its own end is applied (RTDB.Writer.Controls.applied_inside_a_group).
     -- When every failure is definite and one reports WallAhead, the seat learns the offset and ends the speculative generation.
     -- It first waits for a group that is still being prepared, so that the room of that group is free when the writes reserve theirs again.
     -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.

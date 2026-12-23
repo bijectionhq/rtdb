@@ -32,9 +32,8 @@ step functions that do so where one exists:
 * `.ledger` and `.object`: the root register and object store, under the provider assumptions of the trusted base.
 * `.crash` and `.restart`: process loss, which drops a node's replicas and nothing durable.
 
-**Not realized today:** a writer with several groups in flight. `Writer.Session.step` sends an append only from the
-applied position, and the shipped burst does not wait for that. Over a backend that asks for the request of each append,
-such a deployment has no `Realizes` (`Execution.OneInFlight.second_in_flight_is_no_run`).
+A writer with several groups in flight is in the model: `Writer.Session.step` sends a group behind the last position sent,
+as the shipped burst does (`Execution.GroupsInFlight.two_in_flight`).
 
 The writer arm's session decisions (`Writer.Session.step`) have no linked Rust function, and the async callers that
 sequence these steps are read, not proved (TRACE closure row 1).

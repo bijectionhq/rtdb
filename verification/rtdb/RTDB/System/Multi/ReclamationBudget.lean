@@ -62,10 +62,10 @@ theorem trim {a : Reclaim.State} {c : Checkpoint D R}
 
 /-- One occupied key leaves the store without changing log or proposal supply. -/
 theorem retire {Value : Type} {backend : Backend Value} {before : State backend}
-    {key : ObjectKey} {node boot epoch cover : Nat} {replicas : DatabaseId → Database.Replica}
+    {key : ObjectKey} {node boot epoch cover : Nat} {flight : List Nat} {replicas : DatabaseId → Database.Replica}
     {ledger : Ledger} {bytes : ByteArray}
     (running : before.nodes node = .running boot replicas)
-    (writable : (replicas key.incarnation).writer.phase = .writable epoch cover)
+    (writable : (replicas key.incarnation).writer.phase = .writable epoch cover flight)
     (stored : before.store.ledgers key.incarnation = some ledger)
     (installed : Reclaim.Installed ledger.image epoch) (valid : ledger.image.inv)
     (born : ledger.image.born (.obj key)) (unused : ¬ ledger.image.granted (.obj key))

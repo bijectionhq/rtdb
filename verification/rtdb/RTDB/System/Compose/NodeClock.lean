@@ -72,7 +72,8 @@ private theorem command_applied {command : Database.Command} {through : Nat}
     cases observation <;> simp [Database.Command.event, Database.Observation.event] at applies
   | claim guard expect => simp [Database.Command.event] at applies
   | installed epoch => simp [Database.Command.event] at applies
-  | submit basis digest => simp [Database.Command.event] at applies
+  | submit basis digest rest burst => simp [Database.Command.event] at applies
+  | failed ends => simp [Database.Command.event] at applies
   | head => simp [Database.Command.event] at applies
 
 private theorem step_applied (command : Database.Command) (replica : Database.Replica) (proposal : Nat) :

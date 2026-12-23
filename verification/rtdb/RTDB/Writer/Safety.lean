@@ -33,7 +33,7 @@ theorem acks_survive_takeover (log : FencedLog) {claim : Claim} {owner epoch p :
   (log.cover_bounds_earlier claim sealed owner epoch p older).1 acked
 
 def installedEpoch : Phase → Option Nat
-  | .installed epoch _ | .writable epoch _ => some epoch
+  | .installed epoch _ | .writable epoch _ _ | .recovering epoch => some epoch
   | _ => none
 
 private theorem ready_serves_exact (s : State) (epoch cut cover : Nat)
@@ -56,6 +56,17 @@ private theorem ready_no_append (s : State) (epoch cut written pos : Nat) :
   by_cases same : s.applied = cut <;> by_cases past : cut < s.applied <;>
     simp [ready_eq, same, past]
 
+private theorem recovered_installed_epoch (s : State) (own epoch head asked installed : Nat) (linearizable : Bool)
+    (phase : s.phase = .recovering own)
+    (evidence : installedEpoch (recovered s own epoch head asked linearizable).1.phase = some installed) :
+    own = installed := by
+  rcases recovered_phase s own epoch head asked linearizable with h | h | h | h <;> rw [h] at evidence
+  · cases evidence
+  · exact Option.some.inj evidence
+  · cases evidence
+  · rw [phase] at evidence
+    exact Option.some.inj evidence
+
 theorem serve_after_catch_up (s : State) (event : Event) (cover : Nat)
     (served : Effect.serve cover ∈ (step s event).2) :
     (step s event).1.applied = cover := by
@@ -66,14 +77,152 @@ theorem serve_after_catch_up (s : State) (event : Event) (cover : Nat)
   all_goals try (split at served <;> simp_all)
   all_goals exact ready_serves_exact _ _ _ _ served
 
-theorem resolve_basis (s : State) (event : Event) (epoch pos : Nat)
-    (appended : Effect.append epoch pos ∈ (step s event).2) : s.applied + 1 = pos := by
-  cases p : s.phase <;> cases event <;> simp [step, p, ready_no_append] at appended
-  all_goals repeat' first | (solve | simp_all [ready_no_append]) | (split at appended)
+/-- **An append follows the last position sent.** Only a submission of the serving writer sends one, behind every group in
+flight, and only when `BurstStep.maySend` lets the group go. -/
+theorem append_behind_sent (s : State) (event : Event) (epoch pos : Nat)
+    (appended : Effect.append epoch pos ∈ (step s event).2) :
+    ∃ cover flight more burst, s.phase = .writable epoch cover flight ∧
+      event = .submit (sentEnd flight s.applied) more burst ∧
+      BurstStep.maySend burst.gate flight.length burst.depth burst.held = true ∧
+      sentEnd flight s.applied < pos ∧ pos ≤ sentEnd flight s.applied + more + 1 := by
+  cases event with
+  | submit basis more burst =>
+    obtain ⟨cover, flight, phase, same, _, opened, after, within⟩ := sent_behind appended
+    subst same
+    exact ⟨cover, flight, more, burst, phase, rfl, opened, after, within⟩
+  | _ =>
+    cases p : s.phase <;> simp [step, p, ready_no_append] at appended
+    all_goals repeat' first | (solve | simp_all [ready_no_append]) | (split at appended)
+
+/-! ## The groups in flight -/
+
+def inFlight : Phase → List Nat
+  | .writable _ _ flight => flight
+  | _ => []
+
+/-- The ends of the groups in flight rise, and all of them lie behind the applied position. -/
+structure InOrder (s : State) : Prop where
+  rising : (inFlight s.phase).Pairwise (· < ·)
+  ahead : ∀ last ∈ inFlight s.phase, s.applied < last
+
+private theorem idle_in_order (s : State) (idle : inFlight s.phase = []) : InOrder s :=
+  ⟨by rw [idle]; exact List.Pairwise.nil, by rw [idle]; exact fun _ there => absurd there List.not_mem_nil⟩
+
+private theorem ready_idle (s : State) (epoch cover : Nat) : inFlight (ready s epoch cover).1.phase = [] := by
+  rw [ready_eq]
+  split
+  · rfl
+  · split <;> rfl
+
+private theorem recovered_idle (s : State) (own epoch head asked : Nat) (linearizable : Bool)
+    (idle : inFlight s.phase = []) :
+    inFlight (recovered s own epoch head asked linearizable).1.phase = [] := by
+  rcases recovered_phase s own epoch head asked linearizable with h | h | h | h <;> rw [h]
+  · rfl
+  · rfl
+  · rfl
+  · exact idle
+
+/-- No group in flight ends past the last position sent. -/
+theorem ends_within_sent (applied : Nat) (flight : List Nat) (rising : flight.Pairwise (· < ·)) :
+    ∀ last ∈ flight, last ≤ sentEnd flight applied := by
+  induction flight with
+  | nil => exact fun _ there => absurd there List.not_mem_nil
+  | cons first rest ih =>
+    intro last there
+    obtain ⟨before, tail⟩ := List.pairwise_cons.mp rising
+    cases rest with
+    | nil =>
+      rw [List.mem_singleton.mp there]
+      exact Nat.le_refl first
+    | cons second more =>
+      have same : sentEnd (first :: second :: more) applied = sentEnd (second :: more) applied := by
+        unfold sentEnd
+        rw [List.getLast?_cons_cons]
+      rw [same]
+      rcases List.mem_cons.mp there with head | later
+      · rw [head]
+        exact Nat.le_trans (Nat.le_of_lt (before second List.mem_cons_self)) (ih tail second List.mem_cons_self)
+      · exact ih tail last later
+
+/-- The applied position never passes the last position sent. -/
+theorem applied_within_sent {applied : Nat} {flight : List Nat} (ahead : ∀ last ∈ flight, applied < last) :
+    applied ≤ sentEnd flight applied := by
+  unfold sentEnd
+  cases newest : flight.getLast? with
+  | none => exact Nat.le_refl _
+  | some last => exact Nat.le_of_lt (ahead last (List.mem_of_getLast? newest))
+
+theorem stays_in_order (s : State) (event : Event) (order : InOrder s) : InOrder (step s event).1 := by
+  cases p : s.phase with
+  | writable epoch cover flight =>
+    have rising : flight.Pairwise (· < ·) := by
+      have held := order.rising
+      rw [p] at held
+      exact held
+    have ahead : ∀ last ∈ flight, s.applied < last := by
+      have held := order.ahead
+      rw [p] at held
+      exact held
+    cases event with
+    | submit basis more burst =>
+      simp only [step, p]
+      split
+      · next fits =>
+        have next_ : (flight ++ [basis + more + 1]).Pairwise (· < ·) := by
+          refine List.pairwise_append.mpr ⟨rising, List.pairwise_singleton _ _, ?_⟩
+          intro a there b last
+          have within := ends_within_sent s.applied flight rising a there
+          rw [← fits.1] at within
+          rw [List.mem_singleton.mp last]
+          omega
+        have after : ∀ last ∈ flight ++ [basis + more + 1], s.applied < last := by
+          intro last there
+          rcases List.mem_append.mp there with old | new
+          · exact ahead last old
+          · have within := applied_within_sent ahead
+            rw [← fits.1] at within
+            rw [List.mem_singleton.mp new]
+            omega
+        exact ⟨next_, after⟩
+      · exact order
+    | applied through =>
+      rw [applied_keeps p]
+      refine ⟨rising.filter _, fun last there => ?_⟩
+      exact of_decide_eq_true (List.mem_filter.mp there).2
+    | failed ends =>
+      simp only [step, p]
+      split
+      · exact ⟨rising.sublist (List.take_sublist _ _), fun last there => ahead last (List.mem_of_mem_take there)⟩
+      · exact idle_in_order _ rfl
+    | readBack own through same =>
+      simp only [step, p]
+      split <;> exact order
+    | observe head position asked linearizable =>
+      simp only [step, p]
+      split
+      · exact idle_in_order _ rfl
+      · exact ⟨order.rising, order.ahead⟩
+    | regressed =>
+      simp only [step, p]
+      exact idle_in_order _ rfl
+    | _ =>
+      simp only [step, p]
+      exact order
+  | _ =>
+    refine idle_in_order _ ?_
+    have idle : inFlight s.phase = [] := by rw [p]; rfl
+    cases event <;> simp only [step, p] <;> (repeat' split) <;>
+      first
+        | exact idle
+        | rfl
+        | exact ready_idle _ _ _
+        | exact recovered_idle _ _ _ _ _ _ idle
+        | simp_all [inFlight]
 
 theorem ack_only_committed_applied_own (s : State) (event : Event) (through : Nat)
     (acked : Effect.ack through ∈ (step s event).2) :
-    ∃ epoch cover, s.phase = .writable epoch cover ∧
+    ∃ epoch cover flight, s.phase = .writable epoch cover flight ∧
       event = .readBack epoch through true ∧ through ≤ s.applied := by
   have readyNeverAcks (s : State) (epoch cut : Nat) :
       Effect.ack through ∉ (ready s epoch cut).2 := by
@@ -126,8 +275,9 @@ theorem fresh_read_confirms (log : FencedLog) {invoked head : Nat}
 
 private theorem append_requires_writable (s : State) (event : Event) (epoch pos : Nat)
     (appended : Effect.append epoch pos ∈ (step s event).2) : installedEpoch s.phase = some epoch := by
-  cases p : s.phase <;> cases event <;> simp [step, p, installedEpoch, ready_no_append] at appended ⊢
-  all_goals repeat' first | (solve | simp_all [ready_no_append]) | (split at appended)
+  obtain ⟨_, _, _, _, phase, _⟩ := append_behind_sent s event epoch pos appended
+  rw [phase]
+  rfl
 
 private theorem step_installed_epoch (s : State) (event : Event) (epoch : Nat)
     (installed : installedEpoch (step s event).1.phase = some epoch) :
@@ -138,9 +288,11 @@ private theorem step_installed_epoch (s : State) (event : Event) (epoch : Nat)
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
-  all_goals
-    have same := ready_installed_epoch _ _ _ _ installed
-    simp_all [installedEpoch]
+  all_goals first
+    | (have same := ready_installed_epoch _ _ _ _ installed
+       simp_all [installedEpoch])
+    | (have same := recovered_installed_epoch _ _ _ _ _ _ _ p installed
+       simp_all [installedEpoch])
 
 theorem writable_follows_install {allows : State → Event → Prop} {s current : State}
     {events : List Event} (run : Run allows s events current) (genesis : s.phase = .follower)
@@ -161,7 +313,7 @@ theorem append_after_install {allows : State → Event → Prop} {s current : St
 
 theorem durable_root_after_install {allows : State → Event → Prop} {s current : State}
     {events : List Event} (run : Run allows s events current) (genesis : s.phase = .follower)
-    {epoch cover : Nat} (writable : current.phase = .writable epoch cover) :
+    {epoch cover : Nat} {flight : List Nat} (writable : current.phase = .writable epoch cover flight) :
     Event.ledgerInstalled epoch ∈ events :=
   writable_follows_install run genesis (by simp [writable, installedEpoch])
 

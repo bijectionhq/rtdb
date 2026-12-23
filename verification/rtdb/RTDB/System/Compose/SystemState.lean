@@ -39,11 +39,11 @@ variable {V : Type} {backend : Backend V}
 
 /-! ## The acting process -/
 
-/-- The process `id` is running and writable at `epoch`, and the stored graph
+/-- The process `id` is running and writable at `epoch`, whatever it has in flight, and the stored graph
 has that epoch installed. -/
 structure Acts (s : State backend) (db : DatabaseId) (id : SessionId) (epoch : Nat) : Prop where
-  running : ∃ apps cover, s.nodes id.node = .running id.boot apps ∧
-    (apps db).writer.phase = .writable epoch cover
+  running : ∃ apps cover flight, s.nodes id.node = .running id.boot apps ∧
+    (apps db).writer.phase = .writable epoch cover flight
   installed : ∃ l, s.store.ledgers db = some l ∧ l.image.epoch = some epoch
 
 /-- Every deployment step leaves a ledger alone or is that ledger's own step. -/
@@ -101,11 +101,11 @@ theorem Next.registers {s t : State backend} {db : DatabaseId} {node expected : 
     ∃ boot e, epoch = some e ∧ Acts s db ⟨node, boot⟩ e := by
   cases next with
   | @ledger _ _ boot replicas _ ledger running allowed applied ready =>
-    have permit : ∃ e cover, (replicas db).writer.phase = .writable e cover ∧ epoch = some e := by
+    have permit : ∃ e cover flight, (replicas db).writer.phase = .writable e cover flight ∧ epoch = some e := by
       cases op <;> first
         | exact allowed bound
         | simp [Reclaim.Op.writerOnly] at bound
-    obtain ⟨e, cover, phase, presented⟩ := permit
+    obtain ⟨e, cover, flight, phase, presented⟩ := permit
     have changed : ledger ≠ s.store.ledgers db := fun same => effect (by
       show update s.store.ledgers db ledger db = s.store.ledgers db
       rw [update_at]
@@ -113,7 +113,7 @@ theorem Next.registers {s t : State backend} {db : DatabaseId} {node expected : 
     obtain ⟨l, e', stored, presented', installed⟩ := applied.fenced bound changed
     have same : e' = e := Option.some.inj (presented'.symm.trans presented)
     rw [same] at installed
-    exact ⟨boot, e, presented, ⟨⟨replicas, cover, running, phase⟩, ⟨l, stored, installed⟩⟩⟩
+    exact ⟨boot, e, presented, ⟨⟨replicas, cover, flight, running, phase⟩, ⟨l, stored, installed⟩⟩⟩
 
 /-- A crash and a restart each advance this count, so equal counts name one
 uninterrupted process. -/

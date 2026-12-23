@@ -16,8 +16,8 @@ def Acknowledges {V : Type} {b : Backend V} (s : State b) (a : Action b)
 
 theorem Database.Command.ack_iff {command : Database.Command} {replica : Database.Replica} {through : Nat} :
     Writer.Session.Effect.ack through ∈ command.effects replica ↔
-    ∃ epoch digest cover, command = .reply (.readBack epoch through digest true) ∧
-      replica.writer.phase = .writable epoch cover ∧ 0 < through ∧ through ≤ replica.writer.applied := by
+    ∃ epoch digest cover flight, command = .reply (.readBack epoch through digest true) ∧
+      replica.writer.phase = .writable epoch cover flight ∧ 0 < through ∧ through ≤ replica.writer.applied := by
   constructor
   · intro ack
     unfold Database.Command.effects at ack
@@ -25,7 +25,7 @@ theorem Database.Command.ack_iff {command : Database.Command} {replica : Databas
     | none => simp [event] at ack
     | some delivered =>
       simp only [event, Option.elim_some] at ack
-      obtain ⟨epoch, cover, phase, rfl, applied⟩ :=
+      obtain ⟨epoch, cover, flight, phase, rfl, applied⟩ :=
         Writer.Safety.ack_only_committed_applied_own replica.writer delivered through ack
       have positive : 0 < through := by
         simp [Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.ack_gate] at ack
@@ -35,8 +35,8 @@ theorem Database.Command.ack_iff {command : Database.Command} {replica : Databas
         cases observation <;> simp [Database.Observation.event] at event
         case readBack observedEpoch observedThrough digest own =>
           obtain ⟨rfl, rfl, rfl⟩ := event
-          exact ⟨_, digest, cover, rfl, phase, positive, applied⟩
-  · rintro ⟨epoch, digest, cover, rfl, phase, positive, applied⟩
+          exact ⟨_, digest, cover, flight, rfl, phase, positive, applied⟩
+  · rintro ⟨epoch, digest, cover, flight, rfl, phase, positive, applied⟩
     simp [Database.Command.effects, Database.Command.event, Database.Observation.event,
       Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.ack_gate, positive, applied]
 
@@ -44,7 +44,7 @@ theorem Database.Command.ack_source {command : Database.Command} {replica : Data
     (ack : Writer.Session.Effect.ack through ∈ command.effects replica) :
     ∃ epoch digest, command = .reply (.readBack epoch through digest true) ∧
       through ≤ replica.writer.applied := by
-  obtain ⟨e, d, _, event, _, _, applied⟩ := ack_iff.mp ack
+  obtain ⟨e, d, _, _, event, _, _, applied⟩ := ack_iff.mp ack
   exact ⟨e, d, event, applied⟩
 
 /-- Only the writable boot can acknowledge a positive, already applied
@@ -52,24 +52,24 @@ theorem Database.Command.ack_source {command : Database.Command} {replica : Data
 theorem Acknowledges.iff {V : Type} {b : Backend V} {s : State b} {a : Action b}
     {db : DatabaseId} {through : Nat} :
     Acknowledges s a db through ↔
-    ∃ node boot rs epoch digest cover,
+    ∃ node boot rs epoch digest cover flight,
       a = .replica db node (.reply (.readBack epoch through digest true)) ∧
-      s.nodes node = .running boot rs ∧ (rs db).writer.phase = .writable epoch cover ∧
+      s.nodes node = .running boot rs ∧ (rs db).writer.phase = .writable epoch cover flight ∧
       0 < through ∧ through ≤ (rs db).writer.applied := by
   constructor
   · rintro ⟨n, command, k, rs, rfl, live, ack⟩
-    obtain ⟨e, d, c, rfl, phase, positive, applied⟩ := Database.Command.ack_iff.mp ack
-    exact ⟨n, k, rs, e, d, c, rfl, live, phase, positive, applied⟩
-  · rintro ⟨n, k, rs, e, d, c, rfl, live, phase, positive, applied⟩
-    exact ⟨n, _, k, rs, rfl, live, Database.Command.ack_iff.mpr ⟨e, d, c, rfl, phase, positive, applied⟩⟩
+    obtain ⟨e, d, c, f, rfl, phase, positive, applied⟩ := Database.Command.ack_iff.mp ack
+    exact ⟨n, k, rs, e, d, c, f, rfl, live, phase, positive, applied⟩
+  · rintro ⟨n, k, rs, e, d, c, f, rfl, live, phase, positive, applied⟩
+    exact ⟨n, _, k, rs, rfl, live, Database.Command.ack_iff.mpr ⟨e, d, c, f, rfl, phase, positive, applied⟩⟩
 
 /-- A single action determines its database and position even when the
     same action is legal more than once. -/
 theorem Acknowledges.unique {V : Type} {b : Backend V} {s : State b} {a : Action b}
     {db db' : DatabaseId} {p q : Nat} (left : Acknowledges s a db p) (right : Acknowledges s a db' q) :
     db = db' ∧ p = q := by
-  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := Acknowledges.iff.mp left
-  obtain ⟨_, _, _, _, _, _, equal, _⟩ := Acknowledges.iff.mp right
+  obtain ⟨_, _, _, _, _, _, _, rfl, _⟩ := Acknowledges.iff.mp left
+  obtain ⟨_, _, _, _, _, _, _, equal, _⟩ := Acknowledges.iff.mp right
   cases equal
   exact ⟨rfl, rfl⟩
 
@@ -124,7 +124,7 @@ theorem Next.readback_iff {V : Type} {b : Backend V} {s t : State b}
 theorem Acknowledges.unchanged {V : Type} {b : Backend V} {s t : State b} {a : Action b}
     {db : DatabaseId} {through : Nat} (ack : Acknowledges s a db through) (step : Next s a t) :
     t = s := by
-  obtain ⟨_, _, _, _, _, _, rfl, live, _⟩ := Acknowledges.iff.mp ack
+  obtain ⟨_, _, _, _, _, _, _, rfl, live, _⟩ := Acknowledges.iff.mp ack
   exact ((Next.readback_iff live).mp step).1
 
 /-- A classifier that sees only the before and after deployment states
@@ -409,10 +409,7 @@ private theorem Database.Command.append_ballot {command : Database.Command} {rep
     obtain ⟨effect, _, projected⟩ := issued
     cases effect with
     | append actualEpoch actualPosition =>
-      cases command <;> simp [Database.Command.logRequest, Option.bind_eq_some_iff] at projected
-      obtain ⟨ticket, owned, admitted⟩ := projected
-      cases ticket
-      simp_all
+      exact (Database.Command.logRequest_append projected).2.2.1
     | _ => simp [Database.Command.logRequest] at projected
 
 private theorem Next.ballot_source {Value : Type} {backend : Backend Value}
