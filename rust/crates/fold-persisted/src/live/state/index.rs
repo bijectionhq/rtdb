@@ -216,12 +216,6 @@ impl FrozenLive {
     }
 }
 
-/// The map gives back what was put into it, which is all that [`install::install`] asks of it.
-impl<'a> install::Tables<&'a TableRef, Arc<LiveTable>> for imbl::OrdMap<TableRef, Arc<LiveTable>> {
-    fn get(&self, table: &&'a TableRef) -> Option<&Arc<LiveTable>> { imbl::OrdMap::get(self, *table) }
-    fn set(&mut self, table: &'a TableRef, made: Arc<LiveTable>) { self.insert(table.clone(), made); }
-}
-
 impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {

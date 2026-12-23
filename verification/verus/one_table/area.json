@@ -1,0 +1,49 @@
+{
+  "summary": "A change of one table's entry in a map by table: the entry is what the change makes of the one that stood, every other entry stays, and a refusal changes none. The table definitions change through it. Premise: the persistent map is a map. Lean RTDB.Transaction.WholeChange takes the frame as its premise on a definition.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/definitions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::keyed::change_one": "rust/crates/fold-persisted/src/keyed.rs",
+    "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
+  },
+  "controls": {
+    "a_refusal_is_told_as_done": {
+      "defect": "A refused change answers that it was made.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "find": "        Err(refused) => return Err(refused),",
+          "replace": "        Err(_) => return Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "function": "change_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_not_kept": {
+      "defect": "The changed entry is not put back.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "find": "    tables.set(table, made);\n    Ok(())",
+          "replace": "    Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/keyed.rs",
+          "function": "change_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

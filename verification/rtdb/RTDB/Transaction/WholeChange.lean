@@ -6,11 +6,15 @@ in `TableChanges::wholesale`). A definition or a drop reshapes the table that it
 table, so it counts for each of them.
 
 * `a_definition_is_no_change_of_another_table` and `a_restore_changes_every_table` are the rule.
+* `a_definition_changes_no_row_of_another_table`: a table shows its stored rows as its own definition lets it, which hides those
+  before its generation. A definition stores no row, so every other table shows the rows that it showed.
 * `a_table_without_a_whole_change_keeps_its_shape`: where no record after the basis is a whole change of a table, its shape at
   the end is its shape at the basis.
 
-Premise: the records reshape as `moves` says. In the persisted fold, `Definitions::define` writes the entry of the table that
-it is given and `IndexHead::restore_in_place` rewinds them all.
+Premise: the records reshape as `moves` says. In the persisted fold, `Definitions::define` changes the entry of its table by
+`change_one`, whose contract is the second half of the `define` case (Verus area `one_table`), and
+`IndexHead::restore_in_place` rewinds them all. That the fold of a definition stores no row is by reading. The typed registry
+row that names a definition is a put of its own in the registry's table.
 -/
 
 namespace RTDB.Transaction.WholeChange
@@ -67,6 +71,22 @@ theorem runs_other {t : T} {log : List (Nat × Record T D)} {s e : T → D} (run
     exact (ih (fun entry mem => quiet entry (List.mem_cons.mpr (Or.inr mem)))).trans
       (moves_other first (quiet (_, _) (List.mem_cons.mpr (Or.inl rfl))))
 
+/-- What the tables show: their stored rows, as each one's definition lets them. -/
+def shown {R S : Type} (reads : D → R → S) (shapes : T → D) (stored : T → R) (t : T) : S := reads (shapes t) (stored t)
+
+theorem a_definition_changes_no_row_of_another_table {R S : Type} (reads : D → R → S) {t u : T} {shape : D}
+    {s m : T → D} {stored after : T → R} (step : moves (.define t shape) s m) (kept : after = stored) (other : u ≠ t) :
+    shown reads m after u = shown reads s stored u := by
+  obtain ⟨_, others⟩ := step
+  subst kept
+  unfold shown
+  rw [others u other]
+
+/-- A definition can hide the rows of its own table. -/
+theorem a_definition_can_hide_its_own_rows :
+    shown (fun (from_ : Nat) (row : Nat) => decide (from_ ≤ row)) (fun _ : Nat => 7) (fun _ => 5) 3
+      ≠ shown (fun (from_ : Nat) (row : Nat) => decide (from_ ≤ row)) (fun _ : Nat => 2) (fun _ => 5) 3 := by decide
+
 /-- **A table keeps its shape** over the records after `since` of which none is a whole change of it. -/
 theorem a_table_without_a_whole_change_keeps_its_shape (t : T) (since : Nat) (log : List (Nat × Record T D)) (s e : T → D)
     (run : Runs log s e) (later : ∀ entry ∈ log, counts entry.1 since = true)
@@ -81,6 +101,7 @@ theorem a_restore_can_reshape_an_unnamed_table :
     Runs [(6, (.restore : Record Nat Nat))] (fun _ => 1) (fun _ => 0) ∧ (fun _ : Nat => 1) 3 ≠ (fun _ : Nat => 0) 3 :=
   ⟨.cons True.intro .nil, by decide⟩
 
+#print axioms a_definition_changes_no_row_of_another_table
 #print axioms a_table_without_a_whole_change_keeps_its_shape
 
 end RTDB.Transaction.WholeChange

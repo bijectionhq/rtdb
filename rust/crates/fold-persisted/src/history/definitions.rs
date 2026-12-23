@@ -6,6 +6,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, c
 
 use rtdb_value::coord::TimedCut as Cut;
 
+use crate::keyed::change_one;
 use crate::meta::{BranchTable, Carried, CountRange, Defined, GroupedCount, IndexDefinition, Map};
 
 #[derive(Clone, Debug, Default)]
@@ -120,20 +121,23 @@ impl Definitions {
     }
 
     /// Appends `definition` to `table`'s history at `head`, first evicting what no read at or after `floor` resolves
-    /// to once the history holds `limit`.
+    /// to once the history holds `limit`. The history of every other table stays as it is ([`change_one`]).
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {
-        let history = Arc::make_mut(self.tables.entry(table.clone()).or_default());
-        if !rtdb_value::budget::count_admits_one(history.len(), limit) {
-            evict_superseded(history, floor);
-        }
-        if !rtdb_value::budget::count_admits_one(history.len(), limit) {
-            return Err(Anomaly::from_code(crate::errors::DEFINITION_HISTORY_FULL,
-                "Every definition the table's history holds can still be read at or after its history floor")
-                .with_context("table", table.to_string().into()));
-        }
-        history.push(Defined {
-            basis: head.basis, system_time: Some(head.system_time), definition, carried: Carried::default(),
-        });
+        change_one(&mut self.tables, &table, |held: Option<&Arc<Vec<Defined>>>| {
+            let mut history = held.map_or_else(Vec::new, |held| held.to_vec());
+            if !rtdb_value::budget::count_admits_one(history.len(), limit) {
+                evict_superseded(&mut history, floor);
+            }
+            if !rtdb_value::budget::count_admits_one(history.len(), limit) {
+                return Err(Anomaly::from_code(crate::errors::DEFINITION_HISTORY_FULL,
+                    "Every definition the table's history holds can still be read at or after its history floor")
+                    .with_context("table", table.to_string().into()));
+            }
+            history.push(Defined {
+                basis: head.basis, system_time: Some(head.system_time), definition, carried: Carried::default(),
+            });
+            Ok(Arc::new(history))
+        })?;
         self.changed = Some(head.basis);
         Ok(())
     }

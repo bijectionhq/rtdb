@@ -12,33 +12,11 @@
 
 #[cfg(verus_keep_ghost)]
 use super::relation::flat;
+use crate::keyed::Tables;
+#[cfg(verus_keep_ghost)]
+use crate::keyed::owned;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-#[cfg(not(verus_keep_ghost))]
-pub trait Shown<K, L> {}
-#[cfg(not(verus_keep_ghost))]
-impl<K, L, M> Shown<K, L> for M {}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-    pub trait Shown<K, L> {
-        spec fn held(&self, table: K) -> Option<L>;
-    }
-}
-
-/// The live tables by name.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Tables<K, L>: Shown<K, L> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*table)))]
-    fn get(&self, table: &K) -> Option<&L>;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures forall|other: K| #[trigger] final(self).held(other)
-            == if other == table { Some(made) } else { old(self).held(other) },
-    ))]
-    fn set(&mut self, table: K, made: L);
-}
 
 /// The writes of one group by the table they write. A table is here only once some write names it.
 pub(super) struct ByTable<K, W> {
@@ -59,10 +37,6 @@ verus! {
         } else {
             written(given.drop_last(), table)
         }
-    }
-
-    pub open spec fn owned<L>(held: Option<&L>) -> Option<L> {
-        match held { Some(table) => Some(*table), None => None }
     }
 
     /// The rows a table shows. A table that is not there shows none.

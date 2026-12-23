@@ -1,0 +1,79 @@
+//! A map by table whose changes name the one entry that they make.
+//!
+//! [`Tables`] is what the live tables and the table definitions ask of the persistent map: it gives back what was put into it,
+//! and putting one entry leaves the others. [`change_one`] is a change of one entry. The Verus area `one_table` proves it and
+//! `live_install` proves the group of writes; that `imbl::OrdMap` is a map is the premise of both.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(not(verus_keep_ghost))]
+use rtdb_value::id::TableRef;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(not(verus_keep_ghost))]
+pub trait Shown<K, L> {}
+#[cfg(not(verus_keep_ghost))]
+impl<K, L, M> Shown<K, L> for M {}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub trait Shown<K, L> {
+        spec fn held(&self, table: K) -> Option<L>;
+    }
+
+    pub open spec fn owned<L>(held: Option<&L>) -> Option<L> {
+        match held { Some(table) => Some(*table), None => None }
+    }
+
+    /// `change` makes `made` from the entry `held`.
+    pub open spec fn makes<L, E, Change: FnOnce(Option<&L>) -> Result<L, E>>(change: Change, held: Option<L>, made: L) -> bool {
+        exists|given: Option<&L>| owned(given) == held && #[trigger] call_ensures(change, (given,), Ok::<L, E>(made))
+    }
+
+    /// `after` holds `made` for `table`, and for every other table what `before` held.
+    pub open spec fn only<K, L, M: Shown<K, L>>(before: M, after: M, table: K, made: L) -> bool {
+        forall|other: K| #[trigger] after.held(other) == if other == table { Some(made) } else { before.held(other) }
+    }
+}
+
+/// The entries by table.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Tables<K, L>: Shown<K, L> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*table)))]
+    fn get(&self, table: &K) -> Option<&L>;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures forall|other: K| #[trigger] final(self).held(other)
+            == if other == table { Some(made) } else { old(self).held(other) },
+    ))]
+    fn set(&mut self, table: K, made: L);
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl<'a, L: Clone> Tables<&'a TableRef, L> for imbl::OrdMap<TableRef, L> {
+    fn get(&self, table: &&'a TableRef) -> Option<&L> { imbl::OrdMap::get(self, *table) }
+    fn set(&mut self, table: &'a TableRef, made: L) { self.insert(table.clone(), made); }
+}
+
+/// Puts what `change` makes of the entry of `table` in its place. No other entry changes, and a refusal changes none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|held: Option<&L>| #[trigger] call_requires(change, (held,)),
+    ensures
+        out is Ok ==> exists|made: L| #[trigger] makes(change, old(tables).held(table), made)
+            && only(*old(tables), *final(tables), table, made),
+        out is Err ==> *final(tables) == *old(tables),
+))]
+pub(crate) fn change_one<K: Copy, L, E, M: Tables<K, L>, Change: FnOnce(Option<&L>) -> Result<L, E>>(
+    tables: &mut M, table: K, change: Change,
+) -> Result<(), E> {
+    let held = tables.get(&table);
+    let made = match change(held) {
+        Ok(made) => made,
+        Err(refused) => return Err(refused),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(makes(change, tables.held(table), made)); }
+    tables.set(table, made);
+    Ok(())
+}
