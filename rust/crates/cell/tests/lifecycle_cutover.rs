@@ -1763,6 +1763,56 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 }
 
 #[tokio::test]
+async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_never_spends_its_id() {
+    use rtdb_cell_due::due::DuePurpose;
+    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_cell_records::records::{Provisioned, RetryId, RouteClaim};
+
+    let (records, heads, _acts, _work, _executor, runner) = due_harness();
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let reserved = |name: &str, pool: &str, resumable: bool| NamedRecord {
+        provisioned: Some(Provisioned {
+            owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new(pool), stale_work_bound_micros: None, resumable,
+        }),
+        ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    };
+    let timer = DuePurpose::Unbound { at_micros: 0 };
+    let ended = |db: Db| matches!(heads.heads.lock().get(&db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. }));
+
+    // Born, but the attempt stopped before the name.
+    let born = Db(Uuid::from_u128(901));
+    records.create_named(&cell, born, &reserved("orders", "p1", true)).await.unwrap();
+    heads.insert_live(born, 1, 0, 1);
+    assert_eq!(runner.fire_purpose(born, &timer).await.unwrap(), FireOutcome::Superseded);
+    assert!(!ended(born));
+    assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(born));
+    assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, born);
+
+    // Unborn: the id stays open for its caller.
+    let unborn = Db(Uuid::from_u128(902));
+    records.create_named(&cell, unborn, &reserved("billing", "p1", true)).await.unwrap();
+    assert_eq!(runner.fire_purpose(unborn, &timer).await.unwrap(), FireOutcome::Superseded);
+    assert!(!heads.retired_unborn.lock().contains(&unborn));
+    assert!(heads.unborn_disposals.lock().is_empty());
+
+    // Nobody can finish these: the name went to another database, and nobody asks again for a planned id.
+    let nameless = Db(Uuid::from_u128(903));
+    records.bind_name(&cell, &pool, "taken", Db(Uuid::from_u128(904)), RouteClaim::Claim).await.unwrap();
+    records.create_named(&cell, nameless, &reserved("taken", "p1", true)).await.unwrap();
+    let planned = Db(Uuid::from_u128(905));
+    records.create_named(&cell, planned, &reserved("planned", "p1", false)).await.unwrap();
+    for db in [nameless, planned] {
+        heads.insert_live(db, 1, 0, 1);
+        assert_eq!(runner.fire_purpose(db, &timer).await.unwrap(), FireOutcome::Done);
+        assert!(ended(db));
+    }
+    let forgotten = Db(Uuid::from_u128(906));
+    records.create_named(&cell, forgotten, &reserved("forgotten", "p1", false)).await.unwrap();
+    assert_eq!(runner.fire_purpose(forgotten, &timer).await.unwrap(), FireOutcome::Done);
+    assert!(heads.retired_unborn.lock().contains(&forgotten));
+}
+
+#[tokio::test]
 async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_accepted_loss_successors() {
     use rtdb_cell_due::due::DuePurpose;
     use rtdb_cell_due::due_runner::FireOutcome;

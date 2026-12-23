@@ -12,10 +12,11 @@ pub const BELOW_ROOT: Code = Code::new("rtdb.cell-logs/below-root", Kind::NotFou
 pub const CENSUS_FENCE_CONTENDED: Code = Code::new("rtdb.directory/census-fence-contended", Kind::Busy(BusyKind::Busy));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind::Forbidden(ForbiddenKind::OutOfScope));
+pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind::Forbidden(ForbiddenKind::IdTaken));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
-/// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
+/// concurrent claim of it. `Forbidden`: the id is another database's. The service names this reason only to a caller that
+/// reaches the database of that birth.
+pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::IdTaken));
 pub const STATEMENT_UNRECORDED: Code = Code::new("rtdb.multi/statement-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CLASS_UNRECORDED: Code = Code::new("rtdb.multi/class-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));

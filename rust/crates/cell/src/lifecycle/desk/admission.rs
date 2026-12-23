@@ -434,6 +434,8 @@ impl LifecycleDesk {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
+            // A birth that an earlier key of the same caller began. Its own head or birth root is no other database's.
+            let mut continued = false;
             if let LifecycleRequest::Create { founder, planned, name, class, statement, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
@@ -443,6 +445,7 @@ impl LifecycleDesk {
                             request: rtdb_value::ordered_hex::hex_bytes(&fingerprint),
                             pool: pool_ref.clone(),
                             stale_work_bound_micros: *stale_work_bound_micros,
+                            resumable: false,
                         };
                         let birth = rtdb_cell_records::records::NamedRecord {
                             class: *class,
@@ -453,7 +456,8 @@ impl LifecycleDesk {
                         self.records.create_named(&self.cell, *planned, &birth).await?;
                         provision
                     }
-                    FounderProvision::Reserved(provision) if provision.owner == owner && &provision.pool == pool_ref => {
+                    FounderProvision::Reserved(provision) if provision.owned_by(&owner) && &provision.pool == pool_ref => {
+                        continued = provision.owner != owner;
                         provision.clone()
                     }
                     FounderProvision::Reserved(_) => return Err(Anomaly::from_code(
@@ -466,7 +470,7 @@ impl LifecycleDesk {
                 }
             }
 
-            let act = if created_fresh { act } else { act.retried() };
+            let act = if created_fresh && !continued { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
                 return self.complete_attach(pool_ref, *child, budget).await;

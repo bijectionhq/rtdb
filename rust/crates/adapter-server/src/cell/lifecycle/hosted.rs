@@ -27,7 +27,7 @@ use rtdb_log::terminal_register::TerminalSource;
 use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, ForkedChild, Request, custody_seal};
@@ -313,6 +313,18 @@ impl LifecycleApi {
         }
     }
 
+    /// The refusal of a birth under `database`. That another birth holds the id is told only to a caller that reaches the
+    /// database of that birth. Any other hosted caller gets the same `Forbidden` as for a grant that lets it create nothing.
+    async fn refused_birth(
+        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, error: &Anomaly,
+    ) -> Reason {
+        if !error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) { return refusal(error); }
+        match self.require_reach(capability, actor, database).await {
+            Ok(()) => Reason::DatabaseIdTaken(Empty {}),
+            Err(refused) => refused,
+        }
+    }
+
     /// Refuses a split whose children were forked from a database in whose audience the hosted caller is not. The answers about
     /// the children would tell it of that database. The source is `split`'s own database or an ancestor of it, which the grant
     /// over the split database need not cover. The caller's own order is answered from its receipt after the source is gone.
@@ -400,10 +412,11 @@ impl LifecycleApi {
                 Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key)?;
                 Self::require_own_name(capability, Some(&req.placement.name))?;
                 let (_, key) = self.receipt_key(caller, &req.retry_key)?;
+                let database = req.placement.database;
                 let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
                 match self.placement.create(&key, placement).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
-                    Err(error) => Err(refusal(&error)),
+                    Err(error) => Err(self.refused_birth(capability, creator, database, &error).await),
                 }
             }
             Request::Drop(req) => {
@@ -463,8 +476,10 @@ impl LifecycleApi {
                             if req.statement.is_some_and(|sent| terms.is_none_or(|signed| signed.statement != sent))
                                 || req.audience.is_some_and(|sent| terms.is_none_or(|signed| signed.audience != sent))
                             {
-                                return Err(refusal(&Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
-                                    "The child id already belongs to a birth with another statement or audience")));
+                                return Err(self.refused_birth(capability, creator, child, &Anomaly::from_code(
+                                    rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+                                    "The child id already belongs to a birth with another statement or audience",
+                                )).await);
                             }
                             let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
                             let scope = ServingScope {
@@ -491,7 +506,7 @@ impl LifecycleApi {
                 }
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
-                    Err(error) => Err(refusal(&error)),
+                    Err(error) => Err(self.refused_birth(capability, creator, child, &error).await),
                 }
             }
             Request::DiscardFork(req) => {

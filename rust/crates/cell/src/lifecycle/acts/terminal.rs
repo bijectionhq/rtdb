@@ -498,7 +498,8 @@ impl LifecycleActs {
     ///
     /// Never ends a database whose pool name binds it, a fork reservation whose disposition has selected
     /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`. It finishes
-    /// the records of that loss instead ([`Self::finish_loss_into`]).
+    /// the records of that loss instead ([`Self::finish_loss_into`]). A create whose caller chose the id is not ended while
+    /// that caller can continue it: a born one gets its name here, and an unborn one keeps its id.
     /// Returns `Ok(true)` when this call ended or fenced the database, and `Ok(false)` when nothing remained to end.
     pub async fn end_unbound(&self, db: Db) -> Result<bool> {
         let ended = {
@@ -626,7 +627,16 @@ impl LifecycleActs {
             if seal_pending && let Some(lost) = loss_predecessor {
                 tracing::warn!(%db, %lost, "The successor of a declared loss waits, because the loss of the first database can still be sealed");
             }
-            let view = match self.heads.head_view(db).await {
+            // The name of a create whose caller chose the id. That caller can still come for it under any later retry key, and
+            // an id that ends is spent for good. So this timer ends such a birth only when no retry could finish it.
+            let resumable = named.as_ref()
+                .filter(|named| named.provisioned.as_ref().is_some_and(|birth| birth.resumable && birth.pool == self.pool))
+                .and_then(|named| named.name.as_deref());
+            let head = self.heads.head_view(db).await;
+            if resumable.is_some() && matches!(head, Ok(None)) && self.births_open().await? {
+                return Ok(false);
+            }
+            let view = match head {
                 Ok(Some(view)) => view,
                 // A retry under the same key still births this id.
                 Ok(None) if seal_pending => return Err(loss_seal_pending(db)),
@@ -654,6 +664,9 @@ impl LifecycleActs {
                 // A delayed `End{Lost{db}}` could still land on the lost head, from this node or another. The due item
                 // stays armed until that head either accepts `db` or moves past the version the seal replaces.
                 return Err(loss_seal_pending(db));
+            }
+            if let Some(name) = resumable && self.finish_birth_locked(db, name, &view).await? {
+                return Ok(false);
             }
             self.drop_unbound_locked(db, tenancy, view).await?;
             return Ok(true);

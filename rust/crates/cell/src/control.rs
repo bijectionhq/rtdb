@@ -310,6 +310,7 @@ impl ControlPlane {
                 provisioned: Some(Provisioned {
                     owner: owner.clone(), request: fingerprint.clone(), pool,
                     stale_work_bound_micros: request.stale_work_bound_micros,
+                    resumable: true,
                 }),
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
                 ..NamedRecord::new(request.name.as_str(), request.statement)
@@ -318,7 +319,7 @@ impl ControlPlane {
         }
         let record = records.named(cell, db).await?;
         let Some(reserved) = record.and_then(|record| record.value.provisioned)
-            .filter(|reserved| reserved.owner == owner && reserved.request == fingerprint
+            .filter(|reserved| reserved.owned_by(&owner) && reserved.request == fingerprint
                 && reserved.stale_work_bound_micros == request.stale_work_bound_micros)
         else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
@@ -328,6 +329,10 @@ impl ControlPlane {
             .map_or(i64::MIN, |record| record.value);
         rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
+            // The birth finished under an earlier key and the database has moved since. Its old pool has nothing to finish.
+            if let Some(route) = records.read_route(cell, db).await? && route.value.pool != pool {
+                return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0));
+            }
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
         }

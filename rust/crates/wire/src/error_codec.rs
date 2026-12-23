@@ -62,6 +62,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         }
         Kind::Forbidden(ForbiddenKind::NoMatchingRule) => ErrorKind::ForbiddenNoMatchingRule,
         Kind::Forbidden(ForbiddenKind::OutOfScope) => ErrorKind::ForbiddenOutOfScope,
+        Kind::Forbidden(ForbiddenKind::IdTaken) => ErrorKind::ForbiddenIdTaken,
         Kind::Forbidden(ForbiddenKind::LedgerClass) => ErrorKind::ForbiddenLedgerClass,
         Kind::Forbidden(ForbiddenKind::NotOwner) => ErrorKind::ForbiddenNotOwner,
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => ErrorKind::ForbiddenGrantRootRotationNotAuthorized,
@@ -474,6 +475,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         }
         ErrorKind::ForbiddenNoMatchingRule => Kind::Forbidden(ForbiddenKind::NoMatchingRule),
         ErrorKind::ForbiddenOutOfScope => Kind::Forbidden(ForbiddenKind::OutOfScope),
+        ErrorKind::ForbiddenIdTaken => Kind::Forbidden(ForbiddenKind::IdTaken),
         ErrorKind::ForbiddenLedgerClass => Kind::Forbidden(ForbiddenKind::LedgerClass),
         ErrorKind::ForbiddenNotOwner => Kind::Forbidden(ForbiddenKind::NotOwner),
         ErrorKind::ForbiddenGrantRootRotationNotAuthorized => Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized),
@@ -1019,6 +1021,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ReactionFiringNotPending), ErrorKind::ConflictReactionFiringNotPending),
             (Kind::Conflict(ConflictKind::ReactionSourcesRetired), ErrorKind::ConflictReactionSourcesRetired),
             (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
+            (Kind::Forbidden(ForbiddenKind::IdTaken), ErrorKind::ForbiddenIdTaken),
             (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),

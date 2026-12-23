@@ -741,6 +741,28 @@ async fn a_create_without_a_feed_key_is_compared_under_the_id() {
     assert!(grant.create(create).await.is_ok());
 }
 
+#[tokio::test]
+async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it() {
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, dispatcher, _) = api_harness();
+    let own = Uuid::from_u128(1);
+    let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
+        name: format!("{}.data", own.simple()), pool_class: "installation".into(),
+        database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
+        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+    }).unwrap();
+    let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
+        Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
+    grant.create(create(7)).await.unwrap();
+    // This fixture declares the birth at the desk, where another key is another birth.
+    assert_eq!(grant.create(create(8)).await, Err(Reason::DatabaseIdTaken(Empty {})));
+
+    let stranger = assigned(&api, 9, RightSet::only(Right::Read), Access::RECOVER, Coverage::Cell);
+    assert_eq!(stranger.create(create(9)).await, Err(Reason::Forbidden(Empty {})), "a grant over the cell says nothing about whose the id is");
+    assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
 /// The caller sends the discard as its original fork request. The receipt of the fork made it a key conflict, for as long as
 /// that receipt stood.
 #[tokio::test]

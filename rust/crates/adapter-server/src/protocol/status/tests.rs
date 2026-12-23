@@ -155,6 +155,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into() }),
         Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
+        Reason::DatabaseIdTaken(Empty {}),
         Reason::Unsupported(Unsupported {
             feature: "test.feature".into(),
         }),

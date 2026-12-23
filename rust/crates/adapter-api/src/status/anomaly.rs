@@ -339,7 +339,9 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
                 root_pool: root.and_then(|root| root.pool).map(str::to_owned),
             })
         }
-        Kind::Forbidden(ForbiddenKind::OutOfScope) => Reason::Forbidden(Empty {}),
+        // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
+        // lifecycle service judges.
+        Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
         _ => return None,
     })
@@ -482,7 +484,7 @@ mod tests {
     }
 
     const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-    const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
+    const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::IdTaken));
     const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported(UnsupportedKind::Unsupported));
     const FRAME_UNAVAILABLE: Code = Code::new("rtdb.adapter/frame-unavailable", Kind::NotFound(NotFoundKind::IncompleteHistory));
     const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));

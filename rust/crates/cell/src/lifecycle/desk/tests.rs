@@ -490,6 +490,49 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
 }
 
 #[tokio::test]
+async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
+    use rtdb_cell_records::records::{NamedRecord, Provisioned, RetryId};
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let db = Db(Uuid::from_u128(13));
+    let provision = Provisioned {
+        owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p1"), stale_work_bound_micros: None, resumable: true,
+    };
+    records.create_named(&Cell::new("c1"), db, &NamedRecord {
+        provisioned: Some(provision.clone()),
+        ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    }).await.unwrap();
+    let request = |provision: &Provisioned| LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        founder: FounderProvision::Reserved(provision.clone()),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        custody_edep: None,
+        name: DatabaseName::parse("orders").unwrap(),
+        pool: Pool::new("p1"),
+        history_window: None,
+        planned: db,
+        class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+    };
+    let key = |principal: &str, key: &str| ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
+    let alice = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+    let bob = CallerScope::Pool { principal: "bob".into(), pool: Pool::new("p1") };
+
+    desk.admit(&alice, &key("alice", "monday"), 1_000, request(&provision)).await.unwrap_err();
+    let taken = desk.admit(&bob, &key("bob", "wednesday"), 1_000, request(&provision)).await.unwrap_err();
+    assert_eq!(taken.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "another caller continues nothing");
+    desk.admit(&alice, &key("alice", "wednesday"), 1_000, request(&provision)).await.unwrap();
+    assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again], "a fresh key of the same birth claims nothing anew");
+
+    let planned = Provisioned { resumable: false, ..provision };
+    assert!(planned.owned_by(&RetryId::new("alice", b"monday")));
+    assert!(!planned.owned_by(&RetryId::new("alice", b"wednesday")), "nobody asks again for an id that the attempt planned");
+}
+
+#[tokio::test]
 async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();

@@ -41,6 +41,12 @@ import "rtdb.admission.v1.proto";
 // Create. Control chooses an Open pool of the requested pool_class.
 // The selected pool seals the database's singleton birth batch under name
 // and returns its immutable signed birth evidence alongside its serving scope.
+// The first request reserves the id. The same caller continues that birth with
+// the same request under any later key, also after the first key expired. A
+// birth that finished answers the same, or Moved once the database left the
+// pool that it was born in, or PoolClosed under a later key while that pool is
+// closed. Any other birth of the id is refused
+// DatabaseIdTaken, or Forbidden for a caller that does not reach the database.
 
 message CreateRequest {
   // Under a grant over one database it has the form of AttachRequest.name.

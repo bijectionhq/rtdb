@@ -241,7 +241,7 @@
       ],
       "require": {
         "placement uses fresh headroom and the requested class of open pools": "if !matches!\\(self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\), PlacementCapacity::Available\\(_\\)\\) \\{ continue; \\};?\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let PlacementCapacity::Available\\(weight\\) = self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\)",
-        "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owner == owner && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
+        "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
     },
@@ -365,6 +365,54 @@
       ],
       "require": {
         "a head that selects a move answers no refusal of it": "(?s)rtdb_log::checked_head\\(&log, &observed\\.head\\.value\\)\\?;\\s*log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;.*?pub async fn read_standing\\(&self, db: Db\\) -> Result<\\(u64, u64, Standing\\)> \\{\\s*Ok\\(match self\\.read\\(db\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records.rs"
+      ],
+      "require": {
+        "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+self\\.owner == \\*owner \\|\\| \\(self\\.resumable && self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "a birth that finished and moved is not dispatched to its old pool": "receipt\\.value\\.outcome\\.is_some\\(\\)\\) \\{(?:\\s|//[^\\n]*)*if let Some\\(route\\) = records\\.read_route\\(cell, db\\)\\.await\\? && route\\.value\\.pool != pool \\{\\s+return Err\\(Anomaly::moved\\([^;]*;\\s+\\}\\s+records\\.require_open_route_pool\\(cell, &pool\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+      ],
+      "require": {
+        "the unbound timer ends no birth that its caller can still continue": "birth\\.resumable && birth\\.pool == self\\.pool\\)[\\s\\S]*?if resumable\\.is_some\\(\\) && matches!\\(head, Ok\\(None\\)\\) && self\\.births_open\\(\\)\\.await\\? \\{\\s+return Ok\\(false\\);\\s+\\}[\\s\\S]*?if let Some\\(name\\) = resumable && self\\.finish_birth_locked\\(db, name, &view\\)\\.await\\? \\{\\s+return Ok\\(false\\);\\s+\\}\\s+self\\.drop_unbound_locked\\(db, tenancy, view\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
+      ],
+      "require": {
+        "a name is bound only to a birth that has not ended": "async fn bind_born\\([^{]*\\{\\s+self\\.records\\.bind_name\\([^;]*;\\s+let live_head = self\\.heads\\.head_view\\(db\\)\\.await\\?;\\s+if live_head\\.as_ref\\(\\)\\.is_none_or\\(\\|head\\| head\\.standing\\.is_ended\\(\\)\\) \\{\\s+self\\.records\\.drop_name\\(&self\\.pool, name, db\\)\\.await\\?;\\s+return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "that another birth holds an id is told only to a caller that reaches it": "async fn refused_birth\\([\\s\\S]*?match self\\.require_reach\\(capability, actor, database\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => Reason::DatabaseIdTaken\\(Empty \\{\\}\\),\\s+Err\\(refused\\) => refused,\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/status/anomaly.rs"
+      ],
+      "require": {
+        "an anomaly alone never tells that another birth holds an id": "Kind::Forbidden\\(ForbiddenKind::OutOfScope \\| ForbiddenKind::IdTaken\\) => Reason::Forbidden\\(Empty \\{\\}\\),"
       }
     }
   ],

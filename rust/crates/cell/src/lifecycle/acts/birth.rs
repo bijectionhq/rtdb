@@ -5,7 +5,7 @@ use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_database::attached::TenantAccess;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_format::census::CensusRegister;
@@ -105,15 +105,7 @@ impl LifecycleActs {
             self.record_birth(db, &named).await?;
         }
         if takes_name {
-            self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
-            let live_head = self.heads.head_view(db).await?;
-            if live_head.as_ref().is_none_or(|head| head.standing.is_ended()) {
-                self.records.drop_name(&self.pool, name, db).await?;
-                return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
-                    format!("{db}: the birth ended before its name bound; retry"),
-                ));
-            }
+            self.bind_born(db, name).await?;
             if let Some(marker) = &unbound_due {
                 let _ = self.heads.clear_unbound_birth(marker).await;
             }
@@ -136,6 +128,45 @@ impl LifecycleActs {
         self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
+    }
+
+    /// Binds `name` to the born `db` and claims its route. Success is never reported on a database that ended meanwhile.
+    async fn bind_born(&self, db: Db, name: &str) -> Result<()> {
+        self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
+        let live_head = self.heads.head_view(db).await?;
+        if live_head.as_ref().is_none_or(|head| head.standing.is_ended()) {
+            self.records.drop_name(&self.pool, name, db).await?;
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
+                format!("{db}: the birth ended before its name bound; retry"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Gives the born `db` the name that its create reserved, where the attempt stopped before it. The first writer signs
+    /// the birth. `false` when another database holds the name or the pool closed: a retry of the create cannot finish then
+    /// either. The caller holds the turn of `db`.
+    pub(super) async fn finish_birth_locked(&self, db: Db, name: &str, view: &super::HeadView) -> Result<bool> {
+        match self.bind_born(db, name).await {
+            Ok(()) => {}
+            Err(refused) if refused.is(&Kind::Conflict(ConflictKind::NameTaken))
+                || refused.is(&Kind::Conflict(ConflictKind::PoolClosed)) => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
+        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &exact).await?;
+        self.heads.run_hygiene(db).await?;
+        Ok(true)
+    }
+
+    /// Whether a create may still be born in this pool.
+    pub(super) async fn births_open(&self) -> Result<bool> {
+        match self.records.require_open_route_pool(&self.cell, &self.pool).await {
+            Ok(()) => Ok(true),
+            Err(refused) if refused.is(&Kind::Conflict(ConflictKind::PoolClosed)) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {

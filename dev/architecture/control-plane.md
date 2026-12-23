@@ -469,6 +469,15 @@ Its member record is withdrawn when its membership agent stops, after the drain.
 
 Cell.Create decodes the typed birth placement and retry key after service admission.
 The lifecycle desk receives that placement with its caller-scoped retry key, and the adapter verifies the returned birth against the admitted database and feed key.
+The first Create of an id reserves it in the birth record with the caller, the digest of the request and the pool.
+The same caller continues that birth with the same request under every later retry key (`Provisioned::owned_by`), also after the first key expired.
+A continued birth is dispatched as a retry, because its own birth root and head are no other database's. Both are create-only under the id, so two attempts make one database.
+A birth that finished answers the same outcome again, or `Moved` once its database left the pool it was born in. While that pool drains or is closed, a later key is refused `rtdb.cell/pool-closed`. An id that ended stays spent (`rtdb.multi/planned-ended`).
+The unbound timer fires 420 s after an attempt stopped. It ends no birth that its caller can continue.
+It gives a born database the name that the Create reserved, and the first writer signs the birth. It leaves an unborn one alone, which keeps its id, its name and its pool until the caller returns.
+It still ends a born database whose name another one holds, and both kinds when their pool is closed.
+A Create whose caller did not choose the id (`cell_admin` and `CreateInstallation`) cannot be continued, so the timer ends it as before.
+Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`. A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
 
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.

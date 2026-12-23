@@ -153,6 +153,7 @@ fn outcome_unknown(reason: &Reason) -> bool {
         | Reason::VectorUncalibrated(_)
         | Reason::VectorWork(_)
         | Reason::Forbidden(_)
+        | Reason::DatabaseIdTaken(_)
         | Reason::Unsupported(_)
         | Reason::ReservationDisabled(_)
         | Reason::PinConflict(_)
@@ -205,7 +206,7 @@ fn outcome_unknown(reason: &Reason) -> bool {
 pub fn status_code(reason: &Reason) -> Code {
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
-        Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
+        Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_)
         | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_) | Reason::ConfigurationDrift(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)

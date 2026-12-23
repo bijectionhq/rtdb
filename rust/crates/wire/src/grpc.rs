@@ -20,6 +20,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
         Kind::Forbidden(
             ForbiddenKind::PermissionDenied
             | ForbiddenKind::OutOfScope
+            | ForbiddenKind::IdTaken
             | ForbiddenKind::LedgerClass
             | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized

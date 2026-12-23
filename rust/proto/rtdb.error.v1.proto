@@ -252,6 +252,9 @@ enum ErrorKind {
   // A declared loss gave up the restore of this retry key. It undid nothing and never will. The caller restores under a new
   // key.
   ERROR_KIND_CONFLICT_RESTORE_GIVEN_UP = 197;
+  // Another birth holds the database id of this one. The Data service names it only to a caller that reaches the database
+  // of that birth, and answers every other one forbidden.
+  ERROR_KIND_FORBIDDEN_ID_TAKEN = 198;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

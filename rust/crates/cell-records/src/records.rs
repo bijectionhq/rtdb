@@ -626,6 +626,18 @@ pub struct Provisioned {
     pub pool: Pool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_work_bound_micros: Option<u64>,
+    /// The caller chose the id, so it can come again for this birth under a later retry key. False where every attempt
+    /// plans a new id, because then nobody asks for this one again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resumable: bool,
+}
+
+impl Provisioned {
+    /// Whether an order of `owner` goes on with this birth. A retry key lives for a day and a birth may take longer, so the
+    /// caller that reserved the birth continues it under every later key. The caller of this compares the request.
+    pub fn owned_by(&self, owner: &RetryId) -> bool {
+        self.owner == *owner || (self.resumable && self.owner.principal == owner.principal)
+    }
 }
 
 /// A reserved fork's first attachment, owned by its preparation receipt.

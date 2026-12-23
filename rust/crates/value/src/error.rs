@@ -215,6 +215,8 @@ pub enum ForbiddenKind {
     /// The request's target lies outside what its caller may act on, whatever its authority: a family erase from a
     /// database other than its lineage root, or a database id another deployment holds.
     OutOfScope,
+    /// Another birth holds the database id of this one.
+    IdTaken,
     /// The database's class refuses the request.
     LedgerClass,
     /// The answering node does not own what the request names (a register disposal whose invitation it no longer
@@ -729,6 +731,7 @@ impl Kind {
             Self::Forbidden(ForbiddenKind::AuthenticationFailed) => "rtdb.error/forbidden-authentication-failed",
             Self::Forbidden(ForbiddenKind::NoMatchingRule) => "rtdb.error/forbidden-no-matching-rule",
             Self::Forbidden(ForbiddenKind::OutOfScope) => "rtdb.error/forbidden-out-of-scope",
+            Self::Forbidden(ForbiddenKind::IdTaken) => "rtdb.error/forbidden-id-taken",
             Self::Forbidden(ForbiddenKind::LedgerClass) => "rtdb.error/forbidden-ledger-class",
             Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
             Self::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => "rtdb.error/forbidden-grant-root-rotation-not-authorized",
@@ -1431,6 +1434,7 @@ mod tests {
             Kind::NotFound(NotFoundKind::CutUnsealable),
             Kind::NotFound(NotFoundKind::IncompleteHistory),
             Kind::Forbidden(ForbiddenKind::OutOfScope),
+            Kind::Forbidden(ForbiddenKind::IdTaken),
             Kind::Forbidden(ForbiddenKind::LedgerClass),
             Kind::Forbidden(ForbiddenKind::NotOwner),
             Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),

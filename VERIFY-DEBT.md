@@ -5164,3 +5164,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The rule `the relayed canonical seal distinguishes the logical cut from the keeper position` in `recovery-certificate.json` now quotes the current encoder, which the preceding adapter commit left out of step.
   Nothing was compiled or run.
   Owes `cargo clippy --locked -p rtdb-xtdb-wire -p rtdb-xtql -p rtdb-sql-syntax --all-targets`, `cargo test --locked` for the three crates, and the `recovery-certificate` verification shell.
+- `fix(cell)!` lets the caller that reserved a birth continue it under a later retry key, and keeps the unbound timer from ending such a birth.
+  The timer names a born database and leaves an unborn one. `DatabaseIdTaken` tells a caller that reaches the database that another birth holds the id.
+  Nothing was compiled or run. Owed: a build, `cargo test --locked` for `rtdb-cell`, `rtdb-cell-records`, `rtdb-adapter-server`, `rtdb-adapter-api`, `rtdb-wire`, `rtdb-value` and `rtdb-pgwire`, the shells `route-journal` and `founder-authority` with their mutants, the generated wire bindings, `persisted-names.json` and the census.
