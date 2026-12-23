@@ -94,10 +94,9 @@ pub fn decode_ordered_key(
 ) -> Option<DecodedOrderedKey> {
     let (logical_key, version, valid) = if has_temporal_suffix {
         let (prefix, slice) = ValidSlice::split(key)?;
-        let version_start = prefix.len().checked_sub(VersionId::ENCODED)?;
-        let version_bytes: &[u8; VersionId::ENCODED] = prefix[version_start..].try_into().ok()?;
+        let (logical_key, version_bytes) = prefix.split_last_chunk::<{ VersionId::ENCODED }>()?;
         (
-            &prefix[..version_start],
+            logical_key,
             Some(VersionId::decode(version_bytes)),
             Some(slice),
         )

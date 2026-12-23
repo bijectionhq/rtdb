@@ -10,6 +10,7 @@ use rtdb_geometry::{
 };
 use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_range;
 use leaf_range::joined;
 pub use leaf_range::{LeafRange, uncovered};

@@ -76,7 +76,7 @@ impl Frontier {
     /// An admitted page covered at most this many occupied places at its cut.
     /// If additional places exist at the predecessor, one of these extents must start above that cut.
     pub fn for_guard() -> Self {
-        Self::for_page(NonZeroUsize::new(MAX_PAGE_PLACES).expect("census pages have a nonzero maximum"))
+        Self::for_page(NonZeroUsize::MIN.saturating_add(MAX_PAGE_PLACES - 1))
     }
 
     pub fn offer_run<'a>(
@@ -99,11 +99,10 @@ impl Frontier {
     /// Offers a posting that has already passed time, erasure and custody admission.
     /// A break skips the remainder of this sorted run. Every other run must still be admitted.
     pub fn offer(&mut self, entry: &SignedEntry) -> ControlFlow<()> {
-        if self.entries.len() == self.capacity.get() {
-            let (last, _) = self.entries.last_key_value().expect("nonzero capacity");
-            if entry.key > *last {
-                return ControlFlow::Break(());
-            }
+        if self.entries.len() == self.capacity.get()
+            && self.entries.last_key_value().is_some_and(|(last, _)| entry.key > *last)
+        {
+            return ControlFlow::Break(());
         }
         if let Some((first, last)) = self.entries.get_mut(&entry.key) {
             *first = (*first).min(entry.at);

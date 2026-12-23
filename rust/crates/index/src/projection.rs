@@ -57,9 +57,14 @@ impl VersionId {
 
     pub fn decode(bytes: &[u8; Self::ENCODED]) -> Self {
         let mut iid = [0; 16];
+        let [mut system_from, mut version, mut ordinal] = [[0; 8]; 3];
         iid.copy_from_slice(&bytes[..16]);
-        let word = |at: usize| <[u8; 8]>::try_from(&bytes[at..at + 8]).unwrap_or_default();
-        Self { iid, system_from: i64::from_be_bytes(word(16)), version: u64::from_be_bytes(word(24)), ordinal: u64::from_be_bytes(word(32)) }
+        system_from.copy_from_slice(&bytes[16..24]);
+        version.copy_from_slice(&bytes[24..32]);
+        ordinal.copy_from_slice(&bytes[32..]);
+        Self {
+            iid, system_from: i64::from_be_bytes(system_from), version: u64::from_be_bytes(version), ordinal: u64::from_be_bytes(ordinal),
+        }
     }
 }
 
@@ -245,6 +250,14 @@ pub struct Projection {
     pub typed_recipe: Option<[u8; 32]>,
 }
 
+struct EntryFrame {
+    prefix: Vec<u8>,
+    filters: Vec<u8>,
+    id: Vec<u8>,
+}
+
+fn keyed(prefix: &[u8], body: &[u8], id: &[u8]) -> Vec<u8> { [prefix, body, id].concat() }
+
 /// The entries one row version derives, before they are signed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Derived {
@@ -379,56 +392,53 @@ impl Projection {
         Summary { rows: 1, length, sums }
     }
 
+    /// The parts that every entry of a text, spatial or vector projection shares.
+    fn frame(&self, row: &dyn RowImage) -> Option<EntryFrame> {
+        let prefix = self.prefix(row)?;
+        let mut id = Vec::with_capacity(row.id().len().saturating_add(2));
+        ordered_bytes(row.id(), &mut id);
+        Some(EntryFrame { prefix, filters: self.filter_payload(row), id })
+    }
+
+    fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
+        let retained = match ordered {
+            Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } => true,
+            Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } => false,
+            Ordered::TotalClearance { scope, column } => {
+                if self.prefix(row).is_none() { return Derived::default(); }
+                return crate::total::clearance_entries(row, scope, column);
+            }
+        };
+        let mut key = Vec::with_capacity(
+            row.place().len().saturating_add(row.id().len()).saturating_add(32),
+        );
+        ordered_bytes(row.place(), &mut key);
+        for partition in &self.partitions {
+            if !row.append_ordered_field(partition, &mut key) { return Derived::default(); }
+        }
+        for column in ordered.columns() {
+            let appended = if retained { retained_field(&row.field(column), &mut key) }
+                else { row.append_ordered_field(column, &mut key) };
+            if !appended { return Derived::default(); }
+        }
+        key.reserve(row.id().len().saturating_add(2));
+        ordered_bytes(row.id(), &mut key);
+        let filters = self.filter_payload(row);
+        Derived { entries: vec![(key, filters, self.contribution(row, 0))] }
+    }
+
     /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
     /// index, the router generation in force. No I/O, no clock.
     pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
-        if let Kind::Ordered(ordered) = &self.kind
-            && !matches!(ordered, Ordered::TotalClearance { .. })
-        {
-            let mut key = Vec::with_capacity(
-                row.place().len().saturating_add(row.id().len()).saturating_add(32),
-            );
-            ordered_bytes(row.place(), &mut key);
-            for partition in &self.partitions {
-                if !row.append_ordered_field(partition, &mut key) { return Derived::default(); }
-            }
-            for column in ordered.columns() {
-                let appended = match ordered {
-                    Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } =>
-                        retained_field(&row.field(column), &mut key),
-                    Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } =>
-                        row.append_ordered_field(column, &mut key),
-                    Ordered::TotalClearance { .. } => unreachable!("clearance handled below"),
-                };
-                if !appended { return Derived::default(); }
-            }
-            key.reserve(row.id().len().saturating_add(2));
-            ordered_bytes(row.id(), &mut key);
-            let filters = self.filter_payload(row);
-            return Derived { entries: vec![(key, filters, self.contribution(row, 0))] };
-        }
-        let Some(prefix) = self.prefix(row) else { return Derived::default() };
-        let filters = self.filter_payload(row);
-        let mut id = Vec::with_capacity(row.id().len().saturating_add(2));
-        ordered_bytes(row.id(), &mut id);
-        let keyed = |body: &[u8]| {
-            let mut out = Vec::with_capacity(prefix.len() + body.len() + id.len());
-            out.extend_from_slice(&prefix);
-            out.extend_from_slice(body);
-            out.extend_from_slice(&id);
-            out
-        };
         let mut entries = Vec::new();
         match &self.kind {
-            Kind::Ordered(Ordered::TotalClearance { scope, column }) => {
-                return crate::total::clearance_entries(row, scope, column);
-            }
-            Kind::Ordered(_) => unreachable!("ordered projections returned above"),
+            Kind::Ordered(ordered) => return self.derive_ordered(ordered, row),
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
+                let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
                 let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
                 let (length, frequencies) = analyze_document(*analyzer, text);
                 entries.reserve(1 + frequencies.len());
-                entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
+                entries.push((keyed(&prefix, &[TEXT_DOCUMENT], &id), filters.clone(), self.contribution(row, i64::from(length))));
                 for (term, frequency) in frequencies {
                     let mut key = Vec::with_capacity(prefix.len() + 1 + term.len().saturating_add(2) + id.len());
                     key.extend_from_slice(&prefix);
@@ -443,13 +453,14 @@ impl Projection {
                 }
             }
             Kind::Spatial { column, .. } => {
+                let Some(EntryFrame { prefix, filters, id }) = self.frame(row) else { return Derived::default() };
                 row.spatial(column).project(|key, residual| {
                     let payload = [filters.as_slice(), residual].concat();
-                    entries.push((keyed(key), payload, self.contribution(row, 0)));
+                    entries.push((keyed(&prefix, key, &id), payload, self.contribution(row, 0)));
                 });
             }
             Kind::Vector { column, dimensions, encoding, .. } => {
-                let mut payload = filters;
+                let Some(EntryFrame { prefix, filters: mut payload, id }) = self.frame(row) else { return Derived::default() };
                 let vector = match encoding {
                     VectorEncoding::Typed { .. } => {
                         let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
@@ -466,7 +477,7 @@ impl Projection {
                                 if routing.generation() == 0 {
                                     let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
                                     body.push(if matches!(other, SqlVector::Null) { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
-                                    entries.push((keyed(&body), payload, self.contribution(row, 0)));
+                                    entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
                                 }
                                 return Derived { entries };
                             }
@@ -482,7 +493,7 @@ impl Projection {
                 let path = routing.route(&vector);
                 append_cell_path(&mut body, &path);
                 payload.extend(binary_code(&vector));
-                entries.push((keyed(&body), payload, self.contribution(row, 0)));
+                entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
             }
         }
         Derived { entries }
@@ -566,11 +577,10 @@ pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String
 /// The data-independent one-bit code of a vector: one bit per component, set where the component is positive, packed
 /// most significant bit first. Exact distances are re-scored from the row; the code only orders candidates.
 pub fn binary_code(vector: &[f32]) -> Vec<u8> {
-    let mut code = vec![0u8; vector.len().div_ceil(8)];
-    for (index, component) in vector.iter().enumerate() {
-        if *component > 0.0 { code[index / 8] |= 0x80 >> (index % 8); }
-    }
-    code
+    vector.chunks(8).map(|components| {
+        components.iter().enumerate()
+            .fold(0_u8, |code, (index, component)| if *component > 0.0 { code | (0x80_u8 >> index) } else { code })
+    }).collect()
 }
 
 #[cfg(test)]

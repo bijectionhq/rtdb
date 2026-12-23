@@ -132,18 +132,18 @@ impl RouterCalibration {
             normalized(vector).map(|point| model.root.route(&point)).ok_or_else(invalid_model)
         }).collect::<Result<Vec<_>>>()?;
         let stride = vectors.len().div_ceil(MAX_CALIBRATION_PROBES);
-        let trials = (0..vectors.len()).step_by(stride).map(|test| {
-            let probe = vectors[test];
+        let trials = vectors.iter().enumerate().step_by(stride).map(|(test, &probe)| {
             let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
                 .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
             let cosine = CosineProbe::new(probe);
-            let mut neighbours: Vec<_> = vectors.iter().enumerate().filter(|(index, _)| *index != test)
-                .map(|(index, point)| {
+            let mut neighbours: Vec<_> = vectors.iter().zip(&placement).enumerate().filter(|(index, _)| *index != test)
+                .map(|(index, (point, path))| {
                     let distance = cosine.distance(point.iter().copied()).ok_or_else(invalid_model)?;
-                    Ok((distance, index))
+                    Ok((distance, index, path))
                 }).collect::<Result<_>>()?;
             neighbours.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-            Ok(neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS).map(|(_, index)| order[&placement[index]]).collect())
+            neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS)
+                .map(|(_, _, path)| order.get(path).copied().ok_or_else(invalid_model)).collect::<Result<Vec<_>>>()
         }).collect::<Result<_>>()?;
         Ok(Self { activated_at, trials })
     }
@@ -155,7 +155,7 @@ impl RouterCalibration {
             return leaves;
         }
         self.trials.iter().map(|trial| {
-            let mut cells = trial[..limit.min(trial.len())].to_vec();
+            let mut cells: Vec<_> = trial.iter().copied().take(limit).collect();
             let required = recall_hits(cells.len(), recall);
             let (_, result, _) = cells.select_nth_unstable(required - 1);
             usize::from(*result)
@@ -310,34 +310,35 @@ impl Node {
                 let distance = split_distance(projection, *boundary, dot(direction, direction));
                 path.push(0);
                 left.probe(probe, path, if projection > *boundary { bound.max(distance) } else { bound }, cells);
-                *path.last_mut().expect("the branch put its component on the path") = 1;
+                path.pop();
+                path.push(1);
                 right.probe(probe, path, if projection < *boundary { bound.max(distance) } else { bound }, cells);
                 path.pop();
             }
         }
     }
 
-    fn train(mut points: Vec<Vec<f64>>, depth: usize) -> Self {
+    fn train(points: Vec<Vec<f64>>, depth: usize) -> Self {
         let leaf = Self::Leaf { count: points.len() as u64 };
         if depth == 0 || points.len() < 2 * MIN_LEAF { return leaf; }
         let farthest = |pivot: &[f64]| {
             points.iter().min_by(|left, right| dot(pivot, left).total_cmp(&dot(pivot, right))
-                .then_with(|| compare_vector(left, right))).expect("a split has at least two nonempty leaves")
+                .then_with(|| compare_vector(left, right)))
         };
-        let left = farthest(&points[0]);
-        let right = farthest(left);
+        let Some(left) = points.first().and_then(|first| farthest(first)) else { return leaf };
+        let Some(right) = farthest(left) else { return leaf };
         let direction: Vec<_> = left.iter().zip(right).map(|(left, right)| right - left).collect();
-        let mut ordered: Vec<_> = points.iter().enumerate().map(|(index, point)| (dot(point, &direction), index)).collect();
+        let count = points.len();
+        let mut ordered: Vec<_> = points.into_iter().enumerate().map(|(index, point)| (dot(&point, &direction), index, point)).collect();
         ordered.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
-        let middle = points.len() / 2;
-        let Some(split) = (MIN_LEAF..=points.len() - MIN_LEAF)
-            .filter(|&at| ordered[at - 1].0 < ordered[at].0).min_by_key(|&at| (at.abs_diff(middle), at))
+        let middle = count / 2;
+        let Some((split, boundary)) = ordered.iter().zip(ordered.iter().skip(1)).enumerate()
+            .filter(|(last, (below, above))| (MIN_LEAF..=count - MIN_LEAF).contains(&(last + 1)) && below.0 < above.0)
+            .map(|(last, (below, _))| (last + 1, below.0)).min_by_key(|&(at, _)| (at.abs_diff(middle), at))
         else { return leaf };
-        let boundary = ordered[split - 1].0;
         let mut left = Vec::with_capacity(split);
-        let mut right = Vec::with_capacity(points.len() - split);
-        for (index, (_, old)) in ordered.into_iter().enumerate() {
-            let point = std::mem::take(&mut points[old]);
+        let mut right = Vec::with_capacity(count - split);
+        for (index, (_, _, point)) in ordered.into_iter().enumerate() {
             if index < split { left.push(point); } else { right.push(point); }
         }
         Self::Branch {
@@ -393,6 +394,7 @@ pub struct LearnedRouting<'a> {
 impl VectorRouting for LearnedRouting<'_> {
     fn generation(&self) -> u64 { self.generation }
 
+    #[allow(clippy::expect_used, reason = "`Projection::derive` routes only a vector with finite components that are not all zero.")]
     fn route(&self, vector: &[f32]) -> Vec<u32> {
         let point = normalized(vector).expect("index projection admits a finite nonzero vector before routing");
         self.model.root.route(&point)

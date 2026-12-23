@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::{encoding::take, projection::VersionId};
 use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod blocks;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
@@ -164,9 +165,7 @@ impl ContributorDigest {
 
     pub fn signed(entry: &SignedEntry) -> Self {
         if entry.summary.rows == 0 { return Self::default(); }
-        let place = skip_ordered_place(&entry.key).map_or(entry.key.as_slice(), |rest| {
-            &entry.key[..entry.key.len() - rest.len()]
-        });
+        let place = place_prefix(&entry.key).unwrap_or(&entry.key);
         let mut digest = Sha256::new_with_prefix(b"rtdb.index/count-contributor/v1\0");
         digest.update(entry.version.to_bytes());
         if let Some((slice, _)) = entry.temporal_bounds() {
@@ -419,7 +418,13 @@ impl Section {
 
     fn holds_whole_run(&self) -> bool { self.window == (0..self.data.entries.len()) }
 
-    pub fn entries(&self) -> &[SignedEntry] { &self.data.entries[self.window.clone()] }
+    pub fn entries(&self) -> &[SignedEntry] { self.run(self.window.clone()) }
+
+    #[allow(clippy::indexing_slicing, reason = "Every range is cut inside the window of a run that never changes.")]
+    fn run(&self, range: Range<usize>) -> &[SignedEntry] { &self.data.entries[range] }
+
+    #[allow(clippy::indexing_slicing, reason = "`blocks::covering` names only blocks that hold an entry of a range of the run.")]
+    fn block(&self, index: usize) -> &EntryBlock { &self.data.blocks[index] }
 
     pub fn into_entries(self) -> Vec<SignedEntry> {
         if !self.holds_whole_run() { return self.entries().to_vec(); }
@@ -456,7 +461,7 @@ impl Section {
         if slice == (0..self.data.entries.len()) {
             return self.clone();
         }
-        Self::sorted(self.data.entries[slice].to_vec())
+        Self::sorted(self.run(slice).to_vec())
     }
 
     /// The entries whose keys lie in `range`, sharing this run's storage, summaries and zone map.
@@ -486,7 +491,7 @@ impl Section {
             let shared = if restart { 0 } else { shared_prefix(previous, &entry.key) };
             let sign = match entry.sign { Sign::Minus => 0, Sign::Plus => 1 };
             out.push((shared as u8) << 1 | sign);
-            let suffix = &entry.key[shared..];
+            let (_, suffix) = entry.key.split_at(shared);
             out.extend_from_slice(&(suffix.len() as u32).to_be_bytes());
             out.extend_from_slice(suffix);
             previous = &entry.key;
@@ -534,7 +539,8 @@ impl Section {
         };
         let mut next_restart = restarts.record(slot);
         let (first, mut offset) = next_restart.unwrap_or((count, ENTRIES_START));
-        let mut rest = &bytes[offset..restarts.end];
+        let mut rest = bytes.get(offset..restarts.end)
+            .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
         let mut entries: Vec<SignedEntry> = Vec::new();
         let mut block = BlockReader::default();
         let mut skipped: Option<Vec<u8>> = None;
@@ -544,10 +550,10 @@ impl Section {
             let [header] = take_entry::<1>(&mut rest)?;
             let sign = if header & 1 == 0 { Sign::Minus } else { Sign::Plus };
             let shared = usize::from(header >> 1);
-            let restart = next_restart.is_some_and(|(at, _)| at == index);
-            if restart {
-                let (_, expected) = next_restart.expect("A restart was matched");
-                if offset != expected || shared != 0 { return Err(corrupt("An index restart does not start its entry")); }
+            let opened = next_restart.filter(|(at, _)| *at == index);
+            let restart = opened.is_some();
+            if opened.is_some_and(|(_, expected)| offset != expected || shared != 0) {
+                return Err(corrupt("An index restart does not start its entry"));
             }
             let previous = skipped.as_deref().or_else(|| entries.last().map(|entry| entry.key.as_slice())).unwrap_or_default();
             let prefix = previous.get(..shared).filter(|_| shared <= MAX_PREFIX)
@@ -580,10 +586,10 @@ impl Section {
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?) as usize;
-            if width > rest.len() / 16 { return Err(corrupt("Truncated section sums")); }
+            let (_, after_sums) = rest.split_at_checked(width.saturating_mul(16)).ok_or_else(|| corrupt("Truncated section sums"))?;
             if !selected {
                 skipped = Some(key);
-                rest = &rest[width * 16..];
+                rest = after_sums;
                 offset = restarts.end - rest.len();
                 continue;
             }
@@ -597,13 +603,14 @@ impl Section {
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
-    pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { &self.data.entries[self.indexes_in_range(range)] }
+    pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { self.run(self.indexes_in_range(range)) }
 
     /// Positions in the shared run, confined to this section's window.
     fn indexes_in_range(&self, range: &KeyRange) -> Range<usize> {
         let held = self.entries();
         let first = held.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
-        let length = held[first..].partition_point(|entry| within(range, &entry.key));
+        let (_, from) = held.split_at(first);
+        let length = from.partition_point(|entry| within(range, &entry.key));
         let start = self.window.start + first;
         start..start + length
     }
@@ -613,9 +620,9 @@ impl Section {
     fn candidates<'a>(&'a self, range: &KeyRange, cut: u64, selection: Selection) -> impl DoubleEndedIterator<Item = &'a SignedEntry> + use<'a> {
         let span = self.indexes_in_range(range);
         let (from, to) = blocks::covering(span.start, span.end);
-        (from..to).filter(move |&i| self.data.blocks[i].may_contribute(cut, selection)).flat_map(move |i| {
+        (from..to).filter(move |&i| self.block(i).may_contribute(cut, selection)).flat_map(move |i| {
             let clip = blocks::clip(i, span.start, span.end, self.data.entries.len());
-            &self.data.entries[clip.first..clip.past]
+            self.run(clip.first..clip.past)
         })
     }
 
@@ -624,14 +631,14 @@ impl Section {
         let selection = window.map_or(Selection::All, |(window, now)| Selection::Valid { window, now });
         let (from, to) = blocks::covering(range.start, range.end);
         for index in from..to {
-            if !self.data.blocks[index].may_contribute(read.cut, selection) { continue; }
+            if !self.block(index).may_contribute(read.cut, selection) { continue; }
             let clip = blocks::clip(index, range.start, range.end, self.data.entries.len());
-            let entries = &self.data.entries[clip.first..clip.past];
+            let entries = self.run(clip.first..clip.past);
             let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;
             // Only occurrences in this prefix can disqualify it. Never cache a reader's admission.
             if clip.whole && ((read.mask.is_empty() && read.admitted.is_none())
                 || entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {
-                let block = self.data.blocks[index].summary.get_or_init(|| SummaryBlock::new(entries));
+                let block = self.block(index).summary.get_or_init(|| SummaryBlock::new(entries));
                 block.add_at(read.cut, window, total);
                 continue;
             }
@@ -677,8 +684,9 @@ impl CutSummary {
         let ends = blocks::prefixes(&deltas);
         let mut total = SectionSummary::default();
         let mut taken = 0;
+        let mut rest = deltas.iter();
         Self(ends.into_iter().map(|(at, end)| {
-            for (_, delta) in &deltas[taken..end] { total = total.add(delta); }
+            for (_, delta) in rest.by_ref().take(end - taken) { total = total.add(delta); }
             taken = end;
             (at, total.clone())
         }).collect())
@@ -686,8 +694,8 @@ impl CutSummary {
 
     fn add_at(&self, cut: u64, total: &mut SectionSummary) {
         let end = blocks::standing(&self.0, cut);
-        if end > 0 {
-            *total = total.add(&self.0[end - 1].1);
+        if let Some((_, standing)) = end.checked_sub(1).and_then(|last| self.0.get(last)) {
+            *total = total.add(standing);
         }
     }
 }
@@ -840,23 +848,26 @@ impl<'a> Restarts<'a> {
     /// Read and check the directory: the first restart is the first entry, and indexes and offsets increase
     /// strictly inside the entries.
     fn read(bytes: &'a [u8], count: u64) -> Result<Self> {
-        let trailer = bytes.len().checked_sub(size_of::<u64>()).filter(|at| *at >= ENTRIES_START)
+        let (body, restarts) = bytes.split_last_chunk::<{ size_of::<u64>() }>().filter(|(body, _)| body.len() >= ENTRIES_START)
             .ok_or_else(|| corrupt("An index section ends before its restart directory"))?;
-        let restarts = u64::from_be_bytes(bytes[trailer..].try_into().expect("Eight trailer bytes"));
-        let end = usize::try_from(restarts).ok().and_then(|restarts| restarts.checked_mul(Self::RECORD))
-            .and_then(|table| trailer.checked_sub(table)).filter(|end| *end >= ENTRIES_START)
+        let restarts = u64::from_be_bytes(*restarts);
+        let (entries, table) = usize::try_from(restarts).ok().and_then(|restarts| restarts.checked_mul(Self::RECORD))
+            .and_then(|table| body.len().checked_sub(table)).filter(|end| *end >= ENTRIES_START)
+            .and_then(|end| body.split_at_checked(end))
             .ok_or_else(|| corrupt("An index section's restart directory exceeds the section"))?;
-        let directory = Self { table: &bytes[end..trailer], end };
+        let end = entries.len();
+        let directory = Self { table, end };
         if (count == 0) != (restarts == 0) || directory.record(0).is_some_and(|first| first != (0, ENTRIES_START)) {
             return Err(corrupt("An index section's first restart is not its first entry"));
         }
         let mut previous: Option<(u64, usize)> = None;
-        for slot in 0..directory.len() {
-            let (index, offset) = directory.record(slot).expect("A slot inside the directory");
+        let mut slot = 0;
+        while let Some((index, offset)) = directory.record(slot) {
             if index >= count || offset >= end || previous.is_some_and(|(i, o)| index <= i || offset <= o) {
                 return Err(corrupt("An index section's restart directory is out of order"));
             }
             previous = Some((index, offset));
+            slot += 1;
         }
         Ok(directory)
     }
@@ -865,16 +876,16 @@ impl<'a> Restarts<'a> {
 
     /// The entry index and byte offset of the restart in `slot`, if the directory has one.
     fn record(&self, slot: usize) -> Option<(u64, usize)> {
-        let record = self.table.get(slot.checked_mul(Self::RECORD)?..)?.get(..Self::RECORD)?;
-        let index = u64::from_be_bytes(record[..8].try_into().expect("Eight index bytes"));
-        let offset = u64::from_be_bytes(record[8..].try_into().expect("Eight offset bytes"));
+        let mut record = self.table.get(slot.checked_mul(Self::RECORD)?..)?;
+        let index = u64::from_be_bytes(take(&mut record)?);
+        let offset = u64::from_be_bytes(take(&mut record)?);
         Some((index, usize::try_from(offset).unwrap_or(usize::MAX)))
     }
 
     /// The whole key a restart's entry stores.
     fn key(&self, bytes: &'a [u8], slot: usize) -> Result<&'a [u8]> {
         let (_, offset) = self.record(slot).ok_or_else(|| corrupt("An index restart is missing"))?;
-        let mut rest = &bytes[offset..self.end];
+        let mut rest = bytes.get(offset..self.end).ok_or_else(|| corrupt("An index restart is missing"))?;
         let [header] = take_entry::<1>(&mut rest)?;
         if header >> 1 != 0 { return Err(corrupt("An index restart does not start its entry")); }
         take_bytes(&mut rest)
@@ -887,6 +898,9 @@ impl<'a> Restarts<'a> {
         Ok(past - 1)
     }
 }
+
+/// The key up to the end of its place, where the key has a place.
+fn place_prefix(key: &[u8]) -> Option<&[u8]> { key.strip_suffix(skip_ordered_place(key)?) }
 
 /// The payload block an entry belongs to. A block opens at a place boundary or after 32 entries of one place.
 /// Unframed keys stand alone. A block never crosses a restart or a sealed section.
@@ -903,8 +917,8 @@ impl BlockFrame {
             return true;
         }
         self.remaining = 0;
-        if let Some(rest) = skip_ordered_place(key) {
-            self.place = key[..key.len() - rest.len()].to_vec();
+        if let Some(place) = place_prefix(key) {
+            self.place = place.to_vec();
             self.remaining = 31;
         }
         false
@@ -933,6 +947,7 @@ struct BlockWriter<'a> {
 }
 
 impl<'a> BlockWriter<'a> {
+    #[allow(clippy::indexing_slicing, reason = "`change_mask` admits a payload of 1 to 64 bytes and sets a bit only for one of them.")]
     fn write(&mut self, continuing: bool, payload: &'a [u8], out: &mut Vec<u8>) {
         let delta = if continuing {
             match (change_mask(payload, self.anchor), change_mask(payload, self.previous)) {
@@ -975,6 +990,7 @@ impl Default for Slot<'_> {
 }
 
 impl Slot<'_> {
+    #[allow(clippy::indexing_slicing, reason = "The reader rebuilds a slot of at most 64 bytes.")]
     fn bytes(&self) -> &[u8] {
         match self {
             Self::Literal(bytes) => bytes,
@@ -993,6 +1009,7 @@ struct BlockReader<'a> {
 }
 
 impl<'a> BlockReader<'a> {
+    #[allow(clippy::indexing_slicing, reason = "The width is at most 64 bytes, its bitmap at most 8, and no mask bit lies at or past the width.")]
     fn read(&mut self, continuing: bool, rest: &mut &'a [u8], selected: bool, charge: &mut impl FnMut(u64) -> Result<()>) -> Result<Vec<u8>> {
         let [tag] = take_entry::<1>(rest)?;
         if tag == 0 {

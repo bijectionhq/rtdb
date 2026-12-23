@@ -8,9 +8,13 @@ use crate::{
     section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice},
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod coverage;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod ended;
+#[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub mod moves;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_changes;
 mod timeline;
 
@@ -166,6 +170,7 @@ pub fn whole_slices(projection: &Projection) -> bool {
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
+#[allow(clippy::indexing_slicing, reason = "`ended::ended` gives a run inside `remaining`; Verus proves it.")]
 pub fn derive_event<I: ProjectableImage>(
     held: &mut Vec<Asserted<I>>, replaced: (i64, i64), put: Option<I>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
@@ -211,7 +216,7 @@ pub fn derive_event<I: ProjectableImage>(
 
 fn contains_instant(slices: &[(i64, i64)], at: i64) -> bool {
     let next = slices.partition_point(|&(from, _)| from <= at);
-    next != 0 && at < slices[next - 1].1
+    next.checked_sub(1).and_then(|last| slices.get(last)).is_some_and(|&(_, to)| at < to)
 }
 
 #[test]

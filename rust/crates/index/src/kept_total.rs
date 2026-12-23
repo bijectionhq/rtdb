@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod coverage;
 pub use coverage::ErasedColumns;
 

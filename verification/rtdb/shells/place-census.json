@@ -125,8 +125,8 @@
         "rust/crates/index/src/occupancy.rs"
       ],
       "require": {
-        "the census frontier never loses a smaller admitted place and merges the first version across runs (R81)": "(?s)pub fn offer\\(.*?if entry\\.key > \\*last \\{\\s*return ControlFlow::Break\\(\\(\\)\\);.*?\\*first = \\(\\*first\\)\\.min\\(entry\\.at\\);.*?self\\.entries\\.pop_last\\(\\);\\s*\\}.*?self\\.entries\\.insert\\(entry\\.key\\.clone\\(\\), \\(entry\\.at, entry\\.at\\)\\);",
-        "the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)": "(?s)pub fn for_page.*?Self::new\\(limit\\.saturating_add\\(1\\)\\).*?pub fn for_guard.*?Self::for_page\\(NonZeroUsize::new\\(MAX_PAGE_PLACES\\).*?pub fn has_new.*?if extent\\?\\.first > since"
+        "the census frontier never loses a smaller admitted place and merges the first version across runs (R81)": "(?s)pub fn offer\\(.*?is_some_and\\(\\|\\(last, _\\)\\| entry\\.key > \\*last\\)\\s*\\{\\s*return ControlFlow::Break\\(\\(\\)\\);.*?\\*first = \\(\\*first\\)\\.min\\(entry\\.at\\);.*?self\\.entries\\.pop_last\\(\\);\\s*\\}.*?self\\.entries\\.insert\\(entry\\.key\\.clone\\(\\), \\(entry\\.at, entry\\.at\\)\\);",
+        "the bounded range guard tests earliest retained occupancy and includes one lookahead beyond a full page (R81)": "(?s)pub fn for_page.*?Self::new\\(limit\\.saturating_add\\(1\\)\\).*?pub fn for_guard.*?Self::for_page\\(NonZeroUsize::MIN\\.saturating_add\\(MAX_PAGE_PLACES - 1\\)\\).*?pub fn has_new.*?if extent\\?\\.first > since"
       }
     },
     {

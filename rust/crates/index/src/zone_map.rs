@@ -14,8 +14,8 @@ pub fn section_label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
     hash.update(zone_map_salt);
     hash.update((label.len() as u64).to_be_bytes());
     hash.update(label);
-    let digest = hash.finalize();
-    1u64 << (digest[0] & 63)
+    let [first, ..] = <[u8; 32]>::from(hash.finalize());
+    1u64 << (first & 63)
 }
 
 /// Computes the 64-bit union mask of an iterator of place/label byte slices.
@@ -68,7 +68,7 @@ impl SectionZoneMap {
                 match split_ordered_place(&entry.key) {
                     Some((place, rest)) if !place.is_empty() => {
                         place_bits |= section_label_bit(zone_map_salt, &place);
-                        last_place_prefix = Some(&entry.key[..entry.key.len() - rest.len()]);
+                        last_place_prefix = entry.key.strip_suffix(rest);
                     }
                     _ => {
                         has_unplaced_entry = true;
