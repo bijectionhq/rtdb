@@ -301,6 +301,23 @@ impl ControlRecords {
         }
     }
 
+    /// The database that `name` serves and the pool that binds it. `None` once the name serves no database in the pool of
+    /// its route. A name that a move just left is read again through its new route, so a moved database never looks ended.
+    pub async fn bound_database(&self, cell: &Cell, name: &str) -> Result<Option<(Pool, Db)>> {
+        for _ in 0..2 {
+            let Some(route) = self.read_named_route(cell, name).await? else {
+                return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
+            };
+            let pool = route.value.pool;
+            match self.name(&pool, name).await?.map(|observed| observed.value) {
+                Some(NameRecord::Bound { db, .. }) => return Ok(Some((pool, db))),
+                Some(NameRecord::Moved { .. }) => {}
+                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => return Ok(None),
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{name} is moving; retry")))
+    }
+
     /// The published birth generation for a specific name and database.
     pub async fn name_birth_generation(&self, cell: &Cell, name: &str, database: Db) -> Result<Option<NonZeroU64>> {
         let key = self.route_name_key(cell, name)?;
@@ -870,5 +887,26 @@ mod tests {
         let observed = records.name(&from, "orders").await.unwrap();
         records.put_name(&from, "orders", observed.as_ref(), &NameRecord::Moved { db, pool: to.clone() }).await.unwrap();
         assert_eq!(records.name(&from, "orders").await.unwrap().unwrap().value, NameRecord::Moved { db, pool: to });
+    }
+
+    #[tokio::test]
+    async fn a_moved_name_answers_its_database_or_a_retry_and_never_an_ended_one() {
+        let (records, cell, from) = records();
+        let to = Pool::new("p2");
+        let db = Db(Uuid::from_u128(8));
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::UNKNOWN_NAME);
+        records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), Some((from.clone(), db)));
+
+        let observed = records.name(&from, "orders").await.unwrap();
+        records.put_name(&from, "orders", observed.as_ref(), &NameRecord::Moved { db, pool: to.clone() }).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::MOVE_IN_FLIGHT);
+
+        records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
+        records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), Some((to.clone(), db)));
+
+        records.drop_name(&to, "orders", db).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
     }
 }

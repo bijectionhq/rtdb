@@ -11,7 +11,7 @@ use rtdb_cell::agent::Agent;
 use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::Verdict;
-use rtdb_cell_records::records::{NameRecord, ServingScope};
+use rtdb_cell_records::records::ServingScope;
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
 use rtdb_wire::admin::v1 as admin;
@@ -233,12 +233,11 @@ impl Attachment {
     }
 }
 
-/// The database `name` binds in `pool`.
+/// The database `name` serves in `pool`. `None` does not say that the name is free: another pool may bind it, or a dropped
+/// database may still hold it. Only the create decides that, from the cell's one binding of the name.
 pub(crate) async fn bound(registers: &DueStore, pool: &Pool, name: &str) -> Result<Option<DatabaseId>> {
-    Ok(match registers.control_records().name(pool, name).await?.map(|observed| observed.value) {
-        Some(NameRecord::Bound { db, .. }) => Some(DatabaseId::from(db.0)),
-        _ => None,
-    })
+    let observed = registers.control_records().name(pool, name).await?;
+    Ok(observed.and_then(|observed| observed.value.serving()).map(|db| DatabaseId::from(db.0)))
 }
 
 /// What the birth of an embedded node's own installation states: a digest of its name, so every process that creates it
@@ -261,7 +260,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
         Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
             .map_err(|_| Anomaly::from_code(rtdb_adapter_server::protocol::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?
-            .ok_or_else(|| not_served(name, "another pool binds the name")),
+            .ok_or_else(|| not_served(name, "another pool binds the name, or its dropped database is not disposed yet")),
         Err(error) => Err(error),
     }
 }

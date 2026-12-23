@@ -1448,6 +1448,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- RTDB keeps no record of the legal holds in force, so every order that drops a named or census database carries what the owner of the holds decided: none stands at a position of the database that records them, a signed statement released them, the database belongs to no installation, or it is a branch whose parent recorded its end before the order.
+-- An operator's act on a name reads the route of the name and its binding in that pool from the registers, never from a cache.
+-- A name that a move just left is read again through its new route, and one whose move has no published route yet answers move-in-flight.
+-- So only a name that serves no database answers as gone, and only then does an operator's drop answer as done.
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.

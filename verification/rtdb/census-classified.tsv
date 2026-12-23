@@ -139,7 +139,6 @@ rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	sett
 rust/crates/cell-membership/src/peer_protocol.rs	write_frame	shell	PreparedFrame::encode decides; then the frame is written
 rust/crates/cell-membership/src/routing.rs	changed_dispatch_address	shell	Membership::reopen_writer_address decides; open callees: reopen_writer_address (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell-membership/src/routing.rs	resolve_dispatch	shell	resolve_dispatch of the membership decides; open callees: resolve_dispatch (cell-membership/src/membership.rs)
-rust/crates/cell-membership/src/routing.rs	route	shell	takes the pool of routed_name, which decides; open callees: routed_name (this file)
 rust/crates/cell-records/src/fences.rs	current	shell	takes the value of tagged; open callees: tagged (this file)
 rust/crates/cell-records/src/fences.rs	current_lineage	shell	passes the call to FenceLineages::current
 rust/crates/cell-records/src/fences.rs	index	shell	one create of the index entry; open callees: create (this file)

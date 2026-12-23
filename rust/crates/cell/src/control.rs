@@ -50,7 +50,7 @@ use rtdb_cell_records::pool_class::PoolClass;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
-    JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
+    JournalReply, JournalRequest, LifecycleOutcome, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
 };
@@ -853,8 +853,7 @@ impl ControlPlane {
                     lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
                 )).transpose()?;
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Done) };
                 let holds = rtdb_cell_records::records::DropHolds::ordered(holds, db)?;
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name.clone(), pool: pool.clone(), read: LifecycleRead::Head { db },
@@ -896,10 +895,8 @@ impl ControlPlane {
             Request::Fork { parent, child, as_of_micros, valid_time_micros: _, window_secs } => {
                 let parent_name = DatabaseName::parse(&parent)?;
                 let child_name = DatabaseName::parse(&child)?;
-                let route = self.control.route_record(&parent).await?.value;
                 asked_window(self.desk.policy(), window_secs)?;
-                let pool = route.pool;
-                let Some(parent_db) = self.bound(&pool, &parent).await? else { return Ok(Reply::Gone) };
+                let Some((pool, parent_db)) = self.bound(&parent).await? else { return Ok(Reply::Gone) };
                 let cut_position = match as_of_micros {
                     Some(ts) => match self
                         .desk
@@ -963,8 +960,7 @@ impl ControlPlane {
             }
             Request::Restore { name, as_of_micros, holds, keep_undone } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let to = match self
                     .desk
                     .read_until(caller, LifecycleReadRequest {
@@ -1019,10 +1015,7 @@ impl ControlPlane {
                 self.require_operator(operator).await?;
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 match self.desk.move_named(caller, db_name, to_pool, now, budget).await {
-                    Ok((pool, route_generation)) => {
-                        self.edge.forget(&name);
-                        Ok(Reply::Routed { name, pool, route_generation })
-                    }
+                    Ok((pool, route_generation)) => Ok(Reply::Routed { name, pool, route_generation }),
                     Err(error) if error.code == rtdb_cell_records::errors::MOVE_UNBOUND => Ok(Reply::Gone),
                     Err(error) => Err(error),
                 }
@@ -1034,10 +1027,7 @@ impl ControlPlane {
                     holds, custody_edep,
                 };
                 self.require_operator(operator).await?;
-                let locate = async {
-                    let pool = self.edge.route(&name).await?;
-                    Ok(self.bound(&pool, &name).await?.map(|db| (pool, db)))
-                };
+                let locate = self.bound(&name);
                 let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 match self.desk.declare_loss(caller, &retry_key, now, declaration, locate, budget).await? {
                     None => Ok(Reply::Gone),
@@ -1056,16 +1046,13 @@ impl ControlPlane {
             Request::Route { name, pool } => {
                 self.require_operator(operator).await?;
                 let route = self.control.route_to(&name, &pool).await?;
-                self.edge.forget(&name);
                 Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation })
             }
             Request::SetHistoryWindow { name, window_secs } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let route = self.control.route_record(&name).await?.value;
                 let window = Duration::from_secs(window_secs);
                 check_window(self.desk.policy(), window)?;
-                let pool = route.pool;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
@@ -1078,8 +1065,7 @@ impl ControlPlane {
             }
             Request::EditCensusRegister { name, declaration } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
@@ -1098,17 +1084,15 @@ impl ControlPlane {
             }
             Request::Resolve { name } => {
                 DatabaseName::parse(&name)?;
-                let route = self.registers().control_records().read_named_route(&self.control.cell, &name).await?;
-                let db = match route {
-                    Some(route) => self.bound(&route.value.pool, &name).await?,
-                    None => None,
+                let db = match self.bound(&name).await {
+                    Err(error) if error.code == rtdb_cell_records::errors::UNKNOWN_NAME => None,
+                    found => found?.map(|(_, db)| db),
                 };
                 Ok(Reply::Resolved { name, db })
             }
             Request::ReadQuarantine { name } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let records = self.registers().control_records();
                 let view = self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name, pool, read: LifecycleRead::Head { db },
@@ -1136,8 +1120,7 @@ impl ControlPlane {
             }
             Request::ReadLostErases { name } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 match self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name, pool, read: LifecycleRead::LostErases { db },
                 }, budget).await? {
@@ -1147,7 +1130,7 @@ impl ControlPlane {
             }
             Request::AcceptQuarantine { name, db, seal } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
+                let pool = self.control.route_record(&name).await?.value.pool;
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk
@@ -1186,8 +1169,7 @@ impl ControlPlane {
             }
             Request::RestorePoints { name } => {
                 let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 match self
                     .desk
                     .read_until(caller, LifecycleReadRequest {
@@ -1225,12 +1207,8 @@ impl ControlPlane {
             .await;
     }
 
-    /// The database `name` binds in `pool`, if any.
-    async fn bound(&self, pool: &Pool, name: &str) -> Result<Option<Db>> {
-        Ok(match self.registers().control_records().name(pool, name).await?.map(|observed| observed.value) {
-            Some(NameRecord::Bound { db, .. }) => Some(db),
-            _ => None,
-        })
+    async fn bound(&self, name: &str) -> Result<Option<(Pool, Db)>> {
+        self.registers().control_records().bound_database(&self.control.cell, name).await
     }
 }
 

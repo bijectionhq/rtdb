@@ -82,11 +82,6 @@ impl CellRouter {
             .map(|cached| cached.value.clone())
     }
 
-    /// The pool of the database to which the name is bound.
-    pub async fn route(&self, name: &str) -> Result<Pool> {
-        Ok(self.routed_name(name).await?.pool)
-    }
-
     async fn routed_name(&self, name: &str) -> Result<RouteRecord> {
         if rtdb_effects::buggify!("cell_membership.routing.yield_before_resolve", 100_000) {
             rtdb_effects::yield_now().await;
@@ -137,7 +132,7 @@ impl CellRouter {
         self.ranked_members(pool.as_str(), &db.to_string()).collect()
     }
 
-    pub fn forget(&self, name: &str) {
+    fn forget(&self, name: &str) {
         self.routes.lock().remove(name);
     }
 

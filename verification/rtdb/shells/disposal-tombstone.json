@@ -227,7 +227,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "an operator drop checks its hold decision against the bound database": "let Some\\(db\\) = self\\.bound\\(&pool, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
+        "an operator drop checks its hold decision against the bound database": "let Some\\(\\(pool, db\\)\\) = self\\.bound\\(&name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
       }
     },
     {
