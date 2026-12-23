@@ -54,6 +54,8 @@ Its horizon is the raised floor its planning root records, and that root was pub
 A row after the cut starts at or after the floor, so it closes no version before the horizon.
 A file flushed after the root was planned refuses the publication with `HorizonInputMissing`.
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.
+The history window alone never offers it. Without a raised floor an old version goes only when an ordinary merge happens to take every live file of its table, which a table of many files never sees.
+The repair would be to offer the same rewrite when a large enough share of a table's versions lies behind the horizon. It is not built.
 Collection still has to settle the superseded copies and the log.
 After a raise the offload to the cold archive takes only runs whose first version starts at the floor or after it, and the collection boundary passes an archived run by the same rule (`rtdb_catalog::holds_none_below`, Verus area `cold_skip`).
 A run with an older version stays hot also after it was pruned, and one that is already archived holds the boundary back. [What would settle both](archive-floor-proposal.md) needs a stored form.

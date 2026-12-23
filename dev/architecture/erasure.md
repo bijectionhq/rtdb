@@ -400,6 +400,14 @@ The other way was to answer purged at once and to put a stand-in without the key
 The price of the floor is time: a fork, a pin or a reaction lane that stays below the erase delays the purge until it moves on or ends.
 Bijection's embedded store reclaims to its head at each checkpoint, and an erase asks for a checkpoint, so its long history window does not count there.
 
+## What an address still tells
+
+Each commit signs the address of every row that it wrote, and the address stays after the row is erased.
+It names the table, the storage id of the row, the digest of its place, and a hash of 32 bits for the id and for each declared column. All but the table are made with a key of the lineage.
+It also has the receipt of the change. It has no key, no value and no label (`PurgeDurableAddressesRetainNoErasableMaterial`).
+So a feed can tell its readers of an erase that lies behind them, and whoever reads the head can count the changes of a row without knowing which row it was.
+Only a raised history floor drops an address. If [older addresses move into pages](row-address-pages-proposal.md), the same holds for the pages.
+
 ## An erase of more rows than one record names
 
 No append carries more than 4 MiB of a record after compression, and an erase names every version it ends.

@@ -9,6 +9,7 @@ The recommended form has no limit in rows. Its limit is the vocabulary: about 2.
 [The working](#where-the-950-rows-come-from) is below.
 
 1. **Today** the head holds the counts of every row of a text index: about 400 MiB for 100,000 rows with 100 terms, in the writer and in each follower.
+   Each version of a row counts here, also a replaced or deleted one, until an erase removes it (`Sources` in `rtdb-text-epochs`). A raised history floor does not trim them.
 2. **Today** a text index on a table with more than about 750 such rows is refused, and after a fork or a restore a larger indexed table takes no write until its index is dropped.
 3. **Proposed:** the head keeps only the sums of each place. The counts of one row are computed from the row where they are needed, and are stored nowhere.
 4. **Proposed:** an index without sums is in the state **building**. Writes go on, ranks stay exact, and a maintenance job adds the sums.
