@@ -36,9 +36,10 @@ use crate::{field, packed_cells::{Cuts, PackedCells}, time_rows::rows_within};
 use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod block_frame;
 mod column_frame;
 mod decode_charge;
-mod header_rule;
 mod int_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retracted_rows;
@@ -47,15 +48,9 @@ mod retraction_cut;
 mod value_tag;
 
 pub use value_tag::TimeSeriesValueType;
+use block_frame::{Broken, Header, Sections};
 use column_frame::{ColumnFrame, MAX_UNPACKED_BYTES, Misframed};
 use decode_charge::DecodeCharge;
-
-const MAGIC: &[u8; 8] = b"RTDBTS03";
-/// Magic (8), row count (4), column count (2), primary value type (1), block flags (1),
-/// first timestamp (8), last timestamp (8), and timestamp stream byte length (4).
-const HEADER_LEN: usize = 8 + 4 + 2 + 1 + 1 + 8 + 8 + 4;
-const BLOCK_FLAG_HAS_RETRACTIONS: u8 = 0x01;
-const KNOWN_BLOCK_FLAGS: u8 = BLOCK_FLAG_HAS_RETRACTIONS;
 
 const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
 const MAX_ROARING_BYTES: usize = 64 * 1024 * 1024;
@@ -1369,25 +1364,15 @@ impl TimeSeriesBlock {
         let ts_len = u32::try_from(ts_bytes.len())
             .map_err(|_| invalid("Encoded timestamp buffer exceeds u32"))?;
 
-        let mut block_flags = 0u8;
-        if self.retractions.retracted_count() > 0 {
-            block_flags |= BLOCK_FLAG_HAS_RETRACTIONS;
-        }
-
+        let retracted = self.retractions.retracted_count() > 0;
         let (first, last) = self
             .timestamps
             .first()
             .zip(self.timestamps.last())
             .map_or((0, 0), |(&first, &last)| (first, last));
 
-        out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&row_count.to_le_bytes());
-        out.extend_from_slice(&column_count.to_le_bytes());
-        out.push(value_tag::tag_of(&self.values().value_type()));
-        out.push(block_flags);
-        out.extend_from_slice(&first.to_le_bytes());
-        out.extend_from_slice(&last.to_le_bytes());
-        out.extend_from_slice(&ts_len.to_le_bytes());
+        let tag = value_tag::tag_of(&self.values().value_type());
+        block_frame::write_header(out, &Header { rows: row_count, columns: column_count, tag, retracted, first, last, ts_len });
         out.extend_from_slice(&ts_bytes);
 
         for col in &self.columns {
@@ -1400,27 +1385,24 @@ impl TimeSeriesBlock {
             let packed = (col.values.value_type() != TimeSeriesValueType::Float64)
                 .then(|| packed_payload(&raw_payload, MAX_UNPACKED_BYTES as usize)).flatten();
 
-            out.extend_from_slice(&name_len.to_le_bytes());
-            out.extend_from_slice(name_bytes);
-            out.push(value_tag::tag_of(&col.values.value_type()));
-            out.push(column_frame::flags(col.validity.is_some(), packed.is_some()));
-
-            if let Some(validity) = &col.validity {
-                out.extend_from_slice(&words_as_le_bytes(validity.words()));
-            }
-            if packed.is_some() {
-                let uncomp_u32 = u32::try_from(raw_payload.len())
-                    .map_err(|_| invalid("Uncompressed TimeSeriesBlock payload exceeds u32"))?;
-                out.extend_from_slice(&uncomp_u32.to_le_bytes());
-            }
-            let payload_bytes = packed.unwrap_or(raw_payload);
-            let payload_len = u32::try_from(payload_bytes.len())
+            let raw_len = u32::try_from(raw_payload.len())
                 .map_err(|_| invalid("TimeSeriesBlock payload exceeds u32"))?;
-            out.extend_from_slice(&payload_len.to_le_bytes());
-            out.extend_from_slice(&payload_bytes);
+            let validity = col.validity.as_ref().map(|valid| words_as_le_bytes(valid.words()));
+            let frame = ColumnFrame {
+                name: name_bytes,
+                name_len,
+                tag: value_tag::tag_of(&col.values.value_type()),
+                validity: validity.as_deref(),
+                packed: packed.is_some(),
+                raw_len,
+                payload: packed.as_deref().unwrap_or(&raw_payload),
+            };
+            if !column_frame::write_column(out, &frame, row_count) {
+                return Err(invalid("TimeSeriesBlock column has no stored form"));
+            }
         }
 
-        if (block_flags & BLOCK_FLAG_HAS_RETRACTIONS) != 0 {
+        if retracted {
             self.retractions.encode_into(out)?;
         }
         Ok(())
@@ -1429,47 +1411,6 @@ impl TimeSeriesBlock {
     #[cfg(test)]
     fn decode(bytes: &[u8]) -> Result<Self> {
         TimeSeriesExtents::read(bytes)?.decode()
-    }
-}
-
-/// The fixed 36-byte header of an `RTDBTS03` block, read without decoding its body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TimeSeriesHeader {
-    row_count: u32,
-    column_count: u16,
-    /// Value type of the primary column (column 0).
-    value_type: TimeSeriesValueType,
-    flags: u8,
-    /// The block's first timestamp, `0` for an empty block.
-    first: i64,
-    /// The block's last timestamp, `0` for an empty block.
-    last: i64,
-    ts_len: u32,
-}
-
-impl TimeSeriesHeader {
-    /// Reads the header of an `RTDBTS03` block from its first 36 bytes.
-    fn peek(bytes: &[u8]) -> Result<Self> {
-        let malformed = || damaged("Invalid or truncated RTDBTS03 TimeSeriesBlock header");
-        let mut rest = bytes.strip_prefix(MAGIC).ok_or_else(malformed)?;
-        let row_count = field::u32_le(&mut rest).ok_or_else(malformed)?;
-        let column_count = field::u16_le(&mut rest).ok_or_else(malformed)?;
-        let [value_type, flags] = field::array(&mut rest).ok_or_else(malformed)?;
-        let first = field::array(&mut rest).map(i64::from_le_bytes).ok_or_else(malformed)?;
-        let last = field::array(&mut rest).map(i64::from_le_bytes).ok_or_else(malformed)?;
-        let ts_len = field::u32_le(&mut rest).ok_or_else(malformed)?;
-        let value_type = TimeSeriesValueType::from_byte(value_type)?;
-        let header = Self { row_count, column_count, value_type, flags, first, last, ts_len };
-        if header.column_count == 0 {
-            return Err(damaged("TimeSeriesBlock header declares zero columns"));
-        }
-        if (header.flags & !KNOWN_BLOCK_FLAGS) != 0 {
-            return Err(damaged("Unknown TimeSeriesBlock flags"));
-        }
-        if !header_rule::bounds_hold(header.row_count, header.first, header.last) {
-            return Err(damaged("TimeSeriesBlock header bounds are not its timestamps'"));
-        }
-        Ok(header)
     }
 }
 
@@ -1511,11 +1452,24 @@ fn misframed(why: Misframed) -> Anomaly {
     })
 }
 
+fn broken(why: Broken) -> Anomaly {
+    damaged(match why {
+        Broken::Header => "Invalid or truncated RTDBTS03 TimeSeriesBlock header",
+        Broken::NoColumns => "TimeSeriesBlock header declares zero columns",
+        Broken::Flags => "Unknown TimeSeriesBlock flags",
+        Broken::Bounds => "TimeSeriesBlock header bounds are not its timestamps'",
+        Broken::Timestamps => "TimeSeriesBlock timestamps truncated",
+        Broken::Column(why) => return misframed(why),
+        Broken::FirstColumn => "TimeSeriesBlock header primary value type disagrees with column 0",
+        Broken::Trailing => "Trailing bytes in TimeSeriesBlock",
+    })
+}
+
 /// The sections of an `RTDBTS03` block, each inside its bytes, before a timestamp is unpacked or a column decompressed.
 ///
 /// [`Self::decode_within`] is the only decoder, so a reader states what pays for the block before one is decoded.
 pub struct TimeSeriesExtents<'a> {
-    header: TimeSeriesHeader,
+    header: Header,
     timestamps: &'a [u8],
     columns: Vec<ColumnExtent<'a>>,
     retractions: Option<&'a [u8]>,
@@ -1523,34 +1477,17 @@ pub struct TimeSeriesExtents<'a> {
 
 impl<'a> TimeSeriesExtents<'a> {
     pub fn read(bytes: &'a [u8]) -> Result<Self> {
-        let header = TimeSeriesHeader::peek(bytes)?;
-        let mut rest = bytes.get(HEADER_LEN..).ok_or_else(|| damaged("Invalid or truncated RTDBTS03 TimeSeriesBlock header"))?;
-        let timestamps = field::take(&mut rest, header.ts_len as usize)
-            .ok_or_else(|| damaged("TimeSeriesBlock timestamps truncated"))?;
-
-        let mut columns = Vec::with_capacity(usize::from(header.column_count));
-        for col_idx in 0..header.column_count {
-            let frame = column_frame::read_column(&mut rest, header.row_count).map_err(misframed)?;
+        let Sections { header, timestamps, columns: frames, retractions } = block_frame::read_block(bytes).map_err(broken)?;
+        let mut columns = Vec::with_capacity(frames.len());
+        for frame in frames {
             let name = std::str::from_utf8(frame.name)
                 .map_err(|_| damaged("TimeSeriesBlock column name is not valid UTF-8"))?;
-            let value_type = TimeSeriesValueType::from_byte(frame.tag)?;
-            if col_idx == 0 && value_type != header.value_type {
-                return Err(damaged("TimeSeriesBlock header primary value type disagrees with column 0"));
-            }
-            columns.push(ColumnExtent { name, value_type, frame });
+            columns.push(ColumnExtent { name, value_type: TimeSeriesValueType::from_byte(frame.tag)?, frame });
         }
-
-        let retractions = if (header.flags & BLOCK_FLAG_HAS_RETRACTIONS) != 0 {
-            Some(rest)
-        } else if rest.is_empty() {
-            None
-        } else {
-            return Err(damaged("Trailing bytes in TimeSeriesBlock"));
-        };
         Ok(Self { header, timestamps, columns, retractions })
     }
 
-    pub fn row_count(&self) -> usize { self.header.row_count as usize }
+    pub fn row_count(&self) -> usize { self.header.rows as usize }
 
     /// Whether the columns are exactly these, by name and type and in this order.
     pub fn has_columns(&self, columns: &[(&str, TimeSeriesValueType)]) -> bool {
@@ -1565,7 +1502,7 @@ impl<'a> TimeSeriesExtents<'a> {
 
     /// The memory that decoding takes, from the declared lengths alone ([`decode_charge`]).
     fn decoding_bytes(&self) -> usize {
-        let rows = self.header.row_count;
+        let rows = self.header.rows;
         let block = DecodeCharge::of(rows)
             .plus((BLOCK_OVERHEAD_BYTES + self.retractions.map_or(0, <[u8]>::len)) as u64);
         let charge = self.columns.iter().fold(block, |charge, column| {
@@ -1581,8 +1518,8 @@ impl<'a> TimeSeriesExtents<'a> {
     }
 
     fn decode(&self) -> Result<TimeSeriesBlock> {
-        let TimeSeriesHeader { row_count, first, last, .. } = self.header;
-        let rows = row_count as usize;
+        let Header { rows, first, last, .. } = self.header;
+        let rows = rows as usize;
         let (_, timestamps) = crate::dod::scan(self.timestamps, None, Some((rows, first, last)))?;
         let mut columns = Vec::with_capacity(self.columns.len());
         for column in &self.columns {
@@ -1595,7 +1532,7 @@ impl<'a> TimeSeriesExtents<'a> {
     }
 
     fn retractions(&self) -> Result<RetractionBitmap> {
-        let rows = self.header.row_count as usize;
+        let rows = self.header.rows as usize;
         let Some(mut rest) = self.retractions else { return Ok(RetractionBitmap::new(rows)); };
         let retractions = RetractionBitmap::decode(rows, &mut rest)?;
         if !rest.is_empty() {
@@ -1864,10 +1801,9 @@ mod tests {
 
         let encoded = block.encode().unwrap();
         assert_eq!(&encoded[0..8], b"RTDBTS03");
-        let header = TimeSeriesHeader::peek(&encoded).unwrap();
-        assert_eq!(header.row_count, 5);
-        assert_eq!(header.column_count, 4);
-        assert_eq!(header.value_type, TimeSeriesValueType::Float64);
+        let header = block_frame::read_header(&mut encoded.as_slice()).unwrap();
+        assert_eq!((header.rows, header.columns), (5, 4));
+        assert_eq!(header.tag, value_tag::tag_of(&TimeSeriesValueType::Float64));
         assert_eq!((header.first, header.last), (1_000, 5_000));
 
         let decoded = TimeSeriesBlock::decode(&encoded).unwrap();
@@ -2133,10 +2069,10 @@ mod tests {
         lying[24..32].copy_from_slice(&60i64.to_le_bytes());
         assert!(TimeSeriesBlock::decode(&lying).is_err());
         let empty = TimeSeriesBlock::from_f64(Vec::new(), Vec::new()).unwrap().encode().unwrap();
-        assert!(TimeSeriesHeader::peek(&empty).is_ok());
+        assert!(block_frame::read_header(&mut empty.as_slice()).is_ok());
         let mut shifted = empty.clone();
         shifted[16] = 1;
-        assert!(TimeSeriesHeader::peek(&shifted).is_err());
+        assert!(block_frame::read_header(&mut shifted.as_slice()).is_err());
     }
 
     #[test]

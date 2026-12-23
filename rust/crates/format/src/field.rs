@@ -1,4 +1,4 @@
-//! The one reader of fixed-width fields from bytes that are not trusted yet.
+//! The one reader of fixed-width fields from bytes that are not trusted yet, and the writer of the same fields.
 //!
 //! A reader takes the next bytes and leaves the rest. Where fewer bytes are left than a field needs, it answers nothing
 //! and the cursor stays where it was, so a truncated input never reads past its end and never yields half a field.
@@ -14,7 +14,7 @@
 use std::ops::Range;
 
 #[cfg(verus_keep_ghost)]
-use vstd::bytes::{spec_u16_from_le_bytes, spec_u32_from_le_bytes, spec_u64_from_le_bytes};
+use vstd::bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes, spec_u64_to_le_bytes_open, spec_u64_to_le_bytes_to_open};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -24,6 +24,66 @@ verus! {
 /// The first `width` bytes of `input` and the bytes after them, or nothing where fewer are left.
 pub open spec fn taken(input: Seq<u8>, width: int) -> Option<(Seq<u8>, Seq<u8>)> {
     if 0 <= width <= input.len() { Some((input.take(width), input.skip(width))) } else { None }
+}
+
+pub proof fn a_part_is_taken(part: Seq<u8>, rest: Seq<u8>)
+    ensures taken(part + rest, part.len() as int) == Some((part, rest)),
+{
+    assert((part + rest).take(part.len() as int) =~= part);
+    assert((part + rest).skip(part.len() as int) =~= rest);
+}
+
+pub proof fn a_take_splits(input: Seq<u8>, width: int)
+    ensures taken(input, width) matches Some((part, rest)) ==> part + rest == input && part.len() == width,
+{
+    if 0 <= width <= input.len() { assert(input.take(width) + input.skip(width) =~= input); }
+}
+
+/// The number in two little-endian bytes.
+pub open spec fn number16(field: Seq<u8>) -> u16 { (field[0] as u16) | ((field[1] as u16) << 8u16) }
+
+/// The number in four little-endian bytes.
+pub open spec fn number32(field: Seq<u8>) -> u32 {
+    (field[0] as u32) | ((field[1] as u32) << 8u32) | ((field[2] as u32) << 16u32) | ((field[3] as u32) << 24u32)
+}
+
+pub open spec fn bytes16(n: u16) -> Seq<u8> { seq![(n & 255) as u8, ((n >> 8u16) & 255) as u8] }
+
+pub open spec fn bytes32(n: u32) -> Seq<u8> {
+    seq![(n & 255) as u8, ((n >> 8u32) & 255) as u8, ((n >> 16u32) & 255) as u8, ((n >> 24u32) & 255) as u8]
+}
+
+/// A number and its bytes name each other.
+pub proof fn numbers_have_one_form()
+    ensures
+        forall|n: u16| (#[trigger] bytes16(n)).len() == 2 && number16(bytes16(n)) == n,
+        forall|n: u32| (#[trigger] bytes32(n)).len() == 4 && number32(bytes32(n)) == n,
+        forall|field: Seq<u8>| field.len() == 2 ==> #[trigger] bytes16(number16(field)) == field,
+        forall|field: Seq<u8>| field.len() == 4 ==> #[trigger] bytes32(number32(field)) == field,
+{
+    assert forall|n: u16| (#[trigger] bytes16(n)).len() == 2 && number16(bytes16(n)) == n by {
+        assert(n & 255 < 256 && (n >> 8u16) & 255 < 256) by (bit_vector);
+        assert(n == (n & 255) | (((n >> 8u16) & 255) << 8u16)) by (bit_vector);
+    }
+    assert forall|n: u32| (#[trigger] bytes32(n)).len() == 4 && number32(bytes32(n)) == n by {
+        assert(n & 255 < 256 && (n >> 8u32) & 255 < 256 && (n >> 16u32) & 255 < 256 && (n >> 24u32) & 255 < 256)
+            by (bit_vector);
+        assert(n == (n & 255) | (((n >> 8u32) & 255) << 8u32) | (((n >> 16u32) & 255) << 16u32)
+            | (((n >> 24u32) & 255) << 24u32)) by (bit_vector);
+    }
+    assert forall|field: Seq<u8>| field.len() == 2 implies #[trigger] bytes16(number16(field)) == field by {
+        let n = number16(field);
+        let (a, b) = (field[0] as u16, field[1] as u16);
+        assert(n == a | (b << 8u16) && a < 256 && b < 256 ==> a == n & 255 && b == (n >> 8u16) & 255) by (bit_vector);
+        assert(bytes16(n) =~= field);
+    }
+    assert forall|field: Seq<u8>| field.len() == 4 implies #[trigger] bytes32(number32(field)) == field by {
+        let n = number32(field);
+        let (a, b, c, d) = (field[0] as u32, field[1] as u32, field[2] as u32, field[3] as u32);
+        assert(n == a | (b << 8u32) | (c << 16u32) | (d << 24u32) && a < 256 && b < 256 && c < 256 && d < 256 ==>
+            a == n & 255 && b == (n >> 8u32) & 255 && c == (n >> 16u32) & 255 && d == (n >> 24u32) & 255) by (bit_vector);
+        assert(bytes32(n) =~= field);
+    }
 }
 
 /// The number in four big-endian bytes.
@@ -83,21 +143,24 @@ pub fn array<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(n) ==> taken((*old(input))@, 2) matches Some((field, rest))
-        && n == spec_u16_from_le_bytes(field) && rest == (*final(input))@,
+        && n == number16(field) && rest == (*final(input))@,
     out is None ==> taken((*old(input))@, 2) is None && *final(input) == *old(input),
 ))]
 pub fn u16_le(input: &mut &[u8]) -> Option<u16> {
-    match array::<2>(input) { Some(field) => Some(u16::from_le_bytes(field)), None => None }
+    match array::<2>(input) { Some(b) => Some((b[0] as u16) | ((b[1] as u16) << 8u16)), None => None }
 }
 
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(n) ==> taken((*old(input))@, 4) matches Some((field, rest))
-        && n == spec_u32_from_le_bytes(field) && rest == (*final(input))@,
+        && n == number32(field) && rest == (*final(input))@,
     out is None ==> taken((*old(input))@, 4) is None && *final(input) == *old(input),
 ))]
 pub fn u32_le(input: &mut &[u8]) -> Option<u32> {
-    match array::<4>(input) { Some(field) => Some(u32::from_le_bytes(field)), None => None }
+    match array::<4>(input) {
+        Some(b) => Some((b[0] as u32) | ((b[1] as u32) << 8u32) | ((b[2] as u32) << 16u32) | ((b[3] as u32) << 24u32)),
+        None => None,
+    }
 }
 
 #[inline]
@@ -130,6 +193,48 @@ pub fn prefixed<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
         }
         None => None,
     }
+}
+
+/// Writes `part` behind what `out` holds.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + part@))]
+pub fn put(out: &mut Vec<u8>, part: &[u8]) {
+    out.extend_from_slice(part);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= old(out)@ + part@); }
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes16(n)))]
+pub fn put_u16(out: &mut Vec<u8>, n: u16) {
+    let bytes = [(n & 255) as u8, ((n >> 8u16) & 255) as u8];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= bytes16(n)); }
+    put(out, &bytes);
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes32(n)))]
+pub fn put_u32(out: &mut Vec<u8>, n: u32) {
+    let bytes = [(n & 255) as u8, ((n >> 8u32) & 255) as u8, ((n >> 16u32) & 255) as u8, ((n >> 24u32) & 255) as u8];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= bytes32(n)); }
+    put(out, &bytes);
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + spec_u64_to_le_bytes(n)))]
+pub fn put_u64(out: &mut Vec<u8>, n: u64) {
+    let bytes = [
+        (n & 255) as u8, ((n >> 8u64) & 255) as u8, ((n >> 16u64) & 255) as u8, ((n >> 24u64) & 255) as u8,
+        ((n >> 32u64) & 255) as u8, ((n >> 40u64) & 255) as u8, ((n >> 48u64) & 255) as u8, ((n >> 56u64) & 255) as u8,
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        spec_u64_to_le_bytes_to_open(n);
+        assert(bytes@ =~= spec_u64_to_le_bytes_open(n));
+    }
+    put(out, &bytes);
 }
 
 /// Why a start and a length are no range of the bytes.
@@ -169,6 +274,19 @@ mod tests {
         assert_eq!((take(&mut input, usize::MAX), input), (None, &[15][..]));
         assert_eq!((array::<1>(&mut input), input), (Some([15]), &[][..]));
         assert_eq!(take(&mut input, 0), Some(&[][..]));
+    }
+
+    #[test]
+    fn a_number_is_written_as_its_little_endian_bytes() {
+        for n in [0, 1, 0x80, 0x0102_0304_0506_0708, 0xfffe_fdfc_fbfa_f9f8, u64::MAX] {
+            let mut out = vec![7];
+            put_u16(&mut out, n as u16);
+            put_u32(&mut out, n as u32);
+            put_u64(&mut out, n);
+            assert_eq!(out, [&[7][..], &(n as u16).to_le_bytes(), &(n as u32).to_le_bytes(), &n.to_le_bytes()].concat());
+            let mut input = &out[1..];
+            assert_eq!((u16_le(&mut input), u32_le(&mut input), u64_le(&mut input)), (Some(n as u16), Some(n as u32), Some(n)));
+        }
     }
 
     #[test]

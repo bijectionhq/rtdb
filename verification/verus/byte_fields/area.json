@@ -1,5 +1,5 @@
 {
-  "summary": "A fixed-width field is read from untrusted bytes whole or not at all: the reader returns exactly the next bytes, leaves exactly the bytes after them, and leaves the cursor alone where too few are left.",
+  "summary": "A fixed-width field is read from untrusted bytes whole or not at all: the reader returns exactly the next bytes, leaves exactly the bytes after them, and leaves the cursor alone where too few are left. A number is written as the bytes that are read as it.",
   "caller_sources": [
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/bloom.rs",
@@ -10,6 +10,7 @@
     "rust/crates/format/src/segment_bitmap/wire.rs",
     "rust/crates/format/src/series_pack.rs",
     "rust/crates/format/src/timeseries.rs",
+    "rust/crates/format/src/timeseries/block_frame.rs",
     "rust/crates/format/src/timeseries/column_frame.rs",
     "rust/crates/format/src/trie/bloom.rs",
     "rust/crates/format/src/zone_map.rs",
@@ -28,11 +29,17 @@
     "proof::field::u32_le": "rust/crates/format/src/field.rs",
     "proof::field::u64_le": "rust/crates/format/src/field.rs",
     "proof::field::prefixed": "rust/crates/format/src/field.rs",
-    "proof::laws::a_written_field_is_taken": "verification/verus/byte_fields/laws.rs",
-    "proof::laws::a_take_splits_its_input": "verification/verus/byte_fields/laws.rs",
     "proof::laws::numbers_read_back": "verification/verus/byte_fields/laws.rs",
     "proof::laws::a_prefixed_field_reads_back": "verification/verus/byte_fields/laws.rs",
-    "proof::field::span": "rust/crates/format/src/field.rs"
+    "proof::field::span": "rust/crates/format/src/field.rs",
+    "proof::field::numbers_have_one_form": "rust/crates/format/src/field.rs",
+    "proof::field::a_part_is_taken": "rust/crates/format/src/field.rs",
+    "proof::field::a_take_splits": "rust/crates/format/src/field.rs",
+    "proof::field::put": "rust/crates/format/src/field.rs",
+    "proof::field::put_u16": "rust/crates/format/src/field.rs",
+    "proof::field::put_u32": "rust/crates/format/src/field.rs",
+    "proof::field::put_u64": "rust/crates/format/src/field.rs",
+    "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
     "cursor_not_advanced": {
@@ -100,6 +107,23 @@
           "file": "rust/crates/format/src/field.rs",
           "function": "span",
           "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "a_written_number_loses_a_byte": {
+      "defect": "The third byte of a number is written twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "((n >> 16u32) & 255) as u8, ((n >> 24u32) & 255) as u8];",
+          "replace": "((n >> 16u32) & 255) as u8, ((n >> 16u32) & 255) as u8];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "put_u32",
+          "category": "assertion failed"
         }
       ]
     }

@@ -1,4 +1,4 @@
-//! One stored column of a time series block, taken from bytes that are not trusted yet.
+//! One stored column of a time series block: taken from bytes that are not trusted yet, and written.
 //!
 //! A column is its name behind a two-byte length, the tag of its value type, a flags byte, the validity mask where the
 //! flags name one, the length before compression where the payload is compressed, and the payload behind a four-byte length.
@@ -9,11 +9,11 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{bytes::*, prelude::*};
+use vstd::prelude::*;
 
 use crate::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::taken;
+use crate::field::{bytes16, bytes32, number16, number32, taken};
 
 /// The most bytes that a payload may declare for itself before compression.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -82,11 +82,11 @@ pub open spec fn proper(column: Column, rows: u32) -> bool {
 
 /// The stored form of `column` in front of `tail`.
 pub open spec fn written(column: Column, tail: Seq<u8>) -> Seq<u8> {
-    let payload = spec_u32_to_le_bytes(column.payload.len() as u32) + (column.payload + tail);
-    let unpacked = match column.unpacked { Some(length) => spec_u32_to_le_bytes(length) + payload, None => payload };
+    let payload = bytes32(column.payload.len() as u32) + (column.payload + tail);
+    let unpacked = match column.unpacked { Some(length) => bytes32(length) + payload, None => payload };
     let mask = match column.validity { Some(mask) => mask + unpacked, None => unpacked };
     let kind = seq![column.tag, flags_of(column.validity is Some, column.unpacked is Some)] + mask;
-    spec_u16_to_le_bytes(column.name.len() as u16) + (column.name + kind)
+    bytes16(column.name.len() as u16) + (column.name + kind)
 }
 
 pub open spec fn read_mask(flags: u8, input: Seq<u8>, rows: u32) -> Option<(Option<Seq<u8>>, Seq<u8>)> {
@@ -100,8 +100,8 @@ pub open spec fn read_mask(flags: u8, input: Seq<u8>, rows: u32) -> Option<(Opti
 pub open spec fn read_unpacked(flags: u8, input: Seq<u8>) -> Option<(Option<u32>, Seq<u8>)> {
     if packed(flags) {
         match taken(input, 4) {
-            Some((length, rest)) => if spec_u32_from_le_bytes(length) <= MAX_UNPACKED_BYTES {
-                Some((Some(spec_u32_from_le_bytes(length)), rest))
+            Some((length, rest)) => if number32(length) <= MAX_UNPACKED_BYTES {
+                Some((Some(number32(length)), rest))
             } else {
                 None
             },
@@ -114,17 +114,17 @@ pub open spec fn read_unpacked(flags: u8, input: Seq<u8>) -> Option<(Option<u32>
 
 pub open spec fn read_payload(input: Seq<u8>) -> Option<(Seq<u8>, Seq<u8>)> {
     match taken(input, 4) {
-        Some((length, rest)) => taken(rest, spec_u32_from_le_bytes(length) as int),
+        Some((length, rest)) => taken(rest, number32(length) as int),
         None => None,
     }
 }
 
 pub open spec fn read_name(input: Seq<u8>) -> Option<(Seq<u8>, Seq<u8>)> {
     match taken(input, 2) {
-        Some((length, rest)) => if spec_u16_from_le_bytes(length) == 0 {
+        Some((length, rest)) => if number16(length) == 0 {
             None
         } else {
-            taken(rest, spec_u16_from_le_bytes(length) as int)
+            taken(rest, number16(length) as int)
         },
         None => None,
     }
@@ -177,6 +177,47 @@ pub fn flags(masked: bool, packed: bool) -> u8 {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mask_len(rows)))]
+fn mask_bytes(rows: u32) -> usize {
+    let words = if rows % 64 == 0 { rows / 64 } else { rows / 64 + 1 };
+    words as usize * 8
+}
+
+/// Writes `frame` as the next column of a block of `rows` rows. Where it has no stored form, the answer is no and nothing is
+/// written.
+#[must_use]
+#[cfg_attr(verus_keep_ghost, verus_spec(stored => ensures
+    stored ==> proper(frame.column(), rows) && final(out)@ == old(out)@ + written(frame.column(), Seq::empty()),
+    !stored ==> *final(out) == *old(out) && !(proper(frame.column(), rows) && frame.name_len == frame.name@.len()),
+))]
+pub fn write_column(out: &mut Vec<u8>, frame: &ColumnFrame<'_>, rows: u32) -> bool {
+    if frame.name_len == 0 || frame.name.len() != frame.name_len as usize { return false; }
+    if frame.payload.len() as u64 > u32::MAX as u64 { return false; }
+    if frame.packed && frame.raw_len > MAX_UNPACKED_BYTES { return false; }
+    let masked = match frame.validity {
+        Some(mask) => {
+            if mask.len() != mask_bytes(rows) { return false; }
+            true
+        }
+        None => false,
+    };
+    let kind = [frame.tag, flags(masked, frame.packed)];
+    field::put_u16(out, frame.name_len);
+    field::put(out, frame.name);
+    field::put(out, &kind);
+    if let Some(mask) = frame.validity { field::put(out, mask); }
+    if frame.packed { field::put_u32(out, frame.raw_len); }
+    field::put_u32(out, frame.payload.len() as u32);
+    field::put(out, frame.payload);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let column = frame.column();
+        assert(kind@ =~= seq![column.tag, flags_of(column.validity is Some, column.unpacked is Some)]);
+        assert(out@ =~= old(out)@ + written(column, Seq::empty()));
+    }
+    true
+}
+
 /// Takes the next column of a block of `rows` rows. A refusal leaves the cursor where it was.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(frame) ==> read((*old(input))@, rows) == Some((frame.column(), (*final(input))@))
@@ -206,8 +247,7 @@ pub fn read_column<'a>(input: &mut &'a [u8], rows: u32) -> Result<ColumnFrame<'a
         _ => return Err(Misframed::Flags),
     };
     let validity = if masked {
-        let words = if rows % 64 == 0 { rows / 64 } else { rows / 64 + 1 };
-        match field::take(&mut rest, words as usize * 8) {
+        match field::take(&mut rest, mask_bytes(rows)) {
             Some(mask) => Some(mask),
             None => return Err(Misframed::Validity),
         }
@@ -267,6 +307,23 @@ mod tests {
         assert_eq!((frame.name, frame.name_len, frame.tag), (&b"ab"[..], 2, 7));
         assert_eq!((frame.validity, frame.packed, frame.raw_len), (Some(&[0xff; 16][..]), true, MAX_UNPACKED_BYTES));
         assert_eq!((frame.payload, input), (&[4, 5, 6][..], &[9][..]));
+    }
+
+    #[test]
+    fn a_column_is_written_in_the_form_that_is_read() {
+        let bytes = stored(8);
+        let frame = read_column(&mut bytes.as_slice(), 65).unwrap();
+        let mut out = vec![1];
+        assert!(write_column(&mut out, &frame, 65));
+        assert_eq!((out[0], &out[1..]), (1, bytes.as_slice()));
+        for (broken, rows) in [
+            (ColumnFrame { name_len: 3, ..read_column(&mut bytes.as_slice(), 65).unwrap() }, 65),
+            (ColumnFrame { raw_len: MAX_UNPACKED_BYTES + 1, ..read_column(&mut bytes.as_slice(), 65).unwrap() }, 65),
+            (frame, 64),
+        ] {
+            assert!(!write_column(&mut out, &broken, rows));
+            assert_eq!(out.len(), 1 + bytes.len(), "a refusal writes nothing");
+        }
     }
 
     #[test]

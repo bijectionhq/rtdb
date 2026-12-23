@@ -1,5 +1,5 @@
 {
-  "summary": "A stored column of a time series block is read whole or not at all: a column that is stored reads back with the bytes after it untouched, and bytes that are read are the one stored form of a column that the block may hold (read_column, a_stored_column_reads_back, a_column_has_one_stored_form). The writer's own bytes are held by tests.",
+  "summary": "A time series block is read whole or not at all: a block and a column that are stored read back, bytes that are read are the one stored form of what they give, and bytes that are refused store no block (read_block, read_column, a_stored_block_reads_back, a_block_has_one_stored_form, a_refused_input_stores_no_block). The header states the bounds of the timestamps, in order and zero for an empty block. The header and the columns are written in the form that is read (write_header, write_column).",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs"
   ],
@@ -10,7 +10,21 @@
     "proof::column_frame::flags": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::laws::a_stored_column_reads_back": "verification/verus/ts_column/laws.rs",
-    "proof::laws::a_column_has_one_stored_form": "verification/verus/ts_column/laws.rs"
+    "proof::laws::a_column_has_one_stored_form": "verification/verus/ts_column/laws.rs",
+    "proof::column_frame::mask_bytes": "rust/crates/format/src/timeseries/column_frame.rs",
+    "proof::column_frame::write_column": "rust/crates/format/src/timeseries/column_frame.rs",
+    "proof::block_frame::bounds_hold": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::block_frame::read_header": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::block_frame::write_header": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::block_frame::read_block": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::block_frame::a_stored_header_reads_back": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::block_frame::a_header_has_one_stored_form": "rust/crates/format/src/timeseries/block_frame.rs",
+    "proof::laws::a_written_column_is_read": "verification/verus/ts_column/laws.rs",
+    "proof::laws::stored_columns_read_back": "verification/verus/ts_column/laws.rs",
+    "proof::laws::columns_have_one_stored_form": "verification/verus/ts_column/laws.rs",
+    "proof::laws::a_stored_block_reads_back": "verification/verus/ts_column/laws.rs",
+    "proof::laws::a_block_has_one_stored_form": "verification/verus/ts_column/laws.rs",
+    "proof::laws::a_refused_input_stores_no_block": "verification/verus/ts_column/laws.rs"
   },
   "controls": {
     "an_unknown_flag_is_read": {
@@ -42,7 +56,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/timeseries/column_frame.rs",
-          "function": "read_column",
+          "function": "mask_bytes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -78,6 +92,74 @@
           "file": "rust/crates/format/src/timeseries/column_frame.rs",
           "function": "read_column",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_block_keeps_any_bounds": {
+      "defect": "The header of an empty block may carry any ordered bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "    first <= last && (rows > 0 || (first == 0 && last == 0))\n}\n\n/// Takes the header",
+          "replace": "    first <= last\n}\n\n/// Takes the header"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "bounds_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trailing_bytes_are_let_through": {
+      "defect": "Bytes after the last column of a block without retractions are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "    } else if rest.len() == 0 {\n        None\n    } else {\n        return Err(Broken::Trailing);\n    };",
+          "replace": "    } else {\n        None\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "read_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_flag_is_ignored": {
+      "defect": "A flags byte that no writer stores is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "    if kind[1] > 1 { return Err(Broken::Flags); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "read_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_is_written_without_its_length": {
+      "defect": "The payload is written without its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "    field::put_u32(out, frame.payload.len() as u32);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "write_column",
+          "category": "assertion failed"
         }
       ]
     }
