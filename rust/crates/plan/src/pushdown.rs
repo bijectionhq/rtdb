@@ -14,10 +14,11 @@ pub enum FilterCarry<'a> {
 
 /// Which key filters pass from an operator's output to its input `child`.
 ///
-/// Such a filter leaves out rows that cannot meet an equality of a join above. It passes where the operator's remaining
-/// output is what it would be without those rows, and where no row left out hides an error that the operator owes.
-/// `join_push::filter_passes` decides it for a join. A row bound, a window, a row number and a mark read rows for the
-/// sake of other rows. A group is left out whole, because a filter on a group key drops each of its rows.
+/// Such a filter leaves out rows that cannot meet an equality of a join above. It passes where the rows of the operator
+/// that can still meet it are the same without those rows (Lean `Semantics.filter_beneath` and its instances). A
+/// condition, a list or a total that fails only on rows left out raises nothing. `join_push::filter_passes` decides it
+/// for a join. A row bound, a window, a row number and a mark read rows for the sake of other rows. A group is left out
+/// whole, because the filter answers for the group key up to equality.
 pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize) -> FilterCarry<'a> {
     use PhysicalOperator as Op;
     match operator {

@@ -1825,6 +1825,165 @@ theorem a_selection_needs_the_row_set :
 
 end Needed
 
+/-! ## A key filter beneath an operator
+
+A join's key filter leaves out rows that cannot meet the join's equality, and may keep any other row.
+`keep` is such a filter, and `p` accepts a row whose key can meet the equality, so `keep` keeps each row of `p`.
+It passes beneath an operator that a selection on the same columns crosses (`filter_beneath`): the rows that the
+equality can still meet are the same with it and without it.
+These are the arms of `rtdb-plan` `pushdown::filter_carry` that are no joins; `filter_on_left` and `filter_on_right`
+are the joins. -/
+
+section KeyFilter
+
+variable {α β κ γ : Type}
+
+/-- A selection that crosses an operator lets a filter pass beneath it. -/
+theorem filter_beneath {m : Mode} (op : List α → List β) (q : β → Truth) (p : α → Truth)
+    (crosses : ∀ rows, Same m (select q (op rows)) (op (select p rows))) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List α) :
+    Same m (select q (op (rows.filter keep))) (select q (op rows)) := by
+  have beneath := crosses (rows.filter keep)
+  rw [select_kept p keep kept rows] at beneath
+  exact beneath.trans (crosses rows).symm
+
+theorem filter_beneath_selection (w p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List α) :
+    Same .sequence (select p (select w (rows.filter keep))) (select p (select w rows)) :=
+  filter_beneath (m := .sequence) (select w) p p
+    (fun rows => Same.of_eq .sequence (filter_comm (fun a => admits (w a)) (fun a => admits (p a)) rows)) keep kept rows
+
+/-- A projection, a rename and an extension: `q` reads columns that `f` copies. -/
+theorem filter_beneath_projection (f : α → β) (q : β → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (q (f a)) = true → keep a = true) (rows : List α) :
+    Same .sequence (select q ((rows.filter keep).map f)) (select q (rows.map f)) :=
+  filter_beneath (m := .sequence) (List.map f) q (fun a => q (f a))
+    (fun rows => Same.of_eq .sequence (RTDB.Query.Operators.select_project q f rows)) keep kept rows
+
+/-- A sort puts the rows that it is given in some order. -/
+theorem filter_beneath_sort (sort : List α → List α) (permutes : ∀ rows, (sort rows).Perm rows) (p : α → Truth)
+    (keep : α → Bool) (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List α) :
+    Same .bag (select p (sort (rows.filter keep))) (select p (sort rows)) :=
+  filter_beneath (m := .bag) sort p p
+    (fun rows => (select_same p (m := .bag) (permutes rows)).trans (Same.symm (m := .bag) (permutes (select p rows))))
+    keep kept rows
+
+theorem filter_beneath_distinct [DecidableEq α] (p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List α) :
+    Same .bag (select p (distinct (rows.filter keep))) (select p (distinct rows)) :=
+  filter_beneath (m := .bag) distinct p p (distinct_where p) keep kept rows
+
+/-- `GROUP BY` by a key that `p` reads: a filter leaves out a whole group or none of a group that `p` accepts.
+`κ` is the key up to the equality of groups. `kept` asks that `keep` answers for that key and not for one spelling of
+it, as `a_filter_by_spelling_splits_a_group` shows. -/
+theorem filter_beneath_groups [DecidableEq κ] (key : α → κ) (agg : List α → γ) (p : κ → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p (key a)) = true → keep a = true) (rows : List α) :
+    Same .bag (select (fun g => p g.1) (groups key agg (rows.filter keep)))
+      (select (fun g => p g.1) (groups key agg rows)) :=
+  filter_beneath (m := .bag) (groups key agg) (fun g => p g.1) (fun a => p (key a)) (having_key key agg p) keep kept rows
+
+/-- Two spellings of one key: a filter that keeps only one of them changes the total of the group. -/
+theorem a_filter_by_spelling_splits_a_group :
+    groups (fun _ : Bool => ()) List.length ([true, false].filter id) ≠
+      groups (fun _ : Bool => ()) List.length [true, false] := by
+  decide
+
+/-- A selection on the input's columns crosses an unnest, whatever rows each input row gives. -/
+theorem applied_where (source : κ → List β) (p : κ → Truth) (l : List κ) :
+    select (fun x : κ × β => p x.1) (applied source l) = applied source (select p l) := by
+  induction l with
+  | nil => rfl
+  | cons a rest ih =>
+    have split : applied source (a :: rest) = ((source a).map fun b => (a, b)) ++ applied source rest := rfl
+    have mine : select (fun x : κ × β => p x.1) ((source a).map fun b => (a, b)) =
+        (select (fun _ : β => p a) (source a)).map fun b => (a, b) :=
+      RTDB.Query.Operators.select_project (fun x : κ × β => p x.1) (fun b => (a, b)) (source a)
+    rw [split, select_append, ih, mine]
+    by_cases h : admits (p a) = true
+    · have whole : select (fun _ : β => p a) (source a) = source a := List.filter_eq_self.mpr fun _ _ => h
+      have kept : select p (a :: rest) = a :: select p rest := List.filter_cons_of_pos h
+      rw [whole, kept] <;> rfl
+    · have gone : select (fun _ : β => p a) (source a) = [] := List.filter_eq_nil_iff.mpr fun _ _ => h
+      have dropped : select p (a :: rest) = select p rest := List.filter_cons_of_neg h
+      rw [gone, dropped] <;> rfl
+
+theorem filter_beneath_unnest (source : κ → List β) (p : κ → Truth) (keep : κ → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List κ) :
+    Same .sequence (select (fun x : κ × β => p x.1) (applied source (rows.filter keep)))
+      (select (fun x : κ × β => p x.1) (applied source rows)) :=
+  filter_beneath (m := .sequence) (applied source) (fun x : κ × β => p x.1) p
+    (fun rows => Same.of_eq .sequence (applied_where source p rows)) keep kept rows
+
+/-- `UNION ALL`: both inputs are filtered. -/
+theorem filter_beneath_append (p : α → Truth) (keep : α → Bool) (kept : ∀ a, admits (p a) = true → keep a = true)
+    (a b : List α) : select p (a.filter keep ++ b.filter keep) = select p (a ++ b) := by
+  rw [select_append, select_append, select_kept p keep kept a, select_kept p keep kept b]
+
+section Sets
+
+variable [DecidableEq α]
+
+theorem filter_beneath_union (p : α → Truth) (keep : α → Bool) (kept : ∀ a, admits (p a) = true → keep a = true)
+    (a b : List α) :
+    Same .bag (select p (distinct (a.filter keep ++ b.filter keep))) (select p (distinct (a ++ b))) := by
+  rw [← List.filter_append]
+  exact filter_beneath_distinct p keep kept (a ++ b)
+
+theorem filter_beneath_intersectAll (p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (a b : List α) :
+    Same .bag (select p (intersectAll (a.filter keep) (b.filter keep))) (select p (intersectAll a b)) :=
+  List.perm_iff_count.mpr fun x => by
+    rw [count_where, count_where, count_intersectAll, count_intersectAll]
+    by_cases h : admits (p x) = true
+    · have counted : ∀ rows : List α, (rows.filter keep).count x = rows.count x := fun _ => List.count_filter (kept x h)
+      rw [counted a, counted b]
+    · simp [h]
+
+theorem filter_beneath_exceptAll (p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (a b : List α) :
+    Same .bag (select p (exceptAll (a.filter keep) (b.filter keep))) (select p (exceptAll a b)) :=
+  List.perm_iff_count.mpr fun x => by
+    rw [count_where, count_where, count_exceptAll, count_exceptAll]
+    by_cases h : admits (p x) = true
+    · have counted : ∀ rows : List α, (rows.filter keep).count x = rows.count x := fun _ => List.count_filter (kept x h)
+      rw [counted a, counted b]
+    · simp [h]
+
+theorem filter_beneath_intersect (p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (a b : List α) :
+    Same .bag (select p (intersect (a.filter keep) (b.filter keep))) (select p (intersect a b)) := by
+  refine nodup_bag (List.Pairwise.filter _ (distinct_nodup _)) (List.Pairwise.filter _ (distinct_nodup _)) fun x => ?_
+  unfold select
+  simp only [List.mem_filter, mem_intersect]
+  constructor
+  · rintro ⟨⟨left, right⟩, accepted⟩
+    exact ⟨⟨left.1, right.1⟩, accepted⟩
+  · rintro ⟨⟨left, right⟩, accepted⟩
+    exact ⟨⟨⟨left, kept x accepted⟩, ⟨right, kept x accepted⟩⟩, accepted⟩
+
+/-- A row that the filter leaves out of the second input could have taken away only a row that `p` refuses. -/
+theorem filter_beneath_except (p : α → Truth) (keep : α → Bool)
+    (kept : ∀ a, admits (p a) = true → keep a = true) (a b : List α) :
+    Same .bag (select p (except (a.filter keep) (b.filter keep))) (select p (except a b)) := by
+  refine nodup_bag (List.Pairwise.filter _ (distinct_nodup _)) (List.Pairwise.filter _ (distinct_nodup _)) fun x => ?_
+  unfold select
+  simp only [List.mem_filter, mem_except]
+  constructor
+  · rintro ⟨⟨left, absent⟩, accepted⟩
+    exact ⟨⟨left.1, fun right => absent ⟨right, kept x accepted⟩⟩, accepted⟩
+  · rintro ⟨⟨left, absent⟩, accepted⟩
+    exact ⟨⟨⟨left, kept x accepted⟩, fun right => absent right.1⟩, accepted⟩
+
+end Sets
+
+/-- A filter beneath a row bound lets in a row that the bound would have cut. -/
+theorem a_row_bound_takes_no_filter :
+    select (fun n : Nat => some (n == 2)) (slice 0 (some 1) ([1, 2].filter fun n => n == 2)) = [2] ∧
+      select (fun n : Nat => some (n == 2)) (slice 0 (some 1) [1, 2]) = [] := by
+  decide
+
+end KeyFilter
+
 #print axioms flatMap_same
 #print axioms join_same
 #print axioms leftJoin_same
@@ -1869,5 +2028,21 @@ end Needed
 #print axioms a_sort_is_dropped
 #print axioms a_limit_is_dropped
 #print axioms Enough.select
+#print axioms filter_beneath
+#print axioms filter_beneath_selection
+#print axioms filter_beneath_projection
+#print axioms filter_beneath_sort
+#print axioms filter_beneath_distinct
+#print axioms filter_beneath_groups
+#print axioms a_filter_by_spelling_splits_a_group
+#print axioms applied_where
+#print axioms filter_beneath_unnest
+#print axioms filter_beneath_append
+#print axioms filter_beneath_union
+#print axioms filter_beneath_intersectAll
+#print axioms filter_beneath_exceptAll
+#print axioms filter_beneath_intersect
+#print axioms filter_beneath_except
+#print axioms a_row_bound_takes_no_filter
 
 end RTDB.Query.Semantics
