@@ -309,6 +309,14 @@ impl Cell {
         &self.corners
     }
 
+    /// A direction well inside the cell. It stands a quarter of the cell's
+    /// diagonal or more from every edge, so rounding it to a position leaves
+    /// it inside, which holds for no corner.
+    pub fn middle(&self) -> Vector {
+        let [[x, y, z], _, [u, v, w], _] = self.corners;
+        [x + u, y + v, z + w]
+    }
+
     /// A box holding the padded cell: east may pass 180 by up to a turn, and
     /// a cell around a pole spans every longitude.
     pub fn bounds(&self) -> [f64; 4] {

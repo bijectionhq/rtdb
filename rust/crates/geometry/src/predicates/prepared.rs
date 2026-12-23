@@ -1,11 +1,13 @@
 //! Immutable prepared geometry: exact topology decides membership; packed
 //! bounds select candidates for metric refinement and conservative covers.
-use std::ops::Deref;
+use std::{cell::RefCell, ops::Deref};
 
 use crate::{
     arcs,
     cells::{
+        self,
         Cell,
+        CellId,
         CellRelation,
         CellTarget,
     },
@@ -214,6 +216,13 @@ impl PreparedGeometry {
             }
         }
         Ok(CellRelation::Misses)
+    }
+
+    /// Whether an area holds a cell that no edge of it meets.
+    fn holds_middle(&self, cell: &Cell, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        Ok(self.topology.is_some()
+            && super::is_area(&self.geometry)
+            && self.point(arcs::position(cell.middle()), work)? == Rel::Inside)
     }
 
     /// A lower bound on the auxiliary angle from a cell the geometry misses
@@ -464,6 +473,45 @@ impl CellTarget for Near<'_> {
             Some(_) => CellRelation::Meets,
             None => CellRelation::Misses,
         })
+    }
+}
+
+/// The cover of a query's region.
+pub struct RegionCover {
+    /// The cover by the relation that stored shapes are covered by.
+    pub cells: Vec<CellId>,
+    /// The cells which that relation reports as missed although the region
+    /// holds them: `relate_cell` settles an area by a corner of the cell, which
+    /// can round across an edge that passes beside it. Stored covers keep that
+    /// relation until their recipe changes, so a query seeks these cells too.
+    pub overlooked: Vec<CellId>,
+}
+
+/// Covers `near` as [`cells::cover`] does, and notes the overlooked cells. The
+/// second test has its own bound on work, so it changes neither the cover nor
+/// its refusal. Past that bound every missed cell counts as overlooked.
+pub fn region_cover(near: Near<'_>, max_cells: usize, work: &mut GeometryWork) -> Result<RegionCover, GeometryRefusal> {
+    let target = Noting { near, noted: RefCell::new((Vec::new(), GeometryWork::default())) };
+    let cells = cells::cover(&target, max_cells, work)?;
+    Ok(RegionCover { cells, overlooked: target.noted.into_inner().0 })
+}
+
+struct Noting<'a> {
+    near: Near<'a>,
+    noted: RefCell<(Vec<CellId>, GeometryWork)>,
+}
+
+impl CellTarget for Noting<'_> {
+    fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> Result<CellRelation, GeometryRefusal> {
+        let relation = self.near.relate(cell, work)?;
+        if relation == CellRelation::Misses {
+            let mut noted = self.noted.borrow_mut();
+            let (overlooked, work) = &mut *noted;
+            if work.scoped(|work| self.near.geometry.holds_middle(cell, work)).unwrap_or(true) {
+                overlooked.push(cell.id());
+            }
+        }
+        Ok(relation)
     }
 }
 
