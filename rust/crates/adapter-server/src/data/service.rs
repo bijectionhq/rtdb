@@ -266,7 +266,7 @@ const DEADLINE_EXCEEDED_CODE: rtdb_value::error::Code = rtdb_value::error::Code:
     rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
 );
 
-fn deadline_exceeded_status(effect: RefusalEffect) -> Status {
+pub(crate) fn deadline_exceeded_status(effect: RefusalEffect) -> Status {
     status_from_anomaly(
         Anomaly::from_code(DEADLINE_EXCEEDED_CODE, "The request deadline expired"),
         effect,

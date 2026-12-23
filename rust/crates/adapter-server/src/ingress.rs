@@ -11,7 +11,7 @@ use rtdb_cell::peer::Dialer;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 use rtdb_database::delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
-use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
+use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, from_wire_witness, relay_witness, relayed_feed, set_relay_witness, to_wire_witness};
 use rtdb_database::delivery::RelayWitness;
 use logkeeper_contract::effects::{RelayAnchor, Tick};
 use rtdb_effects::Effects;
@@ -178,7 +178,7 @@ impl RoutedIngress {
                 unavailable_status("The target pool connection is unavailable", RefusalEffect::NotApplied)
             })?;
             sent.store(true, Ordering::SeqCst);
-            ready.call(request).await.map_err(|_| unknown_transport_status("The routed RPC lost its pool connection", after_handoff))
+            ready.call(request).await.map_err(|error| lost_call(&error, after_handoff))
         })
     }
 
@@ -311,6 +311,17 @@ fn forwarded_effect(path: &str) -> RefusalEffect {
     }
 }
 
+/// The answer to a call that the pool did not answer. The backend channel ends its wait at the forwarded `grpc-timeout`,
+/// often before the pool's own answer to that deadline arrives.
+fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -> Status {
+    let timed_out = std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<tonic::TimeoutExpired>());
+    if timed_out {
+        deadline_exceeded_status(effect)
+    } else {
+        unknown_transport_status("The routed RPC lost its pool connection", effect)
+    }
+}
+
 /// The ingress's own refusal of a call, which it had `sent` on or not.
 fn ingress_refusal(verb: Option<Verb>, status: Status, sent: bool) -> Status {
     match ingress_step::key_claim(verb.is_some_and(Verb::is_keyed_write), sent) {
@@ -369,6 +380,26 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, expected as i32);
             assert!(matches!(refusal.reason, Some(Reason::Unavailable(_))));
+        }
+    }
+
+    #[test]
+    fn a_forwarded_call_that_reaches_its_deadline_says_so_and_keeps_its_effect() {
+        use rtdb_adapter_api::data::v1::refusal::Effect;
+
+        #[derive(Debug)]
+        struct Wrapped(tonic::TimeoutExpired);
+        impl std::fmt::Display for Wrapped {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("transport error") }
+        }
+        impl std::error::Error for Wrapped {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.0) }
+        }
+        for (path, effect) in [(DATA_READ, Effect::NotApplied), (rtdb_adapter_api::data_paths::SUBMIT, Effect::MayHaveApplied)] {
+            let status = lost_call(&Wrapped(tonic::TimeoutExpired(())), forwarded_effect(path));
+            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{path}");
+            assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{path}");
+            assert_eq!(lost_call(&std::io::Error::other("reset"), forwarded_effect(path)).code(), tonic::Code::Unknown);
         }
     }
 
