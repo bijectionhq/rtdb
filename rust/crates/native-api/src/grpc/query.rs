@@ -15,7 +15,7 @@ use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
-    restart::{ReadRestarts, after_delivery},
+    restart::{LostFile, ReadRestarts, after_delivery},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
@@ -92,6 +92,14 @@ impl QueryTarget {
         match self {
             Self::Catalog(database) => database.serving().placed().check_erased_since(inflight, cancellation).await.map(drop),
             Self::ExactReplica(replica) => replica.read.clear_erased_since(inflight, cancellation).await.map(drop),
+        }
+    }
+
+    /// Whether the newest root still reads the file that a read lost. An exact replica serves one cut and knows no newer root.
+    async fn still_reads(&self, lost: LostFile) -> ValueResult<bool> {
+        match self {
+            Self::Catalog(database) => rtdb_session::restart::still_reads(database.serving().placed().handle(), &lost).await,
+            Self::ExactReplica(_) => Ok(true),
         }
     }
 }
@@ -182,8 +190,10 @@ impl NativeService {
                         drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
                         encoded
                     }
-                    None => held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(&inflight, &call.cancellation))
-                        .await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
+                    None => match held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(&inflight, &call.cancellation)).await {
+                        Ok(encoded) => encoded.transpose()?,
+                        Err(lost) => Err(rtdb_wire::grpc::anomaly(after_delivery(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await))?,
+                    },
                 };
                 let Some((data, more)) = encoded else { break; };
                 // A page can pass over many batches before it sends one, and a client that has left is seen only here.

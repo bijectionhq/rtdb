@@ -71,4 +71,8 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         let region = attachment.placed().check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(region))
     }
+
+    async fn still_reads(&self, lost: &rtdb_query::LostFile) -> Result<bool> {
+        crate::restart::still_reads(self.delivering().await?.placed().handle(), lost).await
+    }
 }

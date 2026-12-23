@@ -7,7 +7,7 @@ use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, HeldWatch, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::TransactionStatus;
 use rtdb_session::settings::ToldSettings;
-use rtdb_session::restart::{ReadRestarts, after_delivery};
+use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
@@ -1175,7 +1175,9 @@ impl ProtocolSession {
         let memory = self.host.node().query_memory();
         while limit == 0 || emitted < limit {
             if query.batch.as_ref().is_none_or(|batch| query.row == batch.num_rows()) {
-                query.advance(self.host.memory()).await.map_err(after_delivery)?;
+                if let Err(lost) = query.advance(self.host.memory()).await {
+                    return Err(after_guarded_delivery(lost, &query.cursor.statement_read()).await.into());
+                }
             }
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;

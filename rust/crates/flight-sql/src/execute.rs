@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
-use rtdb_session::restart::{ReadRestarts, after_delivery};
+use rtdb_session::restart::{ReadRestarts, after_guarded_delivery};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -980,7 +980,10 @@ impl Service {
                         encoded
                     }
                     None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
-                        cursor.encode_next_batch(encode).await.map_err(|lost| status(after_delivery(lost)))
+                        match cursor.encode_next_batch(encode).await {
+                            Ok(encoded) => Ok(encoded),
+                            Err(lost) => Err(status(after_guarded_delivery(lost, &cursor.statement_read()).await)),
+                        }
                     })).await.ok_or_else(cancelled)??,
                 };
                 let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };

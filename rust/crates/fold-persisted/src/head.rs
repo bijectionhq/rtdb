@@ -482,6 +482,12 @@ impl HeadState {
         Ok(self.clone().with_snapshot(snapshot))
     }
 
+    /// Whether this head reads the stored file or page view `file` for `table`.
+    pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> {
+        let head = self.make_resident(std::slice::from_ref(table)).await?;
+        Ok(head.snapshot().trie_catalog().iter_tries(table).any(|trie| trie.reads(file)))
+    }
+
     /// This head with what [`HeadState::step`] reads to fold `event` resident: the leaves of its
     /// [`HeadState::touched_tables`], and the column sketches of an erase-absorbing publication's outputs.
     pub async fn make_event_resident(&self, event: &CatalogEvent) -> Result<HeadState> {

@@ -21,4 +21,8 @@ impl rtdb_query::QueryDeliveryGuard for ViewedQueryDelivery {
     async fn check(&self, _: &CancellationToken) -> Result<rtdb_database::delivery::RegionServed> {
         self.source.check_erased_since(&self.inflight).await
     }
+
+    async fn still_reads(&self, lost: &rtdb_query::LostFile) -> Result<bool> {
+        crate::restart::still_reads(&self.source, lost).await
+    }
 }

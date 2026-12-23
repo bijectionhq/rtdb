@@ -5,7 +5,12 @@
 //!
 //! Decisions key strictly on the typed [`Kind`] — never on code text (Pass N §3.1, I09-13).
 
+use rtdb_database::DatabaseHandle;
+use rtdb_query::DeliveryGuard;
+pub use rtdb_query::LostFile;
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, NotFoundKind, Result, UnavailableKind};
+
+use crate::StatementRead;
 
 mod step;
 
@@ -37,16 +42,39 @@ pub fn restarts_exhausted() -> Anomaly {
     )
 }
 
-/// A lost file once part of an answer has been delivered: the read fails retryably rather than finishing from
-/// another root.
-pub fn after_delivery(error: Anomaly) -> Anomaly {
-    if loss(&error) != Loss::Missing {
-        return error;
-    }
+/// The error of `read` that lost a file once part of its answer has been delivered. It cannot finish from another
+/// root, so it fails, and retryably where a new read answers: the file is gone, or the newest root reads another one in
+/// its place. A file that the newest root still reads is lost for every read, and the error says so.
+/// `still_reads` asks the newest root. A question that fails leaves the error as it is.
+pub async fn after_delivery<F: Future<Output = Result<bool>>>(
+    error: Anomaly, read: &StatementRead, still_reads: impl FnOnce(LostFile) -> F,
+) -> Anomaly {
+    let replaced = match loss(&error) {
+        Loss::Missing => true,
+        Loss::Unreadable => match read.0.lost_file(&error) {
+            Some(lost) => still_reads(lost).await.is_ok_and(|reads| !reads),
+            None => false,
+        },
+        Loss::Other => false,
+    };
+    if !replaced { return error; }
     Anomaly::from_code(
         ROOT_COLLECTED,
-        "The root this read was built on was collected after part of its answer was delivered; retry",
+        "A newer root replaced the one this read was built on after part of its answer was delivered; retry",
     )
+}
+
+/// [`after_delivery`] of a statement that asks the newest root through its own delivery guard.
+pub async fn after_guarded_delivery(error: Anomaly, read: &StatementRead) -> Anomaly {
+    let DeliveryGuard::Judged(guard) = read.0.delivery_guard() else { return after_delivery(error, read, |_| async { Ok(true) }).await };
+    after_delivery(error, read, |lost| async move { guard.still_reads(&lost).await }).await
+}
+
+/// Whether the head that `database` serves now reads the file that a read lost.
+pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<bool> {
+    let head = database.applied_head().await?;
+    if head.cut().basis.database_id() != lost.database { return Ok(true); }
+    head.reads_file(&lost.table, &lost.file).await
 }
 
 /// Passive: one read's restarts so far. Each attempt selects its own root, so a restart reads the newest one. A read
@@ -105,9 +133,4 @@ mod tests {
         assert_eq!(ReadRestarts::default().retry(other).unwrap_err().code.name, "test/other");
     }
 
-    #[test]
-    fn a_file_lost_after_delivery_is_told_as_a_collected_root() {
-        assert_eq!(after_delivery(missing()).code, ROOT_COLLECTED);
-        assert_eq!(after_delivery(punctured()).kind, Kind::Fault(FaultKind::KeyLost));
-    }
 }

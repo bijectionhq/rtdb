@@ -210,6 +210,18 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
 pub trait QueryDeliveryGuard: Send + Sync {
     /// Judges the read against the erases that followed it, and returns the evidence that the cell's region still answers.
     async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed>;
+
+    /// Whether the newest root still reads the file that the read lost.
+    async fn still_reads(&self, lost: &LostFile) -> Result<bool>;
+}
+
+/// A stored file that a read could not finish reading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LostFile {
+    pub database: [u8; 16],
+    pub table: TableRef,
+    /// The key of the file, or of its page view.
+    pub file: String,
 }
 
 /// What judges a statement's answer against the erases that followed its read, before each delivery.
@@ -505,6 +517,16 @@ impl QueryContext {
 
     /// What judges the grants of this statement.
     pub fn delivery_guard(&self) -> &DeliveryGuard { &self.delivery.guard }
+
+    /// The file that `error` of this statement names as lost, where a table that the statement opened reads it.
+    pub fn lost_file(&self, error: &rtdb_value::error::Anomaly) -> Option<LostFile> {
+        let file = error.context.get(rtdb_fold_persisted::errors::LOST_FILE)?.as_str()?;
+        self.catalog.database_snapshots().flat_map(|(_, database)| database.partitions()).find_map(|partition| {
+            let tries = partition.snapshot().trie_catalog();
+            let table = tries.tables().find(|table| tries.iter_tries(table).any(|trie| trie.reads(file)))?;
+            Some(LostFile { database: partition.cut().basis.database_id(), table: table.clone(), file: file.to_owned() })
+        })
+    }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
         let view = self.catalog.held_view().await?;

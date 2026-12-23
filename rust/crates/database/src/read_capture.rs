@@ -148,6 +148,9 @@ impl UnopenedHead {
         self.0.named_feed_hold(name, after, witnessed, bound)
     }
 
+    /// Whether this head reads the stored file or page view `file` for `table`. It opens no row.
+    pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> { self.0.fold().reads_file(table, file).await }
+
     /// The newest cursor of one reaction lane at this head, from the signed row addresses.
     pub fn newest_reaction_cursor(
         &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,

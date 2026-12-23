@@ -815,7 +815,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     system_from: (temporal.min_system_from, temporal.max_system_from),
                     valid: (temporal.min_valid_from, temporal.max_valid_to),
                 };
-                rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
+                rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await
+                    .map_err(|refused| match error.context.get(rtdb_fold_persisted::errors::LOST_FILE) {
+                        Some(file) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
+                        None => refused,
+                    })?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, _reservation: reservation });
                 Ok(())
@@ -1052,7 +1056,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         if current.remaining == 0 { batch = None; }
                         Some(wire)
                     }
-                    Some(Err(rtdb_blob::error::Error::MemoryLimit { .. })) => {
+                    // The page is read again alone, where a lost key is explained by the erases and damage is told.
+                    Some(Err(rtdb_blob::error::Error::MemoryLimit { .. } | rtdb_blob::error::Error::KeyPunctured { .. }
+                        | rtdb_blob::error::Error::CorruptUnit { .. })) => {
                         batch = None;
                         None
                     }
@@ -1586,7 +1592,11 @@ mod pruning_tests {
         fn damaged(&self, message: &str) -> rtdb_value::error::Anomaly {
             rtdb_fold_persisted::errors::CORRUPT_DATA_FILE.because(message).with_context("key", self.key.to_string().into())
         }
-        async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
+        /// The key of each page that is read in a group is lost.
+        async fn read_grouped(&mut self, _: &[usize], _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> {
+            let lost = Err(rtdb_blob::error::Error::KeyPunctured { key: self.key.to_string() });
+            Ok(Some(RangeReadBatch { remaining: 1, pages: futures::StreamExt::boxed(futures::stream::iter([lost])) }))
+        }
         fn read_ahead(&self, _: &mut dyn Iterator<Item = usize>, _: usize, _: &Arc<MemoryBudget>) -> Result<Option<RangeReadBatch>> { Ok(None) }
         async fn decode(&mut self, read: RangePageRead<'_>) -> Result<Arc<IndexBatch>> {
             self.decodes.fetch_add(1, Ordering::SeqCst);
@@ -2000,6 +2010,30 @@ mod pruning_tests {
         let refused = rows.unwrap_err();
         assert_eq!(refused.kind, rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
         assert_eq!(refused.context.get("key"), Some(&format!("test/{key}").into()));
+    }
+
+    #[tokio::test]
+    async fn a_page_whose_key_is_lost_in_a_grouped_read_is_read_again_alone() {
+        let memory = MemoryBudget::new(8 << 20);
+        let seed = rtdb_keys::memory::stats_seed();
+        let mut tries = Vec::new();
+        let mut fixtures = BTreeMap::new();
+        for (version, tags) in [(1, vec![1, 3]), (2, vec![2])] {
+            let events: Vec<_> = tags.into_iter().map(|tag| put_event(make_iid(0, tag), 10, (0, 100), b"place-a", i64::from(tag), &[])).collect();
+            let key = TrieKey::new(1, None, vec![0], Version(version)).unwrap();
+            let (trie, fixture) = build_single_page_fixture(key.clone(), version * 10, Some(0), &events, false, false, None, false, seed, &memory);
+            tries.push(trie);
+            fixtures.insert(key, fixture);
+        }
+        let bounds = TemporalBounds {
+            valid_time: Interval::from_micros(10, 11).unwrap(), system_time: Interval::from_micros(50, 51).unwrap(),
+        };
+        let (rows, decodes, _) = run_scan(
+            &TableRef::new("app", "orders"), tries, fixtures, None,
+            LineageErasures::default(), scoped_vis(&[b"place-a"]), bounds, vec![], false, true,
+        ).await;
+        assert_eq!(rows.unwrap(), vec![(1, None), (2, None), (3, None)]);
+        assert_eq!(decodes, 2);
     }
 
     #[tokio::test]

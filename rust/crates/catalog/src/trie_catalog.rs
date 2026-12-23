@@ -396,6 +396,11 @@ impl CatalogTrie {
     /// The store key of this trie's metadata file.
     pub fn metadata_key(&self) -> ObjectKey { self.metadata_file.key.clone() }
 
+    /// Whether this trie reads the stored file or page view `file`.
+    pub fn reads(&self, file: &str) -> bool {
+        [&self.data, &self.metadata_file].into_iter().chain(self.derived.iter().map(|(_, object)| object)).any(|object| object.key.as_str() == file)
+    }
+
     /// Each file the descriptor derives from this trie, with its record.
     pub fn derived_files(&self) -> &[(trie_pb::ArtefactRecord, PublishedObject)] { &self.derived }
 

@@ -1118,12 +1118,19 @@ impl OpenedTrieMetadata {
 /// `error` of a read of the data file `key`, told to an operator where it says that the file is damaged. Bytes that do not
 /// decode are damage here, because the file is stored.
 pub fn data_told(store: &UnitStore, key: &ObjectKey, error: Anomaly) -> Anomaly {
-    store.damaged_objects().found(key, StoredKind::DataFile, crate::errors::CORRUPT_DATA_FILE.stored(error))
+    lost(key, store.damaged_objects().found(key, StoredKind::DataFile, crate::errors::CORRUPT_DATA_FILE.stored(error)))
+}
+
+/// `error` of a read of `key`, naming that file where its bytes can no longer be read. The key in the context of a lost
+/// key is that of the unit below a page view.
+fn lost(key: &ObjectKey, error: Anomaly) -> Anomaly {
+    if !matches!(error.kind, Kind::Fault(FaultKind::KeyLost | FaultKind::CorruptObject)) { return error; }
+    error.with_context(crate::errors::LOST_FILE, key.to_string().into())
 }
 
 /// The same for the metadata file `key`.
 pub fn metadata_told(store: &UnitStore, key: &ObjectKey, error: Anomaly) -> Anomaly {
-    store.damaged_objects().found(key, StoredKind::Metadata, rtdb_format::errors::CORRUPT_TRIE_METADATA.stored(error))
+    lost(key, store.damaged_objects().found(key, StoredKind::Metadata, rtdb_format::errors::CORRUPT_TRIE_METADATA.stored(error)))
 }
 
 pub async fn read_point_directory(
@@ -1418,7 +1425,7 @@ impl MembershipReader {
                     if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
                         storage.budget().invalidate_decoded_unit(&self.key);
                     }
-                    return Err(anomaly);
+                    return Err(metadata_told(storage.object_store(), &self.key, anomaly));
                 }
             };
             let decoded_lease = lease.decoded_lease().cloned();

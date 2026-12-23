@@ -813,6 +813,10 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     #[async_trait::async_trait]
     impl QueryDeliveryGuard for WriterRelease {
         async fn check(&self, _: &CancellationToken) -> Result<RegionServed> { self.0.handle().require_region() }
+
+        async fn still_reads(&self, lost: &rtdb_query::LostFile) -> Result<bool> {
+            rtdb_session::restart::still_reads(self.0.handle(), lost).await
+        }
     }
 
     let (cell, clock) = HostedClock::new(1_000_000);
@@ -1672,6 +1676,99 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
 
     assert_eq!(read, vec![Value::Utf8("kept".into())], "the restarted read answers exactly, from the rewritten file");
     assert_eq!(attempts, 2, "the read on the superseded root lost its file and restarted once");
+}
+
+#[tokio::test]
+async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_answers_from_the_newer_root() {
+    let (cell, _clock, writer, seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
+    writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    let mut overtaken = Some(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap());
+    erase_and_puncture(&cell, &writer, 1).await;
+
+    let mut attempts = 0;
+    let mut restarts = rtdb_session::restart::ReadRestarts::default();
+    let read = loop {
+        attempts += 1;
+        let view = match overtaken.take() {
+            Some(view) => view,
+            None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
+        };
+        match scanned_titles(view, &cell).await {
+            Err(error) => {
+                assert_eq!(error.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+                restarts.retry(error).unwrap();
+            }
+            Ok(read) => break read,
+        }
+    };
+    assert_eq!((read, attempts), (vec![Value::Utf8("kept".into())], 2));
+}
+
+/// Erases note `id` and destroys the keys of the pages that held it, as every node sees it once its leases end.
+async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
+    writer.write().transact(erase_note(9, id).into(), &CancellationToken::new()).await.unwrap();
+    let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.punctured > 0, "{outcome:?}");
+    cell.past_lease();
+}
+
+/// A read of two files with one note each that has delivered the first, and the id of the note that it has yet to read.
+async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::ResultCursor, i64) {
+    let (cell, _clock, writer, seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    for id in [1, 2] {
+        writer.write().transact(note(id, i64::from(id), &format!("note {id}")).into(), &cancellation).await.unwrap();
+        seat.maintenance().retained_root(None).await.unwrap();
+    }
+    let view = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+    let cut = view.cut();
+    let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source).unwrap();
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
+    let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", ReaderScope::Unrestricted,
+        QueryOptions { batch_rows: 1, ..Default::default() }, &cancellation).unwrap();
+    let mut cursor = rtdb_session::ResultCursor::from(
+        PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap());
+    let first = cursor.encode_next_batch(|batch| {
+        let batch = batch.as_record_batch();
+        assert_eq!(batch.num_rows(), 1);
+        rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap()
+    }).await.unwrap().unwrap();
+    let unread = if first == Value::Utf8("note 1".into()) { 2 } else { 1 };
+    (cell, writer, seat, cursor, unread)
+}
+
+/// What the caller of `cursor` is told when the rest of its answer cannot be read.
+async fn told_after_delivery(cursor: &mut rtdb_session::ResultCursor, writer: &Attachment) -> (Kind, Anomaly) {
+    use rtdb_session::restart::{after_delivery, still_reads};
+    let lost = cursor.encode_next_batch(|_| ()).await.unwrap_err();
+    let kind = lost.kind.clone();
+    let handle = writer.placed().handle();
+    (kind, after_delivery(lost, &cursor.statement_read(), |lost| async move { still_reads(handle, &lost).await }).await)
+}
+
+#[tokio::test]
+async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_caller_to_start_again() {
+    let (cell, writer, _seat, mut cursor, unread) = half_delivered().await;
+    erase_and_puncture(&cell, &writer, unread).await;
+    let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
+    assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+    assert_eq!(told.code.name, "rtdb.session/root-collected");
+}
+
+#[tokio::test]
+async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_answer_tells_the_damage() {
+    let (cell, writer, _seat, mut cursor, _) = half_delivered().await;
+    for unit in cell.stored_units().await {
+        let mut bytes = cell.read_unit_leaf_bytes(&unit).await.to_vec();
+        for byte in &mut bytes { *byte ^= 1; }
+        cell.overwrite_unit_leaf_bytes(&unit, bytes.into()).await;
+    }
+    let (_, told) = told_after_delivery(&mut cursor, &writer).await;
+    assert_eq!(told.kind, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
 }
 
 #[tokio::test]
