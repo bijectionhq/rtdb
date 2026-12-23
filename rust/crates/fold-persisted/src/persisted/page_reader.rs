@@ -1269,6 +1269,7 @@ impl<'a> Topology<'a> {
     }
 }
 
+/// Both decoders refuse a child that does not come before its parent (`validate_child`, `OneParent::adopt`).
 impl Nodes for Topology<'_> {
     fn kind(&self, node: usize) -> NodeKind {
         match self.route(node) {

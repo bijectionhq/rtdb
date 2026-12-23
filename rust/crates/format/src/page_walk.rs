@@ -4,8 +4,8 @@
 //!
 //! The page index of a file is a tree. A branch over ids has a child for each base-four digit, and a branch over dates has
 //! one for each date. [`walk`] leaves out a branch only where no wanted id lies between the ends of its path, and
-//! [`leaves_out`] leaves out a file on the same ground. A walk that lost a leaf would hide its rows from every read. The
-//! Verus area `iid_bounds` mounts this file.
+//! [`leaves_out`] leaves out a file on the same ground. A walk that lost a leaf would hide its rows from every read. Each
+//! child comes before its parent in the file, so a walk ends. The Verus area `iid_bounds` mounts this file.
 
 use rtdb_value::id::Iid;
 
@@ -82,6 +82,37 @@ pub open spec fn leads<N: Shape>(index: N, node: usize, id: Seq<u8>, depth: int,
 /// `leaf` may hold rows of `id`: its digits lead there from `root`.
 pub open spec fn reaches<N: Shape>(index: N, root: usize, id: Seq<u8>, leaf: usize) -> bool {
     exists|steps: nat| #[trigger] leads(index, root, id, 0, leaf, steps)
+}
+
+/// How many visits `node` costs, with all that lies below it.
+pub open spec fn visits<N: Shape>(index: N, node: usize) -> nat
+    decreases node, 1int, 0int,
+{
+    1 + visits_below(index, node, index.fan_of(node) as nat)
+}
+
+/// How many visits the children of `node` before `end` cost.
+pub open spec fn visits_below<N: Shape>(index: N, node: usize, end: nat) -> nat
+    decreases node, 0int, end as int,
+{
+    if end == 0 {
+        0
+    } else {
+        let child = index.child_of(node, end - 1);
+        visits_below(index, node, (end - 1) as nat)
+            + (if child is Some && child->Some_0 < node { visits(index, child->Some_0) } else { 0nat })
+    }
+}
+
+/// How many visits are left.
+pub open spec fn visits_left<N: Shape>(index: N, pending: Seq<(usize, Vec<u8>)>) -> nat
+    decreases pending.len(),
+{
+    if pending.len() == 0 {
+        0
+    } else {
+        visits_left(index, pending.drop_last()) + visits(index, pending.last().0)
+    }
 }
 
 pub open spec fn listed(leaves: Seq<(usize, (Iid, Iid))>, leaf: usize) -> bool {
@@ -175,9 +206,12 @@ pub trait Nodes: Shape {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.fan_of(node)))]
     fn fan(&self, node: usize) -> usize;
 
+    /// The child of `node` at `slot`, which comes before `node` in the file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires slot < self.fan_of(node),
-        ensures out == self.child_of(node, slot as int),
+        ensures
+            out == self.child_of(node, slot as int),
+            out matches Some(child) ==> child < node,
     ))]
     fn child(&self, node: usize, slot: usize) -> Option<usize>;
 }
@@ -228,7 +262,6 @@ fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
     out matches Ok(reached) ==> forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16
         && #[trigger] reaches(*index, root, id, leaf) ==> listed(reached.leaves@, leaf),
 ))]
-#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Result<Reached, E> {
     let mut leaves: Vec<(usize, (Iid, Iid))> = Vec::new();
     let mut depth: usize = 0;
@@ -250,6 +283,7 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
             forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
                 ==> listed(leaves@, leaf) || waits(*index, pending@, id, leaf),
         ensures pending@.len() == 0,
+        decreases visits_left(*index, pending@),
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
@@ -259,7 +293,11 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
         }
         let Some((node, path)) = pending.pop() else { break };
         #[cfg(verus_keep_ghost)]
-        proof! { assert(before.last() == (node, path)); }
+        proof! {
+            assert(before.last() == (node, path));
+            assert(pending@ =~= before.drop_last());
+            assert(visits_left(*index, before) == visits_left(*index, before.drop_last()) + visits(*index, node));
+        }
         read.check()?;
         let Some((lower, upper)) = path_bounds(path.as_slice()) else { return Err(read.no_path()) };
         let (lower, upper) = (Iid(lower), Iid(upper));
@@ -287,6 +325,8 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                         0 < before.len(), before.len() - 1 <= pending@.len(),
                         forall|p: int| 0 <= p < before.len() - 1 ==> #[trigger] pending@[p] == before[p],
                         spread(*index, node, path@, digits, pending@, before.len() - 1, slot as int),
+                        visits_left(*index, pending@)
+                            == visits_left(*index, before.drop_last()) + visits_below(*index, node, slot as nat),
                     decreases fan - slot,
                 ))]
                 while slot < fan {
@@ -301,10 +341,16 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                         proof! {
                             assert(pending@[earlier.len() as int].0 == child && pending@[earlier.len() as int].1@ == at);
                             assert(added(pending@, before.len() - 1, child, at));
+                            assert(pending@.drop_last() =~= earlier);
+                            assert(pending@.last().0 == child);
                         }
                     }
                     #[cfg(verus_keep_ghost)]
                     proof! {
+                        assert(visits_below(*index, node, (slot + 1) as nat) == visits_below(*index, node, slot as nat)
+                            + (if index.child_of(node, slot as int) is Some {
+                                visits(*index, index.child_of(node, slot as int)->Some_0)
+                            } else { 0nat }));
                         assert forall|s: int| 0 <= s < slot + 1 && (#[trigger] index.child_of(node, s)) is Some implies
                             added(pending@, before.len() - 1, index.child_of(node, s)->Some_0,
                                 if digits { path@.push(s as u8) } else { path@ }) by {
