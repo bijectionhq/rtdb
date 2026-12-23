@@ -125,6 +125,29 @@ impl ValidTime {
         Some([before, after])
     }
 
+    /// What `other` leaves of this valid time around `at`: it ends where `other` begins, or begins where `other` ends.
+    /// A version that holds at `at` leaves nothing there, so then this is unchanged.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            holds(self, at) && !holds(other, at) ==> {
+                &&& holds(out, at)
+                &&& forall|i: i64| #[trigger] holds(out, i) ==> holds(self, i) && !holds(other, i)
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && i < at ==> (other.to matches Some(end) && i < end)
+                &&& forall|i: i64| #[trigger] holds(self, i) && !holds(out, i) && at < i ==> other.from <= i
+            },
+            holds(other, at) ==> out == self,
+    ))]
+    pub fn beside(self, other: Self, at: i64) -> Self {
+        if at < other.from {
+            let to = match self.to { Some(to) if to < other.from => to, _ => other.from };
+            return Self { from: self.from, to: Some(to) };
+        }
+        match other.to {
+            Some(end) if end <= at => Self { from: if self.from < end { end } else { self.from }, to: self.to },
+            _ => self,
+        }
+    }
+
     /// The instants at which both versions hold.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -148,6 +171,18 @@ mod tests {
     use super::*;
 
     fn valid(from: i64, to: Option<i64>) -> ValidTime { ValidTime { from, to } }
+
+    #[test]
+    fn a_new_version_takes_the_gap_between_its_neighbours() {
+        let gap = |held: &[ValidTime], at| held.iter().fold(ValidTime::ALWAYS, |free, other| free.beside(*other, at));
+        let held = [valid(30, None), valid(-9, Some(2)), valid(10, Some(20)), valid(2, Some(5))];
+        assert_eq!(gap(&held, 7), valid(5, Some(10)));
+        assert_eq!(gap(&held, 5), valid(5, Some(10)));
+        assert_eq!(gap(&held, 25), valid(20, Some(30)));
+        assert_eq!(gap(&held, -10), valid(i64::MIN, Some(-9)));
+        assert_eq!(gap(&held[1..], 25), valid(20, None));
+        assert_eq!(gap(&[], 7), ValidTime::ALWAYS);
+    }
 
     #[test]
     fn an_overwrite_leaves_what_the_edit_does_not_cover() {

@@ -193,6 +193,14 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(row)
     }
 
+    /// The valid time of a row made where no live slice holds the commit's time: the gap between the live `slices` on both
+    /// sides. An expired slice is absent, so the new row covers it. A table without valid time has no other slice to keep.
+    fn free_span<'r>(&self, def: &TableDef, slices: impl FnOnce() -> Result<Cow<'r, [Row]>, Refusal>) -> Result<ValidTime, Refusal> {
+        if !def.valid_time() { return Ok(ValidTime::ALWAYS); }
+        Ok(slices()?.iter().filter(|row| row.live_at(self.time))
+            .fold(ValidTime::ALWAYS, |free, row| free.beside(row.valid, self.time)))
+    }
+
     fn slice(&self, rows: &[Row]) -> Option<Row> {
         rows.iter().find(|row| row.valid.contains(self.time)).cloned()
     }
@@ -503,16 +511,20 @@ fn added_expiry(live: Option<&Row>, requested: Option<i64>) -> Option<i64> {
     judge_step::counter_expiry(live.map(|row| row.expires), requested)
 }
 
-/// The row an add writes: the live row with the column moved, or a fresh row at the add's place, expiring at `expires`.
-fn added_row(live: Option<Row>, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
-    let mut row = live.unwrap_or_else(|| Row {
+/// The row that an add starts from where none is live, over `valid`.
+fn created_row(add: &BoundedAdd, valid: ValidTime) -> Row {
+    Row {
         id: add.id.clone(),
         place: add.place.clone(),
         units: add.units_on_create.clone(),
-        valid: ValidTime::ALWAYS,
+        valid,
         expires: None,
         columns: Default::default(),
-    });
+    }
+}
+
+/// The row an add writes: `row`, live or created, with the column moved, expiring at `expires`.
+fn added_row(mut row: Row, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
     row.expires = expires;
     row.columns.insert(add.column.clone(), Value::Int64(next));
     row
@@ -526,14 +538,14 @@ fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
         delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
         units_on_create: BTreeSet::new(), bindings: Vec::new(), bound_debits: Default::default(),
     };
-    let mut row = added_row(None, &add, 1, Some(10));
+    let mut row = added_row(created_row(&add, ValidTime::ALWAYS), &add, 1, Some(10));
     assert_eq!(added_expiry(None, Some(5)), Some(5));
     assert_eq!(added_expiry(Some(&row), Some(5)), Some(10));
     assert_eq!(added_expiry(Some(&row), None), Some(10));
     assert_eq!(added_expiry(Some(&row), Some(20)), Some(20));
     row.columns.insert("text".into(), Value::Utf8("kept".into()));
     row.units.insert(b"live".to_vec());
-    let updated = added_row(Some(row), &add, 2, Some(20));
+    let updated = added_row(row, &add, 2, Some(20));
     assert_eq!(updated.columns["n"], Value::Int64(2));
     assert_eq!(updated.columns["text"], Value::Utf8("kept".into()));
     assert_eq!(updated.units, BTreeSet::from([b"live".to_vec()]));
@@ -618,7 +630,11 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             return Err(Refusal::InvalidMutation { mutation });
         }
         let expires = added_expiry(accumulated.or(live), add.expires);
-        let row = added_row(accumulated.or(live).cloned(), add, next, expires);
+        let base = match accumulated.or(live) {
+            Some(row) => row.clone(),
+            None => created_row(add, view.free_span(def, || view.view.versions(&add.table, &row_key(&add.place, &add.id)))?),
+        };
+        let row = added_row(base, add, next, expires);
         *last = Some(writes.len());
         writes.push(Write::Put { table: add.table.clone(), row });
     }
@@ -1863,7 +1879,11 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let bind = !add.bindings.is_empty() && !defer_bindings;
                 let prior_units = current.as_ref().filter(|_| bind).map(|row| row.units.clone());
-                let mut row = added_row(current, add, next, expires);
+                let base = match current {
+                    Some(row) => row,
+                    None => created_row(add, judged.free_span(&def, || overlay.slices(&add.table, &row_key(&add.place, &add.id)))?),
+                };
+                let mut row = added_row(base, add, next, expires);
                 // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
                 // carries their units. A live counter keeps its own, which must already include each of them.
                 if bind {

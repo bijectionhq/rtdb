@@ -132,7 +132,9 @@ message FieldDelta {
 // A store-applied add to an Int64 column of one row. A null column reads as
 // zero; an absent row is created at place with only this column set. A row
 // whose _expires is at or before the batch's commit time is absent: the add
-// starts from zero and creates the row afresh.
+// starts from zero and creates the row afresh. In a table with valid time the
+// created row fills the gap around the commit time between the live slices of
+// the row, which stay as they are.
 message BoundedAdd {
   Table table = 1;
   bytes place = 2;

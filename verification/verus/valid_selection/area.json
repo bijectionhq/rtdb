@@ -17,6 +17,7 @@
     "proof::valid_time::ValidTime::contains": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::ValidTime::overlaps": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::ValidTime::overwrite_edges": "rust/crates/typed/src/model/valid_time.rs",
+    "proof::valid_time::ValidTime::beside": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid_time::ValidTime::intersection": "rust/crates/typed/src/model/valid_time.rs",
     "proof::valid::ValidSelect::section_window": "rust/crates/typed/src/filter/valid.rs",
     "proof::valid::ValidSelect::admits": "rust/crates/typed/src/filter/valid.rs",
@@ -32,6 +33,40 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "a_new_version_reaches_over_an_earlier_one": {
+      "defect": "A version made after another one begins where its span began, so it covers the earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "from: if self.from < end { end } else { self.from }",
+          "replace": "from: self.from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_version_ends_with_the_later_neighbour": {
+      "defect": "A version made before two others ends at the start of the one that was asked last.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "Some(to) if to < other.from => to, _ => other.from",
+          "replace": "Some(to) if to < other.from => other.from, _ => other.from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_window_runs_past_its_instant": {
       "defect": "The window of one instant holds the next one too, so it meets a version that starts after it.",
       "mutate": [

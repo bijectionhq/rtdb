@@ -467,6 +467,68 @@ fn added(view: &View, add: BoundedAdd) -> Row {
     row.clone()
 }
 
+/// The slices of one counter in a table with valid time and a lifetime: `[from, to)`, the balance and the expiry.
+fn counter_slices(slices: &[(i64, i64, i64, Option<i64>)]) -> View {
+    let mut view = with_lifetime();
+    view.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
+    let rows = slices.iter().map(|&(from, to, balance, expires)| Row {
+        valid: ValidTime { from, to: Some(to) }, ..counter_row(balance, expires)
+    }).collect::<Vec<_>>();
+    view.rows.insert((table(), row_key(b"home", b"c")), rows);
+    view
+}
+
+#[test]
+fn an_add_that_creates_a_row_leaves_the_live_slices_beside_it() {
+    for (slices, valid, balance) in [
+        (&[][..], ValidTime::ALWAYS, 1),
+        (&[(150, 200, 7, None), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
+        (&[(150, 200, 7, None), (115, 130, 6, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: Some(150) }, 1),
+        (&[(150, 200, 7, Some(119)), (100, 110, 5, None)][..], ValidTime { from: 110, to: None }, 1),
+        (&[(150, 200, 7, None), (115, 130, 6, None), (100, 110, 5, None)][..], ValidTime { from: 115, to: Some(130) }, 7),
+    ] {
+        let view = counter_slices(slices);
+        let row = added(&view, counter(1, None));
+        assert_eq!((row.valid, &row.columns["balance"]), (valid, &Value::Int64(balance)));
+        let mut batch = submit(Vec::new());
+        batch.alternative = Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
+            on_false: Vec::new(),
+        });
+        let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } = outcome(&view, &batch) else { panic!("writes") };
+        assert_eq!(writes, [Write::Put { table: table(), row }]);
+    }
+}
+
+#[test]
+fn an_add_creates_its_row_beside_the_slices_that_the_mutations_before_it_leave() {
+    let mut view = counter_slices(&[(150, 200, 7, None), (121, 140, 6, None), (100, 110, 5, None)]);
+    let erased = view.rows.get_mut(&(table(), row_key(b"home", b"c"))).unwrap().get_mut(1).unwrap();
+    erased.units.insert(b"unit/subject".to_vec());
+    view.unit_versions = vec![carrying(erased.clone(), 50)];
+    let Mutation::Put { row: slice, .. } = put(b"c", "ada") else { unreachable!("a put") };
+    let earlier = |from, to| Mutation::Put { table: table(), row: PutRow {
+        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), ..slice.clone()
+    } };
+    let retract = Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(),
+        from: Some(Instant::At(100)), to: Some(Instant::At(110)), units: Default::default(),
+    };
+    for (before, from, to) in [
+        (Vec::new(), 110, 121),
+        (vec![earlier(112, 115)], 115, 121),
+        (vec![earlier(121, 125), earlier(145, 160)], 110, 121),
+        (vec![erase_of(b"unit/subject")], 110, 150),
+        (vec![retract, erase_of(b"unit/subject")], i64::MIN, 150),
+    ] {
+        let ops = before.into_iter().chain([Mutation::Add(counter(1, None))]).collect();
+        let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
+        assert_eq!(row.valid, ValidTime { from, to: Some(to) });
+        assert_eq!(row.columns["balance"], Value::Int64(1));
+    }
+}
+
 #[test]
 fn equal_counter_writes_preserve_the_selected_arm_and_result_site() {
     use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};

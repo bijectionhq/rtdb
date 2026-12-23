@@ -806,6 +806,30 @@ mod tests {
         assert!(check_condition_adds(&[], &results, &writes, Timestamp(11)).is_err());
     }
 
+    /// An older build gave the row that an add creates all of valid time, whatever slices the row had beside it.
+    #[test]
+    fn a_created_counter_replays_over_all_of_valid_time_and_over_a_gap() {
+        let table = TableName::new("app", "stock").unwrap();
+        let add = BoundedAdd {
+            table: table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
+            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
+            units_on_create: BTreeSet::new(), bound_debits: BoundDebits::default(), bindings: Vec::new(),
+        };
+        let result = adapter::AddResult { mutation_ordinal: 0, effective_delta: 1 };
+        for valid in [typed::ValidTime::ALWAYS, typed::ValidTime { from: 5, to: Some(20) }] {
+            let writes = [adapter::Write::Put { table: table.clone(), row: typed::Row {
+                place: vec![1], id: vec![2], units: BTreeSet::new(), valid, expires: None,
+                columns: [("units".into(), typed::Value::Int64(1))].into(),
+            } }];
+            for occasion in [Occasion::BeforeAppend, Occasion::Recorded] {
+                let ops = [Mutation::Add(add.clone())];
+                assert!(check_changes(None, &ops, &[], &[], &writes, Timestamp(11), occasion).unwrap().is_empty());
+                assert!(check_changes(None, &[], std::slice::from_ref(&add), std::slice::from_ref(&result), &writes, Timestamp(11), occasion)
+                    .unwrap().is_empty());
+            }
+        }
+    }
+
     #[test]
     fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();

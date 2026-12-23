@@ -3151,8 +3151,11 @@ class TransactionShellTests(ShellCase):
              "new_units(self.all_ops(), self.selected_adds(Branch::Primary))",
              "new_units(self.ops.iter(), &[])"),
             ("condition bounds read the predecessor and the resulting writes compose within each row",
-             "let row = added_row(accumulated.or(live).cloned(), add, next, expires);",
-             "let row = added_row(live.cloned(), add, next, expires);"),
+             "match accumulated.or(live) {", "match live {"),
+            ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
+             ".iter().filter(|row| row.live_at(self.time))\n            .fold(", ".iter()\n            .fold("),
+            ("the row that an add creates fills the gap between the live slices of the row, as the mutations before the add leave them",
+             "judged.free_span(&def, || overlay.slices(&add.table,", "judged.free_span(&def, || view.versions(&add.table,"),
             ("condition bounds read the predecessor and the resulting writes compose within each row",
              "let opening = view.row(def, &entry.key().1)?;", "let opening = overlay.row(def, &entry.key().1)?;"),
         ):
