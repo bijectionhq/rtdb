@@ -75,6 +75,7 @@ A root given a limit or a node or worker size replaces that field of its class's
 
 * `<pool>-node`: a node (`rtdb run`), under the task role `rtdb.<cell>.<pool>.node`. It writes, terminates client TLS on port 6432 with its own renewed identity, named `<pool>.<client hostname>`, serves pgwire and Flight from loopback, runs its pool's timers by rank, collects the domain, and drains on SIGTERM within its 90-second stop timeout.
 * `<pool>-worker`: a worker (`rtdb run`), under `rtdb.<cell>.<pool>.worker`. It runs compaction jobs from nodes, creates and reads objects, and never deletes them.
+In a rolling release replace the nodes of a pool before its workers: a newer node refuses the record of an older worker that lacks something and asks again later, but an older node passes over what it does not know in the record of a newer worker and publishes the rest.
 
 * `<pool>-follower`: read followers (`rtdb run`), under `rtdb.<cell>.<pool>.follower`, as many as their pool's read demand needs, from zero to the class's ceiling.
 A follower answers the bounded reads its pool's nodes relay to it and writes nothing.
