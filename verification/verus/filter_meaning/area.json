@@ -50,7 +50,9 @@
     "proof::kind::contained": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::listed": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::begun": "rust/crates/typed/src/filter/kind.rs",
-    "proof::kind::ranged": "rust/crates/typed/src/filter/kind.rs"
+    "proof::kind::ranged": "rust/crates/typed/src/filter/kind.rs",
+    "proof::kind::measured": "rust/crates/typed/src/filter/kind.rs",
+    "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -304,6 +306,40 @@
         {
           "file": "rust/crates/typed/src/filter/kind.rs",
           "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_vector_is_measured_right": {
+      "defect": "An equality with a vector of another length is admitted, and it matches no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "if given == wants as usize { None }",
+          "replace": "if given <= wants as usize { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "measured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_field_is_admitted": {
+      "defect": "A struct operand without a field that every row has is admitted, and it matches no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "=> if nullable { None } else { Some(Fault::MissingField) }",
+          "replace": "=> None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "fielded",
           "category": "postcondition not satisfied"
         }
       ]

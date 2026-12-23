@@ -3,9 +3,9 @@
 use std::{borrow::Cow, fmt};
 
 use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}, meaning};
-use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
+use crate::model::{ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, Value, canonical_geometry};
 
-/// A test whose operand is of a kind that its column does not compare with.
+/// A test whose operand is of a kind that its column does not compare with, or of a shape that no value of the column has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MistypedOperand {
     column: Column,
@@ -21,6 +21,10 @@ impl fmt::Display for MistypedOperand {
             Fault::NoList(kind) => write!(f, "Column {column} is {kind:?}, and a containment test needs a list"),
             Fault::NoPrefix(kind) => write!(f, "Column {column} is {kind:?}, and a prefix test needs text, bytes or an id"),
             Fault::NoOrder(kind) => write!(f, "Column {column} is {kind:?}, and a range test needs a column with an order"),
+            Fault::Length { wants, given } => write!(f, "The operand for column {column} must be a vector of {wants} components, and it has {given}"),
+            Fault::UnknownField => write!(f, "The operand for column {column} has a struct field that the column does not declare"),
+            Fault::MissingField => write!(f, "The operand for column {column} lacks a struct field that the column requires"),
+            Fault::NotCanonical => write!(f, "The operand for column {column} must be a WGS84 geometry in canonical WKB, as a row stores it"),
         }
     }
 }
@@ -89,17 +93,33 @@ impl Kind {
 }
 
 fn operand(ty: &ColumnType, value: &Value) -> Option<Fault> {
-    kind::compared(Kind::of_type(ty), Kind::of_value(value)).or_else(|| items(ty, value))
+    kind::compared(Kind::of_type(ty), Kind::of_value(value)).or_else(|| shape(ty, value))
 }
 
-fn items(ty: &ColumnType, value: &Value) -> Option<Fault> {
-    let (ColumnType::List(item), Value::List(values)) = (ty, value) else { return None };
-    values.iter().find_map(|value| kind::listed(Kind::of_type(item), Kind::of_value(value)).or_else(|| items(item, value)))
+/// The fault of what a value holds. No row stores a value with one, so equality with it says nothing. A null within a value is
+/// admitted, as a null operand is.
+fn shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
+    match (ty, value) {
+        (ColumnType::List(item), Value::List(values)) => values.iter()
+            .find_map(|value| kind::listed(Kind::of_type(item), Kind::of_value(value)).or_else(|| shape(item, value))),
+        (ColumnType::Vector { dims }, Value::Vector(components)) => kind::measured(*dims, components.len()),
+        (ColumnType::Struct(fields), Value::Struct(values)) => {
+            let declared = |name: &str| fields.iter().find(|field| field.name == name);
+            values.iter().find_map(|(name, value)| {
+                let field = declared(name);
+                kind::fielded(field.map(|field| (Kind::of_type(&field.ty), field.nullable)), Some(Kind::of_value(value)))
+                    .or_else(|| shape(&field?.ty, value))
+            }).or_else(|| fields.iter().filter(|field| !values.contains_key(&field.name))
+                .find_map(|field| kind::fielded(Some((Kind::of_type(&field.ty), field.nullable)), None)))
+        }
+        (ColumnType::Geometry, Value::Geometry(wkb)) => (!canonical_geometry(wkb)).then_some(Fault::NotCanonical),
+        _ => None,
+    }
 }
 
 fn contained(ty: &ColumnType, value: &Value) -> Option<Fault> {
     let ColumnType::List(item) = ty else { return Some(Fault::NoList(Kind::of_type(ty))) };
-    kind::contained(Kind::of_type(item), Kind::of_value(value)).or_else(|| items(item, value))
+    kind::contained(Kind::of_type(item), Kind::of_value(value)).or_else(|| shape(item, value))
 }
 
 impl Keyset {
@@ -136,20 +156,38 @@ impl Filter {
     }
 }
 
-/// The id or unit column of a conjunct whose every operand is empty or longer than a key, which no row holds.
+/// Why no row can meet a predicate that its caller meant to be met by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct UnheldKey(Column);
+pub(crate) enum Unmet {
+    /// Every operand of a conjunct over the id or the unit column is empty or longer than a key.
+    Key(Column),
+    /// The whole condition asks for a null in a column that holds none.
+    Null(Column),
+}
 
-impl fmt::Display for UnheldKey {
+impl fmt::Display for Unmet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "No row has the key that the test over column {} names, as it is empty or longer than {MAX_KEY_BYTES} bytes", self.0.name())
+        match self {
+            Self::Key(column) => write!(f, "No row has the key that the test over column {} names, as it is empty or longer than {MAX_KEY_BYTES} bytes", column.name()),
+            Self::Null(column) => write!(f, "No row has a null in column {}, so no row meets the condition", column.name()),
+        }
+    }
+}
+
+impl Column {
+    fn holds_null(&self, def: &TableDef) -> bool {
+        match self {
+            Self::Id | Self::Units | Self::ValidFrom => false,
+            Self::ValidTo | Self::Expires => true,
+            Self::Field(name) => def.column(name).is_none_or(|column| column.nullable),
+        }
     }
 }
 
 impl Filter {
     /// The first top-level conjunct that names no key a row can have. A null operand and bounds that no value meets are not
     /// asked about: a program computes both, and nothing then matches as it means.
-    fn unheld_key(&self) -> Option<UnheldKey> {
+    fn unheld_key(&self) -> Option<Column> {
         let unheld = |key: &[u8]| !(1..=MAX_KEY_BYTES).contains(&key.len());
         let (column, unheld) = match self {
             Self::And(terms) => return terms.iter().find_map(Self::unheld_key),
@@ -159,13 +197,19 @@ impl Filter {
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } => (Column::Units, unheld(unit)),
             _ => return None,
         };
-        unheld.then_some(UnheldKey(column))
+        unheld.then_some(column)
     }
 }
 
 impl Predicate {
-    /// [`Filter::unheld_key`] of the test over a row.
-    pub(crate) fn unheld_key(&self) -> Option<UnheldKey> { self.row_filter().and_then(Filter::unheld_key) }
+    /// Why no row can meet this predicate. A null test counts only as the whole condition over a row, because a program
+    /// selects nothing on purpose by a null test beside its negation.
+    pub(crate) fn unmet(&self, def: &TableDef) -> Option<Unmet> {
+        match self.row_filter()? {
+            Filter::IsNull(column) => (!column.holds_null(def)).then(|| Unmet::Null(column.clone())),
+            filter => filter.unheld_key().map(Unmet::Key),
+        }
+    }
 
     /// [`Filter::mistyped_operand`] of the test over a row, which is the residual of a place set.
     pub(crate) fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
@@ -240,7 +284,7 @@ mod tests {
     #[test]
     fn a_conjunct_that_names_no_key_of_a_row_is_found() {
         let key = |length| vec![1; length];
-        let named = |filter: Filter| Filter::And(vec![Filter::IsNull(field("n")), filter]).unheld_key().map(|UnheldKey(column)| column);
+        let named = |filter: Filter| Filter::And(vec![Filter::IsNull(field("n")), filter]).unheld_key();
         let id = |op, length| Filter::Compare { column: Column::Id, op, value: Value::Id(key(length)) };
         let among = |values: Vec<Value>| Filter::In { column: Column::Id, values };
         let unit = |length| Filter::Contains { column: Column::Units, value: Value::Binary(key(length)) };
@@ -259,6 +303,48 @@ mod tests {
         let nothing = Filter::And(vec![Filter::IsNull(Column::Id), Filter::Not(Box::new(Filter::IsNull(Column::Id)))]);
         for computed in [nothing, among(vec![Value::Null]), Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Null }] {
             assert_eq!(named(computed), None);
+        }
+    }
+
+    #[test]
+    fn a_null_test_that_no_row_meets_is_found_as_a_whole_condition_alone() {
+        let mut def = def();
+        def.columns.push(ColumnDef { name: "always".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        let unmet = |filter: Filter| Predicate {
+            table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
+        }.unmet(&def);
+        for column in [Column::Id, Column::Units, Column::ValidFrom, field("always")] {
+            let null = || Filter::IsNull(column.clone());
+            assert_eq!(unmet(null()), Some(Unmet::Null(column.clone())));
+            assert_eq!(unmet(Filter::And(vec![null(), Filter::Not(Box::new(null()))])), None, "nothing is selected on purpose");
+            assert_eq!(unmet(Filter::Not(Box::new(null()))), None);
+        }
+        for column in [Column::ValidTo, Column::Expires, field("n")] {
+            assert_eq!(unmet(Filter::IsNull(column)), None);
+        }
+    }
+
+    #[test]
+    fn an_equality_takes_a_value_of_the_shape_that_a_row_stores() {
+        use crate::model::{F32, FieldType};
+        let part = |name: &str, ty, nullable| FieldType { name: name.into(), ty, nullable };
+        let vector = |length| Value::Vector(vec![F32(0.0); length]);
+        let record = |fields: Vec<(&str, Value)>| Value::Struct(fields.into_iter().map(|(name, value)| (name.into(), value)).collect());
+        let struct_type = ColumnType::Struct(vec![part("a", ColumnType::Int64, false), part("v", ColumnType::Vector { dims: 2 }, true)]);
+        let one = || ("a", Value::Int64(1));
+        for (ty, value, fault) in [
+            (ColumnType::Vector { dims: 2 }, vector(2), None),
+            (ColumnType::Vector { dims: 2 }, vector(3), Some(Fault::Length { wants: 2, given: 3 })),
+            (ColumnType::List(Box::new(ColumnType::Vector { dims: 2 })), Value::List(vec![vector(2), vector(1)]), Some(Fault::Length { wants: 2, given: 1 })),
+            (struct_type.clone(), record(vec![one()]), None),
+            (struct_type.clone(), record(vec![one(), ("v", Value::Null)]), None),
+            (struct_type.clone(), record(vec![one(), ("v", vector(3))]), Some(Fault::Length { wants: 2, given: 3 })),
+            (struct_type.clone(), record(vec![("v", vector(2))]), Some(Fault::MissingField)),
+            (struct_type.clone(), record(vec![one(), ("b", Value::Null)]), Some(Fault::UnknownField)),
+            (struct_type, record(vec![("a", Value::Decimal { scale: 0, unscaled: 1 })]), Some(Fault::Item { wants: Kind::Int64, given: Kind::Decimal })),
+            (ColumnType::Geometry, Value::Geometry(vec![1, 2, 3]), Some(Fault::NotCanonical)),
+        ] {
+            assert_eq!(operand(&ty, &value), fault, "{value:?}");
         }
     }
 

@@ -43,6 +43,14 @@ pub enum Fault {
     NoPrefix(Kind),
     /// A range test over a column whose values have no order of their own.
     NoOrder(Kind),
+    /// A vector of another length than the column's.
+    Length { wants: u16, given: usize },
+    /// A struct with a field that its type does not declare.
+    UnknownField,
+    /// A struct without a field that its type requires.
+    MissingField,
+    /// A geometry in other bytes than the ones that a column stores.
+    NotCanonical,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -124,6 +132,34 @@ pub(super) fn listed(wants: Kind, given: Option<Kind>) -> Option<Fault> {
     match given {
         Some(given) => if wants == given { None } else { Some(Fault::Item { wants, given }) },
         None => None,
+    }
+}
+
+/// The fault of a vector of `given` components beside a column of vectors of `wants`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if given as int == wants as int { None } else { Some(Fault::Length { wants, given }) }),
+))]
+pub(super) fn measured(wants: u16, given: usize) -> Option<Fault> {
+    if given == wants as usize { None } else { Some(Fault::Length { wants, given }) }
+}
+
+/// The fault of one field name of a struct type or of a struct operand. `declared` holds the kind of the type's field and
+/// whether a row may omit it, and `given` the kind of the operand's, none within for a null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match (declared, given) {
+        (None, None) => None,
+        (None, Some(_)) => Some(Fault::UnknownField),
+        (Some(field), None) => if field.1 { None } else { Some(Fault::MissingField) },
+        (Some(field), Some(given)) =>
+            if given is Some && given->0 != field.0 { Some(Fault::Item { wants: field.0, given: given->0 }) } else { None },
+    },
+))]
+pub(super) fn fielded(declared: Option<(Kind, bool)>, given: Option<Option<Kind>>) -> Option<Fault> {
+    match (declared, given) {
+        (None, None) => None,
+        (None, Some(_)) => Some(Fault::UnknownField),
+        (Some((_, nullable)), None) => if nullable { None } else { Some(Fault::MissingField) },
+        (Some((wants, _)), Some(given)) => listed(wants, given),
     }
 }
 

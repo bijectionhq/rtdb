@@ -2131,12 +2131,19 @@ impl Fixture {
         def.columns.extend([
             column("n", ColumnType::Int64, true, None),
             column("tags", ColumnType::List(Box::new(ColumnType::Utf8)), true, None),
+            column("vec", ColumnType::Vector { dims: 2 }, true, None),
+            column("shape", ColumnType::Geometry, true, None),
         ]);
         let field = |name: &str| Column::Field(name.into());
+        // A point at (0, 0) in little-endian WKB, and the same point with a longitude of -0.
+        let origin = |sign: u8| Value::Geometry([&[1, 1, 0, 0, 0][..], &[0, 0, 0, 0, 0, 0, 0, sign], &[0; 8]].concat());
+        let vector = |length| Value::Vector(vec![F32(1.0); length]);
         let written = |id: u8| {
             let mut row = row(HERE, id, "kept");
             row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
             row.columns.insert("tags".into(), Term::Value(Value::List(vec![Value::Utf8("a".into())])));
+            row.columns.insert("vec".into(), Term::Value(vector(2)));
+            row.columns.insert("shape".into(), Term::Value(origin(0)));
             put(&def, row)
         };
         let selected = |filter: Filter| Query {
@@ -2168,6 +2175,10 @@ impl Fixture {
             compare(field("tags"), Compare::Lt, tags()),
             compare(field("tags"), Compare::Ge, Value::Null),
             compare(Column::Units, Compare::Gt, Value::List(vec![])),
+            compare(field("vec"), Compare::Eq, vector(3)),
+            compare(field("vec"), Compare::Ne, vector(1)),
+            Filter::In { column: field("vec"), values: vec![vector(2), vector(3)] },
+            compare(field("shape"), Compare::Eq, origin(0x80)),
         ]);
         let admitted = [
             (Filter::Prefix { column: Column::Id, prefix: bytes(1) }, 1),
@@ -2179,6 +2190,8 @@ impl Fixture {
             (compare(field("n"), Compare::Ne, Value::Null), 0),
             (compare(field("tags"), Compare::Eq, tags()), 2),
             (compare(field("tags"), Compare::Ne, tags()), 0),
+            (compare(field("vec"), Compare::Eq, vector(2)), 2),
+            (compare(field("shape"), Compare::Eq, origin(0)), 2),
         ];
         let mut operation: Vec<Check> = refused.into_iter()
             .map(|filter| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::InvalidQuery))).collect();
@@ -2188,10 +2201,19 @@ impl Fixture {
             submit(guarded(5, vec![written(3)], compare(field("tags"), Compare::Lt, tags())), Expected::Refused(Refusal::InvalidPredicate {
                 detail: "Guard 0: Column tags is List, and a range test needs a column with an order".into(),
             })),
+            submit(guarded(6, vec![written(3)], compare(field("vec"), Compare::Eq, vector(3))), Expected::Refused(Refusal::InvalidPredicate {
+                detail: "Guard 0: The operand for column vec must be a vector of 2 components, and it has 3".into(),
+            })),
+            submit(guarded(7, vec![written(3)], Filter::IsNull(Column::Id)), Expected::Refused(Refusal::InvalidPredicate {
+                detail: "Guard 0: No row has a null in column _id, so no row meets the condition".into(),
+            })),
             submit(guarded(3, vec![written(3)], compare(field("n"), Compare::Lt, half())), Expected::Refused(Refusal::InvalidPredicate {
                 detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into(),
             })),
             applied(guarded(4, vec![written(3)], compare(field("n"), Compare::Eq, exact(30))), "guarded"),
+            applied(guarded(8, vec![written(3)], Filter::And(vec![
+                Filter::IsNull(Column::Id), Filter::Not(Box::new(Filter::IsNull(Column::Id))),
+            ])), "nothing"),
             read(Some("guarded"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
         ]);
         operation.insert(0, applied(self.batch(2, vec![written(1), written(2)]), "written"));
