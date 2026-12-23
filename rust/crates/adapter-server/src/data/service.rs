@@ -21,7 +21,9 @@ mod recovery;
 mod family;
 mod unary;
 mod writer_step;
+mod index_step;
 mod directory;
+use index_step::{Asked, Named, Served, serve};
 use writer_step::{Entry, WriterVerb, enter};
 use unary::{UnaryBudget, UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
 mod family_subjects;
@@ -751,22 +753,21 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
     let basis = Cut::from_bytes(&bytes).map_err(pre)?;
     // The peer supplies the actual writer tip. Only a scoped exact request
     // may select an older prefix, and only on the same database.
-    let basis = match request.at {
-        ReadAt::Head => {
-            if request.database.is_some_and(|id| id != DatabaseId(basis.database_id())) {
-                return Err(invalid_request_status("The requested head belongs to another database"));
-            }
-            basis
-        }
-        ReadAt::Exact(position) if request.writer_epoch.is_some() && position <= basis.position() => {
-            if request.database != Some(DatabaseId(basis.database_id())) {
-                return Err(invalid_request_status("The requested position belongs to another database"));
-            }
-            Cut::new(basis.database_id(), position)
-        }
-        ReadAt::Exact(_) | ReadAt::AtLeast(_) | ReadAt::Speculative => {
-            return Err(invalid_request_status("The read selector is outside the writer certificate"));
-        }
+    let asked = match request.at {
+        ReadAt::Head => Asked::Head,
+        ReadAt::Exact(position) => Asked::Exact(position),
+        ReadAt::AtLeast(_) | ReadAt::Speculative => Asked::Uncertified,
+    };
+    let named = match request.database {
+        None => Named::Nothing,
+        Some(id) if id == DatabaseId(basis.database_id()) => Named::Certified,
+        Some(_) => Named::Another,
+    };
+    let basis = match serve(asked, named, request.writer_epoch.is_some(), basis.position()) {
+        Served::At(position) => Cut::new(basis.database_id(), position),
+        Served::AnotherHead => return Err(invalid_request_status("The requested head belongs to another database")),
+        Served::AnotherPosition => return Err(invalid_request_status("The requested position belongs to another database")),
+        Served::Outside => return Err(invalid_request_status("The read selector is outside the writer certificate")),
     };
     let signed_cut = signed.map(|value| {
         let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid read index signed cut"))?;
@@ -796,17 +797,20 @@ fn peer_plan_read_index(
     }
     let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid peer read index"))?;
     let basis = Cut::from_bytes(&bytes).map_err(pre)?;
+    let another = || invalid_request_status("The requested join plan belongs to another database");
+    // A plan always names its database, so a foreign one is refused before its selector is looked at.
     if request.database != DatabaseId(basis.database_id()) {
-        return Err(invalid_request_status("The requested join plan belongs to another database"));
+        return Err(another());
     }
-    let basis = match request.at {
-        PlanSelector::Head => basis,
-        PlanSelector::Exact(position) if request.writer_epoch.is_some() && position <= basis.position() => {
-            Cut::new(basis.database_id(), position)
-        }
-        PlanSelector::Exact(_) | PlanSelector::AtLeast(_) => {
-            return Err(invalid_request_status("The join plan selector is outside the writer certificate"));
-        }
+    let asked = match request.at {
+        PlanSelector::Head => Asked::Head,
+        PlanSelector::Exact(position) => Asked::Exact(position),
+        PlanSelector::AtLeast(_) => Asked::Uncertified,
+    };
+    let basis = match serve(asked, Named::Certified, request.writer_epoch.is_some(), basis.position()) {
+        Served::At(position) => Cut::new(basis.database_id(), position),
+        Served::AnotherHead | Served::AnotherPosition => return Err(another()),
+        Served::Outside => return Err(invalid_request_status("The join plan selector is outside the writer certificate")),
     };
     Ok(Some(CertifiedCut { basis, signed_cut: None }))
 }

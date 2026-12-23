@@ -1,0 +1,69 @@
+{
+  "summary": "Which cut a relayed Read or PlanJoinOrder takes from the certificate that its peer sends: never one above the certified tip, an older one only for a request that names its writer epoch and the database of the certificate, and none for a request that names another database. That only a relayed call offers a certificate, and only one, is read from the source.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/data/service.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::index_step::serve": "rust/crates/adapter-server/src/data/service/index_step.rs",
+    "proof::laws::nothing_is_read_above_the_certificate": "verification/verus/peer_read_index/laws.rs",
+    "proof::laws::an_older_cut_names_its_writer_and_database": "verification/verus/peer_read_index/laws.rs",
+    "proof::laws::a_certificate_serves_its_own_database": "verification/verus/peer_read_index/laws.rs",
+    "proof::laws::only_a_head_or_an_exact_read_is_certified": "verification/verus/peer_read_index/laws.rs"
+  },
+  "controls": {
+    "a_position_above_the_tip": {
+      "defect": "An exact read above the certified tip is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "find": "            if !at_epoch || position > tip {\n                return",
+          "replace": "            if !at_epoch {\n                return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "function": "serve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_cut_without_an_epoch": {
+      "defect": "An exact read without a writer epoch takes an older cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "find": "            if !at_epoch || position > tip {\n                return",
+          "replace": "            if position > tip {\n                return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "function": "serve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_head": {
+      "defect": "The head of one database answers a request for another.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "find": "            Named::Nothing | Named::Certified => Served::At(tip),\n            Named::Another => Served::AnotherHead,",
+          "replace": "            Named::Nothing | Named::Certified | Named::Another => Served::At(tip),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/index_step.rs",
+          "function": "serve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
