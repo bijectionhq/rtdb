@@ -65,6 +65,71 @@ rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional dele
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
+rust/crates/cell-records/src/fences.rs	current	shell	takes the value of tagged; open callees: tagged (this file)
+rust/crates/cell-records/src/fences.rs	current_lineage	shell	passes the call to FenceLineages::current
+rust/crates/cell-records/src/fences.rs	index	shell	one create of the index entry; open callees: create (this file)
+rust/crates/cell-records/src/fences/census.rs	held	shell	one read of the head of the census
+rust/crates/cell-records/src/fences/rebuild.rs	enroll	shell	passes the enrollment and the rebuild to the directory; open callees: create (cell-records/src/fences.rs)
+rust/crates/cell-records/src/fences/rebuild.rs	prepare_directory	shell	require_rebuild decides between the read and the clearing of the preceding directory; open callees: preceding_directory_entries (cell-records/src/fences.rs), require_rebuild (this file), clear_preceding_directory (cell-records/src/fences.rs)
+rust/crates/cell-records/src/fences/rebuild.rs	publish	shell	publishes the lineage, settles the installation and completes the rebuild, in that order; open callees: publish_rebuilt (cell-records/src/fences.rs), settle_installation (cell-records/src/fences.rs), complete_rebuild (this file)
+rust/crates/cell-records/src/grant_roots.rs	activate_signer	shell	TrustRootAdmin::activate_signer decides
+rust/crates/cell-records/src/grant_roots.rs	apply	shell	TrustRootAdmin::apply decides
+rust/crates/cell-records/src/grant_roots.rs	genesis	shell	TrustRootAdmin::genesis decides
+rust/crates/cell-records/src/grant_roots.rs	record_policy	shell	TrustRootAdmin::record_policy decides
+rust/crates/cell-records/src/grant_roots.rs	record_revocations	shell	TrustRootAdmin::record_revocations decides
+rust/crates/cell-records/src/grant_roots.rs	rotate	shell	TrustRootAdmin::rotate decides
+rust/crates/cell-records/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-records/src/fences.rs)
+rust/crates/cell-records/src/records.rs	forget_census_fence	shell	one delete of the census fence
+rust/crates/cell-records/src/records.rs	forget_name	shell	one conditional delete of the name
+rust/crates/cell-records/src/records.rs	forget_named	shell	deletes the binding and then the declared loss
+rust/crates/cell-records/src/records.rs	forget_parked_seal	shell	one delete of the parked seal
+rust/crates/cell-records/src/records.rs	name	shell	one read of the name
+rust/crates/cell-records/src/records.rs	named	shell	one read of the name binding
+rust/crates/cell-records/src/records.rs	parked_seal	shell	one read of the parked seal
+rust/crates/cell-records/src/records.rs	pool_class	shell	one read of the pool's class; open callees: declaration (this file)
+rust/crates/cell-records/src/records.rs	pool_domain	shell	one read of the pool's domain
+rust/crates/cell-records/src/records.rs	put_membership_summary	shell	one compare-and-set of the summary; open callees: cas (cell-records/src/records/control_members.rs)
+rust/crates/cell-records/src/records.rs	read	shell	passes the call to read_census_fence
+rust/crates/cell-records/src/records.rs	read_census_fence	shell	one read of the census fence
+rust/crates/cell-records/src/records.rs	read_membership_delta	shell	one read of the delta
+rust/crates/cell-records/src/records/authority_cut.rs	activate_fresh	shell	installs the epoch and then activates the cut; open callees: install_epoch (cell-records/src/grant_roots.rs), activate_authority_cut (this file)
+rust/crates/cell-records/src/records/authority_cut.rs	active_authority_incarnation	shell	active_authority_cut decides; the successor of its plan is returned
+rust/crates/cell-records/src/records/authority_cut.rs	require_active_authority_cut	shell	active_authority_cut decides
+rust/crates/cell-records/src/records/control_members.rs	decode_endpoint	shell	check_member_endpoint decides whether the text is an endpoint; open callees: check_member_endpoint (net/src/lib.rs)
+rust/crates/cell-records/src/records/control_members.rs	read_control_roster	shell	one read of the roster
+rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)
+rust/crates/cell-records/src/records/domain_media.rs	domain_media	shell	one read of the media of the domain
+rust/crates/cell-records/src/records/drop.rs	dropped	shell	one read of the drop
+rust/crates/cell-records/src/records/drop.rs	forget_drop	shell	one delete of the drop
+rust/crates/cell-records/src/records/drop.rs	ordered	shell	require_dropped decides; open callees: require_dropped (this file)
+rust/crates/cell-records/src/records/ended.rs	ended	shell	one read of the ended database
+rust/crates/cell-records/src/records/fork.rs	fork_disposition	shell	one read of the disposition
+rust/crates/cell-records/src/records/founder_authority.rs	founder_authority	shell	reads the founder; the authority's verify decides against the required trust; open callees: verify (this file), require_founder_trust (this file)
+rust/crates/cell-records/src/records/founder_authority.rs	member_founder_authority	shell	finds the founder of the member and passes it to founder_authority
+rust/crates/cell-records/src/records/founder_authority.rs	open_founder_birth	shell	reads the founder and passes its record to open_birth_entry; open callees: open_birth_entry (this file)
+rust/crates/cell-records/src/records/founder_authority.rs	read_founder_trust	shell	one read; the history's verify decides; open callees: verify (this file)
+rust/crates/cell-records/src/records/founder_authority.rs	sign_destroyed_region	shell	certify_control decides; then the statement is signed
+rust/crates/cell-records/src/records/keeper_release.rs	release_pool_segments	shell	one conditional delete of the hold
+rust/crates/cell-records/src/records/names.rs	loss_record	shell	one read of the declared loss
+rust/crates/cell-records/src/records/names.rs	route_name_to	shell	passes the call to bind_route_name with the directory's authority; open callees: bind_route_name (this file)
+rust/crates/cell-records/src/records/names.rs	succeed_route	shell	passes the call to bind_route_name with the authority of the succession; open callees: bind_route_name (this file)
+rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_birth	shell	reads the birth between the two claims of the owner; claim decides; open callees: claim (this file), read_birth (this file)
+rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_birth_floor	shell	takes the lower bound of the snapshot
+rust/crates/cell-records/src/records/quarantine.rs	forget_quarantine	shell	one delete of the quarantine
+rust/crates/cell-records/src/records/quarantine.rs	observe_quarantine	shell	one read of the quarantine
+rust/crates/cell-records/src/records/quarantine.rs	quarantine	shell	takes the value of observe_quarantine
+rust/crates/cell-records/src/records/receipt_reclamation.rs	pool_sweep_policy_floor	shell	one read of the sweep
+rust/crates/cell-records/src/records/routes.rs	listed	shell	one tagged read; decode_envelope decides what the bytes hold; open callees: declaration (cell-records/src/records.rs)
+rust/crates/cell-records/src/records/routes.rs	route_bounds	shell	one read of the bounds
+rust/crates/cell-records/src/records/routes.rs	route_pool_draining	shell	one read of the drain
+rust/crates/cell-records/src/records/routes.rs	route_pool_retired	shell	one read of the closure
+rust/crates/cell-records/src/records/routes/appender.rs	submit	shell	the authority's dispatch decides; each answer is carried out
+rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_principal_revocations	shell	passes the call to terminal_principal_revocations; open callees: terminal_principal_revocations (this file)
+rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
+rust/crates/cell-records/src/standing/mod.rs	require_due_work	shell	require_unquarantined, require_not_resuming and require_unsuspended decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file), require_unsuspended (writer/src/pipeline/grant.rs)
+rust/crates/cell-records/src/standing/mod.rs	require_reader_scope	shell	require_unquarantined, require_not_resuming and require_scope decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file)
+rust/crates/cell-records/src/standing/mod.rs	suspend_at	shell	StandingEvent steps decide; their refusals are translated; open callees: step (this file)
 rust/crates/cell/src/agent.rs	admits_pool_node	shell	admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	enter	shell	passes the utilization on and enters the pool; open callees: utilization (cell/src/agent/admission.rs or cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
