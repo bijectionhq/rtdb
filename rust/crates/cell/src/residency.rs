@@ -1,5 +1,6 @@
 //! Node residency monitor for lifecycle turns and serving attachments.
 
+pub(crate) mod admission_step;
 mod entry_step;
 
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
@@ -20,12 +21,7 @@ use rtdb_writer::{EquivocationReport, SeatGrant};
 use crate::lifecycle::tenure::Tenure;
 use crate::seat::{Seat, SeatKind};
 
-/// Admission dimensions owned by [`Residency`] (replacing `OverloadCause` for node residency).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResidencyOverload {
-    AwakeState,
-    WakesInFlight,
-}
+pub use admission_step::ResidencyOverload;
 
 impl ResidencyOverload {
     pub const fn dimension(self) -> &'static str {
@@ -494,11 +490,10 @@ impl Residency {
         let tenancy = self.tenancy(db);
         let mut holdings = self.holdings.lock();
         let occupied = holdings.entries[&db].occupies_slot();
-        if !occupied && holdings.occupied >= self.max_held {
-            return Err(ResidencyOverload::AwakeState.into_anomaly());
-        }
-        if holdings.wakes_in_flight >= self.max_wakes_in_flight {
-            return Err(ResidencyOverload::WakesInFlight.into_anomaly());
+        if let Some(short) = admission_step::refused_wake(
+            occupied, holdings.occupied, self.max_held, holdings.wakes_in_flight, self.max_wakes_in_flight,
+        ) {
+            return Err(short.into_anomaly());
         }
         holdings.entries.get_mut(&db).expect("wake permit owns the entry").wakes += 1;
         holdings.occupied += usize::from(!occupied);

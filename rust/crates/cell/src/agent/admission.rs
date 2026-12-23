@@ -12,103 +12,14 @@ use std::{collections::{BTreeMap, HashMap, VecDeque}, sync::Arc};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use crate::residency::ResidencyOverload;
+use crate::residency::{ResidencyOverload, admission_step::has_room};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use rtdb_value::budget::BoundedVec;
 
-/// Which share of the activations a request draws on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Activation {
-    /// A parked database woken by a client.
-    Wake,
-    /// A recovery: the head names a silent writer, or a planned move or handoff names this node.
-    Failover,
-}
-
-/// A shared resource admission paces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paced {
-    /// A keeper genesis for the segment an activation seals onto.
-    KeeperGenesis,
-    /// Reads of the storage prefix an activation opens from.
-    StorePrefix,
-}
-
-/// One pace as the shell found it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pace {
-    /// A token is there to take.
-    Ready,
-    /// No token until the pace refills.
-    Spent,
-}
-
-/// What [`decide`] holds short when it queues.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Short {
-    Activations,
-    Pace(Paced),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decision {
-    Admit,
-    Queue(Short),
-    Refuse(ResidencyOverload),
-}
-
-/// The node's budgets at one moment, with the limits they are held to.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Budgets {
-    /// Execution memory free on the node.
-    pub memory_available: u64,
-    /// The memory one more open database needs free.
-    pub memory_per_open: u64,
-    pub open: usize,
-    pub max_open: usize,
-    /// Splices and calls in flight on the databases the node writes.
-    pub writes_in_flight: usize,
-    pub max_writes_in_flight: Option<usize>,
-    pub activations: usize,
-    pub max_activations: usize,
-    /// The activations only failovers may use.
-    pub failover_reserved: usize,
-    pub genesis: Pace,
-    pub prefix: Pace,
-    /// Requests queued now, this one excluded.
-    pub queued: usize,
-    pub max_queued: usize,
-}
-
-/// Admission. Pure.
-pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
-    if budgets.memory_available <= budgets.memory_per_open
-        || budgets.open >= budgets.max_open
-    {
-        return Decision::Refuse(ResidencyOverload::AwakeState);
-    }
-    let short = if budgets.max_writes_in_flight.is_some_and(|max| budgets.writes_in_flight >= max)
-        || budgets.activations >= budgets.max_activations.max(1)
-    {
-        Some(Short::Activations)
-    } else if activation == Activation::Wake
-        && budgets.activations >= budgets.max_activations.max(1).saturating_sub(budgets.failover_reserved)
-    {
-        return Decision::Refuse(ResidencyOverload::WakesInFlight);
-    } else {
-        [(budgets.genesis, Paced::KeeperGenesis), (budgets.prefix, Paced::StorePrefix)]
-            .into_iter().find(|(pace, _)| *pace == Pace::Spent).map(|(_, paced)| Short::Pace(paced))
-    };
-    match short {
-        None => Decision::Admit,
-        Some(Short::Activations) if activation == Activation::Wake => Decision::Refuse(ResidencyOverload::WakesInFlight),
-        Some(_) if budgets.queued >= budgets.max_queued => Decision::Refuse(ResidencyOverload::WakesInFlight),
-        Some(short) => Decision::Queue(short),
-    }
-}
+pub use crate::residency::admission_step::{Activation, Budgets, Decision, Pace, Paced, Short, decide};
 
 /// The node's limits and paces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -401,7 +312,7 @@ impl Admission {
 
     /// Whether the node's current load would refuse an activation with `ResidencyOverload::AwakeState`.
     pub(crate) fn is_awake_pressured(&self, load: Load) -> bool {
-        load.memory_available <= self.options.memory_per_open || load.open >= self.options.max_open
+        !has_room(load.memory_available, self.options.memory_per_open, load.open, self.options.max_open)
     }
 
     pub(super) fn utilization(&self, load: Load, memory_limit: u64) -> f64 {
@@ -454,7 +365,6 @@ impl Admission {
         let genesis = state.geneses.pace(options.geneses_per_second, now);
         let prefix_bucket = state.prefixes.entry(prefix).or_insert_with(|| Bucket::new(options.prefix_reads_per_second, now));
         let prefix_pace = prefix_bucket.pace(options.prefix_reads_per_second, now);
-        let max_activations = options.max_activations.max(1);
         let is_queued = waiter.is_some();
         let budgets = Budgets {
             memory_available: load.memory_available,
@@ -464,7 +374,7 @@ impl Admission {
             writes_in_flight: load.writes_in_flight,
             max_writes_in_flight: options.max_writes_in_flight,
             activations: state.activations,
-            max_activations,
+            max_activations: options.max_activations,
             failover_reserved: options.failover_reserved(),
             genesis, prefix: prefix_pace,
             queued: state.queued.saturating_sub(usize::from(is_queued)),

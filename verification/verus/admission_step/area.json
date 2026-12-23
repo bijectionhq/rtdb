@@ -1,0 +1,88 @@
+{
+  "summary": "What a node says to one more activation. A node without the memory or a slot for another open database refuses every activation. A wake refuses once the activations are at the share that wakes may use, where a recovery waits in a bounded queue, and what is admitted has every budget and pace free. A wake begins on a residency only while its database holds a slot or one is free. The function that reads the node's load for eviction uses the same rule of room.",
+  "caller_sources": [
+    "rust/crates/cell/src/agent/admission.rs",
+    "rust/crates/cell/src/residency.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::admission_step::has_room": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::admission_step::decide": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::admission_step::refused_wake": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::laws::a_recovery_waits_where_a_wake_is_refused": "verification/verus/admission_step/laws.rs",
+    "proof::laws::a_wake_is_never_put_before_a_recovery": "verification/verus/admission_step/laws.rs",
+    "proof::laws::an_admitted_wake_keeps_the_slots_within_the_limit": "verification/verus/admission_step/laws.rs"
+  },
+  "controls": {
+    "a_wake_takes_the_share_of_the_recoveries": {
+      "defect": "A wake uses the activations that are kept for recoveries.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "(Activation::Wake, _, true, _, _) =>",
+          "replace": "(Activation::Wake, true, _, _, _) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_without_memory_admits": {
+      "defect": "A node with a free slot and no memory has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "    memory_available > memory_per_open && open < max_open\n}",
+          "replace": "    open < max_open\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_pace_is_passed_over": {
+      "defect": "A spent storage prefix admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "(_, false, _, Pace::Ready, Pace::Spent) => Short::Pace(Paced::StorePrefix)",
+          "replace": "(_, false, _, Pace::Ready, Pace::Spent) => return Decision::Admit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_begins_past_the_slots": {
+      "defect": "A wake of a database without a slot begins past the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "    if !occupied && held >= max_held {\n        Some(ResidencyOverload::AwakeState)\n    } else if waking >= max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n    }",
+          "replace": "    if !occupied && held > max_held {\n        Some(ResidencyOverload::AwakeState)\n    } else if waking >= max_waking {\n        Some(ResidencyOverload::WakesInFlight)\n    } else {\n        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "refused_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
