@@ -7050,3 +7050,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **One name for "the memory budget had no room" (query lane, 2026-12-23).** `Kind::is_memory_exhausted` has a contract in Verus area `anomaly_kind`, and `Anomaly::is_memory_exhausted` forwards to it. The production sites that spelled the kind, and two private copies in `query-operators`, now ask it. Behaviour is the same.
   Ran: nothing but text checks.
   Owed: a build of the crates touched, Verus area `anomaly_kind`.
+- **Rows in runs have one type (query lane, 2026-12-23).** `columnar/src/row_runs.rs` holds the run list that the page spans, the nullable spans, the apply spans and the unnested groups each kept and searched by themselves. Verus area `row_runs` proves that a row is placed in the one run that holds it. The four views read the same rows as before; a row count past `usize::MAX` is refused in all of them.
+  Ran: nothing but text checks.
+  Owed: `cargo test -p rtdb-columnar`, `cargo test -p rtdb-query-operators`, Verus area `row_runs`.

@@ -1,0 +1,263 @@
+//! Rows that lie in runs, one after another, and the run that holds a row.
+//!
+//! A view of a page keeps what it knows of its rows once for each run: the page they come from, the span of an outer row
+//! or the list whose elements they are. Verus area `row_runs` proves that a row is placed in the one run that holds it.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::algebra::cut;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+struct RowRun<T> {
+    /// The rows up to the end of this run.
+    end: usize,
+    item: T,
+}
+
+/// Runs of rows from row 0 on, without a gap. A run may be empty.
+pub struct RowRuns<T> {
+    runs: Vec<RowRun<T>>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl<T> RowRuns<T> {
+    /// How many runs there are.
+    pub closed spec fn size(self) -> int { self.runs@.len() as int }
+
+    /// The rows up to the end of `run`, and none before the first run.
+    pub closed spec fn ends(self, run: int) -> int {
+        if 0 <= run < self.runs@.len() { self.runs@[run].end as int } else { 0 }
+    }
+
+    pub open spec fn starts(self, run: int) -> int { if run <= 0 { 0 } else { self.ends(run - 1) } }
+
+    pub open spec fn total(self) -> int { self.starts(self.size()) }
+
+    pub closed spec fn items(self) -> Seq<T> { self.runs@.map_values(|run: RowRun<T>| run.item) }
+
+    /// No run ends before an earlier one.
+    pub open spec fn well(self) -> bool {
+        &&& self.size() >= 0
+        &&& forall|run: int| 0 <= run < self.size() ==> 0 <= #[trigger] self.ends(run)
+        &&& forall|a: int, b: int| 0 <= a <= b < self.size() ==> #[trigger] self.ends(a) <= #[trigger] self.ends(b)
+    }
+
+    /// `run` holds `row`.
+    pub open spec fn holds(self, run: int, row: int) -> bool {
+        0 <= run < self.size() && self.starts(run) <= row < self.ends(run)
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[allow(clippy::indexing_slicing, reason = "A caller names a run that it found here, and another one must not read as a run without rows.")]
+impl<T> RowRuns<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.size() == 0, out.total() == 0))]
+    pub fn new() -> Self { Self { runs: Vec::new() } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.size()))]
+    pub fn count(&self) -> usize { self.runs.len() }
+
+    /// All rows of the runs.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.total()))]
+    pub fn rows(&self) -> usize {
+        let count = self.runs.len();
+        if count == 0 { 0 } else { self.runs[count - 1].end }
+    }
+
+    /// The first row of `run`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires run <= self.size(), ensures out == self.starts(run as int)))]
+    pub fn start(&self, run: usize) -> usize {
+        if run == 0 { 0 } else { self.runs[run - 1].end }
+    }
+
+    /// The row past the last one of `run`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires run < self.size(), ensures out == self.ends(run as int)))]
+    pub fn end(&self, run: usize) -> usize { self.runs[run].end }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(), run < self.size(),
+        ensures out == self.ends(run as int) - self.starts(run as int),
+    ))]
+    pub fn length(&self, run: usize) -> usize {
+        let start = self.start(run);
+        #[cfg(verus_keep_ghost)]
+        proof! { if run > 0 { assert(self.ends(run - 1) <= self.ends(run as int)); } }
+        self.runs[run].end - start
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires run < self.size(), ensures *out == self.items()[run as int]))]
+    pub fn item(&self, run: usize) -> &T { &self.runs[run].item }
+
+    /// Whether the rows before `end` lie in `run` or before it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (run < self.size() && end <= self.ends(run as int))))]
+    pub fn reaches(&self, run: usize, end: usize) -> bool {
+        run < self.runs.len() && end <= self.runs[run].end
+    }
+
+    /// The run that holds `row`, or the number of runs where none does.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            out <= self.size(), self.starts(out as int) <= row,
+            row < self.total() ==> self.holds(out as int, row as int),
+            row >= self.total() ==> out == self.size(),
+    ))]
+    pub fn at(&self, row: usize) -> usize {
+        let test = {
+            #[cfg_attr(verus_keep_ghost, verus_spec(passed => ensures passed == (run.end <= row)))]
+            |run: &RowRun<T>| -> bool { run.end <= row }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost over = |run: RowRun<T>| run.end <= row; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let runs = self.runs@;
+            assert forall|a: int, b: int| 0 <= a < b < runs.len() && over(#[trigger] runs[b])
+                implies over(#[trigger] runs[a]) by {
+                assert(self.ends(a) <= self.ends(b));
+            }
+            assert(cut::descends(runs, over, 0, runs.len() as int));
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_with! { Ghost(over) }
+        let out = cut::partition_point(self.runs.as_slice(), test);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let runs = self.runs@;
+            let last = runs.len() - 1;
+            if out > 0 { assert(over(runs[out - 1])); }
+            if out < runs.len() {
+                assert(!over(runs[out as int]));
+                assert(self.ends(out as int) <= self.ends(last));
+            }
+        }
+        out
+    }
+
+    /// The run that holds `row`, and the place of the row in it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            out.0 <= self.size(), out.1 == row - self.starts(out.0 as int),
+            row < self.total() ==> self.holds(out.0 as int, row as int),
+    ))]
+    pub fn place(&self, row: usize) -> (usize, usize) {
+        let run = self.at(row);
+        (run, row - self.start(run))
+    }
+
+    /// Adds a run of `rows` rows. `false`, and no run, where the rows can no longer be counted.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).well(),
+        ensures
+            final(self).well(), out == (old(self).total() + rows <= usize::MAX),
+            out ==> {
+                &&& final(self).size() == old(self).size() + 1
+                &&& final(self).items() == old(self).items().push(item)
+                &&& final(self).total() == old(self).total() + rows
+                &&& forall|run: int| 0 <= run < old(self).size() ==> #[trigger] final(self).ends(run) == old(self).ends(run)
+            },
+            !out ==> final(self).size() == old(self).size() && final(self).total() == old(self).total()
+                && final(self).items() == old(self).items(),
+    ))]
+    pub fn push(&mut self, rows: usize, item: T) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = *self; }
+        let Some(end) = self.rows().checked_add(rows) else { return false };
+        self.runs.push(RowRun { end, item });
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.items() =~= before.items().push(item));
+            assert forall|run: int| 0 <= run < before.size() implies #[trigger] self.ends(run) == before.ends(run) by {
+                assert(self.runs@[run] == before.runs@[run]);
+            }
+            let last = before.size();
+            assert(self.ends(last) == end);
+            assert forall|a: int, b: int| 0 <= a <= b < self.size() implies #[trigger] self.ends(a) <= #[trigger] self.ends(b) by {
+                if a < last {
+                    if b < last { assert(before.ends(a) <= before.ends(b)); } else { assert(before.ends(a) <= before.ends(last - 1)); }
+                }
+            }
+        }
+        true
+    }
+
+    /// Makes the last run longer by `rows` rows. `false`, and no change, without a run or where the rows can no longer be
+    /// counted.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).well(),
+        ensures
+            final(self).well(), out == (old(self).size() > 0 && old(self).total() + rows <= usize::MAX),
+            final(self).size() == old(self).size(), final(self).items() == old(self).items(),
+            final(self).total() == old(self).total() + if out { rows as int } else { 0 },
+            forall|run: int| 0 <= run < old(self).size() - 1 ==> #[trigger] final(self).ends(run) == old(self).ends(run),
+    ))]
+    pub fn lengthen(&mut self, rows: usize) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = *self; }
+        let Some(end) = self.rows().checked_add(rows) else { return false };
+        let Some(last) = self.runs.pop() else { return false };
+        self.runs.push(RowRun { end, item: last.item });
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let at = before.size() - 1;
+            assert(self.items() =~= before.items());
+            assert forall|run: int| 0 <= run < at implies #[trigger] self.ends(run) == before.ends(run) by {
+                assert(self.runs@[run] == before.runs@[run]);
+            }
+            assert(self.ends(at) == end);
+            assert forall|a: int, b: int| 0 <= a <= b < self.size() implies #[trigger] self.ends(a) <= #[trigger] self.ends(b) by {
+                assert(before.ends(a) <= before.ends(b));
+            }
+        }
+        true
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl<T> RowRuns<T> {
+    /// The memory of one run.
+    pub const RUN_BYTES: usize = size_of::<RowRun<T>>();
+
+    pub fn with_capacity(runs: usize) -> Self { Self { runs: Vec::with_capacity(runs) } }
+
+    pub fn capacity(&self) -> usize { self.runs.capacity() }
+
+    /// Holds place for `runs` runs in all, and no more.
+    pub fn reserve_to(&mut self, runs: usize) { self.runs.reserve_exact(runs.saturating_sub(self.runs.len())); }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_is_placed_in_the_run_that_holds_it() {
+        let mut runs = RowRuns::new();
+        assert_eq!((runs.count(), runs.rows(), runs.at(0)), (0, 0, 0));
+        assert!(!runs.lengthen(1));
+        for (rows, item) in [(0, 'a'), (2, 'b'), (0, 'c'), (1, 'd')] { assert!(runs.push(rows, item)); }
+        assert!(runs.lengthen(2));
+        let placed: Vec<_> = (0..runs.rows()).map(|row| {
+            let (run, place) = runs.place(row);
+            (*runs.item(run), place)
+        }).collect();
+        assert_eq!(placed, [('b', 0), ('b', 1), ('d', 0), ('d', 1), ('d', 2)]);
+        assert_eq!((runs.at(5), runs.length(2), runs.start(3), runs.end(3)), (4, 0, 2, 5));
+        assert!(runs.reaches(1, 2) && !runs.reaches(1, 3) && !runs.reaches(4, 0));
+    }
+
+    #[test]
+    fn rows_past_the_largest_count_are_refused() {
+        let mut runs = RowRuns::new();
+        assert!(runs.push(usize::MAX, ()));
+        assert!(!runs.push(1, ()) && !runs.lengthen(1));
+        assert_eq!((runs.count(), runs.rows()), (1, usize::MAX));
+    }
+}

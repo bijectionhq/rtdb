@@ -22,6 +22,7 @@ pub mod memory;
 mod read_allocation;
 mod read_check;
 mod run_ends;
+mod row_runs;
 pub mod arguments;
 mod schema;
 mod text;

@@ -7,6 +7,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::memory::sole_charge;
+use crate::row_runs::RowRuns;
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
 use crate::{
@@ -107,15 +108,13 @@ impl RowExpansion {
             Self::RepeatEach(width) => (0, row / width),
             Self::RepeatPage(width) => (0, row % width),
             Self::JoinProbe(runs) => (0, runs.input_row(row)),
-            Self::PageSpans(spans) => spans.position(row),
+            Self::PageSpans(spans) => spans.pages.place(row),
             Self::NullableSpans(spans) => spans.position(row),
-            Self::UnnestParents(runs) => (0, runs.group(runs.group_at(row)).parent),
-            Self::UnnestGroups(runs) => (0, runs.group_at(row)),
+            Self::UnnestParents(runs) => (0, runs.groups.item(runs.groups.at(row)).parent),
+            Self::UnnestGroups(runs) => (0, runs.groups.at(row)),
             Self::UnnestChildren(runs) => {
-                let group = runs.group_at(row);
-                runs.group(group).child.map_or((0, 0), |(source, start)| {
-                    (source, start + (row - runs.group_start(group)))
-                })
+                let (group, place) = runs.groups.place(row);
+                runs.groups.item(group).child.map_or((0, 0), |(source, start)| (source, start + place))
             }
         }
     }
@@ -127,14 +126,15 @@ impl RowExpansion {
             Self::RepeatEach(1) => {}
             Self::RepeatPage(width) if rows.len() <= width - start => {}
             Self::JoinProbe(runs) if runs.contiguous(&rows) => {}
-            Self::PageSpans(spans) if spans.contains(source, rows.end) => {}
+            Self::PageSpans(spans) if spans.pages.reaches(source, rows.end) => {}
             Self::NullableSpans(spans) if spans.contains(source, rows.end) => {}
             Self::UnnestChildren(runs) if source != 0 => {
-                let first = runs.group_at(rows.start);
-                let last = runs.group_at(rows.end - 1);
+                let groups = &runs.groups;
+                let first = groups.at(rows.start);
+                let last = groups.at(rows.end - 1);
                 for group in first + 1..=last {
-                    let offset = runs.group_start(group) - rows.start;
-                    if runs.group(group).child != Some((source, start.checked_add(offset)?)) { return None; }
+                    let offset = groups.start(group) - rows.start;
+                    if groups.item(group).child != Some((source, start.checked_add(offset)?)) { return None; }
                 }
             }
             _ if rows.len() == 1 => {}
@@ -156,36 +156,34 @@ impl RowExpansion {
 }
 
 pub struct PageSpans {
-    ends: Vec<usize>,
+    pages: RowRuns<()>,
     reservation: Arc<MemoryReservation>,
 }
 
 impl PageSpans {
-    pub fn new(ends: Vec<usize>, reservation: Arc<MemoryReservation>) -> Self {
-        Self { ends, reservation }
+    /// The memory of `pages` pages.
+    pub fn bytes(pages: usize) -> Result<usize> {
+        pages.checked_mul(RowRuns::<()>::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)
     }
 
-    #[allow(clippy::indexing_slicing, reason = "`partition_point` returns at most the number of pages, so the page before it exists.")]
-    fn position(&self, row: usize) -> (usize, usize) {
-        let page = self.ends.partition_point(|&end| end <= row);
-        let start = page.checked_sub(1).map_or(0, |previous| self.ends[previous]);
-        (page, row - start)
-    }
-
-    fn contains(&self, page: usize, end: usize) -> bool {
-        self.ends.get(page).is_some_and(|&page_end| end <= page_end)
+    /// The rows of `pages` pages, one page after another, from the number of rows of each.
+    pub fn new(pages: usize, lengths: impl Iterator<Item = usize>, reservation: Arc<MemoryReservation>) -> Result<Self> {
+        let mut spans = RowRuns::with_capacity(pages);
+        for rows in lengths {
+            if !spans.push(rows, ()) { return Err(size_error()); }
+        }
+        Ok(Self { pages: spans, reservation })
     }
 }
 
 struct UnnestGroup {
-    end: usize,
     parent: usize,
     child: Option<(usize, usize)>,
     ordinal_start: usize,
 }
 
 pub struct UnnestRows {
-    groups: Vec<UnnestGroup>,
+    groups: RowRuns<UnnestGroup>,
     reservation: Arc<MemoryReservation>,
 }
 
@@ -198,16 +196,19 @@ pub struct UnnestRun {
 
 impl UnnestRows {
     pub fn runs(&self) -> impl Iterator<Item = UnnestRun> + '_ {
-        self.groups.iter().enumerate().map(|(index, group)| UnnestRun {
-            parent: group.parent,
-            child: group.child,
-            ordinal_start: group.ordinal_start,
-            len: group.end - self.group_start(index),
+        (0..self.groups.count()).map(move |index| {
+            let group = self.groups.item(index);
+            UnnestRun {
+                parent: group.parent,
+                child: group.child,
+                ordinal_start: group.ordinal_start,
+                len: self.groups.length(index),
+            }
         })
     }
 
     pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { groups: Vec::new(), reservation: memory.reserve(256)? })
+        Ok(Self { groups: RowRuns::new(), reservation: memory.reserve(256)? })
     }
 
     pub fn push(&mut self, parent: usize, child: Option<(usize, Range<usize>)>, ordinality: bool,
@@ -221,49 +222,37 @@ impl UnnestRows {
     fn push_run(&mut self, parent: usize, child: Option<(usize, Range<usize>)>, ordinal_start: usize,
         memory: &Arc<MemoryBudget>) -> Result<()> {
         let count = child.as_ref().map_or(1, |(_, rows)| rows.len());
-        let end = self.len().checked_add(count).ok_or_else(size_error)?;
-        if self.groups.len() == self.groups.capacity() {
+        if self.groups.count() == self.groups.capacity() {
             let capacity = self.groups.capacity().checked_mul(2).ok_or_else(size_error)?.max(1);
-            let bytes = capacity.checked_mul(size_of::<UnnestGroup>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+            let bytes = capacity.checked_mul(RowRuns::<UnnestGroup>::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
-            self.groups.reserve_exact(capacity - self.groups.len());
+            self.groups.reserve_to(capacity);
             self.reservation = reservation;
         }
-        self.groups.push(UnnestGroup { end, parent, child: child.map(|(source, rows)| (source, rows.start)), ordinal_start });
-        Ok(())
+        let group = UnnestGroup { parent, child: child.map(|(source, rows)| (source, rows.start)), ordinal_start };
+        if self.groups.push(count, group) { Ok(()) } else { Err(size_error()) }
     }
 
-    pub fn len(&self) -> usize { self.groups.last().map_or(0, |group| group.end) }
+    pub fn len(&self) -> usize { self.groups.rows() }
 
-    pub fn group_count(&self) -> usize { self.groups.len() }
-
-    fn group_at(&self, row: usize) -> usize { self.groups.partition_point(|group| group.end <= row) }
-
-    #[allow(clippy::indexing_slicing, reason = "The runs cover each row that a selection reads, and a row past them must not read as null.")]
-    fn group(&self, group: usize) -> &UnnestGroup { &self.groups[group] }
-
-    fn group_start(&self, group: usize) -> usize {
-        group.checked_sub(1).map_or(0, |prev| self.group(prev).end)
-    }
+    pub fn group_count(&self) -> usize { self.groups.count() }
 
     pub fn candidate_window(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let first_group = self.group_at(rows.start);
         let mut window = Self::new(memory)?;
-        let mut group_start = self.group_start(first_group);
-        for group in self.groups.iter().skip(first_group) {
+        for index in self.groups.at(rows.start)..self.groups.count() {
+            let (group, group_start, group_end) = (self.groups.item(index), self.groups.start(index), self.groups.end(index));
             let start = rows.start.max(group_start) - group_start;
-            let end = rows.end.min(group.end) - group_start;
+            let end = rows.end.min(group_end) - group_start;
             let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
             window.push_run(group.parent, Some((source, child_start + start..child_start + end)),
                 group.ordinal_start + start, memory)?;
-            if group.end >= rows.end { break; }
-            group_start = group.end;
+            if group_end >= rows.end { break; }
         }
         Ok(Arc::new(window))
     }
 
     pub fn fill_unmatched_until(&mut self, end: usize, context: &dyn BatchWork) -> Result<()> {
-        let start = self.groups.last().map_or(0, |last| last.parent + 1);
+        let start = self.groups.count().checked_sub(1).map_or(0, |last| self.groups.item(last).parent + 1);
         for parent in start..end {
             context.check_cancelled_at(parent)?;
             self.push_run(parent, None, 0, context.memory())?;
@@ -274,18 +263,19 @@ impl UnnestRows {
     pub fn append_survivors(&mut self, candidates: &Self, selection: &PredicateSelection,
         context: &dyn BatchWork) -> Result<()> {
         let mut selected = selection.mask().values().set_slices().peekable();
-        for (index, group) in candidates.groups.iter().enumerate() {
-            let group_start = candidates.group_start(index);
+        for index in 0..candidates.groups.count() {
+            let group = candidates.groups.item(index);
+            let (group_start, group_end) = (candidates.groups.start(index), candidates.groups.end(index));
             loop {
                 let Some(&(start, end)) = selected.peek() else { return Ok(()); };
-                if start >= group.end { break; }
+                if start >= group_end { break; }
                 let start = start.max(group_start) - group_start;
-                let stop = end.min(group.end) - group_start;
+                let stop = end.min(group_end) - group_start;
                 let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
                 self.fill_unmatched_until(group.parent, context)?;
                 self.push_surviving_run(group.parent, source, child_start + start..child_start + stop,
                     group.ordinal_start + start, context.memory())?;
-                if end > group.end { break; }
+                if end > group_end { break; }
                 let _ = selected.next();
             }
         }
@@ -294,14 +284,14 @@ impl UnnestRows {
 
     fn push_surviving_run(&mut self, parent: usize, source: usize, child: Range<usize>, ordinal_start: usize,
         memory: &Arc<MemoryBudget>) -> Result<()> {
-        let previous_len = self.len() - self.group_start(self.groups.len().saturating_sub(1));
-        if let Some(previous) = self.groups.last_mut()
-            && previous.parent == parent
-            && previous.child.is_some_and(|(previous_source, start)| previous_source == source && start + previous_len == child.start)
-            && previous.ordinal_start + previous_len == ordinal_start
-        {
-            previous.end = previous.end.checked_add(child.len()).ok_or_else(size_error)?;
-            return Ok(());
+        let continues = self.groups.count().checked_sub(1).is_some_and(|last| {
+            let (previous, len) = (self.groups.item(last), self.groups.length(last));
+            previous.parent == parent
+                && previous.child.is_some_and(|(previous_source, start)| previous_source == source && start + len == child.start)
+                && previous.ordinal_start + len == ordinal_start
+        });
+        if continues {
+            return if self.groups.lengthen(child.len()) { Ok(()) } else { Err(size_error()) };
         }
         self.push_run(parent, Some((source, child)), ordinal_start, memory)
     }
@@ -1135,8 +1125,7 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     pages: &[ColumnBatch], memory: &Arc<MemoryBudget>, pause: impl Fn() -> F,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
-    let span_bytes = pages.len().checked_mul(size_of::<usize>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let span_bytes = PageSpans::bytes(pages.len())?;
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
     let source_bytes = size_of::<Option<StoredVector>>().checked_add(logical_bytes)
         .and_then(|bytes| bytes.checked_mul(pages.len()))
@@ -1144,9 +1133,8 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     let bound = span_bytes.checked_add(source_bytes).ok_or_else(size_error)?;
     let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None) };
     let reservation = sole_charge(&mut charge)?.split_off(span_bytes)?;
-    let mut ends = Vec::with_capacity(pages.len());
+    let mut spans = RowRuns::with_capacity(pages.len());
     let mut sources = Vec::with_capacity(pages.len());
-    let mut end = 0usize;
     for (index, page) in pages.iter().enumerate() {
         if index % 1024 == 0 {
             pause().await?;
@@ -1155,12 +1143,12 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
         if other != field || other_type != logical || array.data_type() != field.data_type() || array.len() != page.len {
             return Ok(None);
         }
-        end = end.checked_add(page.len).ok_or_else(size_error)?;
-        ends.push(end);
+        if !spans.push(page.len, ()) { return Err(size_error()); }
         sources.push(expansion_source(array, other, other_type, page.column_reservation(0)));
     }
-    let expansion = RowExpansion::PageSpans(Arc::new(PageSpans { ends, reservation }));
-    let cells = SelectedRows::Expanded { expansion, rows: 0..end, input: None };
+    let rows = 0..spans.rows();
+    let expansion = RowExpansion::PageSpans(Arc::new(PageSpans { pages: spans, reservation }));
+    let cells = SelectedRows::Expanded { expansion, rows, input: None };
     Ok(Some((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), charge)))
 }
 

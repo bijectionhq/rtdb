@@ -6,6 +6,7 @@ use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{Me
 
 use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
 use crate::memory::sole_charge;
+use crate::row_runs::RowRuns;
 use crate::{BatchWork, invalid, size_error};
 
 #[derive(Clone)]
@@ -14,13 +15,9 @@ pub enum ColumnSpan<'a> {
     Source(&'a ColumnBatch, Range<usize>),
 }
 
-struct Run {
-    end: usize,
-    source_start: Option<usize>,
-}
-
 pub struct NullableSpans {
-    runs: Vec<Run>,
+    /// The first row that each run takes from its source, or none for a run of nulls.
+    runs: RowRuns<Option<usize>>,
     reservation: Arc<MemoryReservation>,
 }
 
@@ -29,33 +26,23 @@ impl NullableSpans {
         &self.reservation
     }
 
-    fn run_at(&self, row: usize) -> usize {
-        self.runs.partition_point(|run| run.end <= row)
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "A run comes from `run_at` or this list, so the run before it exists.")]
-    fn start(&self, run: usize) -> usize {
-        run.checked_sub(1).map_or(0, |previous| self.runs[previous].end)
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "The runs cover every row of the column, and a row past them must not read as null.")]
     pub(super) fn position(&self, row: usize) -> (usize, usize) {
-        let run = self.run_at(row);
-        (run, self.runs[run].source_start.map_or(0, |start| start + (row - self.start(run))))
+        let (run, place) = self.runs.place(row);
+        (run, self.runs.item(run).map_or(0, |start| start + place))
     }
 
     pub(super) fn contains(&self, run: usize, end: usize) -> bool {
-        self.runs.get(run).is_some_and(|run| run.source_start.is_some() && end <= run.end)
+        self.runs.reaches(run, end) && self.runs.item(run).is_some()
     }
 
     pub(super) fn iter(&self, rows: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let first = self.run_at(rows.start);
-        self.runs.iter().skip(first).enumerate()
-            .map(move |(index, run)| (first + index, run, self.start(first + index)))
-            .take_while(move |&(_, _, start)| start < rows.end)
-            .flat_map(move |(index, run, start)| {
-                (rows.start.max(start)..rows.end.min(run.end))
-                    .map(move |row| (index, run.source_start.map_or(0, |first| first + (row - start))))
+        let Range { start: from, end: to } = rows;
+        (self.runs.at(from)..self.runs.count())
+            .take_while(move |&run| self.runs.start(run) < to)
+            .flat_map(move |run| {
+                let (start, source) = (self.runs.start(run), *self.runs.item(run));
+                (from.max(start)..to.min(self.runs.end(run)))
+                    .map(move |row| (run, source.map_or(0, |first| first + (row - start))))
             })
     }
 }
@@ -120,15 +107,14 @@ pub fn lend_column_spans<'a>(
 
     let count = vectors + null_runs;
     let logical_bytes = layout.and_then(|(_, logical)| logical.as_ref()).map_or(Ok(0), LogicalType::retained_bytes)?;
-    let run_bytes = count.checked_mul(size_of::<Run>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+    let run_bytes = count.checked_mul(RowRuns::<Option<usize>>::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let vector_bytes = count.checked_mul(size_of::<Option<StoredVector>>())
         .and_then(|bytes| bytes.checked_add(vectors.checked_mul(logical_bytes)?))
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut charge = context.memory().reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
     let reservation = sole_charge(&mut charge)?.split_off(run_bytes)?;
-    let mut runs: Vec<Run> = Vec::with_capacity(count);
+    let mut runs: RowRuns<Option<usize>> = RowRuns::with_capacity(count);
     let mut sources = Vec::with_capacity(count);
-    let mut end = 0;
     for span in spans {
         let (len, start, source) = match span {
             ColumnSpan::Null(len) => (len, None, None),
@@ -139,14 +125,12 @@ pub fn lend_column_spans<'a>(
                 (rows.len(), Some(rows.start), Some(source))
             }
         };
-        end += len;
-        if start.is_none() && let Some(run) = runs.last_mut() && run.source_start.is_none() {
-            run.end = end;
-            continue;
-        }
-        runs.push(Run { end, source_start: start });
-        sources.push(source);
+        let nulls_go_on = start.is_none() && runs.count().checked_sub(1).is_some_and(|last| runs.item(last).is_none());
+        let counted = if nulls_go_on { runs.lengthen(len) } else { runs.push(len, start) };
+        if !counted { return Err(size_error()); }
+        if !nulls_go_on { sources.push(source); }
     }
+    let end = runs.rows();
     let expansion = RowExpansion::NullableSpans(Arc::new(NullableSpans { runs, reservation }));
     let cells = SelectedRows::Expanded { expansion, rows: 0..end, input: None };
     Ok(Some((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), charge)))

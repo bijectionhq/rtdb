@@ -344,12 +344,9 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
         }
         if compatible && keep_spans {
             let expansion = if let Some(expansion) = &expansion { expansion.clone() } else {
-                let span_bytes = count.checked_mul(size_of::<usize>())
-                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-                let reservation = memory.reserve(span_bytes)?;
-                let mut end = 0;
-                let ends = nonempty.clone().map(|source| { end += source.len; end }).collect();
-                expansion.insert(RowExpansion::PageSpans(Arc::new(PageSpans::new(ends, reservation)))).clone()
+                let reservation = memory.reserve(PageSpans::bytes(count)?)?;
+                let spans = PageSpans::new(count, nonempty.clone().map(|source| source.len), reservation)?;
+                expansion.insert(RowExpansion::PageSpans(Arc::new(spans))).clone()
             };
             lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
             let mut vectors_out = Vec::with_capacity(count);
