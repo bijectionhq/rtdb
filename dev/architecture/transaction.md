@@ -827,6 +827,7 @@ The entry is written and the root's masking mark raised before the erase is ackn
 `Request::Resolve(FamilyResolution)` is the kernel for applying the erase to versions in a member's own history.
 An unsharded member orders it before its next write decision and at the flush gate (`ErasureWork::hold_family_closure` and `resolve_flush_erasures`).
 It seeks the member's unit index by digest, erases the carrying versions and their unit index entries (`adapter_resolve::resolution_ops`), and records `Effect::FamilyErase` so its entry names the original erase.
+The receipt key names the member as well as the erase, because a fork inherits its parent's receipts and must not take the parent's resolution for its own.
 Where they do not fit one record it takes several, each with a receipt key of its own, and the issuer names the rows of a large erase through the same kernel ([Erasure](erasure.md#an-erase-of-more-rows-than-one-record-names)).
 A drop deletes no row and no unit index entry, so an erase and a resolution also seek the index of each dropped table and read every generation of a live one.
 The same record settles every bound that charged a row it ends, through the function that settles a submit, and a total that keeps erased rows stays charged.

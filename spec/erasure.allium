@@ -515,6 +515,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A row inherited from the issuer's history is masked rather than ended here, and its bound stays charged.
     -- An embedded member publishes the same resolution before it decides a write, or when its caller purges, and refunds the same rows there.
     -- Replay derives the resolution ticket from the original issuer and position and compares the fingerprint of their canonical ordered unit set in the resolution namespace.
+    -- The retry identity names the member too. A fork born after its parent resolved the erase inherits the parent's receipt and still records a resolution of its own, and so does one born between two parts.
     -- The custody dependency travels in the record and does not change that retry identity.
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
     -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.

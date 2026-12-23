@@ -1765,6 +1765,8 @@ class TransactionShellTests(ShellCase):
              "for erase in self.database.erasure_reader.current().unresolved() { self", "for erase in [] { self"),
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "            self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
+            ("local member resolution uses ordered apply and marks the result (R56 K12)",
+             "FamilyResolution::new(member, erase.clone(), part)", "FamilyResolution::new(erase.issuer, erase.clone(), part)"),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
              "self.database.require_fresh_premises(premises)?;"),

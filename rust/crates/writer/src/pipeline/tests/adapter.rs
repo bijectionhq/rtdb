@@ -6093,7 +6093,7 @@ async fn an_erase_of_more_rows_than_one_record_names_hides_them_at_once_and_goes
 
     let owed = writer.erasure_reader.current().unresolved();
     assert_eq!(owed.len(), 1, "the issuer owes its own erase the rows");
-    let first = rtdb_tx::request::FamilyResolution::new(owed[0].clone(), 1);
+    let first = rtdb_tx::request::FamilyResolution::new(*DATABASE.as_bytes(), owed[0].clone(), 1);
     writer.writes().apply_resolution(&first).await.unwrap();
     drop(writer);
 
@@ -6225,6 +6225,35 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
             assert_eq!(due(member, resolved).await, due(DATABASE, position).await, "a resolution is due when the erase is");
         }
     }
+}
+
+/// A fork that is born after its parent resolved the root's erase inherits the receipt of that resolution. It owes one of its
+/// own all the same, so its writer records it, then decides writes and flushes.
+#[tokio::test(start_paused = true)]
+async fn a_fork_born_after_its_parent_resolved_an_erase_resolves_it_too_and_takes_writes() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut middle, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    end_idle_hold(&middle).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    middle.erasure_work().hold_family_closure().await.unwrap();
+    let above = resolution_of(&middle, CHILD, DATABASE, position).await.expect("the parent resolved the erase");
+
+    let (mut leaf, leaf_epoch) = forked_writer(&cell, &mut middle, OTHER, ForkFrom::Head).await;
+    assert!(put_refused(&cell, &mut leaf, leaf_epoch, 1, b"late", UNIT).await);
+    let own = resolution_of(&leaf, OTHER, DATABASE, position).await.expect("the fork records a resolution of its own");
+    assert!(own > above, "the fork's own record lies above the parent's that it inherited");
+    assert!(!leaf.erasure_reader.current().has_unresolved());
+    assert!(!put_refused(&cell, &mut leaf, leaf_epoch, 2, b"kept", b"unit/other").await);
+    let authority = leaf.authority().unwrap();
+    leaf.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    leaf.erasure_work().hold_family_closure().await.unwrap();
+    assert_eq!(resolution_of(&leaf, OTHER, DATABASE, position).await, Some(own), "the fork resolves the erase once");
 }
 
 /// The root and its fork both wrote the row with the unit. The root's erase ends its own version and the posting that both

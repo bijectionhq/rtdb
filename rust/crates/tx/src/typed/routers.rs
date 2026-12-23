@@ -127,8 +127,11 @@ pub struct RouterCalibrationCommit {
 }
 
 impl RouterCalibrationCommit {
+    /// Its receipt key names the measuring database. A fork that measures the rows it shares with its parent gets the same
+    /// calibration, and the parent's receipt, which it inherits, says nothing of its own.
     pub fn retry(&self) -> Result<TxKey> {
         let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/calibration/v1\0");
+        digest.update(self.basis.database_id());
         digest.update(router_key(&self.id)?.as_bytes());
         digest.update(self.calibration.encode());
         for unit in &self.units { digest.update(unit); }

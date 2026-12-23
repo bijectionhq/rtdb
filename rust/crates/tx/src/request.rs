@@ -41,9 +41,12 @@ pub enum Request {
 /// A fork family member's resolution of `erase` (`spec/erasure.allium` `MemberResolvesFamilyEraseInOrder`): an erase of
 /// the versions of the member's own history that carry one of the erase's units, which owes the member's own ledger
 /// entry recording the resolution. The issuer owes one itself where its erase left its rows to later records. Its receipt
-/// key names the erase and the part, so a member resolves each erase once.
+/// key names the member, the erase and the part, so a member resolves each erase once and never takes a receipt that it
+/// inherited from the database it was forked from for its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FamilyResolution {
+    /// The database that resolves the erase.
+    pub member: [u8; 16],
     pub erase: rtdb_fold_core::erasure::FamilyErase,
     /// How many earlier records of this database hold a part of the erase. An issuer's first record is one of them.
     pub part: u64,
@@ -53,17 +56,17 @@ pub struct FamilyResolution {
 }
 
 impl FamilyResolution {
-    pub fn new(erase: rtdb_fold_core::erasure::FamilyErase, part: u64) -> Self {
-        Self { erase, part, budget: rtdb_typed::erase::parts::ERASE_PART_BYTES }
+    pub fn new(member: [u8; 16], erase: rtdb_fold_core::erasure::FamilyErase, part: u64) -> Self {
+        Self { member, erase, part, budget: rtdb_typed::erase::parts::ERASE_PART_BYTES }
     }
 
-    /// Its receipt key, `family-erase\0`, the issuer, the position and a part past the first, under the resolution
-    /// namespace, and the digest of its canonical request.
+    /// Its receipt key, `family-erase\0`, the member, the issuer, the position and a part past the first, under the
+    /// resolution namespace, and the digest of its canonical request.
     pub fn retry(&self) -> (TxKey, [u8; 32]) {
-        let mut payload = [b"family-erase\0".as_slice(), &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
+        let mut payload = [b"family-erase\0".as_slice(), &self.member, &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
         if self.part != 0 { payload.extend(self.part.to_be_bytes()); }
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
-            .expect("family-erase key has at most 45 non-zero bytes");
+            .expect("family-erase key has at most 61 non-zero bytes");
         let mut digest = Sha256::new();
         digest.update(b"rtdb/family-erase/v1\0");
         digest.update(self.admission());
@@ -77,6 +80,7 @@ impl FamilyResolution {
             position: Some(self.erase.position),
             units: self.erase.units.iter().map(|unit| unit.to_vec()).collect(),
             part: (self.part != 0).then_some(self.part),
+            member: Some(self.member.to_vec()),
         }.encode_to_vec()
     }
 }

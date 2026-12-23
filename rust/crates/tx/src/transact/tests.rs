@@ -2300,7 +2300,7 @@ impl BoundedSeats {
         let time = GrantedTime { predecessor: head.cut().predecessor_time(), request: crate::system_time::TimeReq::Observed(now.0), lead: None };
         let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let request = Request::Resolve(FamilyResolution::new(erase.clone(), 0));
+        let request = Request::Resolve(FamilyResolution::new(head.cut().basis.database_id(), erase.clone(), 0));
         let mut reads = ReadSet::empty(head.cut());
         let mut budget = read_admission(4 << 20)?;
         loop {

@@ -502,6 +502,7 @@ rule CalibrateLearnedVectorsAtActivation {
     -- Each calibration probe shares its left-to-right float64 squared norm and square root across all neighbours.
     -- The writer pins the activation cut and measures the place router from at most 1,024 selected visible vectors and 16 exact-cosine probes.
     -- The model row's next version commits the calibration, activation identity and every sampled unit behind the current erase fence.
+    -- Its retry identity names the measuring database, so a fork that measures the same calibration as its parent commits it in its own name.
     -- An erase of a sample unit taints the generation and erases its model versions with their calibration.
     when: VectorCalibrationCommitted(activated_at, measured_at, published_at)
 

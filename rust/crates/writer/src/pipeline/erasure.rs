@@ -237,7 +237,8 @@ impl ErasureWork<'_> {
                 return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER,
                     format!("The ledger does not show the last part of the resolution of the erase at {}", erase.position)));
             }
-            let resolution = rtdb_tx::request::FamilyResolution::new(erase.clone(), part);
+            let member = *self.database.options.database.as_bytes();
+            let resolution = rtdb_tx::request::FamilyResolution::new(member, erase.clone(), part);
             let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
             self.database.retire_staged_payload_keys().await?;
             self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;

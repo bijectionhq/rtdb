@@ -16,8 +16,8 @@ use super::{*, author::Engine};
 const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
 
 /// The checks a follower makes of a resolution's record: its canonical request names the erase its `FamilyErase`
-/// effect resolves, under the resolution namespace and the receipt key of that erase, and it carries nothing a client
-/// write carries.
+/// effect resolves and the database whose receipt it is, under the resolution namespace and the receipt key of both, and it
+/// carries nothing a client write carries.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
     let mut resolved = tx.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. }));
@@ -25,7 +25,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     if resolved.next().is_some() || !units.windows(2).all(|pair| pair[0] < pair[1]) {
         return Err(invalid_record());
     }
-    let resolution = FamilyResolution::new(rtdb_fold_core::erasure::FamilyErase {
+    let resolution = FamilyResolution::new(tx.receipt.basis.database_id(), rtdb_fold_core::erasure::FamilyErase {
         issuer: *issuer, position: *position, units: units.iter().copied().collect(),
     }, *part);
     let (key, fingerprint) = resolution.retry();
@@ -117,8 +117,10 @@ impl ResolvedTransact {
     }
 }
 
-/// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.
+/// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once. A fork keeps
+/// the receipts of the database it was forked from, and the key names the member, so it never finds that one's here.
 pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, resolution: &FamilyResolution) -> Result<Slot<'v, Receipt>> {
+    if resolution.member != view.cut.basis.database_id() { return Err(invalid_record()); }
     let (key, fingerprint) = resolution.retry();
     let stored = match view.receipt(key.namespace, &key.key)? {
         Slot::Taken(stored) => stored.body()?,
@@ -138,7 +140,7 @@ mod tests {
 
     #[test]
     fn replay_binds_the_resolution_ticket_and_unit_digest() -> Result<()> {
-        let resolution = FamilyResolution::new(rtdb_fold_core::erasure::FamilyErase {
+        let resolution = FamilyResolution::new([2; 16], rtdb_fold_core::erasure::FamilyErase {
             issuer: [1; 16], position: 5, units: [[3; 32]].into(),
         }, 0);
         let (key, fingerprint) = resolution.retry();
@@ -169,9 +171,9 @@ mod tests {
         tx.fingerprint = fingerprint;
         tx.effects = vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 1, more: true }];
         assert!(validate_admission(&tx).is_err(), "a part has a receipt key and a request of its own");
-        let part = FamilyResolution { budget: 1, ..FamilyResolution::new(resolution.erase.clone(), 1) };
+        let part = FamilyResolution { budget: 1, ..FamilyResolution::new([2; 16], resolution.erase.clone(), 1) };
         let (key, fingerprint) = part.retry();
-        assert_eq!((key.clone(), fingerprint), FamilyResolution::new(resolution.erase.clone(), 1).retry(), "a smaller part is the same part");
+        assert_eq!((key.clone(), fingerprint), FamilyResolution::new([2; 16], resolution.erase.clone(), 1).retry(), "a smaller part is the same part");
         (tx.receipt.key, tx.fingerprint, tx.request) = (key.key, fingerprint, Some(canonical_resolution(&part, None)));
         validate_admission(&tx)?;
         tx.receipt.key = RetryIdentity::perpetual([9; 16])?;
@@ -179,10 +181,45 @@ mod tests {
         Ok(())
     }
 
+    /// A fork inherits the receipts of its parent. It resolves the same erase, and the same part of it, under a key of its own,
+    /// and a record of the fork that carries the parent's key or request is refused.
+    #[test]
+    fn a_fork_and_its_parent_resolve_one_erase_under_two_keys() -> Result<()> {
+        let erase = rtdb_fold_core::erasure::FamilyErase { issuer: [1; 16], position: 5, units: [[3; 32]].into() };
+        let [parent, fork] = [[2; 16], [4; 16]];
+        let mut keys = std::collections::BTreeSet::new();
+        for part in [0, 1, u64::MAX] {
+            let record = |member: [u8; 16], named: [u8; 16]| {
+                let resolution = FamilyResolution::new(named, erase.clone(), part);
+                let (key, fingerprint) = resolution.retry();
+                ResolvedTransact {
+                    receipt: Receipt {
+                        key: key.key, basis: Basis::new(member, 7), system_time: Timestamp(30),
+                        outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
+                        reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
+                    },
+                    fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
+                    effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],
+                    metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
+                    admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
+                    reaction_retirements: None,
+                    opened: Default::default(), appended: None,
+                }
+            };
+            for member in [parent, fork] {
+                let own = record(member, member);
+                validate_admission(&own)?;
+                assert!(keys.insert(own.receipt.key.as_bytes().to_vec()), "each database and part has a key of its own");
+            }
+            assert!(validate_admission(&record(fork, parent)).is_err(), "the parent's resolution is not the fork's");
+        }
+        Ok(())
+    }
+
     #[test]
     fn internal_resolution_requests_keep_their_payload_with_or_without_a_dependency() -> Result<()> {
         let admission = proto::ResolutionAdmission {
-            issuer: Some(vec![1; 16]), position: Some(2), units: vec![vec![3; 32]], part: None,
+            issuer: Some(vec![1; 16]), position: Some(2), units: vec![vec![3; 32]], part: None, member: Some(vec![4; 16]),
         }.encode_to_vec();
         let payload = [ADMISSION_DOMAIN, &admission].concat();
         for dependency in [None, Some(4)] {

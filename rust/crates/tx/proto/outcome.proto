@@ -2129,4 +2129,6 @@ message ResolutionAdmission {
   repeated bytes units = 3;
   // The part of the resolution, left out for 0.
   optional uint64 part = 4;
+  // The database that resolves the erase.
+  optional bytes member = 5;
 }
