@@ -3008,6 +3008,22 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     assert_eq!(suspended.apply_transaction(&write).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let head = suspended.require_prefix().unwrap().head;
     assert_eq!(suspended.write_view().non_erase_through(head).await.unwrap(), None);
+    let parked = suspended.seat_lifecycle().park_cold().await.unwrap();
+    suspended.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(suspended);
+
+    let mut resumed = cell.writer(DATABASE, 3).await;
+    resumed.options.reservation_policy = long_turns();
+    let turns = |writer: &WriterCore| writer.head().meta.reservation_register().reservations().count();
+    let before = resumed.require_prefix().unwrap().head;
+    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "the erase is not applied again after the resume");
+    assert_eq!((resumed.require_prefix().unwrap().head, turns(&resumed)), (before, 1), "a retry writes nothing and ends no turn");
+    let write = ticketed(submission(&cell, &resumed, 4, vec![], vec![put_value(b"k", b"v")]));
+    assert!(!resumed.apply_transaction(&write).await.unwrap().replayed);
+    assert_eq!(turns(&resumed), 0, "the next commit under the ticket ends the turn");
+    let late = ticketed(submission(&cell, &resumed, 5, vec![], vec![put_value(b"k", b"w")]));
+    assert_eq!(resumed.apply_transaction(&late).await.unwrap_err().code.name, rtdb_tx::errors::RESERVATION_INVALID.name);
+    assert!(resumed.apply_transaction(&erase).await.unwrap().replayed, "an ended turn does not hide the receipt");
 }
 
 /// A live history pin from before an erase holds no erase: the member parks, collection runs, and the review settles while

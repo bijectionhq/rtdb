@@ -509,6 +509,8 @@ use "./read.allium" as read
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
 -- An erase on a suspended database is the exception. Its record is the erase alone, since an older server counts the end of a turn as more than erasure, and the turn stays until it lapses. A recorded or answered refusal there ends no turn either.
+-- A retry of that erase reads its receipt, also after the resume and after the turn ended. It writes nothing and ends no turn.
+-- So the holder of such a turn can order one more write under its ticket after the resume, and that write ends the turn. The turn then gives its holder two commits, and other writers wait no longer than its lapse.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- Embedded retries check the authenticated request fingerprint with its erasure dependency stamp before reservation admission.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
