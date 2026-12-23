@@ -390,6 +390,7 @@ impl DbHead {
     pub fn record_lineage_masks(&self, at: Version, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
         let index = next.index_mut();
+        index.decided_through.decide(at);
         index.erasure.record_lineage_masks(at, erases);
         index.text_epochs = super::TextEpochs::default();
         if !erases.is_empty() {

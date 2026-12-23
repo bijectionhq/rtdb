@@ -29,7 +29,7 @@ use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_cell_records::standing::Standing;
-use rtdb_cell_records::records::{AdmittedRestore, ParkedSeal};
+use rtdb_cell_records::records::{AdmittedRestore, ParkedSeal, TerminalSealEvidenceRecord};
 
 /// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
 /// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
@@ -602,14 +602,17 @@ impl Seats {
             }
             match self.kept_fork_seal(parent, at).await? {
                 Some(exact) => exact,
-                None if at == head.recorded() => {
+                None => {
+                    // The recorded end carries the seal of the order's cut, which a split parent parked past.
                     let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(&log, parent, &observed.head).await?;
-                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_deref()).and_then(WriterSeal::decode) {
+                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_deref()).and_then(WriterSeal::decode)
+                        .filter(|witness| witness.seal.is_some_and(|seal| seal.holds(at)))
+                    {
                         Some(witness) => witness,
-                        None => self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?,
+                        None if at == head.recorded() => self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?,
+                        None => return Err(evidence_mismatch()),
                     }
                 }
-                None => return Err(evidence_mismatch()),
             }
         } else {
             match self.cut_seal_at_observation(parent, &log, observed, at).await? {
@@ -671,6 +674,27 @@ impl Seats {
     pub async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None); };
         self.cut_seal_at_observation(db, &self.log(db), &observed, at).await
+    }
+
+    /// The exact seal that the receipt of a terminal End carries. The cut of a split is a version, whose record the parent's
+    /// stream maps, and the parent can have parked past it. An empty database has no batch and no seal.
+    pub(crate) async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+        if evidence.cut_position == 0 { return Ok(None); }
+        let observed = self.observe(db).await?.ok_or_else(evidence_mismatch)?;
+        let log = self.log(db);
+        let at = if evidence.is_split() {
+            let runtime = self.open_fork_runtime(&log, &observed).await?;
+            runtime.lifecycle.fork(ForkRequest::Position {
+                log: &log, observed: &observed, version: Version(evidence.cut_position),
+            }).await?
+        } else {
+            Lsn(evidence.cut_position)
+        };
+        let sealed = self.cut_seal_at_observation(db, &log, &observed, at).await?.and_then(|seal| seal.bytes());
+        if evidence.is_split() && sealed.is_none() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The exact seal of the split parent's cut is unavailable; retry the seal"));
+        }
+        Ok(sealed)
     }
 
     pub(super) async fn cut_seal_at_observation(

@@ -618,7 +618,7 @@
         "rust/crates/fold-persisted/src/head/frontier.rs"
       ],
       "require": {
-        "the applied frontier carries no row and no catalog": "pub struct AppliedFrontier \\{\\s*pub cut: Cut,\\s*(?:///[^\\n]*\\s*)?pub version: Version,\\s*pub inherited_birth_version: Option<Version>,\\s*pub birth_root_lsn: Option<Lsn>,\\s*pub fence_floors: FenceRegister,\\s*pub holds_full_history: bool,\\s*\\}"
+        "the applied frontier carries no row and no catalog": "pub struct AppliedFrontier \\{\\s*pub cut: Cut,\\s*(?:///[^\\n]*\\s*)?pub version: Version,\\s*(?:///[^\\n]*\\s*)?pub decided_through: Option<Version>,\\s*pub inherited_birth_version: Option<Version>,\\s*pub birth_root_lsn: Option<Lsn>,\\s*pub fence_floors: FenceRegister,\\s*pub holds_full_history: bool,\\s*\\}"
       }
     },
     {

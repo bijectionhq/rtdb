@@ -398,7 +398,9 @@ impl DbHead {
     pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
         let register = census.aggregate().register().clone();
         let time = self.index.cut.system_time;
-        self.index_mut().live = LiveRows::new(census);
+        let index = self.index_mut();
+        index.live = LiveRows::new(census);
+        index.decided_through.decide(rtdb_value::coord::Version(at));
         self.census_mut().declare(at, time, register)?;
         Ok(self)
     }
@@ -491,7 +493,17 @@ impl DbHead {
         }
         let mut next = self.clone();
         next.census_fold_mut().advance_at(cut.system_time, census_moment)?;
-        next.index_mut().cut = cut;
+        let index = next.index_mut();
+        index.cut = cut;
+        index.decided_through.decide(cut.basis.version());
+        Ok(next)
+    }
+
+    /// [`Self::advance_at`] by a transaction that is RTDB's own expiry sweep: it removes only rows that no read at its time
+    /// or later answers, so the database is still decided through the version it was.
+    pub fn advance_sweep_at(&self, cut: Cut, census_moment: Timestamp) -> Result<Self> {
+        let mut next = self.advance_at(cut, census_moment)?;
+        next.index_mut().decided_through = self.index.decided_through;
         Ok(next)
     }
 
@@ -877,6 +889,10 @@ impl DbHead {
 
     /// The version below which this head keeps no history, zero before the first raise.
     pub fn floor_version(&self) -> rtdb_value::coord::Version { self.index.retention.floor_version() }
+
+    /// How far this database's answers were decided by anything but its own expiry sweeps
+    /// ([`crate::history::IndexHead::decided_through`]).
+    pub fn decided_through(&self) -> Option<Version> { self.index.decided_through() }
 
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
         self.index.retention.scoped_hold(id, owner)

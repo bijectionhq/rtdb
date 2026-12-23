@@ -1329,7 +1329,7 @@ impl ReboundAppend {
     ) -> Result<(PreparedAppend, rtdb_fold_persisted::persisted::ReadFootprint)> {
         let TransactionRecord::Tx(tx) = self.judged.record();
         let cut = tx.receipt.timed_cut();
-        let next_meta = meta.advance_at(cut, tx.census_moment)?;
+        let next_meta = db_writer::advanced(meta, cut, tx.census_moment, tx.is_expiry_sweep()?)?;
         let structural = crate::record_effect::structural_change(
             &[],
             &tx.effects,
@@ -2362,7 +2362,7 @@ fn stage_record(
     let row = stored.row(tx.receipt_units())?;
     let record = RecordBody {
         metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(),
-        text_erase, text_writes, row_addresses, ended_labels, erase_by: tx.receipt.erasure,
+        text_erase, text_writes, row_addresses, ended_labels, erase_by: tx.receipt.erasure, sweep: tx.is_expiry_sweep()?,
         settles: &tx.receipt,
     };
     stage(

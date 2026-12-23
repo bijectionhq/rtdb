@@ -1,5 +1,5 @@
 // What a projected restorable floor keeps (`rtdb_writer` `RetentionSnapshot::project`).
-use crate::floor_step::{kept, lowest};
+use crate::floor_step::{kept, lane, lowest, stands_over};
 use vstd::prelude::*;
 
 verus! {
@@ -24,6 +24,43 @@ proof fn only_a_raise_passes_a_hold(readable: u64, holds: Seq<u64>, raised: Opti
     ensures raised == Some(kept(readable, holds, raised)),
 {
     the_lowest_is_below_each(readable, holds, holds.len() as int, j);
+}
+
+proof fn a_standing_birth_is_held(after: Option<u64>, decided: Option<u64>, births: Seq<u64>, n: int, j: int)
+    requires 0 <= j < n <= births.len(), stands_over(decided, births[j]),
+    ensures lane(after, decided, births, n) is Some, lane(after, decided, births, n)->0 <= births[j],
+    decreases n,
+{
+    if j < n - 1 {
+        a_standing_birth_is_held(after, decided, births, n - 1, j);
+    }
+}
+
+/// A database that decided nothing after a child's birth cut keeps that cut, so the next child of the split can fork it.
+proof fn the_closing_cut_of_a_split_stays(
+    readable: u64, holds: Seq<u64>, after: Option<u64>, decided: Option<u64>, births: Seq<u64>, j: int, h: int,
+)
+    requires
+        0 <= j < births.len(),
+        stands_over(decided, births[j]),
+        0 <= h < holds.len(),
+        Some(holds[h]) == lane(after, decided, births, births.len() as int),
+    ensures kept(readable, holds, None) <= births[j],
+{
+    a_standing_birth_is_held(after, decided, births, births.len() as int, j);
+    the_lowest_is_below_each(readable, holds, holds.len() as int, h);
+}
+
+/// Once the database decides after every birth cut, no child holds anything, however many are linked.
+proof fn a_later_decision_ends_every_birth_hold(after: Option<u64>, decided: Option<u64>, births: Seq<u64>, n: int)
+    requires 0 <= n <= births.len(), forall|j: int| 0 <= j < births.len() ==> !stands_over(decided, #[trigger] births[j]),
+    ensures lane(after, decided, births, n) == after,
+    decreases n,
+{
+    if n > 0 {
+        a_later_decision_ends_every_birth_hold(after, decided, births, n - 1);
+        assert(!stands_over(decided, births[n - 1]));
+    }
 }
 
 /// The floor never falls below a raise.

@@ -253,6 +253,9 @@ The [receipt test vectors](../../rust/crates/adapter-api/testdata/receipts-v1.js
 `RaiseFloor` (`rtdb.data.v1`, `rtdb_writer::pipeline::floor_raise`) raises a database's history floor in one act: a `HistoryFloorRaised` control record folds into the retention register and, in the same fold (`TransactState::fold_control`, `BoundedCatalog::with_floor_raised`), into the head catalog's read floor, so every read below it is refused `CutRetired` on the writer, its followers and its next writer.
 The act then raises the head annex's restorable floor and publishes a root at the head that records it as `writer_history_floor`, after which collection reaps the roots and segments below it; the writer's floor watch fires once, so the Changes feed pushes one `RestorableFloorsAdvanced`.
 Once collection advances the durable `collected_before` bound, a held Changes feed sends `RetainedFloorAdvanced` with the signed `RetainedFloor` observation.
+The automatic floor stops at a linked child's birth cut while the parent has decided nothing after it (`RetentionSnapshot::held_lane`), so that every child of a split can fork the one closing cut although the parent keeps sweeping expired rows.
+The hold ends with the child's disposal or the parent's next decision.
+The register behind it, `IndexHead::decided_through`, is folded from each record and kept in checkpoints as `DecidedThrough`.
 On takeover the flush resumes a replayed raise still owed its annex or root publication and arms collection.
 `DatabaseHandle::admit_replica_read` admits historical and followed reads against the live head register's floor and durable family-erasure masks in one seam.
 A bounded follower read refuses both an `AtLeast` and an `Exact` bound below the live floor, even before its replica folds an acknowledged raise.

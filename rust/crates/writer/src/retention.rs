@@ -12,7 +12,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod floor_step;
-use floor_step::{kept_floor, past_opening};
+use floor_step::{kept_floor, lowest_lane, past_opening};
 
 /// One applied prefix and its logical-to-physical mapping for every history search.
 pub(crate) struct RetentionSnapshot {
@@ -34,6 +34,26 @@ impl RetentionSnapshot {
             Some(after) => Ok(Some((after, self.recorded_time(after).await?))),
             None => Ok(None),
         }
+    }
+
+    /// The lowest version that the reaction lane (`after`) or a linked fork child still needs, for a floor through `through`
+    /// under `window`. A child holds its birth cut while this database decided nothing after it ([`lowest_lane`]), which is
+    /// what a split needs whose children are not all born: each of them forks the one closing cut, and the parent records
+    /// only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or with the first
+    /// decision after the cut, since the split can then no longer end this database there. A child keeps the files that it
+    /// inherits by its own reference to their catalog, and never by this.
+    ///
+    /// The children are read only where the window alone would pass the last decision. Up to there no such cut is lost.
+    pub(crate) async fn held_lane(&self, after: Option<Version>, through: Timestamp, window: Duration) -> Result<Option<Version>> {
+        let decided = self.head.meta.decided_through();
+        if let Some(decided) = decided {
+            let mut history = self.head.catalog().fold().clone();
+            history.fold_publish(through, window, None);
+            if self.recorded_time(decided).await?.is_some_and(|time| time >= history.read_floor()) { return Ok(after); }
+        }
+        let database = uuid::Uuid::from_bytes(self.head.cut().basis.database_id());
+        let births = rtdb_lineage::lineage::birth_cuts(self.buffers.object_store().as_ref(), database).await?;
+        Ok(lowest_lane(after.map(|after| after.0), decided.map(|decided| decided.0), &births).map(Version))
     }
 
     pub(crate) async fn project(

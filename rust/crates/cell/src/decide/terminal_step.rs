@@ -1,6 +1,6 @@
-//! What a terminal seal compares before it ends a database in favour of its successor.
+//! What a terminal seal compares before it ends a database in favour of its successor or of its split children.
 //!
-//! The Verus area `terminal_step` proves both comparisons.
+//! The Verus area `terminal_step` proves every comparison.
 
 #![allow(unexpected_cfgs)]
 
@@ -29,6 +29,20 @@ pub(crate) fn forks_at(at: u64, as_of: Option<i64>, expected: u64, time: Option<
     }
 }
 
+/// Whether a split may end a parked parent whose children fork it at `cut`, a version that the parent has applied.
+/// `head` is the newest version applied, and `decided` the newest one that anything but RTDB's own expiry sweeps can have
+/// decided. RTDB sweeps expired rows and publishes the park after the cut, so the head may be past it. A decision past the
+/// cut is in no child, and an unknown one ([`None`]) may be.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (decided is Some && decided->0 <= cut && cut <= head),
+))]
+pub(crate) fn ends_past_cut(decided: Option<u64>, cut: u64, head: u64) -> bool {
+    match decided {
+        Some(decided) => decided <= cut && cut <= head,
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,6 +54,16 @@ mod tests {
         assert!(!expected_time_holds(Some(700), None), "a time where none was assigned");
         assert!(!expected_time_holds(None, Some(700)), "no time where one was assigned");
         assert!(!expected_time_holds(Some(700), Some(701)));
+    }
+
+    #[test]
+    fn a_split_ends_its_parent_past_the_cut_only_while_nothing_later_was_decided() {
+        assert!(ends_past_cut(Some(47), 47, 47), "at the cut");
+        assert!(ends_past_cut(Some(47), 47, 52), "swept and parked after the cut");
+        assert!(ends_past_cut(Some(40), 47, 52), "a cut that itself decided nothing");
+        assert!(!ends_past_cut(Some(48), 47, 52), "a later write is in no child");
+        assert!(!ends_past_cut(Some(40), 47, 46), "a cut that the parent never reached");
+        assert!(!ends_past_cut(None, 47, 47), "a head that does not say is no proof");
     }
 
     #[test]

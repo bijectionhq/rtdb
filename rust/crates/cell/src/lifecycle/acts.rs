@@ -445,8 +445,12 @@ pub trait HeadAuthority: Send + Sync {
         expected_version: u64,
     ) -> Result<u64>;
     /// Verifies terminal evidence and returns the exact Cold head version it is prepared against,
-    /// parking a held writer first if necessary.
+    /// parking a held writer first if necessary. A split is verified over the parked head alone, whose recorded position
+    /// can be past the cut of its children.
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64>;
+    /// The exact seal of the batch holding the final cut of `evidence`, which the receipt of the End carries to its caller.
+    /// A split whose seal is not found is refused, because no later call can add it.
+    async fn terminal_cut_seal(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> { Ok(None) }
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`,
     /// if storage already recorded that restore for `db`.
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>>;

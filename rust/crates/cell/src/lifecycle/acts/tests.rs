@@ -46,6 +46,10 @@ struct Trace {
     fail_next_exact_report: Mutex<bool>,
     fail_next_hygiene: Mutex<bool>,
     terminal_cas_gate: Mutex<Option<Arc<TerminalCasGate>>>,
+    /// The `(version, position)` that preparing a terminal seal parks the head at.
+    parks_at: Mutex<Option<(u64, u64)>>,
+    /// The exact seal of a terminal cut that the heads find.
+    cut_seal: Mutex<Option<Vec<u8>>>,
     drop_evidence: Mutex<Option<DropEvidence>>,
     loss_evidence: Mutex<Option<LossOrder>>,
     surviving_cut: Mutex<Option<rtdb_cell_records::records::SurvivingCut>>,
@@ -497,7 +501,14 @@ impl HeadAuthority for Trace {
     }
 
     async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
-        Ok(expected_version)
+        let Some((version, position)) = self.parks_at.lock().take() else { return Ok(expected_version) };
+        let mut standing = self.standing.lock();
+        (standing.0, standing.1) = (version, position);
+        Ok(version)
+    }
+
+    async fn terminal_cut_seal(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+        Ok(self.cut_seal.lock().clone())
     }
 
     async fn recorded_restore(&self, _db: Db, _retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {
@@ -1547,6 +1558,34 @@ fn terminal_evidence(db: Db) -> TerminalSealEvidenceRecord {
         retain_for: 0,
         retain_until_micros: None,
     }
+}
+
+#[tokio::test]
+async fn a_split_ends_the_parked_head_past_the_cut_and_records_its_exact_seal() {
+    let (trace, acts, records, _) = harness((4, 9, Standing::default()));
+    let db = Db(Uuid::from_u128(50));
+    let children = vec![(Db(Uuid::from_u128(51)), [1; 32]), (Db(Uuid::from_u128(52)), [2; 32])];
+    let split = TerminalSealEvidenceRecord {
+        successor: Uuid::nil(), cut_time_micros: Some(100), split_children: children.clone(), ..terminal_evidence(db)
+    };
+    // The awake head reports 9, and its writer parks at 13, past the cut at 10.
+    *trace.parks_at.lock() = Some((5, 13));
+    *trace.cut_seal.lock() = Some(b"the seal of the batch at 10".to_vec());
+    let sealed = acts.seal_terminal(db, split.clone()).await.unwrap();
+    assert_eq!(sealed, LifecycleOutcome::TerminalSplit { database: db, children, end_position: 13, end_version: 6 });
+    let recorded = records.read_terminal_evidence(&Cell::new("c1"), db, 6).await.unwrap();
+    assert_eq!((recorded.cut_position, recorded.sealed_batch.as_deref()), (10, Some(&b"the seal of the batch at 10"[..])));
+    assert_eq!(recorded.digest(), split.digest(), "the order's digest names nothing that the node added");
+    assert_eq!(acts.seal_terminal(db, split).await.unwrap(), sealed, "a repeat of the order finds its own end");
+}
+
+#[tokio::test]
+async fn a_successor_seal_still_needs_the_head_at_its_cut() {
+    let (trace, acts, _, _) = harness((4, 9, Standing::default()));
+    let db = Db(Uuid::from_u128(50));
+    let refused = acts.seal_terminal(db, terminal_evidence(db)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::HEAD_MOVED);
+    assert_eq!(*trace.standing.lock(), (4, 9, Standing::default()));
 }
 
 #[tokio::test]

@@ -58,6 +58,7 @@
       ],
       "require": {
         "the terminal successor must match the position and optional time floor": "pub\\(crate\\) fn forks_at\\([^)]*\\) -> bool \\{\\s*at == expected && match \\(as_of, time\\) \\{\\s*\\(Some\\(as_of\\), Some\\(time\\)\\) => as_of >= time,\\s*\\(_, _\\) => true,\\s*\\}\\s*\\}",
+        "a split ends its parent only while nothing after the cut was decided": "pub\\(crate\\) fn ends_past_cut\\([^)]*\\) -> bool \\{\\s*match decided \\{\\s*Some\\(decided\\) => decided <= cut && cut <= head,\\s*None => false,\\s*\\}\\s*\\}",
         "terminal expected time compares the full options": "pub\\(crate\\) fn expected_time_holds\\([^)]*\\) -> bool \\{\\s*match \\(expected, recorded\\) \\{\\s*\\(None, None\\) => true,\\s*\\(Some\\(expected\\), Some\\(recorded\\)\\) => expected == recorded,\\s*\\(_, _\\) => false,\\s*\\}\\s*\\}"
       }
     },
@@ -66,7 +67,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?if\\s+lsn\\s+!=\\s+evidence\\.cut_position\\s+\\{[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db,\\s+version,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
+        "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?if\\s+!evidence\\.is_split\\(\\)\\s+&&\\s+lsn\\s+!=\\s+evidence\\.cut_position\\s+\\{[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db,\\s+version,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
       }
     },
     {
@@ -74,7 +75,8 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let requested_lsn = Lsn\\(evidence\\.cut_position\\);\\s+let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = if scoped \\{\\s+recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*return\\s+match\\s+birth\\s+\\{\\s*ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+forks_at\\(at, as_of, version\\.0, evidence\\.cut_time_micros\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s*ChildBirth::Forked\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ChildBirth::NotForked\\s+=>\\s+Err\\([\\s\\S]*?ChildBirth::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
+        "only a confirmed fork admits the successor order": "self\\.observe\\(db\\)\\.await\\?;?[\\s\\S]*?let requested_lsn = Lsn\\(evidence\\.cut_position\\);\\s+let recorded_cut = if split \\{ None \\} else \\{\\s*Some\\(terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = match recorded_cut \\{\\s*Some\\(recorded_cut\\) if scoped => recorded_cut\\.time_micros[\\s\\S]*?\\};\\s*if\\s+!expected_time_holds\\(evidence\\.cut_time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;\\s*return\\s+match\\s+birth\\s+\\{\\s*ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+forks_at\\(at, as_of, version\\.0, evidence\\.cut_time_micros\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s*ChildBirth::Forked\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ChildBirth::NotForked\\s+=>\\s+Err\\([\\s\\S]*?ChildBirth::Unrecorded\\s+=>\\s+Err\\(decide::successor_unrecorded\\(successor\\)\\),",
+        "a split judges the parked parent by the version it was decided through": "if split && !matches!\\(&observed\\.head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\([\\s\\S]*?let version = if split \\{\\s*let folded = reader\\.applied_frontier\\(\\)\\.await\\?;\\s*if !ends_past_cut\\(folded\\.decided_through\\.map\\(\\|version\\| version\\.0\\), evidence\\.cut_position, folded\\.version\\.0\\) \\{\\s*return Err\\([\\s\\S]*?Version\\(evidence\\.cut_position\\)\\s*\\} else if",
         "the successor birth reads the domain store with no placement lookup": "let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*let\\s+birth\\s+=\\s+rtdb_lineage::lineage::child_birth\\(\\s*buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s*db\\.0,\\s*successor\\.0,\\s*\\)\\s*\\.await\\?;"
       }
     },

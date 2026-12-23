@@ -757,6 +757,18 @@ pub async fn children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>>
     Ok(children)
 }
 
+/// The version that each linked fork child of `parent` was born at. A declared-loss successor has none.
+/// A child is left out once its disposal unlinks it.
+pub async fn birth_cuts(store: &UnitStore, parent: Uuid) -> Result<Vec<u64>> {
+    let mut cuts = Vec::new();
+    for child in indexed(store, parent, CHILDREN).await? {
+        let recorded = lineage(store, child).await?;
+        if recorded.unlinked { continue; }
+        cuts.extend(recorded.born_of.filter(|born| born.database == parent).and_then(|born| born.birth.fork_at()));
+    }
+    Ok(cuts)
+}
+
 /// Children still represented in the family's retention floor while disposal unlinks them.
 pub async fn disposing_children(store: &UnitStore, parent: Uuid) -> Result<BTreeSet<Uuid>> {
     indexed(store, parent, DISPOSING_CHILDREN).await

@@ -65,6 +65,7 @@
         "crate::census::CensusHostRegister",
         "crate::census::LiveRows",
         "crate::history::CatalogHead",
+        "crate::history::DecidedThrough",
         "crate::history::Definitions",
         "crate::history::Erasure",
         "crate::history::GenerationFloorSection",

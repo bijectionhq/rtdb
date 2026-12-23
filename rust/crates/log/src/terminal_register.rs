@@ -97,12 +97,13 @@ impl TerminalDecision {
         Some(TerminalMemo { successor: successor.0, capture_digest: self.capture_digest })
     }
 
+    /// Whether `head` is the end that this decision asked for. A successor continues the log position that it expects.
+    /// The children of a split fork a version, and the parent's own records can stand between it and the end.
     pub fn matches_head(&self, head: &Head) -> bool {
         let Head::End { end, cause, .. } = head else { return false };
-        if end.0 != self.expected.position { return false; }
         match (&self.cause, cause) {
             (TerminalCause::Successor(_), EndCause::Terminal { memo, .. }) =>
-                self.memo().is_some_and(|expected| expected.encode().bytes() == memo),
+                end.0 == self.expected.position && self.memo().is_some_and(|expected| expected.encode().bytes() == memo),
             (TerminalCause::Split { children, .. }, EndCause::Split { successors, .. }) =>
                 successors.len() == children.len() && successors.iter().zip(children).all(|((db, held_digest), (child, asked_digest))|
                     db.db.0 == child.0.as_u128() && held_digest == asked_digest),
@@ -300,6 +301,27 @@ mod tests {
         }}).to_string();
         assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn only_a_successor_ends_at_the_position_that_its_order_expects() {
+        use logkeeper_contract::{CellId, DbId, DbRef, Lsn, RootBasis};
+
+        let end = |at, cause| Head::End { end: Lsn(at), root: None, chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) };
+        let successor = decision(2);
+        let memo = successor.memo().unwrap().encode().bytes().clone();
+        let terminal = |at| end(at, EndCause::Terminal { last: None, held: None, memo: memo.clone() });
+        assert!(successor.matches_head(&terminal(4)));
+        assert!(!successor.matches_head(&terminal(5)));
+
+        let child = |id: u128| DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(id) };
+        let named = |digest| (Db(uuid::Uuid::from_u128(2)), digest);
+        let split = TerminalDecision { cause: TerminalCause::Split { children: vec![named([5; 32])], source: None }, ..decision(1) };
+        let ended = |at| end(at, EndCause::Split { successors: vec![(child(2), [5; 32])] });
+        assert!(split.matches_head(&ended(4)));
+        assert!(split.matches_head(&ended(9)), "the parent parked past the version its children fork");
+        let other = TerminalDecision { cause: TerminalCause::Split { children: vec![named([6; 32])], source: None }, ..decision(1) };
+        assert!(!other.matches_head(&ended(4)));
     }
 
     #[test]

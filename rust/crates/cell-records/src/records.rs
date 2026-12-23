@@ -729,6 +729,7 @@ pub struct TerminalSealEvidenceRecord {
     pub cut_position: u64,
     pub cut_time_micros: Option<i64>,
     pub capture_digest: [u8; 32],
+    /// The writer's exact seal of the batch holding the cut, which the node that ends the database finds and records.
     pub sealed_batch: Option<Vec<u8>>,
     /// Ordered `(child_db, filter_digest)` successors when this decision is a multi-child split;
     /// empty for a single-successor terminal seal.
@@ -771,10 +772,11 @@ impl TerminalSealEvidenceRecord {
         Ok(())
     }
 
-    /// Content digest of the evidence selected by a committed terminal End.
+    /// Digest of the order that a committed terminal End selected. It leaves out what the ending node adds, the exact seal
+    /// and the retention deadline: a request names neither, and the seal proves itself under the genesis that it inlines.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/terminal-seal-evidence/v1\0");
+        hasher.update(b"rtdb/terminal-seal-evidence/v2\0");
         hasher.update(self.database.0.as_bytes());
         hasher.update(self.successor.as_bytes());
         hasher.update(self.cut_position.to_be_bytes());
@@ -786,14 +788,6 @@ impl TerminalSealEvidenceRecord {
             None => hasher.update([0]),
         }
         hasher.update(self.capture_digest);
-        match &self.sealed_batch {
-            Some(batch) => {
-                hasher.update([1]);
-                hasher.update((batch.len() as u64).to_be_bytes());
-                hasher.update(batch);
-            }
-            None => hasher.update([0]),
-        }
         if !self.split_children.is_empty() || self.split_source.is_some() || self.retain_for != 0 {
             hasher.update(b"\0split\0");
             hasher.update((self.split_children.len() as u64).to_be_bytes());

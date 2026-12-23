@@ -194,6 +194,7 @@ impl IndexHead {
             live: _, // keep: the marker's census section replaces it
             limits: _, // keep: configuration
             structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
+            decided_through, // advance: the marker changes what the database answers
             cold_index: _, // keep: cold manifests stay referenced and inherited runs are clipped by the restore's ForkCap
             instant_series, // rewind: drop RTDBTS03 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;
@@ -209,6 +210,7 @@ impl IndexHead {
         fence_floors.0.reset_confirmations();
         retention.end_undone_claims(database, position, cap);
         structural_epochs.advance_all(rtdb_value::coord::Version(at));
+        decided_through.decide(rtdb_value::coord::Version(at));
         instant_series.rewind(rtdb_value::coord::Version(position))?;
         Ok(())
     }

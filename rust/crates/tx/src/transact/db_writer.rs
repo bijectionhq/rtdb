@@ -553,6 +553,8 @@ pub(crate) struct RecordBody<'a> {
     /// own: the bound in force at the commit, never recomputed from a configuration at replay (SHARD-v2 §5.1 K11). `None` for a
     /// record that erases nothing.
     pub(crate) erase_by: Option<Timestamp>,
+    /// Whether the record is one of RTDB's own expiry sweeps ([`super::ResolvedTransact::is_expiry_sweep`]).
+    pub(crate) sweep: bool,
     /// The receipt the record folds, which settles the history pins its transaction arms ([`settled_pins`]).
     pub(crate) settles: &'a crate::model::Receipt,
 }
@@ -686,12 +688,17 @@ fn stage_unsettled(
     Ok(restaged)
 }
 
+/// `head` moved to `cut` by a record. A `sweep` leaves the version that the database is decided through.
+pub(crate) fn advanced(head: &DbHead, cut: Cut, census_moment: Timestamp, sweep: bool) -> Result<DbHead> {
+    if sweep { head.advance_sweep_at(cut, census_moment) } else { head.advance_at(cut, census_moment) }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
@@ -714,7 +721,7 @@ fn stage_over(
         // Scoped SQL binds to declared columns, independent of the rows it can see.
         buffer.record_sql_declaration(table, &columns)?;
     }
-    let mut folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses)?;
+    let mut folded = metadata.fold(&advanced(before, cut, census_moment, sweep)?, floor, &addresses)?;
     // A replacement retracts its predecessor before an exact closure can remove the replacement.
     // Family resolutions carry only digests, so a wrapping floor cannot stand in for these effects.
     let closed = crate::record_effect::closed_by(effects);

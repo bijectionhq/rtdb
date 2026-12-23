@@ -1785,7 +1785,9 @@ rule DropAndLossSelectOriginalEvidence {
 rule TerminalSealWritesEvidenceBeforeEnd {
     -- Cell.SealTerminal decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
     -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
-    -- Terminal evidence preserves the requested physical position, and default-source children match the version read from that checked head.
+    -- The cut of a split is a version, which its children fork. The parent is parked before it is judged, and it may end past the cut when it decided nothing after it (history.allium DecidedThrough). The End then stands at the parked position.
+    -- The ending node finds the exact seal of the batch that holds the cut and records it in the evidence. A request does not carry it, so the digest of the order leaves it out. A split without that seal is refused.
+    -- Terminal evidence preserves the requested physical position of a successor seal, and default-source children match the version read from that checked head.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.

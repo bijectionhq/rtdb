@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The newest version whose record can have changed what a read of the database answers, other than RTDB's own expiry
+// sweeps. A checkpoint without this section does not know it.
+message DecidedThrough {
+  // Always present. Zero for a database that has folded no record.
+  optional uint64 version = 1;
+}

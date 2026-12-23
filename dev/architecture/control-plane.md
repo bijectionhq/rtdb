@@ -181,6 +181,8 @@ For a cold rewind, the marker frame opens both logical versions and its physical
 The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
 Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
 It checks the time carried by the observation of the requested physical position.
+The cut of a split is a version instead: the parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
+The ending node records the exact seal of the cut's batch in the evidence, outside the digest of the order.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 Terminal evidence is create-only at the database and Cold predecessor version.

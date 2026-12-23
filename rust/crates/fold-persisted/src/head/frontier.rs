@@ -10,6 +10,8 @@ pub struct AppliedFrontier {
     pub cut: Cut,
     /// The applied version, including control records beyond the row cut.
     pub version: Version,
+    /// The newest version that anything but RTDB's own expiry sweeps can have decided ([`crate::history::DecidedThrough`]).
+    pub decided_through: Option<Version>,
     pub inherited_birth_version: Option<Version>,
     pub birth_root_lsn: Option<Lsn>,
     pub fence_floors: FenceRegister,
@@ -21,6 +23,7 @@ impl HeadState {
         AppliedFrontier {
             cut: self.cut(),
             version: self.applied_version(),
+            decided_through: self.meta.decided_through(),
             inherited_birth_version: self.meta.inherited_birth_version(),
             birth_root_lsn: self.meta.birth_root_lsn(),
             fence_floors: self.meta.fence_floors().clone(),

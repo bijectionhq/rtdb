@@ -60,6 +60,21 @@ impl ResolvedTransact {
         Ok(self.decoded_request()?.submission().and_then(|submission| rtdb_typed::submit::erase_requested(submission.kept_ops())))
     }
 
+    /// Whether the record is one of RTDB's own expiry sweeps, read from the record alone: its sole submission is a sweep page
+    /// under the principal that no client can submit as. [`check_sweep`](super::adapter_resolve) holds such a record to
+    /// the removal of rows that had expired at its time. Its request is opened only where every write has a sweep's form.
+    pub(super) fn is_expiry_sweep(&self) -> Result<bool> {
+        use rtdb_typed::{judge::BatchOutcome, submit::{SWEEP_PRINCIPAL, Submit, Write}};
+
+        let Some(BatchOutcome::Writes { writes, .. }) = self.submit_frame()?.map(SubmitFrame::outcome) else { return Ok(false) };
+        if !writes.iter().all(|write| matches!(write, Write::Delete { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. })) {
+            return Ok(false);
+        }
+        Ok(self.decoded_request()?.submission().is_some_and(|submission| {
+            *submission.principal() == SWEEP_PRINCIPAL && submission.sole().and_then(Submit::sweep_entries).is_some()
+        }))
+    }
+
     /// The checks an opening makes of the record, on the decision it will record. `encode_tx_entry` makes the ones on the
     /// owner sections.
     pub(crate) fn check_opens(&self) -> Result<()> {

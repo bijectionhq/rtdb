@@ -426,7 +426,7 @@ impl<'a> ForkHistory<'a> {
     pub(super) async fn project_floor(
         &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>,
     ) -> Result<RestorableFloor> {
-        let after = self.database.reaction_history_after().await?;
+        let after = self.database.history_lane(through, window).await?;
         let snapshot = self.retention_snapshot()?;
         let lane = snapshot.lane(after).await?;
         snapshot.project(through, window, witnessed, lane).await

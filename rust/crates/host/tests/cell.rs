@@ -3529,18 +3529,13 @@ async fn seal_terminal(
     expected: rtdb_value::coord::TerminalCut,
     retain_for: u64,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
-    let sealed_batch = node
-        .seats()
-        .cut_seal_for(db, Lsn(expected.position))
-        .await?
-        .and_then(|seal| seal.bytes());
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: successor.0,
         cut_position: expected.position,
         cut_time_micros: expected.time_micros,
         capture_digest: [5; 32],
-        sealed_batch,
+        sealed_batch: None,
         split_children: Vec::new(),
         split_source: None,
         retain_for,
@@ -3825,6 +3820,57 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
         node.acts().read(LifecycleRead::ReplayTerminal { db: awake }).await.unwrap()
     else { panic!("expected replayed sealed terminal") };
     assert_eq!(exact_seal(evidence.sealed_batch, awake_cut.position).last.0, awake_cut.position, "the batch ending at the parked head");
+    node.kill().await;
+}
+
+// A split of a parent that RTDB kept writing to after the closing cut.
+// Setup: one cell, one node, a parent with rows at two places and a closing write at L.
+// Actions and assertions:
+// 1. Fork both halves at L while the parent stays awake, and seal the parent over them: its own park moves the head past L,
+//    and the split still ends, with the exact seal of the batch at L in its evidence.
+// 2. The same with a write after L: refused as a moved head, since neither child has it.
+// Must NOT happen: an end without a seal, or an end over a write that no child has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
+    use rtdb_history::{fork_filter::ForkFilter, frame_facts::AlignedFacts};
+    use rtdb_log::sealed_frame::SealedBirth;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    for (name, written) in [("quiet", false), ("written", true)] {
+        let parent = cell.create(name, &node).await.unwrap();
+        node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"left", "one"), (&[2, 0, b'b'], b"right", "two")], true).await.unwrap();
+        let (position, time) = node.put_recorded(parent, &[(1, "closing")]).await.unwrap();
+        let mut split_children = Vec::new();
+        for (half, family) in [("left", 1u8), ("right", 2)] {
+            let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[family]).unwrap();
+            let (child, birth) = node.fork(parent, &format!("{name}{half}"), Some(position), Some(filter)).await.unwrap();
+            let birth = SealedBirth::decode(&birth).unwrap().branch(&AlignedFacts).unwrap().unwrap();
+            split_children.push((child, birth.filter.unwrap().0));
+        }
+        let _session = node.session(parent).await.unwrap();
+        if written { node.put(parent, &[(2, "after the cut")]).await.unwrap(); }
+        assert!(matches!(head(&node, parent).await, Head::Hot { .. }), "the parent is awake when its seal is asked for");
+
+        let evidence = TerminalSealEvidenceRecord {
+            database: parent, successor: uuid::Uuid::nil(), cut_position: position, cut_time_micros: Some(time), capture_digest: [5; 32],
+            sealed_batch: None, split_children: split_children.clone(), split_source: None, retain_for: 60, retain_until_micros: None,
+        };
+        let sealed = node.acts().seal_terminal(parent, evidence).await;
+        if written {
+            assert_eq!(sealed.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);
+            assert!(!matches!(head(&node, parent).await, Head::End { .. }));
+            continue;
+        }
+        let LifecycleOutcome::TerminalSplit { children, end_position, .. } = sealed.unwrap() else { panic!("expected a split end") };
+        assert_eq!(children, split_children);
+        assert!(end_position > position, "the park recorded its own publications after the cut");
+        let LifecycleReadAnswer::Terminal(TerminalReplay::Split { evidence, .. }) =
+            node.acts().read(LifecycleRead::ReplayTerminal { db: parent }).await.unwrap()
+        else { panic!("expected a replayed split") };
+        assert_eq!(evidence.cut_position, position);
+        assert_eq!(exact_seal(evidence.sealed_batch, position).last.0, position, "the batch that ends at the closing cut");
+    }
     node.kill().await;
 }
 

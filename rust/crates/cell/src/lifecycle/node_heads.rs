@@ -406,12 +406,19 @@ impl HeadAuthority for NodeHeads {
 
     async fn prepare_terminal_seal(&self, db: Db, expected_version: u64, evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
         self.seats.require_hold_drained(db).await?;
-        self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
+        // RTDB keeps writing to an awake parent, so what a split compares is settled only once the parent is parked.
+        if !evidence.is_split() {
+            self.seats.verify_terminal_children(db, expected_version, evidence, self.pools.as_ref()).await?;
+        }
         let version = self.parked_version(db, expected_version).await?;
-        if version != expected_version {
+        if evidence.is_split() || version != expected_version {
             self.seats.verify_terminal_children(db, version, evidence, self.pools.as_ref()).await?;
         }
         Ok(version)
+    }
+
+    async fn terminal_cut_seal(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<Option<Vec<u8>>> {
+        self.seats.terminal_cut_seal(db, evidence).await
     }
 
     async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {

@@ -238,9 +238,9 @@ impl ParkedFloor {
         let committed_head = state.transactions.head();
         let after = self.reaction_history_after(log, head, committed_head).await?;
         let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head };
-        let lane = snapshot.lane(after).await?;
-        let through = committed_head.cut().system_time;
-        snapshot.project(through, committed_head.meta.readable_window(), Some(witnessed), lane).await
+        let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
+        let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
+        snapshot.project(through, window, Some(witnessed), lane).await
     }
 
     async fn reaction_history_after(

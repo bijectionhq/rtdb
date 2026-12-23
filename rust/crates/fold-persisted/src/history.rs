@@ -19,6 +19,7 @@ use custody_edep::{CustodyEdep, CustodyEdepHistory};
 mod edits;
 mod erasure;
 pub mod evidence;
+mod decided_through;
 mod expiry_carries;
 mod fence_edits;
 mod fence_floors;
@@ -81,6 +82,7 @@ pub use structural_epochs::{
 };
 pub use cold_archive::ColdArchiveIndex;
 pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
+pub use decided_through::DecidedThrough;
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -176,6 +178,8 @@ pub struct IndexHead {
     pub(crate) limits: crate::meta::HeadLimits,
     /// The monotonic structural epochs and the bounded history of their advances (spec/writer.allium).
     pub(crate) structural_epochs: StructuralEpochHistory,
+    /// The newest version whose record can have changed an answer, RTDB's own expiry sweeps aside.
+    pub(crate) decided_through: DecidedThrough,
     /// Compact per-table hierarchical cold manifest summaries (spec/catalog.allium).
     pub(crate) cold_index: ColdArchiveIndex,
     /// Durable MVCC manifest of native `RTDBTS03` instant-series blocks and roaring retraction deltas.
@@ -348,6 +352,7 @@ impl IndexHead {
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
         StructuralEpochHistory::NAME,
+        DecidedThrough::NAME,
         ColdArchiveIndex::NAME,
         InstantSeriesManifest::NAME,
     ];
@@ -393,6 +398,7 @@ impl IndexHead {
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
             structural_epochs: StructuralEpochHistory::default(),
+            decided_through: DecidedThrough::at(cut.basis.version()),
             cold_index: ColdArchiveIndex::default(),
             instant_series: InstantSeriesManifest::default(),
         }
@@ -867,6 +873,9 @@ impl IndexHead {
         if self.structural_epochs != StructuralEpochHistory::default() {
             sections.push(Framed::encode(&self.structural_epochs)?);
         }
+        if self.decided_through.is_known() {
+            sections.push(Framed::encode(&self.decided_through)?);
+        }
         if !self.cold_index.is_empty() {
             sections.push(Framed::encode(&self.cold_index)?);
         }
@@ -961,6 +970,7 @@ impl IndexHead {
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
             structural_epochs,
+            decided_through: snapshots.decode_section()?.unwrap_or_default(),
             cold_index,
             instant_series,
         })
@@ -1209,6 +1219,7 @@ impl Head<HostRegisters> {
         let cut = index.cut;
         index.cut = TimedCut { basis: Cut::new(cut.basis.database_id(), version), system_time: cut.system_time };
         index.fold(record, cut, &SchemaInventory::default())?;
+        index.fold_decided(section.family());
         index.cut = cut;
         index.require_limits()?;
         Ok(next)
@@ -1268,6 +1279,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         let mut remaining = Vec::new();
         for section in entry.sections() {
+            index.fold_decided(section.family());
             match IndexFamily::decode(section)? {
                 Some(record) => index.fold(record, current, inventory)?,
                 None => remaining.push(section),

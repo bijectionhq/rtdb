@@ -53,6 +53,24 @@ fn terminal_outcome(db: Db, end_version: u64, decision: &TerminalDecision) -> Re
     }
 }
 
+/// The decision that `evidence` asks for, over a head that recorded `end_position`.
+fn asked_decision(evidence: &TerminalSealEvidenceRecord, evidence_digest: [u8; 32], end_position: u64) -> TerminalDecision {
+    if evidence.is_split() {
+        TerminalDecision::Split {
+            children: evidence.split_children.iter().map(|(child, digest)| (child.0, *digest)).collect(),
+            end_position,
+            evidence_digest,
+        }
+    } else {
+        TerminalDecision::Sealed {
+            successor: evidence.successor,
+            capture_digest: evidence.capture_digest,
+            end_position,
+            evidence_digest,
+        }
+    }
+}
+
 fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDecision) -> Result<()> {
     standing.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
     if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
@@ -169,23 +187,12 @@ impl LifecycleActs {
             return self.finish_terminal_winner(db, version, decision, evidence_digest).await;
         }
         evidence.validate_split()?;
-        let decision = if evidence.is_split() {
-            TerminalDecision::Split {
-                children: evidence.split_children.iter().map(|(child, digest)| (child.0, *digest)).collect(),
-                end_position: lsn,
-                evidence_digest,
-            }
-        } else {
-            TerminalDecision::Sealed {
-                successor: evidence.successor,
-                capture_digest: evidence.capture_digest,
-                end_position: lsn,
-                evidence_digest,
-            }
-        };
+        let mut decision = asked_decision(&evidence, evidence_digest, lsn);
         self.retain_completed_resume(db, &current).await?;
         require_terminal_standing(db, &current, &decision)?;
-        if lsn != evidence.cut_position {
+        // The children of a split fork a version, and the parent's own records can stand after it. Only the parked head
+        // tells whether they decided anything, so `prepare_terminal_seal` judges that.
+        if !evidence.is_split() && lsn != evidence.cut_position {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
         }
         let predecessor = {
@@ -194,12 +201,14 @@ impl LifecycleActs {
             self.heads.prepare_terminal_seal(db, version, &evidence).await?
         };
         if predecessor != version {
-            let (parked_version, _, parked_standing) = self.heads.read_standing(db).await?;
+            let (parked_version, parked_at, parked_standing) = self.heads.read_standing(db).await?;
             if parked_version != predecessor {
                 return self.settle_terminal_seal(db, evidence_digest).await;
             }
+            decision = asked_decision(&evidence, evidence_digest, parked_at);
             require_terminal_standing(db, &parked_standing, &decision)?;
         }
+        evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = Duration::from_secs(evidence.retain_for);

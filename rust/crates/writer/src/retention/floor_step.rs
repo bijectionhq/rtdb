@@ -38,6 +38,24 @@ pub open spec fn own(position: u64, opening: u64, inherited: Option<u64>) -> boo
     }
 }
 
+/// Whether a fork child born at `at` holds it: nothing after `at` was decided, as far as the head can tell.
+pub open spec fn stands_over(decided: Option<u64>, at: u64) -> bool {
+    decided is None || decided->0 <= at
+}
+
+/// The lowest of `after` and the first `n` birth cuts that hold.
+pub open spec fn lane(after: Option<u64>, decided: Option<u64>, births: Seq<u64>, n: int) -> Option<u64>
+    decreases n,
+{
+    if n <= 0 {
+        after
+    } else {
+        let held = lane(after, decided, births, n - 1);
+        let at = births[n - 1];
+        if stands_over(decided, at) && !(held is Some && held->0 <= at) { Some(at) } else { held }
+    }
+}
+
 } // verus!
 
 /// The floor for a history readable from `readable` on, under `holds` and the floor that was `raised`.
@@ -61,6 +79,34 @@ pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
     }
 }
 
+/// The lowest version that `after`, the reaction lane, or the birth cut of a fork child in `births` needs. A birth cut holds
+/// while nothing after it was `decided`. A head that does not know what it decided keeps every one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lane(after, decided, births@, births@.len() as int)))]
+pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> Option<u64> {
+    let mut held = after;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= births.len(),
+            held == lane(after, decided, births@, i as int),
+        decreases births.len() - i,
+    ))]
+    while i < births.len() {
+        let at = births[i];
+        let stands = match decided {
+            Some(decided) => decided <= at,
+            None => true,
+        };
+        let lower = match held {
+            Some(held) => at < held,
+            None => true,
+        };
+        if stands && lower { held = Some(at); }
+        i += 1;
+    }
+    held
+}
+
 /// Whether `position` lies past both births of the log: its `opening` version, and the last version that it inherited.
 /// Only such a position has a frame of this log to record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == own(position, opening, inherited)))]
@@ -69,6 +115,16 @@ pub fn past_opening(position: u64, opening: u64, inherited: Option<u64>) -> bool
         Some(birth) => position > opening && position > birth,
         None => position > opening,
     }
+}
+
+#[test]
+fn a_birth_cut_holds_only_while_nothing_after_it_was_decided() {
+    assert_eq!(lowest_lane(None, Some(7), &[7, 9]), Some(7), "the closing cut of a split whose second child is not born");
+    assert_eq!(lowest_lane(None, Some(8), &[7, 9]), Some(9), "a later decision ends the hold at 7");
+    assert_eq!(lowest_lane(None, Some(10), &[7, 9]), None);
+    assert_eq!(lowest_lane(Some(5), Some(7), &[7]), Some(5));
+    assert_eq!(lowest_lane(None, None, &[7]), Some(7), "a head that does not know keeps it");
+    assert_eq!(lowest_lane(Some(5), Some(7), &[]), Some(5));
 }
 
 #[test]

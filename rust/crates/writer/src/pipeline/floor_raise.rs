@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
-use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
+use rtdb_lineage::lineage;
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use super::*;
@@ -78,6 +78,13 @@ impl WriterCore {
         self.reaction_history_at(log, &observed, None).await
     }
 
+    /// The lowest version whose history something outside the pins still needs, for a floor through `through` under `window`:
+    /// the reaction lane's, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
+    pub(super) async fn history_lane(&self, through: Timestamp, window: Duration) -> Result<Option<Version>> {
+        let after = self.reaction_history_after().await?;
+        self.fork_history().retention_snapshot()?.held_lane(after, through, window).await
+    }
+
     pub(super) async fn reaction_history_at(
         &self, log: &rtdb_log::DatabaseLog, observed: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         cap: Option<Version>,
@@ -141,10 +148,8 @@ impl WriterCore {
             let (_, root) = registered.image(self.store.as_ref()).await?;
             hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);
         }
-        for child in lineage::children(self.store.as_ref(), self.options.database).await? {
-            if let Some(Parent { birth: Birth::Fork { at, .. } | Birth::BitemporalFork { at, .. }, .. }) = lineage::lineage(self.store.as_ref(), child).await?.born_of {
-                hold(FloorHolder::ForkBirth, at);
-            }
+        for at in lineage::birth_cuts(self.store.as_ref(), self.options.database).await? {
+            hold(FloorHolder::ForkBirth, at);
         }
         Ok(lowest)
     }

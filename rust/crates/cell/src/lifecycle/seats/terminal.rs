@@ -10,7 +10,7 @@ use rtdb_lineage::lineage::ChildBirth;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Seats, head_moved};
-use crate::decide::{self, terminal_step::{expected_time_holds, forks_at}};
+use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
 use rtdb_cell_records::records::TerminalSealEvidenceRecord;
 
 fn terminal_cut_at(observed: &HeadObservation, expected: Lsn) -> Option<RecordedCut> {
@@ -36,6 +36,10 @@ impl Seats {
 
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
     /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
+    ///
+    /// A successor continues the parked head, so its cut is the log position of that head. Split children fork a version
+    /// that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The cut of a split is
+    /// that version, and the parked parent ends only when its own records decided nothing later ([`ends_past_cut`]).
     pub async fn verify_terminal_children(
         &self,
         db: Db,
@@ -47,14 +51,26 @@ impl Seats {
         if observed.head.version.0 != expected_version {
             return Err(head_moved(db, "the terminal seal's expected head moved"));
         }
+        let split = evidence.is_split();
+        if split && !matches!(&observed.head.value, Head::Cold(_)) {
+            return Err(head_moved(db, "the split parent is not parked"));
+        }
         let requested_lsn = Lsn(evidence.cut_position);
-        let recorded_cut = terminal_cut_at(&observed, requested_lsn)
-            .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?;
+        let recorded_cut = if split { None } else {
+            Some(terminal_cut_at(&observed, requested_lsn)
+                .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?)
+        };
         let log = self.log(db);
         let scoped = log.scoped_heads.is_some();
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
-        let version = if let Some(ColdRoot::Root(root)) = cold {
+        let version = if split {
+            let folded = reader.applied_frontier().await?;
+            if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_position, folded.version.0) {
+                return Err(head_moved(db, "the split parent recorded a decision past the cut of its children"));
+            }
+            Version(evidence.cut_position)
+        } else if let Some(ColdRoot::Root(root)) = cold {
             // A published root can follow the last data batch. Direct forks
             // record the root's authenticated frontier in their lineage.
             root.root_publish.frontier
@@ -65,10 +81,9 @@ impl Seats {
                 .filter(|_| folded.birth_root_lsn == Some(lsn))
                 .unwrap_or_else(|| folded.cut.basis.version())
         };
-        let recorded = if scoped {
-            recorded_cut.time_micros
-        } else {
-            reader.restore_cap_time(version).await?.map(|time| time.0)
+        let recorded = match recorded_cut {
+            Some(recorded_cut) if scoped => recorded_cut.time_micros,
+            _ => reader.restore_cap_time(version).await?.map(|time| time.0),
         };
         if !expected_time_holds(evidence.cut_time_micros, recorded) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s cut time does not match expected time")));

@@ -94,6 +94,15 @@ pub open spec fn commits(family: SectionFamily) -> bool {
     family is HistoryWindow || family is CensusRegisterEdit || family is Restored
 }
 
+/// A family that a record outside any transaction can carry without changing what a read of the database answers.
+pub open spec fn silent(family: SectionFamily) -> bool {
+    family is SchemaAdmitted || family is ForkPinned || family is ForkReleased || family is ForkMaterialized
+        || family is HistoryPin || family is HistoryPinReleased || family is HistoryPinRequestRefused
+        || family is Punctured || family is CensusSnapshot || family is CatalogPublish || family is RootPublish
+        || family is RootCovered || family is Removed || family is FlushCut || family is SketchesDropped
+        || family is StagingRootEdit || family is FencesEnrolled
+}
+
 pub open spec fn qualifies(family: SectionFamily) -> bool {
     family is SchemaAdmitted || family is CustodyEdep || family is EdepHeadRestore || family is CensusSnapshot
 }
@@ -189,6 +198,26 @@ impl SectionFamily {
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements
             | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether a record that carries it can change what a read of the database answers: its rows, the cuts it reads or its
+    /// counts. The others are RTDB's own work on files, roots, pins, forks and staged pages. What a transaction carries
+    /// always counts here, and only the transaction itself can say that it was an expiry sweep.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !silent(self)))]
+    pub fn changes_answers(self) -> bool {
+        match self {
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::Punctured
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit
+            | Self::FencesEnrolled => false,
+            Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit
+            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
+            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
+            | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::LineageMask | Self::CustodyEdep
+            | Self::EdepHeadRestore => true,
         }
     }
 

@@ -1175,6 +1175,86 @@ async fn row_expiry_sweep_does_not_repeat_a_validated_deadline_after_restart() {
     assert_eq!(reopened.row_expiry_due(), None);
 }
 
+/// The database is decided through its last write, however many sweeps and publications follow, on the writer that swept, on
+/// the next one, which replays the sweep, and on one that opens a checkpoint cut after it.
+#[tokio::test]
+async fn a_row_expiry_sweep_decides_nothing_and_the_next_write_does() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let first = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"soon", 2_000),
+    ]);
+    let written = Version(submit(&mut writer, epoch, first).await.basis.position());
+    assert_eq!(writer.head().meta.decided_through(), Some(written));
+
+    cell.at(2_000);
+    assert!(writer.sweep_row_expiry_page().await.unwrap());
+    assert!(writer.head().cut().basis.version() > written, "the sweep is a transaction of its own");
+    assert_eq!(writer.head().meta.decided_through(), Some(written));
+    drop(writer);
+    let mut replayed = cell.writer(DATABASE, 2).await;
+    assert_eq!(replayed.head().meta.decided_through(), Some(written), "replay reads the sweep from its record");
+    replayed.flush_writer().flush().await.unwrap();
+    assert_eq!(replayed.head().meta.decided_through(), Some(written), "a publication decides nothing");
+    drop(replayed);
+    let mut reopened = cell.writer(DATABASE, 3).await;
+    assert_eq!(reopened.head().meta.decided_through(), Some(written), "the checkpoint keeps it");
+
+    let epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
+    let removal = submission(&cell, &reopened, 2, vec![], vec![expiring_put(ADAPTER_PLACE, b"later", 9_000)]);
+    let later = Version(submit(&mut reopened, epoch, removal).await.basis.position());
+    assert_eq!(reopened.head().meta.decided_through(), Some(later));
+}
+
+/// Between the births of a split's children the parent sweeps its expired rows. The first child holds the closing cut past
+/// the window, so the second can fork it, until the parent decides something after it.
+#[tokio::test]
+async fn a_linked_child_holds_the_closing_cut_until_the_parent_decides_again() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.set_history_window(std::time::Duration::from_micros(1)).await.unwrap();
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let closing = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"soon", 2_000), expiring_put(ADAPTER_PLACE, b"next", 3_000),
+    ]);
+    let closing = submit(&mut parent, epoch, closing).await.basis.position();
+    parent.flush_writer().flush().await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    assert!(at >= closing);
+    cell.child(DATABASE, at, root).await;
+
+    let log = cell.logs.observer(DATABASE);
+    for now in [2_000, 3_000] {
+        cell.at(now);
+        assert!(parent.sweep_row_expiry_page().await.unwrap());
+        parent.flush_writer().flush().await.unwrap();
+        let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+        assert!(floor.position <= at, "the child's birth cut holds the automatic floor: {floor:?}");
+    }
+    parent.forks().fork_root(SIBLING, ForkFrom::Position(closing)).await.unwrap();
+
+    for (key, now) in [(2, 4_000), (3, 5_000)] {
+        cell.at(now);
+        let write = submission(&cell, &parent, key, vec![], vec![expiring_put(ADAPTER_PLACE, b"moved on", 90_000)]);
+        submit(&mut parent, epoch, write).await;
+        parent.flush_writer().flush().await.unwrap();
+    }
+    let through = parent.head().cut().system_time;
+    assert_eq!(parent.history_lane(through, std::time::Duration::ZERO).await.unwrap(), None, "a parent that moved on keeps no history for its child");
+}
+
 #[tokio::test]
 async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};

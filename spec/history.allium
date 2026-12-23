@@ -1342,6 +1342,10 @@ rule UndoneReceiptReadsAsRedacted {
 rule RaiseFloor {
     -- A projected restorable floor is bounded by the applied database version, including when Home's LSN differs.
     -- Its time bound selects the earliest version at or after the floor time on the same surviving map used by AsOf.
+    -- The automatic floor and the root's reader lease also stop at the birth cut of a linked fork child, for as long as the parent decided nothing after that cut (DecidedThrough). The children of a split are born one after the other at one closing cut, and only the parent's own sweeps follow it.
+    -- That hold ends when the child is unlinked or the parent decides something after the cut, since a split can then no longer end the parent there. A child keeps its inherited files by its own reference, so a parent that goes on keeps no history for it.
+    -- Before the first child is linked only the history window keeps the closing cut.
+    -- An owner's raise is clamped by every linked child, whatever the parent decided (RaisedFloor).
     -- An incremental index retains bounded evidence for actual batch positions and the gaps each predecessor covers.
     -- A previous crossing is a search hint only, checked on both sides within the surviving span of this observation.
     -- A cold opening or an evicted range recovers missing evidence from retained batch rows.
@@ -1460,6 +1464,8 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
 
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
+    -- The parent may stand past the cut that the children fork. The seal parks it first and then compares: it ends only when everything after the cut is an expiry sweep or a record that changes no answer (DecidedThrough), and any other record refuses the seal as a moved head.
+    -- Each child sweeps for itself the rows that the parent swept after the cut. It is born with every row alive at the cut that its filter admits, held on the parent or not, and arms their expiries from its own rows when it first opens.
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
     -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for, which the sealing request names, at most the deployment's maximum history window), then is disposed.
     -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
@@ -1488,6 +1494,18 @@ rule ControlEntryFoldsAtTheHead {
 
     ensures:
         fold.last_control = frame.version
+}
+
+rule DecidedThrough {
+    -- The index head keeps the newest version whose record can have changed what a read of the database answers, RTDB's own expiry sweeps aside.
+    -- A sweep names itself in its record: it is the transaction that the expiry owner submits, which removes only rows whose versions had all expired, and a transaction of anyone else is a decision whatever it writes.
+    -- A control record is a decision unless its family is listed as one that changes no answer: root publications, pins and their release, trust observations and turn reservations. A family that this build does not know is a decision.
+    -- The writer and replay fold it from the record alone, and no caller states it.
+    -- A checkpoint carries the register. An image without it leaves the register unknown until the next decision, and an unknown register ends no split.
+    when: RecordFolded(fold, record)
+
+    ensures:
+        fold.decided_through = if record.is_expiry_sweep or record.changes_no_answer: fold.decided_through else: record.version
 }
 
 rule RootImageRecordsTheHeadsRegisterSnapshots {

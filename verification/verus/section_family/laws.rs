@@ -17,6 +17,20 @@ proof fn a_flush_owes_no_root(family: SectionFamily)
 {
 }
 
+// A park moves the head by publications and cuts alone, and none of them changes an answer.
+proof fn a_flush_changes_no_answer(family: SectionFamily)
+    requires owed(family) is Flush,
+    ensures silent(family),
+{
+}
+
+// A restore, a history window, a census register and an inherited erase are never taken for RTDB's own work on files.
+proof fn a_commit_beyond_an_erase_and_an_inherited_erase_change_answers(family: SectionFamily)
+    requires commits(family) || family is LineageMask || family is EdepHeadRestore || family is TxBatch,
+    ensures !silent(family),
+{
+}
+
 // A section that the first entry carries is neither a control record nor a mask.
 proof fn a_birth_masks_nothing(family: SectionFamily)
     requires qualifies(family),

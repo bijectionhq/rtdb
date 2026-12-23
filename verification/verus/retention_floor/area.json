@@ -1,5 +1,5 @@
 {
-  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. past_opening says whether the log has a frame of its own at that position.",
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. past_opening says whether the log has a frame of its own at that position.",
   "caller_sources": [
     "rust/crates/writer/src/retention.rs"
   ],
@@ -8,11 +8,48 @@
   ],
   "required_functions": {
     "proof::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
     "proof::laws::only_a_raise_passes_a_hold": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::the_closing_cut_of_a_split_stays": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_later_decision_ends_every_birth_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs"
   },
   "controls": {
+    "a_birth_cut_never_ends": {
+      "defect": "A linked child holds its birth cut after the parent moved on, so the parent keeps its history for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(decided) => decided <= at,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "lowest_lane",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_highest_birth_cut_holds": {
+      "defect": "A later birth cut takes the hold of the closing cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(held) => at < held,",
+          "replace": "Some(held) => at > held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "lowest_lane",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "a_hold_is_ignored": {
       "defect": "A hold above the readable version is taken instead of the lower one.",
       "mutate": [
@@ -35,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}\n\n/// Whether",
-          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// Whether"
+          "find": "        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}\n\n/// The lowest version that `after`",
+          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// The lowest version that `after`"
         }
       ],
       "expect": [

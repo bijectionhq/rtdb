@@ -1,5 +1,5 @@
 {
-  "summary": "What a section of a log entry is, by its family: a control record, one that leaves the metadata of the newest root as it is, a mask of older cuts, a commit beyond an erase, a qualifier of a birth, a companion of a carried payload, a name of stored objects, and the work it owes the keepers' log.",
+  "summary": "What a section of a log entry is, by its family: a control record, one that leaves the metadata of the newest root as it is, a mask of older cuts, a commit beyond an erase, a change of what a read answers, a qualifier of a birth, a companion of a carried payload, a name of stored objects, and the work it owes the keepers' log.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/log_entry.rs",
@@ -16,6 +16,7 @@
     "proof::section_family::SectionFamily::keeps_metadata": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::masks_older_cuts": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::commits_beyond_erasure": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::changes_answers": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::qualifies_genesis": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::stands_beside_payload": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::names_stored_objects": "rust/crates/history/src/section_family.rs",
@@ -69,6 +70,23 @@
         {
           "file": "rust/crates/history/src/section_family.rs",
           "function": "names_stored_objects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_changes_no_answer": {
+      "defect": "A split ends its parent at a cut that a later restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals",
+          "replace": "Self::Restored => false,\n            Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "changes_answers",
           "category": "postcondition not satisfied"
         }
       ]

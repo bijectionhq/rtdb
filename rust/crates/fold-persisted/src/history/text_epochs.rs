@@ -535,6 +535,7 @@ impl DbHead {
         }
         let index = next.index_mut();
         index.text_epochs.retire_unbacked();
+        index.decided_through.decide(decision);
         index.erasure.record_lineage_masks(decision, erases);
         Ok(next)
     }

@@ -527,7 +527,7 @@ impl RetentionPlan {
             None
         };
         let projecting = self.clock.now();
-        let lane = self.snapshot.lane(after).await?;
+        let lane = self.snapshot.lane(self.snapshot.held_lane(after, t_through, window).await?).await?;
         let floor = self.snapshot.project(t_through, window, None, lane).await?;
         tracing::debug!(target: "rtdb::writer::commit",
             project_floor_us = self.clock.now().saturating_duration_since(projecting).as_micros() as u64);
@@ -1549,7 +1549,7 @@ impl FlushWriter<'_> {
         }
         let meta = &basis.meta;
         let t_through = meta.head().system_time;
-        let lane = self.database.reaction_history_after().await?;
+        let lane = self.database.history_lane(t_through, meta.readable_window()).await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let root_publish = basis.publication(&image, &chain, reader_lease_floor, writer_history_floor)?;
