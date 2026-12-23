@@ -194,22 +194,45 @@ pub struct StarvedJob {
     pub job: crate::jobs::JobKind,
 }
 
+/// A job of a database that took longer than the claim on its uploads allows, so its result was not published.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LateJob {
+    pub database: uuid::Uuid,
+    pub job: crate::jobs::JobKind,
+}
+
+/// What `job` is, and what stands or grows while it cannot run.
+fn stopped(job: &crate::jobs::JobKind) -> (&'static str, &'static str) {
+    use crate::jobs::JobKind;
+
+    match job {
+        JobKind::Compaction { .. } => ("A compaction", "Its files stay live, so the table's files and the cost of its reads grow. Once \
+            the table has as many level-0 files as the node allows, each write to it is refused as a compaction backlog"),
+        JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
+        JobKind::Sections { .. } | JobKind::ColdSections { .. } => ("The build of an index section", "The index is not complete until it is built"),
+        JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
+        JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
+    }
+}
+
 /// What an operator reads: the job, what grows while it cannot run, when the writes stop and what to do.
 impl std::fmt::Display for StarvedJob {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use crate::jobs::JobKind;
-
-        let (what, grows) = match &self.job {
-            JobKind::Compaction { .. } => ("A compaction", "Its files stay live, so the table's files and the cost of its reads grow. Once \
-                the table has as many level-0 files as the node allows, each write to it is refused as a compaction backlog"),
-            JobKind::Artefact { .. } => ("The build of a derived file", "Reads go on without it"),
-            JobKind::Sections { .. } | JobKind::ColdSections { .. } => ("The build of an index section", "The index is not complete until it is built"),
-            JobKind::ColdOffload { .. } => ("The offload of cold files", "The files stay in the hot catalog"),
-            JobKind::ColdErasure { .. } => ("The settlement of an erasure in cold files", "The erasure is not complete until it is settled"),
-        };
+        let (what, grows) = stopped(&self.job);
         write!(formatter, "{what} of table {} was refused, because the node or worker that built it had not the memory: {:?}. {grows}. \
             Jobs of this kind and table wait a minute and are then built again. Give the node or worker more memory, or less other work",
             self.job.table().schema_and_table(), self.job)
+    }
+}
+
+/// What an operator reads: the job, why its work was lost, what grows while it cannot finish and what to do.
+impl std::fmt::Display for LateJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, grows) = stopped(&self.job);
+        write!(formatter, "{what} of table {} was built but not published, because it took longer than the claim on its uploads \
+            allows: {:?}. {grows}. Jobs of this kind and table wait 15 minutes and are then built again, which takes as long unless \
+            the node, the worker or the object store is faster by then. Give the node or worker less other work or a faster way to \
+            the object store", self.job.table().schema_and_table(), self.job)
     }
 }
 
@@ -251,8 +274,8 @@ impl std::fmt::Display for RefusedGraduation {
     }
 }
 
-/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply or no memory, as it is
-/// reported.
+/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, had no memory or was late, as it
+/// is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
@@ -260,6 +283,7 @@ pub enum Refused {
     Job(RefusedJob),
     Graduation(RefusedGraduation),
     Memory(StarvedJob),
+    Late(LateJob),
 }
 
 impl Refused {
@@ -270,6 +294,7 @@ impl Refused {
             Self::Job(job) => job.database,
             Self::Graduation(run) => run.database,
             Self::Memory(job) => job.database,
+            Self::Late(job) => job.database,
         }
     }
 }
@@ -282,6 +307,7 @@ impl std::fmt::Display for Refused {
             Self::Job(job) => job.fmt(formatter),
             Self::Graduation(run) => run.fmt(formatter),
             Self::Memory(job) => job.fmt(formatter),
+            Self::Late(job) => job.fmt(formatter),
         }
     }
 }
@@ -473,6 +499,7 @@ impl CompactionObserver for LoggingCompactionObserver {
             Refused::Graduation(run) => tracing::warn!(database = %run.database, table = %run.table.schema_and_table(), file = %run.file,
                 trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
             Refused::Memory(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_MEMORY.name, "{job}"),
+            Refused::Late(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_LATE.name, "{job}"),
         }
     }
 }

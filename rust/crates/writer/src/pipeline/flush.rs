@@ -72,6 +72,11 @@ pub(crate) const WRITER_UPLOAD_LEASE: Duration = Duration::from_secs(15 * 60);
 /// preventing a late-completing writer from committing objects after collection could reclaim them.
 pub(crate) const UPLOAD_COMMIT_MARGIN: Duration = Duration::from_secs(5 * 60);
 
+/// The refusal of a derived publication whose uploads collection may soon take.
+fn late_job() -> Anomaly {
+    Anomaly::from_code(rtdb_maintenance::errors::JOB_LATE, "The claim on the uploads of a derived job ends too soon to publish it")
+}
+
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
 pub(super) enum RootCut {
@@ -1803,13 +1808,17 @@ impl FlushWriter<'_> {
             resident.check_cold_successor(&cold)?;
         }
         // A worker's object can be collected once its lease lapsed. Its record is then planned again, not appended.
-        let files = files.map_err(|error| {
-            if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) {
-                Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
-            } else {
-                error
+        let files = match files {
+            Ok(files) => files,
+            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
+                return Err(if self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
+                    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root")
+                } else {
+                    late_job()
+                });
             }
-        })?.claimed(Claim {
+            Err(error) => return Err(error),
+        }.claimed(Claim {
             database: self.database.db_log.database_id(), epoch: writer_epoch.epoch, expires: upload_expires,
         });
         // The prepared pages are pinned on this resident head. Check the
@@ -1823,10 +1832,7 @@ impl FlushWriter<'_> {
         let Some(files) = self.database.flush_read().publishable(files).await?
             .filter(|_| !(upload_expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
         else {
-            return Err(Anomaly::from_code(
-                crate::errors::ROOT_OVERTAKEN,
-                "The derived job upload lease is too close to expiry to publish. Replan at a fresh root",
-            ));
+            return Err(late_job());
         };
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         if self.database.ledger_overtaken(descent, &planned).await? {
@@ -2987,6 +2993,23 @@ pub(super) mod publication_tests {
         assert_eq!(error.code, no_writer().code);
     }
 
+    /// Unrun.
+    #[tokio::test]
+    async fn a_job_that_waited_in_its_pass_gets_an_upload_end_of_its_own() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "base")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        // The end that the plan took is over when the job starts.
+        let root = writer.flush_read().job_root().unwrap().with_upload_expires(1);
+        let requests = cell.jobs.compaction_requests(DATABASE, root).await.unwrap();
+        assert!(!requests.is_empty());
+        let pipeline = crate::WriterHandle::new(writer);
+        let decisions = cell.jobs.publish_local(requests, &tokio_util::sync::CancellationToken::new(), &pipeline).await.unwrap();
+        assert!(decisions.contains(&Decision::Applied));
+    }
+
     #[tokio::test]
     async fn a_job_checkpoint_yields_to_a_write_and_cannot_install_its_overtaken_image() {
         let cell = Cell::new();
@@ -3185,7 +3208,7 @@ pub(super) mod publication_tests {
         expired.root.upload_expires = 1;
         let prior = writer.state().head;
         let error = writer.flush_writer().accept_job(&expired, JobReply::ColdOffloaded(other.clone())).await.unwrap_err();
-        assert_eq!(error.code.name, crate::errors::ROOT_OVERTAKEN.name);
+        assert_eq!(error.code, rtdb_maintenance::errors::JOB_LATE);
         assert_eq!(writer.state().head, prior);
         assert!(writer.head().cold_archive(&table()).is_none());
 

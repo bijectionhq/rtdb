@@ -30,4 +30,7 @@ pub const UNUSABLE_REPLY: Code = Code::new("rtdb.jobs/unusable-reply", Kind::Fau
 pub const STAYS_WARM: Code = Code::new("rtdb.maintenance/stays-warm", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The builder of a job had not the memory for it. The job's inputs stay live, and it is built again after a pause.
 pub const JOB_MEMORY: Code = Code::new("rtdb.maintenance/job-memory", Kind::Busy(BusyKind::ResourceExhausted));
+/// The claim on a job's uploads had not the time left that a publication needs. The job's inputs stay live, and it is built
+/// again after a pause.
+pub const JOB_LATE: Code = Code::new("rtdb.maintenance/job-late", Kind::Busy(BusyKind::Busy));
 pub const SECTION_FILE_NOT_NAMED: Code = Code::new("rtdb.index/section-file-not-named", Kind::Fault(FaultKind::Internal));

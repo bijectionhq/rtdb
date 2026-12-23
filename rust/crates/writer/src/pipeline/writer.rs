@@ -1577,6 +1577,9 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         WriterHandle::job_root(self).await
     }
 
+    async fn upload_deadline(&self) -> Result<u64> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::UploadDeadline(reply)))).await
+    }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RetirementOwners(reply)))).await

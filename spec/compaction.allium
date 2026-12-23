@@ -153,6 +153,9 @@ rule PlanAvailableJob {
     -- The node raises rtdb_job_unusable_reply_total with the job when it is refused, and at most once a minute while a plan still wants the job.
     -- A job that is refused for memory leaves its inputs live, and the jobs of its kind and table wait a minute before the next is built.
     -- The node raises rtdb_job_memory_total with the job at each such refusal, so an operator sees why files pile up before writes are refused.
+    -- Each job takes the end time of its uploads when it starts, not when its pass was planned, so a job that waited behind long ones has the whole time.
+    -- A job whose uploads have less than the commit margin left when the writer would publish it is refused with rtdb.maintenance/job-late, and the jobs of its kind and table wait 15 minutes before the next is built.
+    -- The node raises rtdb_job_late_total with the job at each such refusal.
     -- When every worker of the pool is away or unavailable, nothing is built, the next pass plans the job again, and the node counts it by its kind in rtdb_job_untaken_total.
     -- A graduation of a run with a value that Parquet cannot hold is refused with rtdb.maintenance/stays-warm, and the run stays live in the warm tier.
     -- That run is not offered for graduation again for an hour, and every other job takes it, because its rows are all accounted for.

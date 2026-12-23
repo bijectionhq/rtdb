@@ -40,6 +40,7 @@ pub const WRITER_RETRIES: u64 = 16;
 pub fn transient_writer_error(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_))
         || error.code == rtdb_writer::errors::ROOT_OVERTAKEN
+        || error.code == rtdb_maintenance::errors::JOB_LATE
 }
 
 pub async fn writer_backoff(attempt: u64) {
@@ -279,7 +280,7 @@ impl Placed {
                     if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_)) {
                         let accepted = match seat.maintenance().accept_job(request, reply).await {
                             Ok(decision) => decision,
-                            Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                            Err(err) if matches!(err.code.name, "rtdb/root-overtaken" | "rtdb.maintenance/job-late") => None,
                             Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
                         };
                         if matches!(accepted, Some(Decision::Applied)) {
@@ -390,7 +391,7 @@ impl Placed {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
                     let decision = match seat.maintenance().accept_job(request, reply).await {
                         Ok(decision) => decision,
-                        Err(err) if err.code.name == "rtdb/root-overtaken" => None,
+                        Err(err) if matches!(err.code.name, "rtdb/root-overtaken" | "rtdb.maintenance/job-late") => None,
                         Err(err) => panic!("accept_job failed unexpectedly: {err:?}"),
                     };
                     applied |= decision == Some(Decision::Applied);

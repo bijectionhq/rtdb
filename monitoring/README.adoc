@@ -343,6 +343,12 @@ The log line names the database and the job. A table whose compactions are refus
 What to do: give the node or worker more memory, or less other work.
 |None
 
+|`rtdb_job_late_total`
+|A maintenance job was built but not published, because it took longer than the claim on its uploads allows: about 10 minutes from its start. Counted at each refusal; the jobs of that kind and table then wait 15 minutes.
+The log line names the database and the job. A job that always takes this long is never published: a table whose compactions are late gathers level-0 files until writes to it are refused as a compaction backlog, and an index whose sections are late never becomes complete.
+What to do: give the node or worker less other work, or a faster way to the object store.
+|None
+
 |`rtdb_cold_run_refused_total`
 |A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.
 |None

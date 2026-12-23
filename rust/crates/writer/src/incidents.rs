@@ -29,6 +29,9 @@ pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
 /// refused so gathers files until its writes are refused as a compaction backlog.
 pub const JOB_MEMORY_TOTAL: &str = "rtdb_job_memory_total";
 
+/// Maintenance jobs that were built but took longer than the claim on their uploads allows, so nothing was published.
+pub const JOB_LATE_TOTAL: &str = "rtdb_job_late_total";
+
 /// Reports of a warm run with a value that Parquet cannot hold, which stays warm: one when its move is refused, then one a
 /// minute while the run is live and its database is planned here.
 pub const COLD_RUN_REFUSED_TOTAL: &str = "rtdb_cold_run_refused_total";
@@ -96,7 +99,7 @@ pub const TEXT_COUNTS_OUTGROWN_TOTAL: &str = "rtdb_text_counts_outgrown_total";
 pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 25] = [
+pub const METRICS: [(&str, Code); 26] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
@@ -106,6 +109,7 @@ pub const METRICS: [(&str, Code); 25] = [
     (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
     (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
     (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
+    (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
     (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
     (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
@@ -125,7 +129,7 @@ pub const METRICS: [(&str, Code); 25] = [
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a
-/// usable reply or refused for memory and each removal that is behind,
+/// usable reply, refused for memory or too late and each removal that is behind,
 /// and logs failed jobs.
 pub struct CompactionIncidents(Arc<dyn IncidentSink>);
 
@@ -141,6 +145,7 @@ impl CompactionObserver for CompactionIncidents {
             Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
             Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
             Refused::Memory(_) => (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
+            Refused::Late(_) => (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
             Refused::Graduation(_) => (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
         };
         self.0.record(Incident::new(metric, code.name, refused.to_string())

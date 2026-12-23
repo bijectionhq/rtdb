@@ -163,6 +163,7 @@ impl JobDispatcher {
         &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
     ) -> Result<Vec<Decision>> {
         run_requests(self.jobs.askable(requests), cancellation, move |request, token| async move {
+            let request = starting(db_writer, request).await?;
             self.publish_request(db_writer, &request, &token).await
         }).await
     }
@@ -176,7 +177,7 @@ impl JobDispatcher {
         match reply {
             Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(&request.root, record, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
-                Err(error) if !crate::UnaccountedFile::refused_by(&error).is_empty() => {
+                Err(error) if error.code == crate::errors::JOB_LATE || !crate::UnaccountedFile::refused_by(&error).is_empty() => {
                     self.jobs.note_refusal(request, &error);
                     Ok(None)
                 }
@@ -188,6 +189,10 @@ impl JobDispatcher {
             },
             Ok(Some(JobReply::ColdOffloaded(offload))) => match db_writer.publish_cold_offload(&request.root, offload, request.ledger.clone()).await {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+                Err(error) if error.code == crate::errors::JOB_LATE => {
+                    self.jobs.note_refusal(request, &error);
+                    Ok(None)
+                }
                 decided => decided.map(Some),
             },
             Ok(Some(JobReply::NotOffered) | None) => Ok(None),
@@ -213,6 +218,7 @@ impl DomainJobs {
     ) -> Result<Vec<Decision>> {
         let writer = &writer;
         run_requests(self.askable(requests), cancellation, move |request, token| async move {
+            let request = starting(writer, request).await?;
             let reply = self.build_reply(&request, &token).await.inspect_err(|error| self.note_refusal(&request, error))?;
             if token.is_cancelled() { return Ok(None); }
             let reply = reply.answering(&request).inspect_err(|error| self.note_refusal(&request, error))?;
@@ -227,6 +233,12 @@ impl DomainJobs {
             }
         }).await
     }
+}
+
+/// `request` as it starts now. It can have waited in its pass behind long jobs, so its uploads get an end time of their own.
+async fn starting(writer: &dyn JobWriter, mut request: JobRequest) -> Result<JobRequest> {
+    request.root = request.root.with_upload_expires(writer.upload_deadline().await?);
+    Ok(request)
 }
 
 async fn run_requests<F>(

@@ -192,6 +192,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "rowpage_rows_always_empty": {
+      "defect": "`rows` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "pub fn rows(&self) -> &[R] { self.rows.as_slice() }",
+          "replace": "pub fn rows(&self) -> &[R] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

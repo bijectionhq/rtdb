@@ -71,6 +71,9 @@ pub trait JobWriter: Send + Sync {
     /// The newest Home root the writer published, which a pass plans at.
     async fn job_root(&self) -> Result<Option<JobRoot>>;
 
+    /// When the claims end of the uploads of a job that starts now.
+    async fn upload_deadline(&self) -> Result<u64>;
+
     /// The available Home catalog for retirement.
     async fn retirement_owners(&self) -> Result<Vec<super::RetirementOwner>>;
 
@@ -291,7 +294,8 @@ impl DomainJobs {
 
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
     /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. After a
-    /// refusal for memory the jobs of the kind and table wait. Any other error does nothing.
+    /// refusal for memory, or of a job that ended too late to be published, the jobs of the kind and table wait. Any other
+    /// error does nothing.
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
@@ -301,6 +305,10 @@ impl DomainJobs {
         }
         if error.is_memory_exhausted() {
             self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if error.code == crate::errors::JOB_LATE {
+            self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now()));
             return;
         }
         if crate::RefusedGraduation::refused_by(error) {
@@ -319,7 +327,8 @@ impl DomainJobs {
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
-    /// `requests` without the jobs that wait, since no worker gave a usable reply to them or one was refused for memory.
+    /// `requests` without the jobs that wait, since no worker gave a usable reply to them, or one had no memory or
+    /// ended late.
     /// Reports again those that are due.
     pub(super) fn askable(&self, mut requests: Vec<JobRequest>) -> Vec<JobRequest> {
         let now = self.monotonic.now();

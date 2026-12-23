@@ -35,6 +35,7 @@ use crate::publication::StagedPart;
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
+    UploadDeadline(Reply<u64>),
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
@@ -249,6 +250,10 @@ impl WriterControl {
             }
             Self::JobRoot(reply) => {
                 let result = db.flush_read().job_root_leased().await;
+                finish(db, status, reply, result);
+            }
+            Self::UploadDeadline(reply) => {
+                let result = db.flush_read().upload_lease_expires().await;
                 finish(db, status, reply, result);
             }
             Self::RetirementOwners(reply) => {
@@ -1443,6 +1448,10 @@ impl WriterHandle {
 impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
     async fn job_root(&self) -> Result<Option<JobRoot>> {
         WriterHandle::job_root(self).await
+    }
+
+    async fn upload_deadline(&self) -> Result<u64> {
+        rtdb_maintenance::jobs::JobWriter::upload_deadline(*self).await
     }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
