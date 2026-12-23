@@ -325,19 +325,14 @@ pub fn measure(
                 .saturating_mul(16),
         )?;
         let mut sum = 0.0;
-        match measurement {
-            Measurement::Area
-                if matches!(geometry.space.frame, CoordinateFrame::Cartesian { .. }) =>
-            {
-                let CoordinateFrame::Cartesian { unit, .. } = &geometry.space.frame else {
-                    unreachable!()
-                };
+        match (measurement, &geometry.space.frame) {
+            (Measurement::Area, CoordinateFrame::Cartesian { unit, .. }) => {
                 let exact = crate::topology::polygon_area(geometry, work)?;
                 sum = crate::topology::area(&exact, work)?
                     * unit.metres_per_unit.get()
                     * unit.metres_per_unit.get();
             },
-            Measurement::Area => {
+            (Measurement::Area, _) => {
                 // Outer rings run counterclockwise and holes clockwise, so the
                 // signed areas add up to the region's, modulo the ellipsoid.
                 let geographic = geometry.space.frame.is_geographic();
@@ -349,7 +344,7 @@ pub fn measure(
                     sum += area.rem_euclid(surface_area(&geometry.space.frame));
                 }
             },
-            Measurement::Length | Measurement::Perimeter => {
+            (Measurement::Length | Measurement::Perimeter, _) => {
                 // A ring's cut along the antimeridian is interior, no perimeter.
                 let geographic = geometry.space.frame.is_geographic();
                 let lines: Vec<std::borrow::Cow<'_, [Pos]>> = if measurement == Measurement::Length {

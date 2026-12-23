@@ -347,8 +347,8 @@ pub(crate) fn assemble(polygons: &[Vec<Vec<Pos>>], lines: &[Vec<Pos>], points: &
         [one] => members.push(json!({ "type": "Point", "coordinates": one })),
         many => members.push(json!({ "type": "MultiPoint", "coordinates": many })),
     }
-    if members.len() == 1 {
-        members.pop().expect("one member")
+    if members.len() == 1 && let Some(member) = members.pop() {
+        member
     } else {
         json!({ "type": "GeometryCollection", "geometries": members })
     }
@@ -416,7 +416,9 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
                 best = Some((turn, j));
             }
         }
-        let (_, j) = best.expect("a way on");
+        let Some((_, j)) = best else {
+            return Err(refused("the overlay's boundary does not close"));
+        };
         if taken[j] {
             return Err(refused("the overlay's boundary does not assemble into rings"));
         }

@@ -716,7 +716,9 @@ pub(crate) fn parts_overlap(
             return Ok(false);
         }
         for id in 0..shape.edges.len() {
-            let own = shape.polygon_of(id).expect("ring edges");
+            let own = shape
+                .polygon_of(id)
+                .ok_or_else(|| crate::invalid("An edge bounds no polygon"))?;
             let edge = &shape.edges[id];
             let (start, end) = edge.points();
             let found = work.scoped(|work| {
@@ -926,8 +928,10 @@ pub(crate) fn visit_boundary(
                     let mut left = own == Some(true);
                     let mut right = own == Some(false);
                     let mut duplicate = false;
-                    for &other in middle.as_ref().map_or(&[][..], |_| &overlapping[..]) {
-                        let middle = middle.as_ref().expect("a sample");
+                    for (middle, other) in middle
+                        .iter()
+                        .flat_map(|middle| overlapping.iter().map(move |&other| (middle, other)))
+                    {
                         let edge = &shape.edges[other];
                         let (c, d) = edge.points();
                         let other_area = matches!(edge.role, Role::Area(_));

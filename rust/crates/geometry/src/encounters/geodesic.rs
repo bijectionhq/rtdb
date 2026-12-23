@@ -160,6 +160,7 @@ pub(super) fn validate_radius(within_m: f64) -> Result<(), GeometryRefusal> {
 }
 
 /// All positions must already pass ground-profile admission.
+#[allow(clippy::indexing_slicing, reason = "`tangent` and `distances` are as long as `cuts`, and each neighbour is checked to exist.")]
 pub fn intervals(
     left: [Pos; 2],
     right: [Pos; 2],

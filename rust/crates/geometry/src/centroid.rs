@@ -15,6 +15,7 @@ use crate::{
     Pos,
 };
 
+#[allow(clippy::unreachable, reason = "A geometry of this kind holds `Coords::Collection`, which has returned.")]
 fn dimension(value: &Geometry) -> Option<u8> {
     if value.is_empty() {
         return None;
@@ -30,6 +31,7 @@ fn dimension(value: &Geometry) -> Option<u8> {
     })
 }
 
+#[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 pub fn centroid(value: &Geometry, work: &mut GeometryWork) -> Result<Geometry, GeometryRefusal> {
     value.space.validate_kernel()?;
     if !value.space.is_ground() {

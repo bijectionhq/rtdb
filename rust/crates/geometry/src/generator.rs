@@ -283,6 +283,7 @@ fn area_under(from: Pos, azimuth: f64, distance: f64, work: &mut GeometryWork) -
     Ok(sum)
 }
 
+#[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 fn chart(chart: Chart, direction: Direction, positions: &[[f64; 2]], work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
     work.charge(positions.len())?;
     let mut out = Vec::with_capacity(positions.len());
@@ -405,6 +406,7 @@ fn boundary_pieces(geometry: &crate::Geometry) -> Vec<(Pos, Pos)> {
 /// elliptic arc (the auxiliary sphere's great circle) in WGS84 and the great
 /// circle of a sphere frame, which is the same curve, the straight line in a
 /// Cartesian frame.
+#[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 pub(crate) fn along(space: &GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
     if t <= 0.0 || piece.0 == piece.1 {
         return piece.0;
@@ -834,7 +836,7 @@ fn realize(space: &GeometrySpace, term: &Term, size: &str, max_deviation_m: f64,
     }
     // The reply admits the value at the request's tier, in its own space.
     let declaration = GeometryDeclaration::parse(realized.geometry.space.clone(), size).map_err(crate::unsupported_space)?;
-    let json: Value = serde_json::from_str(&realized.geometry.js_json()).expect("canonical geometry JSON");
+    let json: Value = serde_json::from_str(&realized.geometry.js_json()).map_err(crate::invalid)?;
     crate::admit_value_with_work(&Gv::from(&json), &declaration, work)?;
     Ok(serde_json::json!({ "value": json, "deviation_m": realized.deviation_m, "side": side }))
 }

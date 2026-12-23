@@ -40,6 +40,7 @@ fn distance(point: Pos, a: Pos, b: Pos, work: &mut GeometryWork) -> Result<f64, 
     })
 }
 
+#[allow(clippy::indexing_slicing, reason = "A span on the stack runs between two positions of `points`, and `values` is as long.")]
 fn significance(
     points: &[Pos],
     tolerance: f64,
@@ -145,7 +146,9 @@ pub fn simplify(
     interior.sort_by(|a, b| b.total_cmp(a));
     let tolerance_m =
         if required + interior.iter().filter(|v| **v > tolerance_m).count() > max_points {
-            interior[max_points - required]
+            *interior.get(max_points - required).ok_or_else(|| {
+                crate::invalid("Invalid trajectory simplification allowance or tolerance")
+            })?
         } else {
             tolerance_m
         };

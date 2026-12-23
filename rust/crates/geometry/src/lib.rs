@@ -11,6 +11,7 @@
 //! builds return identical bits; a source test refuses the `std` methods.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use std::borrow::Cow;
 use std::fmt::{
@@ -22,8 +23,10 @@ use std::fmt::{
 pub use libm;
 
 mod affine;
+#[allow(clippy::indexing_slicing, reason = "A vertex index is taken modulo the length of a ring of at least three, and other indexes come from the list they read.")]
 pub mod arcs;
 pub mod binding;
+#[allow(clippy::indexing_slicing, reason = "Quadrants, axes, faces and corners are below the length of the fixed table they read.")]
 pub mod cells;
 /// Shared physical bounds generated from the geometry package's bounds schema.
 pub mod bounds_generated;
@@ -32,12 +35,17 @@ mod construction;
 pub mod encounters;
 mod exact;
 pub mod generator;
+#[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
 pub mod geodesy;
+#[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two, and a vertex index is taken modulo the length of its ring.")]
 pub mod measure;
 pub mod mgrs;
+#[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
 mod offset;
 pub mod operations;
+#[allow(clippy::indexing_slicing, reason = "Pieces, edges, rings and groups are named by positions in the lists that they index.")]
 mod overlay;
+#[allow(clippy::indexing_slicing, reason = "Edges, rings and pieces are named by positions in the lists that they index, and a kept piece has two or more vertices.")]
 pub mod planar;
 use bounds_generated as bounds;
 pub use operations::GeometryOperation;
@@ -49,9 +57,12 @@ pub const TOLERANCE: f64 = bounds::GEOMETRY_TOLERANCE_DEGREES;
 pub mod predicates;
 pub mod raster;
 pub mod space;
+#[allow(clippy::indexing_slicing, reason = "A node names its children, and a leaf its item, by positions in the lists the tree was packed from.")]
 pub(crate) mod spatial_tree;
+#[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 mod sphere;
 mod standardize;
+#[allow(clippy::indexing_slicing, reason = "Edges, rings and polygons are named by positions in the lists that they index, and matrix cells by a location below three.")]
 mod topology;
 pub use space::{
     CoordinateFrame,
@@ -768,6 +779,7 @@ impl Geometry {
         self.map_value_with(&position, &array, &object)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A geometry holds one height for each of its positions.")]
     fn map_value_with<T>(
         &self,
         position: &dyn Fn(&Pos, Option<f64>) -> T,
@@ -824,9 +836,9 @@ impl Geometry {
         self.coords = match self.coords {
             Coords::Points(mut points) if self.kind == Kind::LineString => {
                 points.dedup();
-                if points.len() == 1 {
+                if let &[point] = points.as_slice() {
                     self.kind = Kind::Point;
-                    Coords::Point(points[0])
+                    Coords::Point(point)
                 } else {
                     Coords::Points(points)
                 }
@@ -842,8 +854,8 @@ impl Geometry {
                     let members = lines
                         .into_iter()
                         .map(|line| {
-                            if line.len() == 1 {
-                                Self::new(Kind::Point, Coords::Point(line[0]), self.space.clone())
+                            if let &[point] = line.as_slice() {
+                                Self::new(Kind::Point, Coords::Point(point), self.space.clone())
                             } else {
                                 Self::new(
                                     Kind::LineString,
@@ -1357,6 +1369,10 @@ impl Admission<'_, '_> {
         ])
     }
 
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "Each position pushed one height, and a ring that reaches its checks has at least four positions."
+    )]
     fn line<'a>(
         &mut self,
         value: Option<impl AdmissionValue<'a>>,
@@ -1572,7 +1588,7 @@ fn admit_coordinates_nested<'a>(
         heights: (!space.is_ground()).then(Vec::new),
     };
     let coords = match kind {
-        Kind::GeometryCollection => unreachable!("collection admitted above"),
+        Kind::GeometryCollection => return Err(invalid("unsupported geometry type")),
         Kind::Point if coordinates.is_some_and(is_empty_array) => {
             Coords::Empty
         },
@@ -1692,6 +1708,11 @@ pub mod json {
 
     /// Shortest round-trip decimal digits of a positive finite number and
     /// the position of its decimal point.
+    #[allow(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "The shortest text of a finite binary64 is at most 17 ASCII digits and an exponent."
+    )]
     fn shortest(x: f64, digits: &mut [u8; 17]) -> (&str, i32) {
         let mut text = std::io::Cursor::new([0; 32]);
         std::io::Write::write_fmt(&mut text, format_args!("{x:e}")).expect("fits binary64");
@@ -1747,14 +1768,10 @@ pub mod json {
             return format!("{sign}0.{}{digits}", "0".repeat((-point) as usize));
         }
         let e = point - 1;
-        let fraction = if k > 1 {
-            format!(".{}", &digits[1..])
-        } else {
-            String::new()
-        };
+        let (first, rest) = digits.split_at(1);
+        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
         format!(
-            "{sign}{}{fraction}e{}{}",
-            &digits[..1],
+            "{sign}{first}{fraction}e{}{}",
             if e >= 0 { '+' } else { '-' },
             e.abs()
         )

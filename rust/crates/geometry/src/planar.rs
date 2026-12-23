@@ -118,8 +118,11 @@ fn items(value: Option<&Gv>) -> Result<&[Gv], GeometryRefusal> {
 
 fn position(value: &Gv) -> Result<Pos, GeometryRefusal> {
     match value {
-        Gv::Array(items) if items.len() == 2 => match (number(&items[0]), number(&items[1])) {
-            (Some(x), Some(y)) if x.abs() <= 180.0 && y.abs() <= 90.0 => Ok([x, y]),
+        Gv::Array(items) => match items.as_slice() {
+            [x, y] => match (number(x), number(y)) {
+                (Some(x), Some(y)) if x.abs() <= 180.0 && y.abs() <= 90.0 => Ok([x, y]),
+                _ => Err(invalid("expected WGS84 longitude/latitude")),
+            },
             _ => Err(invalid("expected WGS84 longitude/latitude")),
         },
         _ => Err(invalid("expected WGS84 longitude/latitude")),
@@ -205,12 +208,12 @@ fn import(value: &Gv, tolerance: f64, work: &mut GeometryWork) -> Result<Gv, Geo
             } else {
                 structured
             };
-            let parts = polygons
+            let mut parts = polygons
                 .iter()
                 .map(|polygon| rings_value(polygon))
                 .collect::<Vec<_>>();
-            if kind == Kind::Polygon && parts.len() == 1 {
-                geojson(Kind::Polygon, parts.into_iter().next().expect("one part"))
+            if kind == Kind::Polygon && parts.len() == 1 && let Some(part) = parts.pop() {
+                geojson(Kind::Polygon, part)
             } else {
                 geojson(Kind::MultiPolygon, Gv::Array(parts))
             }
@@ -466,21 +469,21 @@ fn group(
         }
     }
     let mut rings: Vec<Option<(Vec<Pos>, bool)>> = rings.into_iter().map(Some).collect();
-    Ok(groups
+    groups
         .into_iter()
         .map(|(_, mut members)| {
             if let Some(shell) = members
                 .iter()
-                .position(|&k| !rings[k].as_ref().expect("ring").1)
+                .position(|&k| matches!(rings[k], Some((_, false))))
             {
                 members.swap(0, shell);
             }
             members
                 .into_iter()
-                .map(|k| rings[k].take().expect("ring").0)
-                .collect()
+                .map(|k| rings[k].take().map(|(ring, _)| ring).ok_or_else(|| invalid("two polygons share a ring")))
+                .collect::<Result<Vec<_>, _>>()
         })
-        .collect())
+        .collect()
 }
 
 // ------------------------------------------------------------------ export
@@ -564,7 +567,9 @@ fn unwrapped(points: &[Pos], tolerance: f64, work: &mut GeometryWork) -> Result<
     out.push(*first);
     for pair in points.windows(2) {
         let (p, q) = (pair[0], pair[1]);
-        let at = *out.last().expect("a vertex");
+        let Some(&at) = out.last() else {
+            return Err(invalid("a line has no vertex"));
+        };
         let bounds = arcs::arc_bounds(p, q);
         let pole = if bounds[3] >= 90.0 {
             Some(90.0)
@@ -754,7 +759,7 @@ fn cut_polygon(
             && parts[0].first() == parts[0].last()
             && sheet(vertices[0][0]) == sheet(vertices[vertices.len() - 1][0])
         {
-            closed.push(parts.pop().expect("one piece"));
+            closed.append(&mut parts);
             continue;
         }
         // The ring's first and last pieces are one piece when the ring
@@ -762,8 +767,10 @@ fn cut_polygon(
         if parts.len() >= 2 {
             let first = &parts[0];
             let last = &parts[parts.len() - 1];
-            if last.last() == first.first() && first[0][0].abs() != 180.0 {
-                let mut joined = parts.pop().expect("last piece");
+            if last.last() == first.first()
+                && first[0][0].abs() != 180.0
+                && let Some(mut joined) = parts.pop()
+            {
                 joined.extend_from_slice(&parts[0][1..]);
                 parts[0] = joined;
             }
@@ -787,7 +794,8 @@ fn cut_polygon(
                     ring.push(*p);
                 }
             }
-            let end = frame_parameter(*open[current].last().expect("piece end"));
+            let end = open[current].last().ok_or_else(|| invalid("a piece has no end"))?;
+            let end = frame_parameter(*end);
             // The next piece to start counterclockwise along the frame.
             let next = (0..open.len())
                 .filter(|&index| !used[index] || index == first)

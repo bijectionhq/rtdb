@@ -93,6 +93,7 @@ impl TopologyCost {
     }
 }
 
+#[allow(clippy::unreachable, reason = "A geometry of this kind holds `Coords::Collection`, which has its own arm.")]
 fn dim(geometry: &Geometry) -> i8 {
     if geometry.is_empty() {
         return -1;
@@ -298,7 +299,7 @@ impl PreparedTopology {
             0 => Rel::Inside,
             1 => Rel::Boundary,
             2 => Rel::Outside,
-            _ => unreachable!("Exact topology location"),
+            _ => return Err(crate::invalid("A location is inside, on or outside")),
         })
     }
 

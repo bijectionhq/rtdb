@@ -206,7 +206,7 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
         return Err(refused("a buffer leaves the numerical domain"));
     }
     ring.dedup_by(|x, y| overlay::key(&space.frame, *x) == overlay::key(&space.frame, *y));
-    ring.push(ring[0]);
+    ring.extend(ring.first().copied());
     Ok(ring)
 }
 
@@ -324,7 +324,10 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     // Dissolve: the exposed boundary of the union, rings reassembled.
     let members: Vec<&Geometry> = components.iter().collect();
     let mut found = Vec::new();
-    crate::topology::visit_boundary(members[0], &members, crate::topology::BoundaryDomain::Areas, work, &mut |piece, work| {
+    let Some(&first) = members.first() else {
+        return Err(refused("a buffer has no parts"));
+    };
+    crate::topology::visit_boundary(first, &members, crate::topology::BoundaryDomain::Areas, work, &mut |piece, work| {
         work.allocate(std::mem::size_of::<Piece>())?;
         let index = found.len();
         let piece = Piece {
@@ -448,7 +451,9 @@ fn line(source: &GeometrySpace, target: &GeometrySpace, positions: &[Pos], map: 
         let edge = (pair[0], pair[1]);
         let end = map(pair[1], work)?;
         // A stack of open intervals: (t0, image at t0, t1, image at t1).
-        let start = *out.last().expect("a first position");
+        let Some(&start) = out.last() else {
+            return Err(refused("a line has no first position"));
+        };
         let mut stack = vec![(0.0_f64, start, 1.0_f64, end, 0u32)];
         let mut emitted = Vec::new();
         while let Some((t0, p0, t1, p1, depth)) = stack.pop() {

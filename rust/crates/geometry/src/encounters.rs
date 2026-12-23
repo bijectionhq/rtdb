@@ -45,14 +45,13 @@ impl Metric {
     /// expanded band bounds longitude travel. Reaching a pole keeps all
     /// longitudes. Profile distance slack conservatively encloses numerical
     /// contacts.
-    pub fn padding(&self, bounds: [f64; 4]) -> (f64, f64) {
-        match self {
+    pub fn padding(&self, bounds: [f64; 4]) -> Result<(f64, f64), GeometryRefusal> {
+        Ok(match self {
             Self::FixedLatitudeEquirectangular {
                 reference_latitude,
                 within_m,
             } => {
-                let [east, north] =
-                    metric_scales(*reference_latitude, 0.0).expect("validated encounter metric");
+                let [east, north] = metric_scales(*reference_latitude, 0.0)?;
                 (
                     if east == 0.0 {
                         360.0
@@ -80,7 +79,7 @@ impl Metric {
                     latitude,
                 )
             },
-        }
+        })
     }
 
     pub fn intervals(
@@ -248,6 +247,7 @@ pub fn padded_boxes(
 /// Build one native packed spatial index, annotate its nodes with exact time
 /// hulls, and enumerate pairs for exact refinement. Covers can overselect; they
 /// never establish an encounter. Exhaustion refuses the entire candidate set.
+#[allow(clippy::indexing_slicing, reason = "An index names a motion, and the tree numbers the boxes that `owners` was built with.")]
 pub fn candidates(
     motions: &[Motion],
     metric: &Metric,
@@ -291,7 +291,7 @@ pub fn candidates(
         work.charge(8)?;
         let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);
         let (longitude_padding, latitude_padding) =
-            metric.padding([0.0, bounds[1], 0.0, bounds[3]]);
+            metric.padding([0.0, bounds[1], 0.0, bounds[3]])?;
         for bbox in path_boxes(motion.points, longitude_padding, latitude_padding) {
             let exceeded = tree.search_filtered(
                 &bbox,
@@ -325,6 +325,7 @@ pub fn candidates(
 /// Maximal closed intervals within the radius. All input positions must be
 /// admitted WGS84 points. The metric uses the shortest relative longitude at
 /// each instant, including aliases at the seam. Tangencies are retained.
+#[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
 pub fn intervals(
     left: [Pos; 2],
     right: [Pos; 2],

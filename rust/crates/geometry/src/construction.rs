@@ -25,7 +25,7 @@ pub(super) fn destination(
         return Ok(value);
     }
     let Coords::Point(origin) = value.coords else {
-        unreachable!("admitted Point coordinates")
+        return Err(crate::invalid("Destination requires a Point"));
     };
     let target = geodesy::direct(
         origin[1],
@@ -122,6 +122,7 @@ pub enum BoundingCap {
     Degenerate,
 }
 
+#[allow(clippy::indexing_slicing, reason = "The points are not empty, and each index is below their number.")]
 pub fn bounding_cap(
     value: &Geometry,
     work: &mut GeometryWork,
@@ -177,10 +178,9 @@ pub fn bounding_cap(
             &[d[0] - a[0], d[1] - a[1], d[2] - a[2]],
         );
         if dot(&x, &x).sqrt() < 1e-15 {
-            return [two(a, b), two(a, d), two(b, d)]
+            return [two(a, d), two(b, d)]
                 .into_iter()
-                .reduce(|m, k| if k.1 < m.1 { k } else { m })
-                .expect("three candidate caps");
+                .fold(two(a, b), |m, k| if k.1 < m.1 { k } else { m });
         }
         let mut c = norm(x);
         if dot(&c, a) < 0.0 {
