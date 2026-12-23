@@ -1830,7 +1830,7 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
-        let (end, chain, certificate) = self.restore_end(segment, crate::write_anomaly).await?;
+        let (end, chain, certificate) = self.restore_end(segment, restore_fence_refused).await?;
         Ok(RestoreFence { owner, segment, end, chain, certificate })
     }
 

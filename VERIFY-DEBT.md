@@ -7880,3 +7880,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **The child places of column summaries are made and moved under contract (format, 2026-12-23, by reading).** `metadata/element_place.rs` gains `file_place`, `leaf_distance` and `moved_child`; `write_column`, the merge of two list legs, `offset_page_children` and `placed_children` use them. A leaf that moves to another file answers with the same summary there. New shell `child-places`. Codes and answers stay the same.
   By reading only: the assembled path of `build_leaf_columns` takes a page only where its base is its place.
   Owes `verification/run.py` on `element_place` with its four laws and its controls; the build of `rtdb-format`; `cargo test --locked -p rtdb-format --lib element_place` and `--lib metadata`; `shell_gate.py` and `test_child_place_mutants`. The index tables of TRACE.md and SHELL-LAWS.md are owed.
+- fix(log): a repeated restore that meets the quiet interval is told Busy and not forbidden (`DatabaseLog::fence_restore`). Nothing ran.
+  Owes a build of `rtdb-log` and `cargo test --locked -p rtdb-writer --lib pipeline::restore::attempt`.

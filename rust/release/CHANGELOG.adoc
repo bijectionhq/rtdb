@@ -1130,6 +1130,7 @@ Such a restore now gives the place back at once and answers why it was refused.
 Where the keepers do not take that step, the error says that the restore may have been applied.
 Before, the answer could say that nothing had happened although the restore was recorded.
 Repeat the restore with the same retry key to learn how it ended.
+A repeat that comes while the keepers still wait is told that the database is busy. Before, it was told that it was forbidden.
 
 === An erase does not hide a suspension
 

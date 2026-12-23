@@ -407,6 +407,7 @@ mod attempt {
                 let (error, marked, _) = ended(WriteError::Definite(Refusal::Unreachable), true, by).await;
                 assert!(marked, "the fence decides, not the refusal");
                 assert!(error.prior_use_unknown(), "the record is stored, whether or not the keepers took the fence");
+                assert_ne!(error.category(), rtdb_value::error::AnomalyCategory::Forbidden, "a wait on the keepers is no matter of rights");
             }
         }
     }

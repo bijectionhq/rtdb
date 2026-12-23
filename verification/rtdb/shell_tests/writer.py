@@ -141,6 +141,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
              '(named.id.0, named.genesis.base.0), end.0,', ('(segment.0, named.genesis.base.0), end.0,',)),
             ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
+             'self.restore_end(segment, restore_fence_refused).await?;', ('self.restore_end(segment, crate::write_error).await?;',)),
+            ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
              'if !self.is_empty() { return Err(Refusal::Corrupted); }', ('',)),
             ('hold-private-rewind', "a later act releases another caller's restore only before its segment exists or by the fence of that segment",
              'working.value.segment() && decided != Some(retry) {',
