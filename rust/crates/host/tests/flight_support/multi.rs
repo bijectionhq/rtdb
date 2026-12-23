@@ -56,6 +56,8 @@ struct Setup {
     /// The gRPC services the listener serves beside Flight SQL, behind their admission; absent, it serves none. A fixture
     /// serves `rtdb.v1.Rtdb` unless it names its gRPC services.
     grpc: Option<Grpc>,
+    /// The node's side indexes, where they are not the default ones.
+    side_indexes: Option<Arc<rtdb_query::SideIndexes>>,
 }
 
 /// The gRPC services a fixture's listener serves beside Flight SQL, as the host runtime serves them.
@@ -126,7 +128,7 @@ impl Running {
     /// `options` is the node's.
     pub fn start_with_ports_and_options<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
         let grpc = Some(Grpc { native: Some(Native::default()), ..Grpc::default() });
-        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc }, placements, std::convert::identity)
+        Self::start_setup(Setup { password: password.map(str::to_owned), transport, ports, options, tracer, grpc, side_indexes: None }, placements, std::convert::identity)
     }
     /// Also serves `rtdb.data.v1.Data` over `data` on the listener, behind its gRPC admission, as the host runtime does.
     pub fn start_with_data<'a>(password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, data: DataRoutes, placements: &'a [&'a str]) -> StartFuture<'a> {
@@ -144,8 +146,15 @@ impl Running {
         password: Option<&'a str>, transport: FlightTransport, ports: FlightPorts, grpc: Grpc, placements: &'a [&'a str],
         configure_cell: fn(HostedCell) -> HostedCell,
     ) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc) };
+        let setup = Setup { password: password.map(str::to_owned), transport, ports, options: NodeOptions::default(), tracer: None, grpc: Some(grpc), side_indexes: None };
         Self::start_setup(setup, placements, configure_cell)
+    }
+    pub fn start_with_side_indexes<'a>(side_indexes: rtdb_query::SideIndexes) -> StartFuture<'a> {
+        let setup = Setup {
+            password: None, transport: FlightTransport::default(), ports: FlightPorts::default(), options: NodeOptions::default(),
+            tracer: None, grpc: None, side_indexes: Some(Arc::new(side_indexes)),
+        };
+        Self::start_setup(setup, &[], std::convert::identity)
     }
     fn start_setup<'a>(setup: Setup, placements: &'a [&'a str], configure_cell: fn(HostedCell) -> HostedCell) -> StartFuture<'a> {
         Box::pin(async move {
@@ -190,8 +199,9 @@ impl Running {
             ).await,
             None => Authenticator::open(auth_config, memory, monotonic, None).await,
         }.unwrap();
-        let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
+        let mut services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(Metrics)) };
+        if let Some(side_indexes) = &setup.side_indexes { services.side_indexes = Arc::clone(side_indexes); }
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let transport = setup.transport.clone();
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;

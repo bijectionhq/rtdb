@@ -113,6 +113,24 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
 }
 
 #[tokio::test]
+async fn a_flight_read_that_loses_a_file_before_its_first_batch_restarts_and_delivers_each_row_once() {
+    let (files, side_indexes) = fixtures::lost_file::losing_search();
+    let running = Running::start_with_side_indexes(side_indexes).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("CREATE SEARCH INDEX notes_title ON notes (title)", None).await;
+    client.update("INSERT INTO notes (_id, title) VALUES (1, 'note one'), (2, 'note two')", None).await;
+    running.flush(DEFAULT_DATABASE).await;
+    let info = client.info("SELECT _id FROM notes WHERE MATCH(title, 'note') ORDER BY _id", None).await;
+    files.arm();
+    let batches = client.redeem(&info).await;
+    assert_eq!(files.lost.load(Ordering::SeqCst), 1);
+    let ids: Vec<i64> = batches.iter().flat_map(|batch| (0..batch.num_rows()).map(|row| integer(batch, 0, row))).collect();
+    assert_eq!(ids, [1, 2]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_attachment() {
     let running = Running::start_with_placements(None, FlightTransport::default(), &["first", "second"]).await;
     let mut first = Client::connect_with_database(&running.server, None, Some("first")).await;

@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::{CommitResult, TransactionStatus};
-use rtdb_session::restart::{Restarts, after_delivery, restarts};
+use rtdb_session::restart::{ReadRestarts, after_delivery};
 mod row_codec;
 use row_codec::{DataRow, decode_transit_argument, write_cell};
 
@@ -629,7 +629,13 @@ impl ProtocolSession {
 
     /// Prepares `original`, again on the newest root while a catalog page its planning reads has gone.
     async fn prepare_client(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
-        let mut restarts = Restarts::default();
+        self.prepare_client_after(ReadRestarts::default(), original, oids, settings).await
+    }
+
+    /// [`Self::prepare_client`] for a preparation that already took `restarts`.
+    async fn prepare_client_after(
+        &mut self, mut restarts: ReadRestarts, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>,
+    ) -> Result<Arc<Prepared>> {
         loop {
             match Box::pin(self.prepare_client_once(original, oids.clone(), settings)).await {
                 Err(error) => restarts.retry(error)?,
@@ -888,7 +894,7 @@ impl ProtocolSession {
     async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementAdmission>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
         let memory = Arc::clone(self.host.memory());
-        let mut restarts = Restarts::default();
+        let mut restarts = ReadRestarts::default();
         loop {
             let attempt = async {
                 let _active = self.cancellations.enter(&token);
@@ -1215,7 +1221,11 @@ impl ProtocolSession {
                 Ok::<_, Anomaly>((self.retain_prepared(source, Vec::new(), shape)?, read))
             }.await;
             match attempt {
-                Err(error) if restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
+                Err(error) => {
+                    let mut restarts = ReadRestarts::default();
+                    restarts.retry(error)?;
+                    (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
+                }
                 prepared => prepared?,
             }
         };
@@ -1244,7 +1254,11 @@ impl ProtocolSession {
         let query = command.is_query();
         let (prepared, read) = match Box::pin(self.prepare_batch_command(command, None, true)).await {
             // The batch's syntax is spent, so the query is prepared again from its text, on the newest root.
-            Err(error) if query && restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
+            Err(error) if query => {
+                let mut restarts = ReadRestarts::default();
+                restarts.retry(error)?;
+                (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
+            }
             prepared => prepared?,
         };
         Self::planning_warnings(&prepared, writer).await?;

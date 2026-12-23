@@ -1497,18 +1497,18 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     rewrite_erasures(&cell, id, &seat).await;
     cell.lose_units(&superseded).await;
     let mut attempts = 0;
-    let read = rtdb_session::restart::on_newest_root(|| {
+    let mut restarts = rtdb_session::restart::ReadRestarts::default();
+    let read = loop {
         attempts += 1;
-        let stale = stale.take();
-        let (writer, cell, cancellation) = (&writer, &cell, &cancellation);
-        async move {
-            let view = match stale {
-                Some(view) => view,
-                None => writer.query().admit(latest(), Timestamp(10), cancellation).await?,
-            };
-            scanned_titles(view, cell).await
+        let view = match stale.take() {
+            Some(view) => view,
+            None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
+        };
+        match scanned_titles(view, &cell).await {
+            Err(error) => restarts.retry(error).unwrap(),
+            Ok(read) => break read,
         }
-    }).await.unwrap();
+    };
 
     assert_eq!(read, vec![Value::Utf8("kept".into())], "the restarted read answers exactly, from the rewritten file");
     assert_eq!(attempts, 2, "the read on the superseded root lost its file and restarted once");

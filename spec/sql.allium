@@ -16,6 +16,8 @@
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
+-- A read that finds a file or a unit of its root gone starts again on the newest root, a bounded number of times, on every protocol, only while none of its answer has been delivered.
+-- After the first delivery the same loss refuses the read as retryable, so no answer mixes two roots or repeats a row.
 -- SQL snapshot tokens name committed cuts and bind the database, principal and admitted history.
 -- Redemption admits the exact cut under the current authority and await floor before binding the statement against that cut.
 -- The captured cap and any narrower statement cap remain in force when the resulting token is redeemed again.

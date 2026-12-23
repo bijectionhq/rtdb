@@ -9,6 +9,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
+use rtdb_session::restart::{ReadRestarts, after_delivery};
+use rtdb_columnar::FundedBatch;
 use rtdb_value::{coord::{Cut as LogCut, DatabaseId}, error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
@@ -107,6 +109,23 @@ async fn within<T>(deadline: Option<tokio::time::Instant>, work: impl std::futur
     }
 }
 
+/// Runs `read` again, on the newest root, while a file it needs has gone. The caller has none of the answer yet.
+async fn on_newest_root<T, Attempt>(mut read: impl FnMut() -> Attempt) -> Result<T, Status>
+where
+    Attempt: std::future::Future<Output = Result<T, Status>>,
+{
+    let mut restarts = ReadRestarts::default();
+    loop {
+        match read().await {
+            Err(failed) => match rtdb_wire::grpc::decode_status_anomaly(&failed) {
+                Some(lost) => restarts.retry(lost).map_err(status)?,
+                None => return Err(failed),
+            },
+            answered => return answered,
+        }
+    }
+}
+
 async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params: Option<&wire::BoundParameters>, memory: &Arc<MemoryBudget>) -> Result<ResultCursor, Status> {
     let params = match params {
         Some(params) => Some((params.funded_batch(), params.query_types(memory).await?)),
@@ -118,6 +137,11 @@ async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params:
 /// Each database's last visible system time in a captured catalog, by name, so that a later read, after a restart too, can be capped to the same cut.
 impl Service {
     pub async fn prepare_shape(&self, connection: Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
+        let connection = &connection;
+        on_newest_root(|| Box::pin(async move { self.prepare_shape_once(connection, source, hints).await })).await
+    }
+
+    async fn prepare_shape_once(&self, connection: &Arc<ConnectionResource>, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(&native);
@@ -165,6 +189,10 @@ impl Service {
     }
 
     pub async fn prepare_stateless_shape(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
+        on_newest_root(|| Box::pin(async move { self.prepare_stateless_shape_once(call, source, hints).await })).await
+    }
+
+    async fn prepare_stateless_shape_once(&self, call: &Call, source: &str, hints: &FlightReadHints) -> Result<Shape, Status> {
         let options = StatementOptions::with_search_path(vec!["public".into()]);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             hints.reject_for_control()?;
@@ -419,6 +447,18 @@ impl Service {
         params: Option<Arc<wire::BoundParameters>>,
         hints: &FlightReadHints,
     ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
+        let params = &params;
+        on_newest_root(|| Box::pin(async move { self.stateless_query_endpoints_once(call, source, previous, params.clone(), hints).await })).await
+    }
+
+    async fn stateless_query_endpoints_once(
+        &self,
+        call: &Call,
+        source: &str,
+        previous: Option<&PreparedSql>,
+        params: Option<Arc<wire::BoundParameters>>,
+        hints: &FlightReadHints,
+    ) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         let token = call.cancellation.child_token();
         let _cancel = token.clone().drop_guard();
         let database = call.database.clone();
@@ -534,28 +574,42 @@ impl Service {
                     "x-rtdb-cut database id does not match the session database",
                 )));
             }
-            let (basis, context) = Box::pin(native.capture_statement_read_at(
-                Some(requested_cut), hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), &token,
-            )).await.map_err(status)?;
-            let prepared = match previous.filter(|plan| plan.search_path() == options.search_path()) {
-                Some(plan) => plan.clone(),
-                None => context.binding().prepare(options.clone(), source, native.shared_plans()).map_err(status)?,
+            let mut restarts = ReadRestarts::default();
+            let (prepared, basis, context) = loop {
+                let planned = async {
+                    let (basis, context) = Box::pin(native.capture_statement_read_at(
+                        Some(requested_cut), hints.valid_at, hints.valid_range, hints.member_scope.as_ref(), &token,
+                    )).await?;
+                    let prepared = match previous.filter(|plan| plan.search_path() == options.search_path()) {
+                        Some(plan) => plan.clone(),
+                        None => context.binding().prepare(options.clone(), source, native.shared_plans())?,
+                    };
+                    Ok::<_, Anomaly>((prepared, basis, context))
+                }.await;
+                match planned {
+                    Err(error) => restarts.retry(error).map_err(status)?,
+                    Ok(planned) => break planned,
+                }
             };
             if prepared.is_dml() {
                 hints.reject_for_dml()?;
             }
             (prepared, basis, context)
         } else {
-            let prepared = {
-                let context = native
-                    .prepare_statement_read(None, &token)
-                    .await
-                    .map_err(status)?
-                    .with_narrowed_reader_scope(hints.member_scope.as_ref())
-                    .map_err(status)?;
-                match previous.filter(|plan| plan.search_path() == options.search_path()) {
-                    Some(plan) => plan.clone(),
-                    None => context.binding().prepare(options.clone(), source, native.shared_plans()).map_err(status)?,
+            // Only the planning starts again: a write below runs once.
+            let mut restarts = ReadRestarts::default();
+            let prepared = loop {
+                let planned = async {
+                    let context = native.prepare_statement_read(None, &token).await?
+                        .with_narrowed_reader_scope(hints.member_scope.as_ref())?;
+                    Ok::<_, Anomaly>(match previous.filter(|plan| plan.search_path() == options.search_path()) {
+                        Some(plan) => plan.clone(),
+                        None => context.binding().prepare(options.clone(), source, native.shared_plans())?,
+                    })
+                }.await;
+                match planned {
+                    Err(error) => restarts.retry(error).map_err(status)?,
+                    Ok(prepared) => break prepared,
                 }
             };
             if prepared.is_dml() {
@@ -714,8 +768,8 @@ impl Service {
         }))
     }
 
-    async fn redeem(&self, call: &Call, ticket: Ticket) -> Result<Option<(ResultCursor, Redemption)>, Status> {
-        match &ticket {
+    async fn redeem(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption)>, Status> {
+        match ticket {
             Ticket::Empty => return Ok(None),
             Ticket::PartitionRun(run)
                 if call.session.is_stateless_placement()
@@ -736,7 +790,7 @@ impl Service {
             }
             _ => {}
         }
-        let (sql, search_path, connection) = match &ticket {
+        let (sql, search_path, connection) = match ticket {
             Ticket::Empty => return Ok(None),
             Ticket::Run(run) | Ticket::PartitionRun(run) => (&run.sql, &run.search_path, self.connection(call, &run.database).await?),
             Ticket::Inspect(inspection) => (&inspection.sql, &inspection.search_path, match &inspection.transaction {
@@ -752,7 +806,7 @@ impl Service {
         let control = options.parse_control(sql, self.memory()).map_err(status)?;
         let mut partition_meta: Option<(String, PartitionSliceSpec, bool)> = None;
         let mut analytical_memory: Option<Arc<MemoryBudget>> = None;
-        let cursor = match (&ticket, control.as_ref().map(|control| control.statement())) {
+        let cursor = match (ticket, control.as_ref().map(|control| control.statement())) {
             (Ticket::Inspect(_), Some(statement)) if statement.is_show() => {
                 let cursor = execute_inspection(&mut native, statement, &token).await?;
                 drop(native);
@@ -875,6 +929,17 @@ impl Service {
         })))
     }
 
+    /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
+    /// never shows it part of an answer.
+    async fn redeem_first_batch(&self, call: &Call, ticket: &Ticket) -> Result<Option<(ResultCursor, Redemption, Option<FundedBatch>)>, Status> {
+        on_newest_root(|| Box::pin(async move {
+            let Some((mut cursor, read)) = Box::pin(self.redeem(call, ticket)).await? else { return Ok(None) };
+            drop(read.admit(self, call).await?);
+            let first = within(read.deadline, async { cursor.next_batch().await.map_err(status) }).await?;
+            Ok(Some((cursor, read, first)))
+        })).await
+    }
+
     pub async fn query_stream(&self, call: Call, encoded: Bytes) -> Result<Response<Output<FlightData>>, Status> {
         let decoded = self.memory().reserve(wire::add(wire::mul(encoded.len(), 2)?, 1024)?).map_err(status)?;
         let ticket = Ticket::decode(&encoded, &self.ticket_binding(&call)).map_err(|error| call.error(error))?;
@@ -883,12 +948,12 @@ impl Service {
             if rtdb_effects::buggify!("flight_sql::delay_ticket_redemption") {
                 rtdb_effects::yield_now().await;
             }
-            let redeemed = Box::pin(self.redeem(&call, ticket)).await?;
-            let release = match &redeemed { Some((_, read)) => Some(read.admit(self, &call).await?), None => None };
+            let redeemed = self.redeem_first_batch(&call, &ticket).await?;
+            let release = match &redeemed { Some((_, read, _)) => Some(read.admit(self, &call).await?), None => None };
             Ok::<_, Status>((redeemed, release))
         };
         let (redeemed, release) = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
-        let (Some((mut cursor, read)), Some(release)) = (redeemed, release) else {
+        let (Some((mut cursor, read, first)), Some(release)) = (redeemed, release) else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
@@ -903,15 +968,19 @@ impl Service {
             yield schema_data;
             let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
             let mut row_offset: usize = 0;
+            let mut first = Some(first);
             loop {
                 if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
                     rtdb_effects::yield_now().await;
                 }
                 drop(read.admit(&service, &_call).await?);
                 let encoded = if let Some((_, slice, scan_confined)) = &read.partition {
-                    let next = _call.cancellation.run_until_cancelled(within(read.deadline, async {
-                        cursor.next_batch().await.map_err(status)
-                    })).await.ok_or_else(cancelled)??;
+                    let next = match first.take() {
+                        Some(batch) => batch,
+                        None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
+                            cursor.next_batch().await.map_err(|lost| status(after_delivery(lost)))
+                        })).await.ok_or_else(cancelled)??,
+                    };
                     let Some(batch) = next else { break };
                     let batch_rows = batch.num_rows();
                     let filtered = if *scan_confined {
@@ -926,12 +995,20 @@ impl Service {
                     let conformed = rtdb_columnar::conform_batch(filtered, &schema, &stream_memory).map_err(status)?;
                     encoder.declared_batch(&conformed, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?
                 } else {
-                    let batch = cursor.encode_next_batch(|batch| {
+                    let encode = |batch: &FundedBatch| -> Result<_, Status> {
                         let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, &stream_memory).map_err(status)?;
                         encoder.declared_batch(&batch, &stream_memory)
-                    });
-                    let encoded = _call.cancellation.run_until_cancelled(within(read.deadline, async { batch.await.map_err(status) }))
-                        .await.ok_or_else(cancelled)??;
+                    };
+                    let encoded = match first.take() {
+                        Some(batch) => {
+                            let encoded = batch.as_ref().map(encode);
+                            drop(cursor.delivery_grant().await.map_err(status)?);
+                            encoded
+                        }
+                        None => _call.cancellation.run_until_cancelled(within(read.deadline, async {
+                            cursor.encode_next_batch(encode).await.map_err(|lost| status(after_delivery(lost)))
+                        })).await.ok_or_else(cancelled)??,
+                    };
                     let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
                     encoded
                 };
@@ -998,10 +1075,25 @@ mod tests {
     use super::*;
     use crate::ticket::Binding;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
-    use rtdb_columnar::FundedBatch;
     use rtdb_session::connection::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn a_lost_file_starts_the_read_again_and_any_other_failure_is_told_at_once() {
+        use rtdb_value::error::{Code, IncorrectKind, Kind, NotFoundKind};
+
+        let missing = || Anomaly::from_code(Code::new("test/missing", Kind::NotFound(NotFoundKind::MissingObject)), "gone");
+        let attempts = std::sync::atomic::AtomicU32::new(0);
+        let attempt = || attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let answer = on_newest_root(|| async { if attempt() == 0 { Err(status(missing())) } else { Ok("whole") } }).await.unwrap();
+        assert_eq!((answer, attempt()), ("whole", 2));
+        let refused = on_newest_root(|| async {
+            attempt();
+            Err::<(), _>(status(Anomaly::from_code(Code::new("test/other", Kind::Incorrect(IncorrectKind::Invalid)), "other")))
+        }).await.unwrap_err();
+        assert_eq!((refused.code(), attempt()), (tonic::Code::InvalidArgument, 4));
+    }
 
     #[test]
     fn exact_sort_keeps_one_erasure_bound_partition_even_in_a_pool() {
