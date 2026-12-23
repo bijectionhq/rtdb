@@ -5267,3 +5267,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Three limits stay. If Control stops between the timer and the birth record, the timer spends an id that nothing recorded. An attempt that still runs while the timer fences its id can leave a birth root after the disposal. A database that is born after the barrier read its head slot is missing in that barrier, like one whose record is written after the listing.
   Untested: the barrier's read of an unborn record, and `create_placed` itself.
   Nothing was compiled or run. Owed: a build, `cargo test --locked` for `rtdb-cell`, `rtdb-cell-records`, `rtdb-adapter-server` and `rtdb-host`, the shells `route-journal`, `founder-authority`, `founder-installation-create`, `lifecycle-receipts`, `scoped-delivery` and `disposal-tombstone` with their mutants, `persisted-names.json` and the census.
+- `verify(read)` asks of a scan's history only that a version ranks above every event of its entity that starts before it (`CatalogHistory.Ordered`), and nothing of an erase.
+  An erase that takes only the commits before a bound ranks below versions that start before it, so the earlier premise was false of such a history.
+  `served_ordered` and `served_spans` give both history premises of `held_scan_reads` for every served history.
+  Nothing was elaborated. Owed: Lean `RTDB.Read.CatalogHistory`, and the rendered index tables.

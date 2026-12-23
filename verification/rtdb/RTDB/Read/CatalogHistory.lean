@@ -626,6 +626,12 @@ theorem held_point_reads {files : List File} {horizon : Int} {events : List Even
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
+/-- What a scan needs of the order: a version ranks above every event of its entity that starts before it. It says nothing of
+an erase that starts later. One that takes only the commits before a bound ranks below the versions between that bound and
+its own commit, though it starts after them. -/
+def Ordered (erases : Event → Bool) (events : List Event) : Prop :=
+  ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order
+
 /-- **A scan of files that hold the history shows what the history shows**, for each row that its filter `wanted` accepts and
 each entity that it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that
 may hold an asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a
@@ -644,7 +650,7 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
     (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
     (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
-    (ordered : ∀ a ∈ events, ∀ b ∈ events, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (ordered : Ordered erases events)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
@@ -679,7 +685,7 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
       have stored := held.real o om
       have newer : e.start ≤ o.start := by
         refine Int.not_lt.mp fun older => ?_
-        exact Rank.lt_asymm above (ordered o stored e mine same older)
+        exact Rank.lt_asymm above (ordered o stored e mine live same older)
       refine kept ⟨o, mem_rowsOf.mpr ⟨f, ?_, has⟩, marks, same, above⟩
       have bounds := (records f fm).1.starts o has
       by_cases late : till ≤ o.start
@@ -700,7 +706,7 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
     obtain ⟨current, tlive, tkept⟩ := standing_shows.mp shown
     refine Rank.le_trans above ?_
     by_cases older : t.start < e.start
-    · exact Rank.le_of_lt (ordered t current.1 e mine (tiid.trans same) older)
+    · exact Rank.le_of_lt (ordered t current.1 e mine live (tiid.trans same) older)
     · obtain ⟨f, fm, has⟩ := mem_rowsOf.mp (held.current_is_held admitted shown)
       have opens := read f fm (current_shows (records f fm).1 has current before valids cuts) t has (tiid.trans same)
         (Int.not_lt.mp older)
@@ -739,7 +745,7 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
     (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
-    (ordered : ∀ a ∈ events, ∀ b ∈ events, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (ordered : Ordered erases events)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
@@ -919,6 +925,95 @@ theorem served_head (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef)
   rw [prefix_grows iidOf table h later]
   exact held_with_tail run.holds run.records cut fun e _ marks => erases_span_all_time iidOf table h e marks
 
+theorem eraseRank_low (bound position ordinal : Nat) : (eraseRank bound position ordinal).position ≤ position := by
+  unfold eraseRank
+  split
+  · exact Nat.le_of_lt (by assumption)
+  · exact Nat.le_refl _
+
+/-- An erase of a frame starts at the time of the frame, ranks no higher than its commit, and spans all time. -/
+theorem erasure_stamps (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) (f : RTDB.Core.Framed V) :
+    ∀ o ∈ erasuresOf iidOf table f, o.start = StampedHistory.frameTime f ∧ o.order.position ≤ f.pos ∧
+      o.lo = RTDB.Repr.Span.all.lower ∧ o.hi = RTDB.Repr.Span.all.upper := by
+  unfold erasuresOf StampedHistory.frameTime
+  cases f.stored.entry with
+  | batch b =>
+    try dsimp only
+    intro o member
+    obtain ⟨_op, _, made⟩ := List.mem_flatMap.mp member
+    dsimp only at made
+    split at made
+    · split at made
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp made
+        exact ⟨rfl, eraseRank_low _ _ _, rfl, rfl⟩
+      · cases made
+    · cases made
+  | _ =>
+    intro o member
+    simp at member
+
+/-- What a frame stores starts at its time and ranks no higher than its commit. Its versions rank at its commit. -/
+theorem stored_stamps (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) (f : RTDB.Core.Framed V) {e : Event}
+    (member : e ∈ storedOf iidOf table f) :
+    e.start = StampedHistory.frameTime f ∧ e.order.position ≤ f.pos ∧
+      (e ∉ erasuresOf iidOf table f → e.order.position = f.pos) := by
+  rcases List.mem_append.mp member with version | erase
+  · obtain ⟨start, rank⟩ := StampedHistory.stamps iidOf table f e version
+    exact ⟨start, Nat.le_of_eq rank, fun _ => rank⟩
+  · obtain ⟨start, rank, _⟩ := erasure_stamps iidOf table f e erase
+    exact ⟨start, rank, fun no => (no erase).elim⟩
+
+private theorem earlier_frame {frames : List (RTDB.Core.Framed V)}
+    (rises : frames.Pairwise fun a b => StampedHistory.frameTime a < StampedHistory.frameTime b ∧ a.pos < b.pos) :
+    ∀ f ∈ frames, ∀ g ∈ frames, StampedHistory.frameTime f < StampedHistory.frameTime g → f.pos < g.pos := by
+  induction frames with
+  | nil =>
+    intro f member
+    cases member
+  | cons first rest ih =>
+    obtain ⟨below, later⟩ := List.pairwise_cons.mp rises
+    intro f fm g gm before
+    rcases List.mem_cons.mp fm with rfl | fr
+    · rcases List.mem_cons.mp gm with rfl | gr
+      · exact (Int.lt_irrefl _ before).elim
+      · exact (below g gr).2
+    · rcases List.mem_cons.mp gm with rfl | gr
+      · exact (Int.lt_irrefl _ (Int.lt_trans before (below f fr).1)).elim
+      · exact ih later f fr g gr before
+
+/-- **A served history is ordered as a scan needs**, whatever bounds its erases have. -/
+theorem served_ordered (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) {h : List (Database.Slot V)}
+    (rises : (batchFrames h).Pairwise fun a b =>
+      StampedHistory.frameTime a < StampedHistory.frameTime b ∧ a.pos < b.pos) (n : Nat) :
+    Ordered (erasesIn iidOf table h) (prefixEvents iidOf table h n) := by
+  have within : ∀ f ∈ batchFrames (h.take n), f ∈ batchFrames h := by
+    intro f member
+    have parts := batchFrames_append (h.take n) (h.drop n)
+    rw [List.take_append_drop] at parts
+    rw [parts]
+    exact List.mem_append_left _ member
+  intro a am b bm plain _ before
+  obtain ⟨f, fm, af⟩ := List.mem_flatMap.mp am
+  obtain ⟨g, gm, bg⟩ := List.mem_flatMap.mp bm
+  obtain ⟨astart, arank, _⟩ := stored_stamps iidOf table f af
+  obtain ⟨bstart, _, exact_⟩ := stored_stamps iidOf table g bg
+  have version : b ∉ erasuresOf iidOf table g := fun erase =>
+    of_decide_eq_false plain (List.mem_flatMap.mpr ⟨g, within g gm, erase⟩)
+  have brank := exact_ version
+  rw [astart, bstart] at before
+  have lower := earlier_frame rises f (within f fm) g (within g gm) before
+  exact Rank.lt_def.mpr (Or.inl (by omega))
+
+/-- Every erase of a served history spans the times of a scan. -/
+theorem served_spans (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) (h : List (Database.Slot V)) {lo hi : Int}
+    (low : RTDB.Repr.Span.all.lower ≤ lo) (high : hi ≤ RTDB.Repr.Span.all.upper) (n : Nat) :
+    ∀ o ∈ prefixEvents iidOf table h n, erasesIn iidOf table h o = true → o.lo ≤ lo ∧ hi ≤ o.hi := by
+  intro o _ marks
+  obtain ⟨f, _, member⟩ := List.mem_flatMap.mp (of_decide_eq_true marks)
+  obtain ⟨_, _, first, last⟩ := erasure_stamps iidOf table f o member
+  rw [first, last]
+  exact ⟨low, high⟩
+
 /-! ## 64-bit times -/
 
 /-- Both ends of the event are values of a stored 64-bit field (`Timestamp(i64)`, microseconds). -/
@@ -960,6 +1055,29 @@ theorem a_read_below_the_horizon_misses_a_version :
   · intro member
     exact absurd (congrArg Event.order (List.mem_singleton.mp member)) (by decide)
 
+/-- An erase at 30 in commit 5 that takes only the commits before 3, and a version of commit 4 that it leaves. -/
+def boundedErase : Event := ⟨1, 0, 1000, 30, ⟨3, 0⟩⟩
+def laterVersion : Event := ⟨1, 0, 1000, 20, ⟨4, 0⟩⟩
+
+/-- Control: the version starts first and ranks higher. So an order over every pair of events is false of such a history,
+while `Ordered` holds, and the version stays. -/
+theorem a_bounded_erase_breaks_the_whole_order :
+    Ordered (fun e => decide (e = boundedErase)) [laterVersion, boundedErase] ∧
+      laterVersion.start < boundedErase.start ∧ ¬ laterVersion.order < boundedErase.order ∧
+      ¬ Erased (fun e => decide (e = boundedErase)) [laterVersion, boundedErase] laterVersion := by
+  refine ⟨?_, by decide, by decide, ?_⟩
+  · intro a am b bm plain _ before
+    rcases List.mem_cons.mp bm with rfl | erase
+    · rcases List.mem_cons.mp am with rfl | other
+      · exact absurd before (by decide)
+      · rw [List.mem_singleton.mp other]
+        decide
+    · rw [List.mem_singleton.mp erase] at plain
+      exact absurd plain (by decide)
+  · rintro ⟨o, member, marks, _, above⟩
+    rw [of_decide_eq_true marks] at above
+    exact absurd above (by decide)
+
 #print axioms standing_shows
 #print axioms Holds.answers
 #print axioms Catalogued.holds
@@ -969,5 +1087,6 @@ theorem a_read_below_the_horizon_misses_a_version :
 #print axioms recovered_point_reads
 #print axioms flush_window
 #print axioms served_head
+#print axioms served_ordered
 
 end RTDB.Read.CatalogHistory
