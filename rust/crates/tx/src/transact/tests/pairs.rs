@@ -136,8 +136,34 @@ impl Pairs {
                 .filter_map(|projection| Some((projection.identity(), *projection.other_identities().first()?))).collect();
             record = of_another_build(record, &names)?;
         }
+        // A follower that opens from a root of the predecessor reaches the same head as the one that replayed every record.
+        let before = self.other.head().clone();
+        let root = before.meta.snapshots()?;
+        let restored = DbHead::restore(&root, &rtdb_fold_persisted::catalog::roots::base_inventory())?;
+        let mut opened = TransactState::new(before.with_meta(Arc::new(restored)), Arc::clone(self.other.memory()));
+        opened.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record.clone())).await?;
         let staged = self.other.apply_prefetched_staged(&self.seats.buffers, at, TransactionRecord::Tx(record)).await?.staged;
+        let sections = |state: &TransactState| -> Result<Vec<_>> {
+            let root = state.head().meta.snapshots()?;
+            Ok(root.sections().iter().map(|section| (section.family().to_owned(), section.bytes().to_vec())).collect())
+        };
+        assert_eq!(sections(&opened)?, sections(&self.other)?, "the head from the root at {at}");
         assert_same_rows(append.write(), &staged.expect("a new record stages its rows"))
+    }
+
+    /// The counts that a search of `head` ranks by, for each text index defined with the table, under the name that this build
+    /// gives to it and under the first name of another build.
+    fn ranked_by(&self, head: &HeadState) -> Vec<[bool; 2]> {
+        let def = self.batches.with_staged_text();
+        let table = Batches::table().table_ref();
+        let generation = head.meta.table(&table).expect("the table is defined").generation;
+        let cut = head.cut();
+        let counted = |identity| rtdb_fold_persisted::read::published_text_statistics_at_clock(
+            head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, PLACE, &[],
+            rtdb_value::labels::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
+        ).expect("one place").is_some();
+        def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
+            .filter_map(|projection| Some([projection.identity(), *projection.other_identities().first()?].map(counted))).collect()
     }
 
     /// The follower of the other build's log takes over as the writer.
@@ -272,10 +298,13 @@ async fn a_log_of_a_build_with_another_analyzer_replays_and_the_next_writer_goes
     ] {
         let mut pairs = Pairs::opened("a log of another build".into(), on.clone()).await?;
         for &batch in log { assert!(pairs.run(batch).await?, "{batch:?} applies in {log:?}"); }
+        let told = pairs.ranked_by(pairs.other.head());
+        assert!(!told.is_empty() && told.iter().all(|names| *names != [true, true]), "one name at most has counts after {log:?}: {told:?}");
         pairs.succeed();
         for batch in [Batch::Put, Batch::Bind, Batch::Unbind, Batch::Put] {
             assert!(pairs.run(batch).await?, "{batch:?} applies after {log:?}");
         }
+        assert!(pairs.ranked_by(pairs.seats.author.head()).contains(&[true, false]), "a search ranks by the new writer's counts after {log:?}");
         let table = Batches::table().table_ref();
         let meta = &pairs.seats.author.head().meta;
         assert!(meta.text_checkpoints_at(&table, PLACE).next().is_some(), "the new writer counts the place after {log:?}");

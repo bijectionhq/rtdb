@@ -54,8 +54,8 @@ jobs:
           python3 -B verification/unsafe_sites.py
       - name: Authorization call-graph checker
         run: python3 -B verification/authz/test_call_graph.py
-      - name: Release image inputs and Rust versions
-        run: python3 -B rust/release/test_build.py
+      - name: Release scripts, image inputs and Rust versions
+        run: python3 -B -m unittest discover -s rust/release
       - name: Landing gate (shells, self-tests, schema and graph checks)
         run: dev/lint-vocabulary.sh
 
