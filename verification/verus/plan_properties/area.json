@@ -81,7 +81,9 @@
     "proof::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
     "proof::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
     "proof::properties::ValidTime::join": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::Dependency::resting_on": "rust/crates/typed/src/algebra/properties.rs"
+    "proof::properties::Dependency::resting_on": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Basis::join": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::basis": "rust/crates/typed/src/algebra/properties.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -862,6 +864,40 @@
         {
           "file": "rust/crates/typed/src/planning/disclosed.rs",
           "function": "is_stale_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_present_hides_an_interval": {
+      "defect": "A join of a series read over an interval and a table read at the present is taken for a read of the present, and a governed view answers it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "                Self::Interval { .. } => other,\n                Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,",
+          "replace": "                Self::Interval { .. } | Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_hides_the_clock": {
+      "defect": "An input at the present does not name the clock in what an answer over it rests on, so an answer that joins it with an interval never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "dependency: self.dependency.resting_on(self.valid_time, self.disclosure),",
+          "replace": "dependency: self.dependency,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "basis",
           "category": "postcondition not satisfied"
         }
       ]

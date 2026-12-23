@@ -19,7 +19,7 @@ pub use evidence::{
     MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, RequestedApproximation, RequestedProperties,
 };
 pub use properties::{
-    Approximation, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, Disclosure, FastPathRefusal,
+    Approximation, Basis, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, Disclosure, FastPathRefusal,
     GovernedMaintenanceObligations, Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties,
     RankOrder, Requirements, ValidTime,
 };
@@ -355,10 +355,7 @@ pub fn compose_join(
     left.satisfies(req)?;
     right.satisfies(req)?;
 
-    let valid_time = left.valid_time.join(right.valid_time);
-
-    let disclosure = left.disclosure.join(right.disclosure);
-    let dependency = left.dependency.join(right.dependency).resting_on(valid_time, disclosure);
+    let Basis { valid_time, disclosure, dependency } = left.basis().join(right.basis());
 
     let approximation = left.approximation.join(right.approximation);
 
@@ -838,20 +835,16 @@ pub fn compose_union_all(
         ..Requirements::default()
     };
     first.satisfies(req)?;
-    let mut valid_time = first.valid_time;
-    let mut disclosure = first.disclosure;
-    let mut dependency = first.dependency;
+    let mut basis = first.basis();
     let mut approximation = first.approximation;
     let mut bounds = first.bounds;
     for branch in others {
         branch.satisfies(req)?;
-        valid_time = valid_time.join(branch.valid_time);
-        disclosure = disclosure.join(branch.disclosure);
-        dependency = dependency.join(branch.dependency);
+        basis = basis.join(branch.basis());
         approximation = approximation.join(branch.approximation);
         bounds = bounds.join(branch.bounds, logical_limit);
     }
-    let dependency = dependency.resting_on(valid_time, disclosure);
+    let Basis { valid_time, disclosure, dependency } = basis;
     let continuation = if approximation.is_recall_bounded() || pending_erasure {
         Continuation::Forbidden
     } else {
@@ -1429,6 +1422,28 @@ mod tests {
             compose_union_all(&[counted, public], false, Some(128)),
             Err(CompositionRefusal::MultiplicityCollapse)
         );
+    }
+
+    /// A view of the present holds one instant of each row, so it answers for no input that is read over an interval.
+    #[test]
+    fn a_present_input_does_not_hide_an_interval_beside_it() {
+        let scan = |valid_time| Properties::index_scan(vec!["k".into()], false, valid_time, Disclosure::PUBLIC, false, Some(64));
+        let present = scan(ValidTime::MovingPresent);
+        let series = scan(ValidTime::Interval { closed: false });
+        let spec = || JoinSpec {
+            mode: Mode::Inner, right_unique: true, streaming: false, clear_keys: true, weight_aware: false,
+            pending_erasure: false, logical_limit: Some(64),
+        };
+        for answer in [
+            compose_join(&present, &series, spec()).unwrap(),
+            compose_join(&series, &present, spec()).unwrap(),
+            compose_union_all(&[present.clone(), series.clone()], false, Some(64)).unwrap(),
+            compose_union_all(&[series, present], false, Some(64)).unwrap(),
+        ] {
+            assert_eq!(answer.valid_time, ValidTime::Interval { closed: false });
+            assert_eq!(answer.check_governed_maintained_structure(), Err(FastPathRefusal::TemporalAxisNotAtemporal));
+            assert!(answer.dependency.clock_bound, "the answer still moves with the present");
+        }
     }
 
     fn test_live_check(
