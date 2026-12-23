@@ -48,7 +48,7 @@ use super::page_reader::ZoneMapPruningStats;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod block_dates;
-use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat};
+use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
 mod block_entry;
 use block_entry::{Passed, Stated, agrees, is_sound, passed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -440,9 +440,9 @@ impl PersistedTimeSeriesStore {
                 return Err(invalid("Inconsistent transaction block descriptor"));
             }
             for sample in &samples {
-                if let Some(&(prior, slot)) = self.slots.get(&sample.at_micros).and_then(|chain| chain.last())
-                    && !self.block(prior).retractions.is_retracted_at(slot, entry.created_at)
-                {
+                let before = self.slots.get(&sample.at_micros).and_then(|chain| chain.last());
+                let hidden = before.map(|&(prior, slot)| self.block(prior).retractions.is_retracted_at(slot, entry.created_at));
+                if !succeeds(hidden) {
                     return Err(invalid("Overlapping instant series incarnations"));
                 }
             }

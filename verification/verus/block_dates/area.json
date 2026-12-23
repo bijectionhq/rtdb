@@ -1,5 +1,5 @@
 {
-  "summary": "Which dates a block of an instant series may carry. A read takes a block by its creation, so an admitted block shows each sample exactly from the version that wrote it, later blocks hold only later samples, and a mask belongs to a block that exists at its cut and has its rows. A block that comes again under its name is the held one, and it adds only masks that carry a date.",
+  "summary": "Which dates a block of an instant series may carry. A read takes a block by its creation, so an admitted block shows each sample exactly from the version that wrote it, later blocks hold only later samples, and a mask belongs to a block that exists at its cut and has its rows. A block that comes again under its name is the held one, and it adds only masks that carry a date. No cut shows two samples of one start.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
   ],
@@ -14,7 +14,9 @@
     "proof::laws::a_later_block_holds_only_later_samples": "verification/verus/block_dates/laws.rs",
     "proof::laws::a_mask_hides_only_what_its_block_shows": "verification/verus/block_dates/laws.rs",
     "proof::block_dates::repeat": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
-    "proof::laws::a_merged_repeat_hides_what_one_of_the_two_hides": "verification/verus/block_dates/laws.rs"
+    "proof::laws::a_merged_repeat_hides_what_one_of_the_two_hides": "verification/verus/block_dates/laws.rs",
+    "proof::block_dates::succeeds": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+    "proof::laws::no_cut_shows_two_samples_of_one_start": "verification/verus/block_dates/laws.rs"
   },
   "controls": {
     "a_block_above_the_floor_packs_older_samples": {
@@ -81,6 +83,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
           "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_stands_beside_a_shown_one": {
+      "defect": "Two samples of one start show at one cut, and a read takes either.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "Some(hidden) => hidden, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "function": "succeeds",
           "category": "postcondition not satisfied"
         }
       ]

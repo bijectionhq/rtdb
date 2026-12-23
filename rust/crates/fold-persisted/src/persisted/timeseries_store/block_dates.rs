@@ -109,6 +109,13 @@ pub(super) fn repeat(held: Shape, again: Shape, same_source: bool, base_held: bo
     }
 }
 
+/// Whether a sample may stand in a new block, where `before_hidden` says whether the newest sample of its start in the blocks
+/// before it is hidden at the creation of the new one. It is none where they hold no sample of that start.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (before_hidden != Some(false))))]
+pub(super) fn succeeds(before_hidden: Option<bool>) -> bool {
+    match before_hidden { Some(hidden) => hidden, None => true }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,6 +138,11 @@ mod tests {
         for again in [Shape { encoded_bytes: 8, ..held }, Shape { row_count: 2, ..held }, Shape { created_at: Version(6), ..held }] {
             assert_eq!(repeat(held, again, true, true), Repeat::Conflicts);
         }
+    }
+
+    #[test]
+    fn a_sample_follows_only_a_hidden_one_of_its_start() {
+        assert!(succeeds(None) && succeeds(Some(true)) && !succeeds(Some(false)));
     }
 
     #[test]

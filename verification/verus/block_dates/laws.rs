@@ -1,6 +1,6 @@
 //! A read that takes blocks by their creation shows each sample exactly from the version that wrote it.
 
-use crate::block_dates::{dated, mask_refusal, origin_fits, repeat, Repeat, Shape};
+use crate::block_dates::{dated, mask_refusal, origin_fits, repeat, succeeds, Repeat, Shape};
 use crate::coord::Version;
 use vstd::prelude::*;
 
@@ -126,6 +126,55 @@ fn a_merged_repeat_hides_what_one_of_the_two_hides(
         }
     }
     out
+}
+
+/// One held sample of a start: the creation of its block, and the first version whose cuts no longer show it.
+pub(crate) struct Held {
+    pub created_at: Version,
+    pub hidden_from: Option<Version>,
+}
+
+impl Held {
+    pub(crate) open spec fn shown(self, cut: Version) -> bool {
+        self.created_at.0 <= cut.0 && (self.hidden_from matches Some(from) ==> cut.0 < from.0)
+    }
+}
+
+/// BLOCK-DATES-5: the samples of one start stand in the order of their blocks. Where each is admitted behind the one before it,
+/// no cut shows two of them, so a read finds one value for each start.
+fn no_cut_shows_two_samples_of_one_start(chain: &Vec<Held>) -> (admitted: bool)
+    requires forall|f: int, g: int| 0 <= f < g < chain@.len() ==> (#[trigger] chain@[f]).created_at.0 < (#[trigger] chain@[g]).created_at.0,
+    ensures
+        admitted ==> forall|f: int, g: int, cut: Version| 0 <= f < g < chain@.len()
+            ==> !(#[trigger] chain@[f].shown(cut) && #[trigger] chain@[g].shown(cut)),
+{
+    let mut next = 0;
+    while next < chain.len()
+        invariant
+            next <= chain@.len(),
+            forall|f: int, g: int| 0 <= f < g < chain@.len() ==> (#[trigger] chain@[f]).created_at.0 < (#[trigger] chain@[g]).created_at.0,
+            forall|f: int, g: int| 0 <= f < g < next ==> (#[trigger] chain@[f]).hidden_from is Some
+                && chain@[f].hidden_from->Some_0.0 <= (#[trigger] chain@[g]).created_at.0,
+        decreases chain@.len() - next,
+    {
+        let created_at = chain[next].created_at;
+        let before_hidden = if next == 0 { None } else {
+            Some(match chain[next - 1].hidden_from { Some(from) => from.0 <= created_at.0, None => false })
+        };
+        if !succeeds(before_hidden) { return false; }
+        proof {
+            assert forall|f: int, g: int| 0 <= f < g < next + 1 implies (#[trigger] chain@[f]).hidden_from is Some
+                && chain@[f].hidden_from->Some_0.0 <= (#[trigger] chain@[g]).created_at.0 by {
+                if g == next && f < next - 1 {
+                    // The sample before is hidden from its own successor on, which was created earlier.
+                    assert(chain@[f].hidden_from->Some_0.0 <= chain@[next - 1].created_at.0);
+                    assert(chain@[next - 1].created_at.0 < chain@[g].created_at.0);
+                }
+            }
+        }
+        next += 1;
+    }
+    true
 }
 
 }
