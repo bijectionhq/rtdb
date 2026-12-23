@@ -1168,7 +1168,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(beyond(Some(&typed(vec![erase(true), client])), &copies()), "a client's put beside an erase is never derived");
     assert!(beyond(None, &copies()), "a record without its request derives nothing");
 
-    let resolves = Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]] };
+    let resolves = Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]], part: 0, more: false };
     let resolution = |written: Effect| [erased.clone(), written, resolves.clone()];
     let balance = || put(rtdb_typed::bound::bounds_table().table.table_ref());
     assert!(!beyond(None, &resolution(put(Index::Changes.of(&notes)))), "a resolution posts the change of the row it erases");

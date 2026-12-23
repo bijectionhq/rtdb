@@ -122,7 +122,7 @@ mod tests {
         let fresh = Receipt {
             key: scoped.key.clone(), basis: cut.basis, system_time: cut.system_time,
             outcome: crate::transaction_api::settlement::Outcome::Then, replayed: false,
-            erasure: None, adapter: None, extension: None, reservation_guard: None,
+            erasure: None, adapter: None, reservation_guard: None,
             admission: None, decision: None, cancelled_deadlines: Vec::new(),
         };
         assert!(scoped.matches_staged(cut, write, &fresh, scoped.namespace));

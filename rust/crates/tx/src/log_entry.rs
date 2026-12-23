@@ -1159,10 +1159,10 @@ mod tests {
             principal: [1; 32], lapse: 5, footprint: vec![1], predecessor: 1, attempt: [2; 32], lease_micros: 5,
         })));
 
-        let page = |sequence| rtdb_format::cow_page::RootRef {
+        let page = |sequence| rtdb_format::cow_page::RootRef::try_from(rtdb_format::cow_page::RootParts {
             address: rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
             digest: rtdb_format::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-        };
+        }).unwrap();
         let root = |directory: Option<u64>, charged, ledger: Option<u64>| {
             StagingRoot::new(directory.map(page), charged, ledger.map(page), None).unwrap()
         };

@@ -2084,7 +2084,7 @@ pub(crate) mod tests {
     use super::root_layout::{STAMPED_BIRTH, WITNESSED_FLOOR};
 
     fn terms() -> BirthTerms {
-        BirthTerms { terms: BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), audience: AudienceDigest::new([0x5c; 32]) }
+        BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
     }
 
     #[tokio::test]

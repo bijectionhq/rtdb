@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn a_login_that_was_not_judged_does_not_read_as_a_bad_credential() {
         use rtdb_value::error::{BusyKind, Kind, UnavailableKind};
-        for kind in [Kind::Unavailable(UnavailableKind::Unavailable), Kind::Busy(BusyKind::MemoryBudgetExceeded)] {
+        for kind in [Kind::Unavailable(UnavailableKind::Unavailable), Kind::Busy(BusyKind::ResourceExhausted)] {
             let status = auth_error(Anomaly::from_code(kind.code(), "not judged"));
             assert!(matches!(status.code(), tonic::Code::Unavailable | tonic::Code::ResourceExhausted));
         }
