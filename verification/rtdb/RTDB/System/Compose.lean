@@ -40,4 +40,5 @@ import RTDB.System.Compose.HeldLedger
 import RTDB.System.Compose.CatalogHistory
 import RTDB.System.Compose.FeedLog
 import RTDB.System.Compose.FeedCopy
+import RTDB.System.Compose.ScopedCopy
 import RTDB.System.Compose.ErasedCopy

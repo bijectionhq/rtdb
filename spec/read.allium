@@ -306,6 +306,8 @@
 -- A drop of a table with a visibility column names the unknown label, so it advances the number of every scope that reads a label, and a feed of a label scope ends before it in the same way.
 -- Such a scope learns that some table with a visibility column was dropped, also where it could read no row of it. The refusal names the table only where the request names it, and counts the version as the scope counts.
 -- A drop of a table without a visibility column takes no row from a label scope, which is not told of it. Every other reader is told only of a table whose rows it sees.
+-- What a label scope is given of rows and numbers is the same for a log without the images that it may not read, and without the labels of each batch except whether the batch meets the scope (`RTDB.Read.ScopedCopy`).
+-- So it can learn that a batch met it where none of its rows changed, and it never learns a label, a key or a value of another scope.
 -- A drop whose record names no label shares its number with the cut before it, and a label scope passes it in silence. Builds before d0ea210ccb recorded every drop so, and later ones a drop that shares its commit with a new definition of the table.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
