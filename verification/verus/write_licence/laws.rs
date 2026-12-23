@@ -10,7 +10,8 @@
 // - The judge meets the other checks of `check_record`: the results of adds and condition adds, the ids and held losses of
 //   erases, row deadlines and the cancelled ones, fences, generation floors, the owner counter, instant series, the writes of
 //   unit bindings, and the pages of the seed, the sweep, the reclamation and the index expiry.
-// The tests in `transact/tests/pairs.rs` and the model simulation run batches of each kind through all of these.
+// The batches of `transact/tests/pairs.rs`, which the model simulation shares, reach puts, adds, erases, holds, bindings, row
+// deadlines and folds. They make no global, fence, generation floor, owner counter, instant series or condition add.
 use crate::gate::{may_touch, Act, Caller, Owner};
 use crate::licence::{licensed, ruling, By, Change, Occasion};
 use crate::own_write::{Ended, OwnTable, Span};
