@@ -13,7 +13,7 @@ use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::Result;
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
-use crate::row_chains::{Chains, Row};
+use crate::row_chains::{Chains, Row, Runs};
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, size_for, slot_hash, word_hash};
 
 /// A key that is a word, and its first build row.
@@ -47,7 +47,6 @@ pub(crate) struct FlatJoinIndex {
 impl FlatJoinIndex {
     /// `None` when there is no build row, when the build key is not one flat column of one kind, or when the budget does
     /// not hold the index. The caller then takes the general one.
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `rows` and `ends` hold each of them.")]
     pub(crate) fn try_build(batches: &[ColumnBatch], key: usize, rows: usize, work: &dyn BatchWork) -> Result<Option<Self>> {
         let mut kinds = batches.iter().filter(|batch| batch.len > 0).map(|batch| {
             KeyColumn::bind(batch.columns.get(key)?, batch.len)?.0
@@ -69,13 +68,12 @@ impl FlatJoinIndex {
             kind,
             key,
             positions: Vec::with_capacity(rows),
-            rows: Chains::new(),
+            rows: Runs::new().finish(),
             firsts: if is_bytes { FirstRows::Bytes(SlotTable::sized(size)) } else { FirstRows::Words(SlotTable::sized(size)) },
             _reservation: reservation,
         };
-        index.rows.reserve(rows);
-        // The last row so far of each key, at the key's first row.
-        let mut ends = vec![0u32; rows];
+        let mut runs = Runs::new();
+        runs.reserve(rows);
         for (page, batch) in batches.iter().enumerate().filter(|(_, batch)| batch.len > 0) {
             let Some((_, column)) = batch.columns.get(key).and_then(|column| KeyColumn::bind(column, batch.len)) else {
                 return Ok(None);
@@ -86,16 +84,19 @@ impl FlatJoinIndex {
                 index.positions.push((page as u32, row as u32));
                 let cell = column.cell(row);
                 let first = index.first_of(batches, cell, ordinal)?;
-                let behind = first.filter(|&first| first != ordinal).map(|first| ends[first] as usize);
-                index.rows.append(behind, u32::from(first == Some(ordinal))).ok_or_else(crate::batch_join::size_error)?;
-                let Some(first) = first else { continue };
-                if first != ordinal {
-                    let count = index.rows.item(first) + 1;
-                    index.rows.keep(first, count);
-                }
-                ends[first] = ordinal as u32;
+                let appended = match first {
+                    Some(first) if first != ordinal => {
+                        let count = runs.rows().item(first) + 1;
+                        runs.keep(first, count);
+                        runs.extend(first, 0)
+                    }
+                    Some(_) => runs.start(1),
+                    None => runs.start(0),
+                };
+                appended.ok_or_else(crate::batch_join::size_error)?;
             }
         }
+        index.rows = runs.finish();
         Ok(Some(index))
     }
 
@@ -149,7 +150,7 @@ impl FlatJoinIndex {
     }
 
     #[inline]
-    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions`, `rows` and `ends` hold each of them.")]
+    #[allow(clippy::indexing_slicing, reason = "The ordinals are rows that `try_build` numbered, so `positions` holds each of them.")]
     fn position(&self, ordinal: usize) -> (usize, usize) {
         let (page, row) = self.positions[ordinal];
         (page as usize, row as usize)

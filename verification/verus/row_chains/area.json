@@ -1,5 +1,5 @@
 {
-  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row.",
+  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row. The index grows through Runs, which holds the end of each key's walk, so a row of one key never joins the walk of another.",
   "caller_sources": [
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
@@ -19,7 +19,15 @@
     "proof::row_chains::Chains::after": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Chains::item": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Chains::keep": "rust/crates/query-operators/src/row_chains.rs",
-    "proof::row_chains::Chains::into_rows": "rust/crates/query-operators/src/row_chains.rs"
+    "proof::row_chains::Chains::into_rows": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::new": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::reserve": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::len": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::rows": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::start": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::extend": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::keep": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs"
   },
   "controls": {
     "an_appended_row_is_not_linked": {
@@ -86,6 +94,40 @@
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_keeps_its_old_end": {
+      "defect": "A third row of a key is linked behind the first again, so the second one is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "        self.last[first] = row as u32;",
+          "replace": "        self.last[first] = behind as u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_row_starts_a_run": {
+      "defect": "A row behind another counts as the first of a key, so two keys share an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "        self.last.push(END);",
+          "replace": "        self.last.push(row as u32);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "extend",
           "category": "postcondition not satisfied"
         }
       ]

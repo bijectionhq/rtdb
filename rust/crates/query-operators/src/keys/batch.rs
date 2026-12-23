@@ -1,7 +1,7 @@
 #![allow(clippy::disallowed_types, reason = "keys are looked up by hash or row and never walked; the rows of one hash stay in row order")]
 
 use crate::BatchShape;
-use std::{borrow::Cow, collections::HashMap, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
+use std::{borrow::Cow, collections::{HashMap, hash_map::Entry}, convert::Infallible, mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{Date32Type, Date64Type, TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType}};
 use arrow_buffer::BooleanBufferBuilder;
@@ -14,7 +14,7 @@ use {
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
 use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
-use crate::row_chains::{Chains, Row};
+use crate::row_chains::{Row, Runs};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
@@ -572,33 +572,29 @@ struct Position {
     consumed: bool,
 }
 
-/// The first and the last position of one bucket.
-#[derive(Clone, Copy)]
-struct Run {
-    first: usize,
-    last: usize,
-}
-
 struct Positions {
-    rows: Chains<Position>,
-    runs: HashMap<u64, Run>,
+    rows: Runs<Position>,
+    /// The first position of each bucket.
+    firsts: HashMap<u64, usize>,
 }
 
 impl Default for Positions {
-    fn default() -> Self { Self { rows: Chains::new(), runs: HashMap::new() } }
+    fn default() -> Self { Self { rows: Runs::new(), firsts: HashMap::new() } }
 }
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        rows.checked_mul(4 * size_of::<Row<Position>>() + 4 * (size_of::<(u64, Run)>() + 1))
+        rows.checked_mul(4 * (size_of::<Row<Position>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
             .and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(size_error)
     }
 
     fn push(&mut self, bucket: u64, batch: usize, row: usize) -> Result<()> {
-        let behind = self.runs.get(&bucket).map(|run| run.last);
-        let index = self.rows.append(behind, Position { batch, row, consumed: false }).ok_or_else(size_error)?;
-        self.runs.entry(bucket).and_modify(|run| run.last = index).or_insert(Run { first: index, last: index });
+        let position = Position { batch, row, consumed: false };
+        match self.firsts.entry(bucket) {
+            Entry::Occupied(first) => { self.rows.extend(*first.get(), position).ok_or_else(size_error)?; }
+            Entry::Vacant(first) => { first.insert(self.rows.start(position).ok_or_else(size_error)?); }
+        }
         Ok(())
     }
 
@@ -609,19 +605,19 @@ impl Positions {
         context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
-        let mut next = self.runs.get(&bucket).map(|run| run.first);
+        let mut next = self.firsts.get(&bucket).copied();
         let mut checked = 0usize;
         while let Some(index) = next {
             context.check_cancelled_at(checked)?;
             checked += 1;
-            let position = self.rows.item(index);
+            let position = self.rows.rows().item(index);
             if (!all || !position.consumed) && equal(index, position)? {
                 if all {
                     self.rows.keep(index, Position { consumed: true, ..position });
                 }
                 return Ok(Some(index));
             }
-            next = self.rows.after(index);
+            next = self.rows.rows().after(index);
         }
         Ok(None)
     }
@@ -802,9 +798,9 @@ impl BatchKeyIndex {
         if self.len() == 0 {
             return Ok(None);
         }
-        let Self { batches, positions: Positions { rows: positions, runs }, mut reservation, decoded, .. } = self;
-        drop((runs, decoded));
-        let positions = positions.into_rows();
+        let Self { batches, positions: Positions { rows: positions, firsts }, mut reservation, decoded, .. } = self;
+        drop((firsts, decoded));
+        let positions = positions.finish().into_rows();
         let batch_bytes = batches.capacity().checked_mul(size_of::<(ColumnBatch, BatchShape)>()).ok_or_else(size_error)?;
         let retained = positions.capacity().checked_mul(size_of::<Row<Position>>())
             .and_then(|bytes| bytes.checked_add(batch_bytes))
@@ -1001,13 +997,13 @@ impl BatchKeyIndex {
         let mut picks = Vec::with_capacity(count);
         for index in 0..count {
             context.check_cancelled_at(index)?;
-            picks.push((0, positions.item(start + index).row));
+            picks.push((0, positions.rows().item(start + index).row));
         }
         match select_keys(source, &picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for row in 0..count {
-                    let position = positions.item(start + row);
+                    let position = positions.rows().item(start + row);
                     positions.keep(start + row, Position { row, ..position });
                 }
                 Ok(())
@@ -1136,8 +1132,8 @@ impl BatchKeyIndex {
         if current.rows.len() == 0 {
             return Ok(());
         }
-        let picks: Vec<_> = current.rows.into_rows().iter().map(|position| (0, position.item.row)).collect();
-        drop((current.runs, current_decoded));
+        let picks: Vec<_> = current.rows.finish().into_rows().iter().map(|position| (0, position.item.row)).collect();
+        drop((current.firsts, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
         crate::sole(&mut scratch)?.shrink_to(remaining)?;

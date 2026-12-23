@@ -1,7 +1,7 @@
 use std::{mem::size_of, sync::Arc};
 
 use crate::flat_keys::{HashedPlace, Place};
-use crate::row_chains::{Chains, Row};
+use crate::row_chains::{Chains, Row, Runs};
 use crate::slot_table::{SlotTable, size_for, slot_hash, word_hash};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
@@ -23,7 +23,6 @@ pub(crate) struct HashIndex {
 fn slot_of(hash: u32) -> u32 { slot_hash(word_hash(u64::from(hash))) }
 
 impl HashIndex {
-    #[allow(clippy::indexing_slicing, reason = "`ends` has a place for each row, and every place names a row.")]
     pub(crate) fn new(hashes: &[u32], memory: &Arc<MemoryBudget>) -> Result<Self> {
         if hashes.len() > i32::MAX as usize { return Err(size_error()); }
         let size = size_for(hashes.len() as u32).ok_or_else(size_error)?;
@@ -34,22 +33,19 @@ impl HashIndex {
         let reservation = memory.reserve(bytes)?;
         let _temporary = memory.reserve(hashes.len().checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
         let mut firsts = SlotTable::sized(size);
-        let mut rows = Chains::new();
+        let mut rows = Runs::new();
         rows.reserve(hashes.len());
-        // The last row so far of each hash, at the hash's first row.
-        let mut ends = vec![0u32; hashes.len()];
         for (row, &hash) in hashes.iter().enumerate() {
-            let (first, behind) = match firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash) {
-                Ok(held) => (held.place.number(), Some(ends[held.place.number()] as usize)),
+            let appended = match firsts.find(slot_of(hash), |held: HashedPlace| held.hash == hash) {
+                Ok(held) => rows.extend(held.place.number(), ()),
                 Err(vacancy) => {
                     firsts.store(vacancy, HashedPlace { hash, place: Place::new(row).ok_or_else(size_error)? });
-                    (row, None)
+                    rows.start(())
                 }
             };
-            rows.append(behind, ()).ok_or_else(size_error)?;
-            ends[first] = row as u32;
+            appended.ok_or_else(size_error)?;
         }
-        Ok(Self { firsts, rows, _reservation: reservation })
+        Ok(Self { firsts, rows: rows.finish(), _reservation: reservation })
     }
 
     /// The rows with this hash, in input order.

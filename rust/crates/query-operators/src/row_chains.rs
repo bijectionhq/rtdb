@@ -3,6 +3,9 @@
 //! An index numbers its rows as they arrive and finds one row of a key. [`Chains`] leads from that row to the others. A
 //! link only ever points at a later row, so a walk ends. A walk from the first row of a key meets every row that was
 //! appended behind it, once and in order, and no other row (`Chains::append`). Each row also keeps an item of its owner.
+//!
+//! An index is built through [`Runs`], which alone knows the last row of each key. A new row goes behind the last row of
+//! the key whose first row it is given, and the rows of every other key stay as they were (`Runs::extend`).
 //! `verification/verus/row_chains` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -22,6 +25,13 @@ pub struct Row<T> {
 /// Rows by number.
 pub struct Chains<T> {
     rows: Vec<Row<T>>,
+}
+
+/// The rows of an index while it grows.
+pub struct Runs<T> {
+    rows: Chains<T>,
+    /// The last row so far of the run that a row starts, or `END` at a row that starts none.
+    last: Vec<u32>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -65,6 +75,25 @@ impl<T> Chains<T> {
 
     /// `row` leads to no other row yet.
     pub closed spec fn ends(&self, row: int) -> bool { 0 <= row < self.rows@.len() && self.rows@[row].next == END }
+}
+
+impl<T> Runs<T> {
+    pub closed spec fn chains(&self) -> Chains<T> { self.rows }
+
+    /// `row` is the first of its key.
+    pub closed spec fn starts(&self, row: int) -> bool { 0 <= row < self.last@.len() && self.last@[row] != END }
+
+    /// Each first row knows the end of its own walk, and no two walks share an end.
+    pub closed spec fn sound(&self) -> bool {
+        &&& self.rows.sound()
+        &&& self.last@.len() == self.rows.count()
+        &&& forall|row: int| #[trigger] self.starts(row) ==> {
+            &&& self.rows.ends(self.last@[row] as int)
+            &&& self.rows.from(row).last() == self.last@[row]
+        }
+        &&& forall|a: int, b: int| #[trigger] self.starts(a) && #[trigger] self.starts(b) && a != b
+            ==> self.last@[a] != self.last@[b]
+    }
 }
 
 /// The rows of a walk once a row was appended.
@@ -115,6 +144,7 @@ impl<T: Copy> Chains<T> {
         final(self).count() == old(self).count(), final(self).sound() == old(self).sound(),
         forall|row: int| #[trigger] final(self).kept(row) == old(self).kept(row),
         forall|row: int| #[trigger] final(self).from(row) == old(self).from(row),
+        forall|row: int| #[trigger] final(self).ends(row) == old(self).ends(row),
     ))]
     pub fn reserve(&mut self, more: usize) { self.rows.reserve(more); }
 
@@ -137,6 +167,8 @@ impl<T: Copy> Chains<T> {
                 &&& forall|other: int| 0 <= other < row ==> #[trigger] final(self).kept(other) == old(self).kept(other)
                 &&& forall|other: int| 0 <= other < row ==> #[trigger] final(self).from(other)
                     == after_append(old(self).from(other), behind, row as int)
+                &&& forall|other: int| old(self).ends(other) && behind != Some(other as usize)
+                    ==> #[trigger] final(self).ends(other)
             },
     ))]
     pub fn append(&mut self, behind: Option<usize>, item: T) -> Option<usize> {
@@ -189,6 +221,7 @@ impl<T: Copy> Chains<T> {
                 ==> #[trigger] final(self).kept(other) == old(self).kept(other),
             forall|other: int| 0 <= other < old(self).count()
                 ==> #[trigger] final(self).from(other) == old(self).from(other),
+            forall|other: int| #[trigger] final(self).ends(other) == old(self).ends(other),
     ))]
     pub fn keep(&mut self, row: usize, item: T) {
         #[cfg(verus_keep_ghost)]
@@ -207,6 +240,125 @@ impl<T: Copy> Chains<T> {
     /// The rows in input order, without what links them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.count()))]
     pub fn into_rows(self) -> Vec<Row<T>> { self.rows }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T: Copy> Runs<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sound(), out.chains().count() == 0))]
+    pub fn new() -> Self { Self { rows: Chains::new(), last: Vec::new() } }
+
+    /// Makes room for `more` rows.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).sound(),
+        ensures
+            final(self).sound(), final(self).chains().count() == old(self).chains().count(),
+            forall|row: int| #[trigger] final(self).chains().kept(row) == old(self).chains().kept(row),
+            forall|row: int| #[trigger] final(self).chains().from(row) == old(self).chains().from(row),
+            forall|row: int| #[trigger] final(self).starts(row) == old(self).starts(row),
+    ))]
+    pub fn reserve(&mut self, more: usize) {
+        self.rows.reserve(more);
+        self.last.reserve(more);
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chains().count()))]
+    pub fn len(&self) -> usize { self.rows.len() }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.chains(), self.sound() ==> out.sound()))]
+    pub fn rows(&self) -> &Chains<T> { &self.rows }
+
+    /// Appends the first row of a new key. Answers with its number, or with `None` when there is no number left.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).sound(),
+        ensures
+            final(self).sound(),
+            out is None ==> *final(self) == *old(self),
+            out matches Some(row) ==> {
+                &&& row == old(self).chains().count() && final(self).chains().count() == row + 1
+                &&& final(self).starts(row as int) && final(self).chains().from(row as int) =~= seq![row as int]
+                &&& final(self).chains().kept(row as int) == item
+                &&& forall|other: int| 0 <= other < row
+                    ==> #[trigger] final(self).chains().kept(other) == old(self).chains().kept(other)
+                &&& forall|other: int| old(self).starts(other) ==> #[trigger] final(self).starts(other)
+                    && final(self).chains().from(other) == old(self).chains().from(other)
+            },
+    ))]
+    pub fn start(&mut self, item: T) -> Option<usize> {
+        let row = match self.rows.append(None, item) { Some(row) => row, None => return None };
+        self.last.push(row as u32);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: int| #[trigger] self.starts(other) implies
+                self.rows.ends(self.last@[other] as int) && self.rows.from(other).last() == self.last@[other]
+                && (other != row ==> old(self).starts(other) && self.last@[other] == old(self).last@[other]
+                    && self.last@[other] < row) by {
+                if other != row { assert(old(self).starts(other) && old(self).rows.ends(old(self).last@[other] as int)); }
+            }
+        }
+        Some(row)
+    }
+
+    /// Appends a row behind the last one of the key whose first row is `first`.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).sound(), old(self).starts(first as int),
+        ensures
+            final(self).sound(),
+            out is None ==> *final(self) == *old(self),
+            out matches Some(row) ==> {
+                &&& row == old(self).chains().count() && final(self).chains().count() == row + 1
+                &&& final(self).chains().from(first as int) == old(self).chains().from(first as int).push(row as int)
+                &&& final(self).chains().kept(row as int) == item
+                &&& forall|other: int| 0 <= other < row
+                    ==> #[trigger] final(self).chains().kept(other) == old(self).chains().kept(other)
+                &&& forall|other: int| old(self).starts(other) ==> #[trigger] final(self).starts(other)
+                &&& forall|other: int| old(self).starts(other) && other != first
+                    ==> #[trigger] final(self).chains().from(other) == old(self).chains().from(other)
+            },
+    ))]
+    pub fn extend(&mut self, first: usize, item: T) -> Option<usize> {
+        let behind = self.last[first] as usize;
+        let row = match self.rows.append(Some(behind), item) { Some(row) => row, None => return None };
+        self.last[first] = row as u32;
+        self.last.push(END);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|other: int| #[trigger] self.starts(other) implies old(self).starts(other)
+                && self.rows.ends(self.last@[other] as int) && self.rows.from(other).last() == self.last@[other]
+                && (other != first ==> self.last@[other] == old(self).last@[other] && self.last@[other] != row) by {
+                assert(other != row);
+                assert(old(self).starts(other) && old(self).starts(first as int));
+                if other != first {
+                    assert(old(self).last@[other] != behind);
+                    assert(old(self).rows.ends(old(self).last@[other] as int));
+                }
+            }
+            assert forall|other: int| old(self).starts(other) implies #[trigger] self.starts(other) by {}
+        }
+        Some(row)
+    }
+
+    /// Changes what `row` keeps. No row changes its key or its place.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).sound(), row < old(self).chains().count(),
+        ensures
+            final(self).sound(), final(self).chains().count() == old(self).chains().count(),
+            final(self).chains().kept(row as int) == item,
+            forall|other: int| 0 <= other < old(self).chains().count() && other != row
+                ==> #[trigger] final(self).chains().kept(other) == old(self).chains().kept(other),
+            forall|other: int| 0 <= other < old(self).chains().count()
+                ==> #[trigger] final(self).chains().from(other) == old(self).chains().from(other),
+            forall|other: int| #[trigger] final(self).starts(other) == old(self).starts(other),
+    ))]
+    pub fn keep(&mut self, row: usize, item: T) { self.rows.keep(row, item); }
+
+    /// The rows of an index that grows no more.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.sound(), ensures out == self.chains(), out.sound()))]
+    pub fn finish(self) -> Chains<T> { self.rows }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -232,13 +384,17 @@ mod tests {
     #[test]
     fn a_walk_meets_the_rows_of_its_key_in_input_order() {
         let keys = [3, 1, 3, 3, 2, 1, 3];
-        let mut chains = Chains::new();
-        let mut last = [None; 4];
+        let mut runs = Runs::new();
+        let mut firsts = [None; 4];
         for (row, &key) in keys.iter().enumerate() {
-            assert_eq!(chains.append(last[key], key), Some(row));
-            last[key] = Some(row);
+            let appended = match firsts[key] {
+                Some(first) => runs.extend(first, key),
+                None => { firsts[key] = Some(row); runs.start(key) }
+            };
+            assert_eq!(appended, Some(row));
         }
-        chains.keep(3, 9);
+        runs.keep(3, 9);
+        let chains = runs.finish();
         for (first, rows) in [(0, vec![0, 2, 3, 6]), (1, vec![1, 5]), (4, vec![4])] {
             let met: Vec<usize> = std::iter::successors(Some(first), |&row| chains.after(row)).collect();
             assert_eq!(met, rows);
