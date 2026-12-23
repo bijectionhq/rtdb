@@ -6775,6 +6775,35 @@ fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
 }
 
 #[test]
+fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_the_column() {
+    use rtdb_domain::cell::KeyHashRange;
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let column = KeySelector::DeclaredColumn("body".into());
+    let enrolled = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, column.clone(), LaneCount::ONE).unwrap();
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+    apply(&mut db, 3, vec![put(1, "east", b"fixture/a")]);
+    let coordinate = |db: &MemoryDatabase, at: u64| db.history[&at].feed[0].column_coordinates["body"];
+    let east = coordinate(&db, 3);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() }]);
+    assert!(matches!(apply(&mut db, 5, vec![put(1, "west", b"fixture/b")]), Evidence::Applied { .. }));
+    let west = coordinate(&db, 5);
+    assert_ne!(east, west);
+    let read = |db: &MemoryDatabase, hash: u32, after| {
+        let range = KeyHashRange::new(hash, u64::from(hash) + 1).unwrap();
+        let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, column.clone(), false).unwrap();
+        db.keyed_changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &keyed, &ReaderScope::Unrestricted)
+    };
+    assert!(read(&db, east, 3).is_ok(), "the delete names its row");
+    apply(&mut db, 6, vec![erase_unit(b"fixture/a")]);
+    assert!(read(&db, east, 3).is_err(), "the reader holds the erased row, and its marker is in the other range");
+    assert!(read(&db, west, 3).is_ok());
+    assert!(read(&db, east, 4).is_ok(), "the reader passed the delete");
+}
+
+#[test]
 fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};

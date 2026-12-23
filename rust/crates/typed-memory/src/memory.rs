@@ -1399,6 +1399,33 @@ impl MemoryDatabase {
             .unwrap_or(through)
     }
 
+    /// Whether a later erase of the row that `stored` changed at `at` ends a feed of a declared column, because its marker is
+    /// in another range. A row that was deleted and put again can have another value in the column.
+    fn erased_off_the_range(
+        &self, keyed: &KeyedSelection, at: u64, stored: &StoredChange, scope: &ReaderScope, starts_empty: bool,
+    ) -> bool {
+        let KeySelector::DeclaredColumn(column) = keyed.key() else { return false };
+        if matches!(stored.change.action, ChangeAction::Schema) { return false; }
+        let row = row_id_coordinate(&self.row_iids, &stored.change);
+        let Some(point) = rtdb_domain::cell::KeyHashRange::new(row, u64::from(row) + 1) else { return false };
+        let key = rtdb_value::place::row_key(&stored.change.place, &stored.change.id);
+        let table = &stored.change.table;
+        let later = self.keyed_history.0.get(&(table.clone(), stored.change.place.clone(), KeySelector::RowId))
+            .map(|postings| postings.read_windows(std::iter::once((point, Excluded((at, u64::MAX)))), (self.head, u64::MAX)));
+        later.into_iter().flatten().any(|(at, ordinal)| {
+            let entry = &self.history[&at];
+            let event = &entry.feed[(ordinal - 1) as usize];
+            let marker = event.row() == stored.row() && matches!(event.change.action, ChangeAction::Erased)
+                && entry.erased.of(table).any(|(erased, _)| *erased == key);
+            marker && event.column_coordinates.get(column).is_none_or(|hash| !keyed.range().contains(*hash))
+                && erase_notice(ErasedRow {
+                    reads: scope.for_table(event.visibility.is_some()) == RowAccess::All, named: false, starts_empty,
+                    may_read: matches!(scope, ReaderScope::Scoped { labels }
+                        if entry.erased.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read))),
+                }) == EraseNotice::End
+        })
+    }
+
     /// The schema events of `table` in the commits of the range, in order.
     fn schema_events<'a>(
         &'a self, table: &'a TableName, start: Bound<u64>, skip: usize, through: u64,
@@ -1506,6 +1533,9 @@ impl MemoryDatabase {
         // erase.
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
+            if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
+                return Err(cut_retired(Version(after), Version(self.head)));
+            }
             let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
                     return Err(cut_retired(Version(after), Version(self.head)));

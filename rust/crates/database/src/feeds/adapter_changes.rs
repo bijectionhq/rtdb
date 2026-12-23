@@ -232,8 +232,44 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
             system_time: time_at(through.version().0).await?,
         };
     }
+    check_erases_of_other_lanes(head, storage, request, key, lane, &receipts, budget.projection()?, time_at, order).await?;
     let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
     Ok(KeyedOwnerPage { through, touches, markers })
+}
+
+/// Ends a lane of a declared column where a later erase of one of its rows is signed for another lane. A row that was
+/// deleted and put again can have another value in the column, and the erase is signed under the value of the newest image.
+/// This lane's change of the row then shows at most that an image is gone, and no marker of the lane names the row.
+#[allow(clippy::too_many_arguments)]
+async fn check_erases_of_other_lanes<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, key: &KeySelector,
+    lane: &Lane<WriterChangeCursor>, receipts: &[KeyedOwnerReceipt], mut scratch: ReadBudget,
+    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
+) -> Result<()> {
+    if !matches!(key, KeySelector::DeclaredColumn(_)) { return Ok(()); }
+    let (table, scope) = (&request.table, &request.scope);
+    let stands = lane.retained_after().max(request.stands_at());
+    let starts_empty = stands == WriterChangeCursor::commit(Version(0));
+    let erasures = RangeErasures::new(head, order, table);
+    let mut batches = BTreeMap::new();
+    for KeyedOwnerReceipt { position, iid, .. } in receipts {
+        let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
+        for (at, _, line) in erasures.boundaries_of(*iid) {
+            if Version(at) <= position.at { continue; }
+            // An erase that signed no address is judged with the others of its kind ([`check_unsigned_erases`]).
+            let signed = order.index().row_addresses(Version(at)..=Version(at)).find_map(|commit| commit.keyed_row(marker));
+            let Some(signed) = signed else { continue };
+            if signed.coordinate(key).is_some_and(|hash| lane.range().contains(hash)) { continue; }
+            let time = erase_time(&mut batches, &mut scratch, time_at, at).await?;
+            let reads = reads_range(head, table, scope, &[], false, time, Some(at));
+            let may_read = reads
+                || may_have_read(head, storage, table, scope, &scratch, &mut batches, None, time, (at, line)).await?;
+            if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End {
+                return Err(cursor_expired());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Ends a lane whose window through `through` holds an erase of a row that no signed address names: the page says nothing
@@ -2519,6 +2555,58 @@ mod tests {
         page(&meta, 7, 8, 8).await.expect("the lane passed the record");
         page(&meta, 0, 0, 8).await.expect("no page gave this reader a row");
         page(&signed, 7, 7, 8).await.expect("the page names what this version changed");
+    }
+
+    #[tokio::test]
+    async fn a_lane_ends_at_an_erase_that_is_signed_for_another_lane() {
+        use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+        use rtdb_fold_persisted::{history::DbHead, sections::RowSlot};
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+
+        let (issuer, child, iid) = ([1; 16], [2; 16], Iid([7; 16]));
+        let table = TableRef::new("app", "jobs");
+        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(child, at), system_time: Timestamp(at as i64 * 10) };
+        let mut ledger = LineageErasures::default();
+        ledger.record_boundaries(issuer, &ErasedSubjects {
+            version: 5, t_e: Timestamp(30),
+            tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
+            versions: BTreeMap::new(),
+        });
+        let mut masks = LineageErasures::default();
+        masks.extend_inherited(&ledger);
+        let marker = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
+        let mut meta = signing(&DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer)))
+            .advance(cut(8)).unwrap().record_lineage_masks(Version(8), &[(issuer, 5)]);
+        meta.record_row_addresses(RowAddresses::from_local_slots(child, Version(8), vec![RowSlot {
+            table: table.clone(), writer_receipt: marker,
+        }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
+            writer_receipt: marker, iid, place_digest: Iid([5; 16]), row_hash: 0,
+            column_coordinates: BTreeMap::from([("tenant".into(), 1 << 31)]),
+        }]).unwrap()).unwrap();
+        let head = CapturedHead::from(CapturedHead::empty_in_memory(child).fold()
+            .with_lineage_erasures(Arc::new(masks)).with_meta(Arc::new(meta.clone())));
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
+        let tenant = KeySelector::DeclaredColumn("tenant".into());
+        let check = async |key: &KeySelector, start, stands, at| {
+            let request = AdapterChangesRequest {
+                columns: None, table: table.clone(), ranges: Vec::new(), after: stands, after_event: None, pinned_rows: Default::default(),
+                scan_events: None, through: Some(8), scope: ReaderScope::Unrestricted,
+            };
+            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, start).unwrap();
+            let receipt = KeyedOwnerReceipt {
+                position: EventPosition { at: Version(at), key: [9; 32] }, iid, access: Access::default(),
+            };
+            check_erases_of_other_lanes(&head, &storage, &request, key, &lane, &[receipt],
+                storage.read_budget().unwrap(), &|at| async move { Ok(cut(at).system_time) }, &meta).await
+        };
+        assert_eq!(check(&tenant, 0, 6, 7).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
+        check(&tenant, 1 << 31, 6, 7).await.expect("the marker is on this lane");
+        check(&tenant, 0, 0, 7).await.expect("no page gave this reader a row");
+        check(&tenant, 0, 6, 8).await.expect("the erase is not after the change");
+        check(&KeySelector::RowId, 0, 6, 7).await.expect("a row never changes its id");
     }
 
     #[tokio::test]

@@ -1538,6 +1538,8 @@ entity TypedFeedPage {
     -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
+    -- A row that was deleted and put again can have another value in a declared key column, and a later erase of an old image is signed under the value of the newest one.
+    -- A lane that holds a change of the row before such an erase, under the old value, ends as an expired cursor unless it starts before the first commit, because no marker of the lane names the row.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.
     -- Where every interest of a place pins row ids by a conjunct, only the routes of those rows open a row or end the page.
