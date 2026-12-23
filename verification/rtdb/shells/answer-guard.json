@@ -77,7 +77,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "recording samples custody before opening the masks": "(?s)let custody = if record_answers && !strict_scan.*?Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\).*?let \\(admission, captured_head\\) = match at.*?self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?.*?rows\\.bind_answers\\(&self\\.tokens, custody, &head\\)\\.await\\?;"
+        "recording samples custody before opening the masks": "(?s)let custody = if record_answers && !strict_scan.*?Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\).*?let \\(admission, captured_head\\) = self\\.admit_cut\\(at\\)\\.await\\?.*?rows\\.bind_answers\\(&self\\.tokens, custody, &head\\)\\.await\\?;"
       }
     },
     {

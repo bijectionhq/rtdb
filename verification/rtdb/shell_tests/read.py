@@ -1209,33 +1209,12 @@ class ReadShellTests(ShellCase):
     def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
         for law, original, mutants in (
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("self.serve(async {\n"
-              "            cancellation.run_until_cancelled(async {\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-              "                        (admission, Some(head))\n"
-              "                    }\n"
-              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;"),
-             (("self.serve(async {\n"
-               "            cancellation.run_until_cancelled(async {\n"
-               "                let (admission, captured_head) = match at {\n"
-               "                    TypedCut::Head => {\n"
-               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-               "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-               "                        (admission, Some(head))\n"
-               "                    }\n"
-               "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-               "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-               "                        let admission = unchecked;"),)),
+             ("            cancellation.run_until_cancelled(async {\n"
+              "                let (admission, captured_head) = self.admit_cut(at).await?;"),
+             (("            cancellation.run_until_cancelled(async {\n"
+               "                let (admission, captured_head) = unchecked;"),)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("| TypedCut::ExactApplied(MinCut { position, .. })\n"
-              "                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),"),
-             (("| TypedCut::ExactApplied(MinCut { position, .. })\n"
-               "                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => None,"),)),
+             "                        let exact = at.selected(&head)?;", ("                        let exact = None;",)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
              "        let at = self.replica_cut(read, until)?;\n        self.plan_join_order_cut(",
              ("        let at = TypedCut::Head;\n        self.plan_join_order_cut(",)),

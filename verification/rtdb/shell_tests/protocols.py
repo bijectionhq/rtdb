@@ -1972,44 +1972,23 @@ class ProtocolsShellTests(ShellCase):
              "        }\n        self.confirm_linearizable().await\n    }",
              ("        }\n        Ok(())\n    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             ("} else { None };\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;"),
-             (("} else { None };\n"
-               "                let (admission, captured_head) = match at {\n"
-               "                    TypedCut::Head => {\n"
-               "                        let head = self.handle.applied_head().await?;"),)),
+             "let head = self.handle.confirm_head_read_captured().await?;\n                let admission",
+             ("let head = self.handle.applied_head().await?;\n                let admission",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             ("} else { None };\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-              "                        let admission = self.handle.admit_replica_read(None).await?;"),
-             (("} else { None };\n"
-               "                let (admission, captured_head) = match at {\n"
-               "                    TypedCut::Head => {\n"
-               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-               "                        let admission = unmasked_admission;"),)),
+             "let admission = self.handle.admit_replica_read(None).await?;\n                Ok((admission, Some(head)))",
+             ("let admission = unmasked_admission;\n                Ok((admission, Some(head)))",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             ("} else { None };\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-              "                        (admission, Some(head))\n"
-              "                    }\n"
-              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {"),
-             (("} else { None };\n"
-               "                let (admission, captured_head) = match at {\n"
-               "                    TypedCut::Head => {\n"
-               "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-               "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-               "                        (admission, Some(head))\n"
-               "                    }\n"
-               "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-               "                    TypedCut::AtLeast(min_cut) => {"),)),
+             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {",
+             ("TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",)),
+            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+             "let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
+            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+             "                let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;\n", ("",)),
+            ("an exact cut is selected as named and a min cut only on a head that holds it",
+             "            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(Some(position)),",
+             ("            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(None),",)),
+            ("an exact cut is selected as named and a min cut only on a head that holds it",
+             "                min_cut.admits(head)?;\n", ("",)),
             ("a replica read answers at its own bound, never at the replica's head",
              "        let at = self.replica_cut(read, until)?;\n        self.typed_read_with_epochs(",
              ("        let at = TypedCut::Head;\n        self.typed_read_with_epochs(",)),
@@ -2126,49 +2105,11 @@ class ProtocolsShellTests(ShellCase):
         law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
         for original, replacements in (
             (("} else { None };\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-              "                        (admission, Some(head))\n"
-              "                    }\n"
-              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;"), (("} else { None };\n"
-                                                                                                 "                let (admission, captured_head) = match at {\n"
-                                                                                                 "                    TypedCut::Head => {\n"
-                                                                                                 "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-                                                                                                 "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-                                                                                                 "                        (admission, Some(head))\n"
-                                                                                                 "                    }\n"
-                                                                                                 "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-                                                                                                 "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-                                                                                                 "                        let admission = unchecked;"),)),
-            (("} else { None };\n"
-              "                let (admission, captured_head) = match at {\n"
-              "                    TypedCut::Head => {\n"
-              "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-              "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-              "                        (admission, Some(head))\n"
-              "                    }\n"
-              "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-              "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-              "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;\n"
-              "                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;"), (("} else { None };\n"
-                                                                                     "                let (admission, captured_head) = match at {\n"
-                                                                                     "                    TypedCut::Head => {\n"
-                                                                                     "                        let head = self.handle.confirm_head_read_captured().await?;\n"
-                                                                                     "                        let admission = self.handle.admit_replica_read(None).await?;\n"
-                                                                                     "                        (admission, Some(head))\n"
-                                                                                     "                    }\n"
-                                                                                     "                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),\n"
-                                                                                     "                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {\n"
-                                                                                     "                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;\n"
-                                                                                     "                        "),)),
-            (("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })\n"
-              "                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),"),
-             (("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })\n"
-               "                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => None,"),)),
+              "                let (admission, captured_head) = self.admit_cut(at).await?;"),
+             (("} else { None };\n"
+               "                let (admission, captured_head) = unchecked;"),)),
+            ("                    let exact = at.selected(&head)?;\n                    let cut =",
+             ("                    let exact = None;\n                    let cut =",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 

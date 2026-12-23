@@ -33,7 +33,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    AttachmentHealth, DatabaseHandle, MinCut, ReplicaCut, ReplicaRead, Source,
+    AttachmentHealth, DatabaseHandle, MinCut, ReadAdmission, ReplicaCut, ReplicaRead, Source,
     delivery::cleared::Cleared,
     feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
@@ -132,6 +132,22 @@ enum TypedCut {
     ExactApplied(MinCut),
     /// A prefix selected by a writer certificate over the authenticated relay.
     CertifiedApplied(MinCut),
+}
+
+impl TypedCut {
+    /// The position that the read answers at on `head`, or none for the head's own.
+    fn selected(self, head: &CapturedHead) -> Result<Option<u64>> {
+        match self {
+            Self::Head => Ok(None),
+            Self::Exact(position)
+            | Self::ExactApplied(MinCut { position, .. })
+            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(Some(position)),
+            Self::AtLeast(min_cut) => {
+                min_cut.admits(head)?;
+                Ok(None)
+            }
+        }
+    }
 }
 
 /// One version of the database line for all witnesses on a feed page.
@@ -837,6 +853,31 @@ impl HostedDatabase {
         })
     }
 
+    /// The admission of a read at `at`, and the head that the cut needs before the answer is protected.
+    async fn admit_cut(&self, at: TypedCut) -> Result<(ReadAdmission, Option<UnopenedHead>)> {
+        match at {
+            TypedCut::Head => {
+                let head = self.handle.confirm_head_read_captured().await?;
+                let admission = self.handle.admit_replica_read(None).await?;
+                Ok((admission, Some(head)))
+            }
+            TypedCut::Exact(position) => Ok((self.handle.admit_replica_read(Some(position)).await?, None)),
+            TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
+                let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
+                let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                Ok((admission, Some(head)))
+            }
+        }
+    }
+
+    /// The head that [`Self::admit_cut`] took, or the applied one for a cut that needs none.
+    async fn captured(&self, head: Option<UnopenedHead>) -> Result<UnopenedHead> {
+        match head {
+            Some(head) => Ok(head),
+            None => self.handle.applied_head().await,
+        }
+    }
+
     async fn plan_join_order_cut(
         &self,
         at: TypedCut,
@@ -848,26 +889,9 @@ impl HostedDatabase {
         let may_probe = request.may_probe_stats(request.stats_access(scope))?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (admission, captured_head) = match at {
-                    TypedCut::Head => {
-                        let head = self.handle.confirm_head_read_captured().await?;
-                        let admission = self.handle.admit_replica_read(None).await?;
-                        (admission, Some(head))
-                    }
-                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
-                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                        (admission, Some(head))
-                    }
-                };
+                let (admission, captured_head) = self.admit_cut(at).await?;
                 let admission = &admission;
-                let capture = async {
-                    match captured_head {
-                        Some(head) => Ok(head),
-                        None => self.handle.applied_head().await,
-                    }
-                };
+                let capture = self.captured(captured_head);
                 let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
                     Arc::clone(&self.memory),
                     admission,
@@ -876,16 +900,7 @@ impl HostedDatabase {
                     Some(report),
                     |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
-                        let exact = match at {
-                            TypedCut::Head => None,
-                            TypedCut::Exact(position)
-                            | TypedCut::ExactApplied(MinCut { position, .. })
-                            | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),
-                            TypedCut::AtLeast(min_cut) => {
-                                min_cut.admits(&head)?;
-                                None
-                            }
-                        };
+                        let exact = at.selected(&head)?;
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                         let position = cut.basis.position();
                         admission.require_cut(position)?;
@@ -1154,37 +1169,12 @@ impl HostedDatabase {
                 let custody = if record_answers && !strict_scan {
                     Some(self.tokens.admit_answers().await?)
                 } else { None };
-                let (admission, captured_head) = match at {
-                    TypedCut::Head => {
-                        let head = self.handle.confirm_head_read_captured().await?;
-                        let admission = self.handle.admit_replica_read(None).await?;
-                        (admission, Some(head))
-                    }
-                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
-                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                        (admission, Some(head))
-                    }
-                };
+                let (admission, captured_head) = self.admit_cut(at).await?;
                 let admission = &admission;
-                let capture = async {
-                    match captured_head {
-                        Some(head) => Ok(head),
-                        None => self.handle.applied_head().await,
-                    }
-                };
+                let capture = self.captured(captured_head);
                 self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
-                    let exact = match at {
-                        TypedCut::Head => None,
-                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })
-                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),
-                        TypedCut::AtLeast(min_cut) => {
-                            min_cut.admits(&head)?;
-                            None
-                        }
-                    };
+                    let exact = at.selected(&head)?;
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                     let register = match exact {
                         Some(position) => head.census_register_at(position).clone(),
