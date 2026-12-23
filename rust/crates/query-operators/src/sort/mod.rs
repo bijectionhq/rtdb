@@ -9,7 +9,9 @@ use rtdb_value::{
 
 mod batches;
 mod bound_cutoff;
+mod flat_order;
 mod top_k;
+mod top_rows;
 mod work;
 
 pub use batches::BatchSort;

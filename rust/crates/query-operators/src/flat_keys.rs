@@ -76,31 +76,24 @@ pub(crate) enum KeyColumn<'a> {
 impl<'a> KeyColumn<'a> {
     /// The cells of a flat column of `len` rows and their kind. A column of the null type has no kind and fits any.
     pub(crate) fn bind(column: &'a Column, len: usize) -> Option<(Option<KeyKind>, Self)> {
-        let Column::Arrow { array, field, logical } = column else { return None };
-        if array.len() != len || array.data_type() != field.data_type() || !field.metadata().is_empty() {
-            return None;
-        }
-        if logical.as_ref().is_some_and(|logical| matches!(without_nullability(logical), LogicalType::Nothing)) {
-            return None;
-        }
-        let array = array.as_ref();
+        let (array, logical) = flat(column, len)?;
         let (kind, cells) = match array.data_type() {
             DataType::Null => return Some((None, Self::Nulls)),
-            DataType::Int64 => (KeyKind::I64, words::<Int64Type>(array)?),
+            DataType::Int64 => (KeyKind::I64, integers::<Int64Type>(array)?),
             DataType::Timestamp(ArrowTimeUnit::Second, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Second), words::<TimestampSecondType>(array)?),
+                (KeyKind::Instant(TimeUnit::Second), integers::<TimestampSecondType>(array)?),
             DataType::Timestamp(ArrowTimeUnit::Millisecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Millisecond), words::<TimestampMillisecondType>(array)?),
+                (KeyKind::Instant(TimeUnit::Millisecond), integers::<TimestampMillisecondType>(array)?),
             DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Microsecond), words::<TimestampMicrosecondType>(array)?),
+                (KeyKind::Instant(TimeUnit::Microsecond), integers::<TimestampMicrosecondType>(array)?),
             DataType::Timestamp(ArrowTimeUnit::Nanosecond, Some(_)) =>
-                (KeyKind::Instant(TimeUnit::Nanosecond), words::<TimestampNanosecondType>(array)?),
+                (KeyKind::Instant(TimeUnit::Nanosecond), integers::<TimestampNanosecondType>(array)?),
             DataType::Boolean => (KeyKind::Bool, Self::Bool(array.as_any().downcast_ref()?)),
             DataType::Utf8 => (KeyKind::Utf8, Self::Utf8(array.as_any().downcast_ref()?)),
             DataType::Binary => (KeyKind::Binary, Self::Binary(array.as_any().downcast_ref()?)),
             _ => return None,
         };
-        if logical.as_ref().is_some_and(|logical| KeyKind::of(logical) != Some(kind)) { return None; }
+        if logical.is_some_and(|logical| KeyKind::of(logical) != Some(kind)) { return None; }
         Some((Some(kind), cells))
     }
 
@@ -120,7 +113,21 @@ impl<'a> KeyColumn<'a> {
     }
 }
 
-fn words<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<KeyColumn<'_>> {
+fn integers<T: ArrowPrimitiveType<Native = i64>>(array: &dyn Array) -> Option<KeyColumn<'_>> {
+    words::<T>(array).map(|(values, nulls)| KeyColumn::I64(values, nulls))
+}
+
+/// The array of a column that is `len` flat cells of its declared type, and its logical type.
+pub(crate) fn flat(column: &Column, len: usize) -> Option<(&dyn Array, Option<&LogicalType>)> {
+    let Column::Arrow { array, field, logical } = column else { return None };
+    if array.len() != len || array.data_type() != field.data_type() || !field.metadata().is_empty() { return None; }
+    let logical = logical.as_ref();
+    if logical.is_some_and(|logical| matches!(without_nullability(logical), LogicalType::Nothing)) { return None; }
+    Some((array.as_ref(), logical))
+}
+
+/// The values of a primitive array, and its nulls when it has any.
+pub(crate) fn words<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<(&[T::Native], Option<&NullBuffer>)> {
     let array = array.as_any().downcast_ref::<PrimitiveArray<T>>()?;
-    Some(KeyColumn::I64(array.values(), array.nulls().filter(|nulls| nulls.null_count() > 0)))
+    Some((array.values(), array.nulls().filter(|nulls| nulls.null_count() > 0)))
 }

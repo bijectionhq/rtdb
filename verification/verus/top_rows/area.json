@@ -1,0 +1,67 @@
+{
+  "summary": "The step of ORDER BY with LIMIT: an offered row is kept, takes the place of the last kept row, or is refused, no occurrence is lost, and every row that is gone stands no earlier than every kept one.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/sort/top_k.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::top_rows::offer": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::laws::an_offer_keeps_the_split": "verification/verus/top_rows/laws.rs",
+    "proof::laws::first_rows": "verification/verus/top_rows/laws.rs"
+  },
+  "controls": {
+    "an_earlier_row_is_refused": {
+      "defect": "The test against the last kept row is turned around.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "if !later(key_of(last), key_of(item)) {",
+          "replace": "if later(key_of(last), key_of(item)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "offer",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_full_selection_is_not_arranged": {
+      "defect": "The kept rows are not arranged when the last free place is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "        if kept.len() == limit {",
+          "replace": "        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_row_is_forgotten": {
+      "defect": "A row that leaves is reported as kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "    Offer::Replaced(gone)\n}",
+          "replace": "    Offer::Kept\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "function": "offer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
