@@ -277,7 +277,7 @@
 -- An indexed sealed page retains its database identity through seal lookup and comparison with both registry bounds.
 -- A foreign cut refuses IncompleteHistory even at an equal position.
 -- A change feed clips inherited writes to the file's fork cut before slicing change rows at prior image boundaries.
--- A batch that writes one entity more than once reports each valid instant once, by the last write covering it.
+-- In the SQL and native change feed, a batch that writes one entity more than once reports each valid instant once, by the last write covering it.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
@@ -1218,6 +1218,10 @@ entity SealedSnapshotRead {
 -- An interest whose projection the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns, so only a new definition after a drop can do that.
 -- The hosted feed refuses a name that no definition ever took as an unknown table; the embedded feed gives an empty page for it.
 -- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
+-- A typed feed has one event for each put and each delete that a commit made of a row, in the order of the commit.
+-- A commit that writes one row twice over the same valid time has two events, and the second replaces the image of the first.
+-- The order within a commit is the ordinal of the stored event, which the event's receipt states before its digest, so the digest never decides between two writes.
+-- From the history floor on, no flush, merge, fork, restore, import or offload to cold files leaves out, joins or reorders these events; an erase and a drop of the table do take events away (`RTDB.Read.FeedLog`).
 -- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.
 -- It says one of: nothing was replaced; every replaced image is shown; an erase hides one; a selected one had expired; the interest does not select one; an erase of another version put the row again, and the row and its content did not change.
 -- An erase counts before expiry, and expiry before selection.

@@ -21,6 +21,7 @@ construction (`slots_length`), and its positions are versions, never the physica
   deliveries, once and in order.
 * `a_page_gives_each_stored_version`: a page gathered row by row is the stored versions of all its rows that lie in the
   page, each once.
+  `FeedLog` says that these versions are the puts and deletes of the log.
 * `an_expired_cursor_is_the_models`: the rule by which every feed refuses a cursor is that of `admitWindow`.
 * `a_time_floor_is_crossed_once`: along the batches of a log, times do not fall, so the cursors older than the time floor
   are those below the first version that reaches it.

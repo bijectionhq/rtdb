@@ -113,6 +113,7 @@ import RTDB.Read.Visibility
 import RTDB.Read.ServedPage
 import RTDB.Read.PageLaws
 import RTDB.Read.WholeAggregate
+import RTDB.Read.FeedLog
 import RTDB.Read.FeedPage
 import RTDB.Read.FeedReplaced
 import RTDB.Read.FeedTold

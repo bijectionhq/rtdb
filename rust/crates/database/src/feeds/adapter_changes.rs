@@ -1903,6 +1903,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_commit_that_writes_a_row_twice_gives_both_writes_in_its_order() {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_value::position::{TransactionKey, TxId};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let table = TableRef::new("app", "products");
+        let key = row_key(b"a", b"lamp");
+        let tx = TransactionKey { tx_id: TxId(1), system_time: Timestamp(20) };
+        let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+        for score in 1..=9 {
+            batch.put_byte_key(table.clone(), StructFields::from([
+                ("_id".into(), Value::Binary(key.clone())), ("score".into(), Value::I64(score)),
+            ]), Interval::ALL).unwrap();
+        }
+        rows.apply(&batch.stage().unwrap()).unwrap();
+        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(20) };
+        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+            .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(LineageErasures::default())));
+        let request = AdapterChangesRequest {
+            columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None)],
+            after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(1), scope: ReaderScope::Unrestricted,
+        };
+        let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
+            0, Timestamp::MIN, 1, Timestamp(20), &Nomination::default(), &|_| async { Ok(Timestamp(20)) }, head.fold(), None,
+        ).await.unwrap();
+        let score = |cells: &StructFields<Value>| match cells.get("score") { Some(Value::I64(score)) => *score, _ => panic!("no score") };
+        let told = touches.iter().map(|touch| {
+            let AdapterChange::Put { cells, valid } = &touch.change else { panic!("expected only puts: {touch:?}") };
+            assert_eq!((*valid, touch.at), (Interval::ALL, 1));
+            (score(cells), touch.before.iter().map(|(_, cells)| score(cells)).collect::<Vec<_>>())
+        }).collect::<Vec<_>>();
+        assert_eq!(told, (1..=9).map(|write| (write, if write == 1 { vec![] } else { vec![write - 1] })).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
     async fn an_erase_puts_every_surviving_slice_of_a_row_again() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
