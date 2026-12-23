@@ -3116,11 +3116,10 @@ class WriterShellTests(ShellCase):
             "self.land(writer_epoch, writes).await.map(",
             ("self.append_unjudged(writer_epoch, writes).await.map(",),
         )
-        filter_record = ("WriterAdmission::Suspended { .. } if commits_beyond_erasure("
-                         "record, sections, log.record_facts())? => refused(),")
+        filter_record = "let erasure = !commits_beyond_erasure(record, sections, log.record_facts())?"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
-            filter_record, ("", filter_record.replace("record, sections,", "record, &[],")),
+            filter_record, ("let erasure = true", filter_record.replace("record, sections,", "record, &[],")),
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
@@ -3451,13 +3450,13 @@ class WriterShellTests(ShellCase):
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
             self.check_rejected_replacements("suspension", source_law, original, (replacement,))
-        verdict = "match scope_verdict(writer_epoch, current_epoch, self.retired_through(), suspended, kind == RequestKind::Erasure) {"
+        verdict = "match scope_verdict(writer_epoch, current_epoch, self.retired_through(), self.is_suspended(), kind == RequestKind::Erasure) {"
         self.check_rejected_replacements(
             "suspension", "a suspended scope admits the erasure kind on its epoch alone", verdict,
             # Erasure still refused while suspended (the defect), its epoch unchecked, or every kind let through.
             (verdict.replace("kind == RequestKind::Erasure", "false"),
              verdict.replace("(writer_epoch,", "(current_epoch,"),
-             verdict.replace("suspended,", "false,")),
+             verdict.replace("self.is_suspended(),", "false,")),
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scope admits the erasure kind on its epoch alone",

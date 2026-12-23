@@ -19,8 +19,7 @@ pub(super) struct Admission;
 
 impl Admission {
     pub(super) fn check(state: &AdmissionState, seat: Option<&SeatedLog>, kind: RequestKind) -> Result<()> {
-        let suspended = matches!(state.suspension, WriterAdmission::Suspended { .. });
-        if scope_step::admits(suspended, kind == RequestKind::Erasure) { Ok(()) } else { Self::require_unsuspended(state, seat) }
+        if scope_step::admits(state.suspension.is_suspended(), kind == RequestKind::Erasure) { Ok(()) } else { Self::require_unsuspended(state, seat) }
     }
 
     pub(super) fn require_unsuspended(state: &AdmissionState, seat: Option<&SeatedLog>) -> Result<()> {

@@ -26,12 +26,7 @@ impl WriterCore {
         !LAPSES_COUNT_AS_ERASURE_EVERYWHERE && self.is_suspended()
     }
 
-    pub(super) fn is_suspended(&self) -> bool {
-        match self.admission() {
-            WriterAdmission::Suspended { .. } => true,
-            WriterAdmission::Serving { .. } => false,
-        }
-    }
+    pub(super) fn is_suspended(&self) -> bool { self.admission().is_suspended() }
 
     /// Tells an operator that a root keeps a turn that lapsed. An erase from after that turn is not purged before the resume.
     pub(super) fn report_lapse_left(&self) {
@@ -250,18 +245,17 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
 
 /// The append-time backstop of [`WriterCore::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
 /// commits more than an erase while the database is suspended. A request is admitted by what it asks for, and its record can
-/// commit something else. The park would mark such a record, and no resume follows that mark.
+/// commit something else. The park would mark such a record, and no resume follows that mark. Every append group passes here
+/// after its frames are sealed, and [`WriterAdmission::allows_commit`] answers.
 pub(super) fn require_append_admitted(
     admission: WriterAdmission, log: &SegmentLog, record: &Record, sections: &rtdb_history::Entry,
 ) -> Result<()> {
-    let refused = || -> Result<()> { admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::no_writer)?.log.db) };
-    match admission {
-        WriterAdmission::Serving { .. } => Ok(()),
-        WriterAdmission::Suspended { .. } if commits_beyond_erasure(record, sections, log.record_facts())? => refused(),
-        WriterAdmission::Suspended { .. } if !LAPSES_COUNT_AS_ERASURE_EVERYWHERE
-            && commits_beyond_erasure_to_an_older_server(record, sections)? => refused(),
-        WriterAdmission::Suspended { .. } => Ok(()),
-    }
+    // A grant that allows any record needs no reading of this one.
+    if admission.allows_commit(false) { return Ok(()); }
+    let erasure = !commits_beyond_erasure(record, sections, log.record_facts())?
+        && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?);
+    if admission.allows_commit(erasure) { return Ok(()); }
+    admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::no_writer)?.log.db)
 }
 
 impl WriteView<'_> {

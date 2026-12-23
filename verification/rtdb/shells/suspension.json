@@ -111,7 +111,7 @@
         "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
-        "the retired floor and exact epoch are checked before suspended admission": "let suspended = matches!\\(self, Self::Suspended \\{ \\.\\. \\}\\);\\s*let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), suspended, kind == RequestKind::Erasure\\) \\{\\s*ScopeVerdict::Admitted => return Ok\\(\\(\\)\\),\\s*ScopeVerdict::Suspended => return self\\.require_unsuspended\\(db\\),\\s*ScopeVerdict::Retired => retired_epoch\\([\\s\\S]*?ScopeVerdict::Stale => Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b"
+        "the retired floor and exact epoch are checked before suspended admission": "let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), self\\.is_suspended\\(\\), kind == RequestKind::Erasure\\) \\{\\s*ScopeVerdict::Admitted => return Ok\\(\\(\\)\\),\\s*ScopeVerdict::Suspended => return self\\.require_unsuspended\\(db\\),\\s*ScopeVerdict::Retired => retired_epoch\\([\\s\\S]*?ScopeVerdict::Stale => Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b"
       }
     },
     {
@@ -157,7 +157,7 @@
         "rust/crates/writer/src/pipeline/admission.rs"
       ],
       "require": {
-        "suspended writers reject requests that do more than erase": "let suspended = matches!\\(state\\.suspension, WriterAdmission::Suspended \\{ \\.\\. \\}\\);\\s*if scope_step::admits\\(suspended, kind == RequestKind::Erasure\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Self::require_unsuspended\\(state, seat\\) \\}",
+        "suspended writers reject requests that do more than erase": "if scope_step::admits\\(state\\.suspension\\.is_suspended\\(\\), kind == RequestKind::Erasure\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Self::require_unsuspended\\(state, seat\\) \\}",
         "the suspension check uses the seat's database": "let seat = seat\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*state\\.suspension\\.require_unsuspended\\(\\&seat\\.log\\.db\\)"
       }
     },
@@ -167,9 +167,9 @@
       ],
       "require": {
         "writer admission checks the same suspension state before ordering": "self\\.require_locally_clear\\(\\)\\?;\\s*Admission::check\\(\\&self\\.seat\\.admission,\\s+self\\.db_log\\.seat\\(\\),\\s+kind\\)",
-        "a record that an older server counts as more than erasure is refused until every server reads it as erasure": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!LAPSES_COUNT_AS_ERASURE_EVERYWHERE\\s+&&\\s+commits_beyond_erasure_to_an_older_server\\(record, sections\\)\\?\\s+=>\\s+refused\\(\\),",
+        "a record that an older server counts as more than erasure is refused until every server reads it as erasure": "&& \\(LAPSES_COUNT_AS_ERASURE_EVERYWHERE \\|\\| !commits_beyond_erasure_to_an_older_server\\(record, sections\\)\\?\\);",
         "no gate over a pool tells what every server reads, so a suspended writer leaves lapses": "const LAPSES_COUNT_AS_ERASURE_EVERYWHERE: bool = false;[\\s\\S]*?fn leaves_lapses\\(&self\\) -> bool \\{\\s*!LAPSES_COUNT_AS_ERASURE_EVERYWHERE && self\\.is_suspended\\(\\)\\s*\\}",
-        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record, sections, log\\.record_facts\\(\\)\\)\\?\\s+=>\\s+refused\\(\\),",
+        "the append backstop rejects records that commit more than an erase": "let erasure = !commits_beyond_erasure\\(record, sections, log\\.record_facts\\(\\)\\)\\?[\\s\\S]{0,200}?;\\s*if admission\\.allows_commit\\(erasure\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*admission\\.require_unsuspended\\(",
         "a non erasure increments the incident metric and names its position": "Ok\\(Some\\(lsn\\)\\) => \\{\\s*self\\.database\\.options\\.incidents\\.record\\(rtdb_observe::Incident::new\\(\\s*crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\\s*crate::errors::SUSPENSION_NON_ERASE_RECORD\\.name,[\\s\\S]*?\\)\\.with_database\\(self\\.database\\.options\\.database\\.to_string\\(\\)\\)\\);[\\s\\S]*?Anomaly::from_code\\(crate::errors::SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat\\.segments_read\\.max\\(self\\.require_prefix\\(\\)\\?\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat\\.segments_read\\s+=\\s+self\\.database\\.seat\\.segments_read\\.max\\(through\\);",
@@ -357,7 +357,7 @@
         "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
-        "a suspended scope admits the erasure kind on its epoch alone": "pub fn require_scope\\(self, db: &DbRef, current_epoch: u64, writer_epoch: u64\\) -> Result<\\(\\)> \\{\\s*self\\.require_scope_for\\(db, current_epoch, writer_epoch, RequestKind::Write\\)\\s*\\}[\\s\\S]*?pub fn require_scope_for\\(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: RequestKind\\) -> Result<\\(\\)> \\{\\s*let suspended = matches!\\(self, Self::Suspended \\{ \\.\\. \\}\\);\\s*let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), suspended, kind == RequestKind::Erasure\\)"
+        "a suspended scope admits the erasure kind on its epoch alone": "pub fn require_scope\\(self, db: &DbRef, current_epoch: u64, writer_epoch: u64\\) -> Result<\\(\\)> \\{\\s*self\\.require_scope_for\\(db, current_epoch, writer_epoch, RequestKind::Write\\)\\s*\\}[\\s\\S]*?pub fn require_scope_for\\(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: RequestKind\\) -> Result<\\(\\)> \\{\\s*let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), self\\.is_suspended\\(\\), kind == RequestKind::Erasure\\)"
       }
     },
     {

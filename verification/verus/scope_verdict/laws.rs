@@ -1,5 +1,7 @@
 // What a scope check under a suspension keeps (Lean `RTDB.Writer.Suspension` and `RTDB.Writer.SuspensionKind`).
-use crate::scope_step::{ScopeVerdict, judged};
+use crate::Db;
+use crate::scope_step::{ScopeVerdict, clears, judged};
+use crate::seat_grant::SeatGrant;
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +23,28 @@ proof fn a_suspension_never_answers_an_erasure(named: u64, current: u64, retired
 proof fn a_retired_epoch_is_told_before_the_suspension(named: u64, current: u64, retired: u64, suspended: bool, erasure: bool)
     requires retired != 0, named <= retired,
     ensures judged(named, current, retired, suspended, erasure) == ScopeVerdict::Retired,
+{
+}
+
+/// Under an erase-only grant a record is allowed exactly where it is erasure, at every epoch.
+proof fn an_erase_only_grant_commits_erasure_alone(grant: SeatGrant, database: Db, epoch: u64, erasure: bool)
+    requires grant is ErasureOnly,
+    ensures clears(grant.admission(database, epoch) is Suspended, erasure) == erasure,
+{
+}
+
+/// `narrowed` is what `SeatGrant::narrow` ensures of `wide`. It allows no record and no call that `wide` refused.
+proof fn a_narrowed_grant_allows_no_more(
+    wide: SeatGrant, narrowed: SeatGrant, database: Db, epoch: u64, named: u64, erasure: bool,
+)
+    requires narrowed is ErasureOnly, narrowed.retired() == wide.retired(),
+    ensures ({
+        let before = wide.admission(database, epoch);
+        let after = narrowed.admission(database, epoch);
+        &&& clears(after is Suspended, erasure) ==> clears(before is Suspended, erasure)
+        &&& judged(named, epoch, after.retired(), after is Suspended, erasure) == ScopeVerdict::Admitted
+            ==> judged(named, epoch, before.retired(), before is Suspended, erasure) == ScopeVerdict::Admitted
+    }),
 {
 }
 

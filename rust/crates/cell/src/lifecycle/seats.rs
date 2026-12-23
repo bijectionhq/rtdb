@@ -635,7 +635,7 @@ mod tests {
         assert_eq!(seat_kind(&standing), SeatKind::Erasure);
         assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
         assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
-        assert!(seat_grant(&standing, SeatKind::Erasure).unwrap().is_erasure_only());
+        assert!(matches!(seat_grant(&standing, SeatKind::Erasure).unwrap(), SeatGrant::ErasureOnly { .. }));
     }
 
     #[test]

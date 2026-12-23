@@ -18,7 +18,9 @@ use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
 
 pub(super) mod scope_step;
+mod seat_grant;
 use scope_step::{ScopeVerdict, scope_verdict};
+pub use seat_grant::{Narrowing, SeatGrant, WriterAdmission};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,15 +48,6 @@ pub fn retired_suspension(database: Db, named: u64, current_epoch: u64, pool: &s
     in_scope(retired_epoch(named), database, current_epoch, pool, cell)
 }
 
-/// What a seated writer admits under its standing grant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WriterAdmission {
-    /// Writes and calls naming the current, unretired writer epoch.
-    Serving { retired_through: u64 },
-    /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
-    Suspended { scope: ScopeRef, fence: Option<TerminalCut>, retired_through: u64 },
-}
-
 impl WriterAdmission {
     pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         self.require_scope_for(db, current_epoch, writer_epoch, RequestKind::Write)
@@ -63,8 +56,7 @@ impl WriterAdmission {
     /// [`Self::require_scope`] for a request of `kind`: a suspension never blocks the right to erasure, so the erasure
     /// kind is checked against the epoch alone, and every other kind is also refused while suspended.
     pub fn require_scope_for(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: RequestKind) -> Result<()> {
-        let suspended = matches!(self, Self::Suspended { .. });
-        let error = match scope_verdict(writer_epoch, current_epoch, self.retired_through(), suspended, kind == RequestKind::Erasure) {
+        let error = match scope_verdict(writer_epoch, current_epoch, self.retired_through(), self.is_suspended(), kind == RequestKind::Erasure) {
             ScopeVerdict::Admitted => return Ok(()),
             ScopeVerdict::Suspended => return self.require_unsuspended(db),
             ScopeVerdict::Retired => retired_epoch(writer_epoch),
@@ -83,98 +75,12 @@ impl WriterAdmission {
             Self::Serving { .. } => Ok(()),
         }
     }
-
-    pub fn retired_through(&self) -> u64 {
-        match self {
-            Self::Serving { retired_through } | Self::Suspended { retired_through, .. } => *retired_through,
-        }
-    }
-}
-
-/// Admission grant held by a seated writer for the lifetime of its seat (Pass C §3.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatGrant {
-    /// Ordinary serving seat; `retired_through` is the highest writer epoch retired by any prior resume.
-    Serving { retired_through: u64 },
-    /// Erasure-only seat: admits only erases and no commits beyond erasure (used during the drain
-    /// before `Suspending` and for transient erase-only seats while `Suspended`, Amendment 8).
-    ErasureOnly {
-        retired_through: u64,
-        scope: Option<ScopeRef>,
-        fence: Option<TerminalCut>,
-    },
 }
 
 impl Default for SeatGrant {
     fn default() -> Self {
         Self::Serving { retired_through: 0 }
     }
-}
-
-impl SeatGrant {
-    pub const fn from_admission(admission: WriterAdmission) -> Self {
-        match admission {
-            WriterAdmission::Serving { retired_through } => Self::Serving { retired_through },
-            WriterAdmission::Suspended { scope, fence, retired_through } => Self::ErasureOnly {
-                retired_through,
-                scope: Some(scope),
-                fence,
-            },
-        }
-    }
-
-    pub const fn to_admission(self, database_id: Db, writer_epoch: u64) -> WriterAdmission {
-        match self {
-            Self::Serving { retired_through } => WriterAdmission::Serving { retired_through },
-            Self::ErasureOnly { retired_through, scope, fence } => WriterAdmission::Suspended {
-                scope: match scope {
-                    Some(scope) => scope,
-                    None => ScopeRef { database_id, writer_epoch },
-                },
-                fence,
-                retired_through,
-            },
-        }
-    }
-
-    pub const fn retired_through(self) -> u64 {
-        match self {
-            Self::Serving { retired_through } | Self::ErasureOnly { retired_through, .. } => retired_through,
-        }
-    }
-
-    pub const fn is_erasure_only(self) -> bool {
-        matches!(self, Self::ErasureOnly { .. })
-    }
-
-    /// True if this grant permits writing a batch with the given `erasure_only` classification.
-    pub const fn allows_commit(self, erasure_only: bool) -> bool {
-        match self {
-            Self::Serving { .. } => true,
-            Self::ErasureOnly { .. } => erasure_only,
-        }
-    }
-
-    /// Applies the sealed [`Narrowing`] transition in place.
-    pub const fn narrow(self, narrowing: Narrowing) -> Self {
-        match (self, narrowing) {
-            (Self::ErasureOnly { retired_through, scope, fence }, Narrowing::ToErasureOnly) => {
-                Self::ErasureOnly { retired_through, scope, fence }
-            }
-            (Self::Serving { retired_through }, Narrowing::ToErasureOnly) => Self::ErasureOnly {
-                retired_through,
-                scope: None,
-                fence: None,
-            },
-        }
-    }
-}
-
-/// Sealed narrowing mutator accepted by `SeatLifecycle::restrict` (T39a).
-/// Every widening takes effect only at the next seat (reseal / `Reseat`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Narrowing {
-    ToErasureOnly,
 }
 
 /// Witness returned by `SeatLifecycle::restrict` once all commits admitted under the wider grant
@@ -213,14 +119,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_narrowed_seat_grant_commits_only_erasures() {
+    fn a_narrowed_grant_commits_erasure_alone_and_keeps_what_it_retired() {
+        let db = Db(uuid::Uuid::from_u128(7));
         let grant = SeatGrant::Serving { retired_through: 4 };
-        assert!(grant.allows_commit(false));
-        assert!(grant.allows_commit(true));
-
-        let narrowed = grant.narrow(Narrowing::ToErasureOnly);
-        assert!(!narrowed.allows_commit(false));
-        assert!(narrowed.allows_commit(true));
+        let wide = grant.to_admission(db, 6);
+        assert!(wide.allows_commit(false) && wide.allows_commit(true));
+        let narrowed = grant.narrow(Narrowing::ToErasureOnly).to_admission(db, 6);
+        assert!(!narrowed.allows_commit(false) && narrowed.allows_commit(true));
         assert_eq!(narrowed.retired_through(), 4);
     }
 
@@ -240,7 +145,6 @@ mod tests {
         let fence = Some(TerminalCut { position: 42, time_micros: Some(99) });
         let admission = WriterAdmission::Suspended { scope, fence, retired_through: 2 };
         let grant = SeatGrant::from_admission(admission);
-        assert!(grant.is_erasure_only());
         assert_eq!(grant.to_admission(db, 9), admission);
         assert_eq!(grant.narrow(Narrowing::ToErasureOnly).to_admission(db, 9), admission);
     }
