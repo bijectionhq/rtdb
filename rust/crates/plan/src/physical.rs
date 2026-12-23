@@ -79,13 +79,9 @@ impl WindowInputOrder {
             columns.push(order.expr.direct_column_id()?);
         }
         let mut keys = Vec::with_capacity(width);
-        for (index, &id) in columns.iter().enumerate() {
+        for &id in &columns {
             let position = input.schema().position(id)?;
-            let layout = WindowKeyLayout::bind(&input.schema().fields().get(position)?.data_type)?;
-            if index < partition_by.len() && matches!(layout, WindowKeyLayout::F32 | WindowKeyLayout::F64) {
-                return None;
-            }
-            keys.push((position, layout));
+            keys.push((position, WindowKeyLayout::bind(&input.schema().fields().get(position)?.data_type)?));
         }
 
         let mut source = input;

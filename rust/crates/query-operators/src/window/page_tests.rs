@@ -502,20 +502,31 @@ async fn later_selected_window_key_checks_each_backing_layout_before_any_output(
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
+    let time = |value| Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    partition_order_is_reused([time(-1), time(-1), time(-1), time(0)]).await;
+}
+
+#[tokio::test]
+async fn float_partition_order_reuses_one_partition_of_both_zeros() {
+    partition_order_is_reused([-0.0, 0.0, -0.0, 1.0].map(Value::F64)).await;
+    partition_order_is_reused([2.0, 2.0, 2.0, f64::NAN].map(Value::F64)).await;
+}
+
+/// Reuses the sorted order of `keys`, the first three of which are one partition.
+async fn partition_order_is_reused(keys: [Value; 4]) {
     use rtdb_plan::{Expr, Relation, RelationNode};
-    use rtdb_value::logical::TimeUnit;
 
     let execution = execution(2);
     let baseline = execution.context.memory.used_bytes();
-    let time = |value| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let mut fields = schema().fields().to_vec();
-    fields[0].data_type = time(0).logical_type();
+    fields[0].data_type = keys[0].logical_type();
     let schema = Schema::new(fields).unwrap();
     let partition = &schema.fields()[0];
     let partition_by = [partition.id];
+    let [first, second, third, last] = keys;
     let pages = vec![
-        vec![vec![time(-1), Value::I64(12)], vec![time(-1), Value::I64(11)]],
-        vec![vec![time(-1), Value::I64(10)], vec![time(0), Value::I64(9)]],
+        vec![vec![first, Value::I64(12)], vec![second, Value::I64(11)]],
+        vec![vec![third, Value::I64(10)], vec![last, Value::I64(9)]],
     ];
     let source = Arc::new(Relation::new(schema.clone(), RelationNode::Values {
         rows: pages.iter().flatten().map(|row| row.iter().cloned().map(Expr::Literal).collect()).collect(),
