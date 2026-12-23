@@ -705,7 +705,10 @@ message Refusal {
     Empty key_conflict = 11;
     // The retry key is past its horizon, so RTDB no longer says what an earlier
     // send under it did: it may have applied (effect MAY_HAVE_APPLIED). This
-    // send applied nothing, and no send under the key ever will. An erase is idempotent in
+    // send applied nothing. For a perpetual key its decision is recorded, so no other
+    // send under the key is decided. For a bounded key the refusal may rest on one
+    // writer's reading of the clock, and another writer may still decide an earlier
+    // send that is on its way. An erase is idempotent in
     // effect, so its caller issues the same erase again under a new retry key.
     // A Submit session continues after it.
     Empty key_expired = 12;
