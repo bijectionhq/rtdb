@@ -51,9 +51,14 @@ struct WireRedeemed {
     lease_micros: Option<u64>,
 }
 
-pub(in crate::log_record) fn encode(record: &ReservationRecord) -> Reservation {
+/// Refuses what [`decode`] refuses: a turn without a sequence, and a redemption without a lease.
+pub(in crate::log_record) fn encode(record: &ReservationRecord) -> Result<Reservation> {
     let ReservationRecord { sequence, event } = record;
-    Reservation {
+    if *sequence == 0 { return Err(invalid("A dedicated turn requires a sequence above zero")); }
+    if matches!(event, ReservationEvent::Redeemed { lease_micros: 0, .. }) {
+        return Err(invalid("A redemption grants a positive lease"));
+    }
+    Ok(Reservation {
         sequence: Some(*sequence),
         event: Some(match event {
             ReservationEvent::Reserved { principal, lapse, footprint } => WireReservation::Reserved(WireReserved {
@@ -68,7 +73,7 @@ pub(in crate::log_record) fn encode(record: &ReservationRecord) -> Reservation {
             ReservationEvent::Ended => WireReservation::Ended(Empty {}),
             ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
         }),
-    }
+    })
 }
 
 pub(in crate::log_record) fn decode(reservation: Reservation) -> Result<ReservationRecord> {

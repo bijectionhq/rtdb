@@ -351,11 +351,7 @@ pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: i
         if entry.first > entry.last || entry.rows as usize > ROWS_PER_RANGE || entry.length as usize > MAX_RANGE_BYTES {
             return Err(misplaced());
         }
-        tiling.accept(&entry.span(), root.offset).map_err(|fault| match fault {
-            Fault::Misplaced => misplaced(),
-            Fault::Rows => invalid("Entity history row offset overflow"),
-            Fault::PastEnd => invalid("Entity history range extends beyond its directory"),
-        })?;
+        tiling.accept(&entry.span(), root.offset).map_err(untiled)?;
         if keep(entry.first, entry.last) { result.push(entry); }
     }
     if !tiling.reaches(root.offset) { return Err(invalid("Entity history directory omits object ranges")); }
@@ -366,6 +362,8 @@ pub struct HistoryWriter<W> {
     sink: W,
     offset: u64,
     directory: Vec<u8>,
+    /// The ranges in the directory, held to the rule that its readers hold them to.
+    tiling: Tiling,
     charge: Arc<MemoryReservation>,
     failed_range: bool,
 }
@@ -400,7 +398,7 @@ impl<W: Write> HistoryWriter<W> {
         directory.extend(ROOT_MAGIC);
         directory.extend(owner);
         directory.extend([0; 4]);
-        Ok(Self { sink, offset: 0, directory, charge, failed_range: false })
+        Ok(Self { sink, offset: 0, directory, tiling: Tiling::new(), charge, failed_range: false })
     }
 
     pub fn append(&mut self, page: u32, events: &EventBatch) -> Result<()> {
@@ -564,11 +562,13 @@ impl<W: Write> HistoryWriter<W> {
         written.map_err(invalid)?;
         let length = sink.length as u32;
         let digest = sink.digest.finalize();
+        let rows = u32::try_from(batch.num_rows()).map_err(invalid)?;
+        self.tiling.accept(&Span { page, first_row: first, rows, offset: self.offset, length }, u64::MAX).map_err(untiled)?;
         self.directory.extend(low.0);
         self.directory.extend(high.0);
         self.directory.extend(page.to_le_bytes());
         self.directory.extend(first.to_le_bytes());
-        self.directory.extend((batch.num_rows() as u32).to_le_bytes());
+        self.directory.extend(rows.to_le_bytes());
         self.directory.extend(self.offset.to_le_bytes());
         self.directory.extend(length.to_le_bytes());
         self.directory.extend(digest);
@@ -593,6 +593,14 @@ fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
         return Err(invalid("Entity history range failed authentication"));
     }
     Ok(())
+}
+
+fn untiled(fault: Fault) -> Anomaly {
+    match fault {
+        Fault::Misplaced => misplaced(),
+        Fault::Rows => invalid("Entity history row offset overflow"),
+        Fault::PastEnd => invalid("Entity history range extends beyond its directory"),
+    }
 }
 
 fn misplaced() -> Anomaly { invalid("Entity history directory has an invalid page range") }
@@ -668,6 +676,20 @@ fn a_partially_written_history_range_cannot_be_finalized() {
     let mut writer = HistoryWriter::new(BrokenSink(12), [42; 32], &MemoryBudget::new(1 << 20)).unwrap();
     let iid = Iid([3; 16]);
     assert!(writer.write_range(0, 0, iid, iid, &batch).is_err());
+    assert!(writer.finish().is_err());
+}
+
+#[test]
+fn a_history_that_leaves_out_a_page_is_not_written() {
+    let event = crate::event::StoredEvent {
+        admission: None, position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
+        iid: Iid([3; 16]), system_from: Timestamp(4), valid_time: Interval::ALL,
+        operation: crate::event::StoredOperation::DELETE,
+    };
+    let events = EventBatch::new(crate::batch::build_event_batch(&[event], None, None).unwrap()).unwrap();
+    let mut writer = HistoryWriter::new(Vec::new(), [42; 32], &MemoryBudget::new(1 << 20)).unwrap();
+    writer.append(0, &events).unwrap();
+    assert!(writer.append(2, &events).is_err());
     assert!(writer.finish().is_err());
 }
 

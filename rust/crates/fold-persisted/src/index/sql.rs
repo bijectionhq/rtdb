@@ -448,7 +448,7 @@ mod tests {
             columns: vec!["embedding".into()],
             partition_columns: vec!["region".into()],
             generation: 1,
-            spec: VectorSpec { dimensions: 3, method: Method::Ivf, recall: 1.0 }.encode(),
+            spec: VectorSpec { dimensions: 3, method: Method::Ivf, recall: 1.0 }.encode().unwrap(),
         };
         let Err(error) = targets(&declaration, 0) else { panic!("expected invalid partition columns") };
         assert_eq!(error.code, rtdb_format::errors::INVALID_VECTOR_PARTITION);
@@ -686,7 +686,7 @@ mod tests {
             columns: vec!["location".into()],
             partition_columns: vec!["zone".into()],
             generation: 1,
-            spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode(),
+            spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         };
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         declaration.partition_columns.clear();
@@ -792,10 +792,10 @@ mod tests {
             columns: vec!["embedding".into()],
             partition_columns: Vec::new(),
             generation: 1,
-            spec: spec.encode(),
+            spec: spec.encode().unwrap(),
         };
         let flat = targets(&declaration, 0).unwrap().pop().unwrap();
-        declaration.spec = VectorSpec { recall: 0.88, ..spec }.encode();
+        declaration.spec = VectorSpec { recall: 0.88, ..spec }.encode().unwrap();
         assert_eq!(flat.key, targets(&declaration, 0).unwrap()[0].key);
         assert_identity(&flat, "8aba2a17194abe67e94043ffea80cc5aa85dfe07c9020622c7a5c11318017c66");
 

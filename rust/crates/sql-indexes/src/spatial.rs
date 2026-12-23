@@ -93,7 +93,7 @@ impl IndexSpec for SpatialSpecCodec {
                 }
             }
         }
-        Ok(SpatialSpec { encoding }.encode())
+        SpatialSpec { encoding }.encode()
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {

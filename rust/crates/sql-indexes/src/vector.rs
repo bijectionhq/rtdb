@@ -64,7 +64,7 @@ impl IndexSpec for VectorSpecCodec {
             }
         }
         let dimensions = dimensions.ok_or_else(|| Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector index requires dimensions"))?;
-        Ok(VectorSpec { dimensions, method, recall }.encode())
+        VectorSpec { dimensions, method, recall }.encode()
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {

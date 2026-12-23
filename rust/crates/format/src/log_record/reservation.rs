@@ -36,7 +36,7 @@ impl Schema for ReservationRecord {
     const ID: SchemaId = SchemaId(*b"RTDB dedicated turn section v1\0\0");
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(wire::encode(self).encode_to_vec())
+        Ok(wire::encode(self)?.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {

@@ -27,13 +27,15 @@ impl SpatialSpec {
         Ok(())
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>> {
         let bytes = self.encoding.as_bytes();
+        let length = u8::try_from(bytes.len())
+            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "A spatial encoding name exceeds 255 bytes"))?;
         let mut out = Vec::with_capacity(2 + bytes.len());
         out.push(1);
-        out.push(bytes.len() as u8);
+        out.push(length);
         out.extend_from_slice(bytes);
-        out
+        Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -60,6 +62,7 @@ mod tests {
         let bytes = b"\x01\x0dtagged-wkb-v1";
         let spec = SpatialSpec::decode(bytes).unwrap();
         assert_eq!(spec.encoding, TAGGED_WKB_V1);
-        assert_eq!(spec.encode(), bytes);
+        assert_eq!(spec.encode().unwrap(), bytes);
+        assert!(SpatialSpec { encoding: "a".repeat(256) }.encode().is_err());
     }
 }

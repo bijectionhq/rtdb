@@ -46,13 +46,22 @@ impl VectorSpec {
         Ok(())
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    /// What both the writer and the reader of a declaration require of it.
+    fn check(&self) -> Result<()> {
+        if self.dimensions == 0 || !(self.recall > 0.0 && self.recall <= 1.0) {
+            return Err(Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"));
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.check()?;
         let mut out = Vec::with_capacity(14);
         out.push(1);
         out.push(match self.method { Method::Ivf => 1 });
         out.extend_from_slice(&self.dimensions.to_be_bytes());
         out.extend_from_slice(&self.recall.to_bits().to_be_bytes());
-        out
+        Ok(out)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -65,10 +74,9 @@ impl VectorSpec {
         };
         let dimensions = u32::from_be_bytes(bytes[2..6].try_into().unwrap());
         let recall = f64::from_bits(u64::from_be_bytes(bytes[6..14].try_into().unwrap()));
-        if dimensions == 0 || !(recall.is_finite() && recall > 0.0 && recall <= 1.0) {
-            return Err(Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"));
-        }
-        Ok(Self { dimensions, method, recall })
+        let spec = Self { dimensions, method, recall };
+        spec.check()?;
+        Ok(spec)
     }
 }
 
@@ -97,6 +105,12 @@ mod tests {
         let bytes = [1, 1, 0, 0, 0, 3, 0x3f, 0xe8, 0, 0, 0, 0, 0, 0];
         let spec = VectorSpec::decode(&bytes).unwrap();
         assert_eq!(spec, VectorSpec { dimensions: 3, method: Method::Ivf, recall: 0.75 });
-        assert_eq!(spec.encode(), bytes);
+        assert_eq!(spec.encode().unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_declaration_that_no_reader_takes_is_not_written() {
+        let spec = |dimensions, recall| VectorSpec { dimensions, method: Method::Ivf, recall };
+        for refused in [spec(0, 0.5), spec(3, 0.0), spec(3, 1.5), spec(3, f64::NAN)] { assert!(refused.encode().is_err()); }
     }
 }

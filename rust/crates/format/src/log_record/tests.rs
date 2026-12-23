@@ -138,3 +138,14 @@ fn dedicated_turn_edit_payloads_keep_the_p11_bytes() {
         assert_eq!(ReservationRecord::try_decode(&bytes).unwrap(), record);
     }
 }
+
+#[test]
+fn a_turn_that_no_replay_takes_is_not_written() {
+    let [reserved, _, _, mut redeemed] = reservation_records();
+    let unnumbered = ReservationRecord { sequence: 0, ..reserved };
+    let ReservationEvent::Redeemed { lease_micros, .. } = &mut redeemed.event else { panic!("expected a redemption") };
+    *lease_micros = 0;
+    for refused in [unnumbered, redeemed] {
+        assert_eq!(Schema::encode(&refused).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    }
+}
