@@ -75,3 +75,90 @@ impl HeldReads {
         self.open().into_iter().map(Held::judge).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_host::{assemble::assemble, memory::MemoryMedia};
+    use rtdb_session::{HeldJudgement, StatementOptions, session::TransactionStatus};
+
+    use super::*;
+
+    /// How long after an erase a read may still hold its rows, where no configuration says otherwise.
+    const INFLIGHT: Duration = Duration::from_secs(3600);
+
+    async fn write(session: &mut Session, sql: &str) {
+        let (database, token) = (session.state().database().to_owned(), CancellationToken::new());
+        let read = session.prepare_statement_read_for(&database, &token).await.unwrap();
+        let prepared = read.binding().prepare(StatementOptions::default(), sql, session.shared_plans()).unwrap();
+        session.state_mut().schedule_uploaded_dml(&prepared, None, false).unwrap().await.unwrap();
+    }
+
+    /// The region itself has a runtime of its own on the system's clock, so this runs what it keeps for idle callers over a
+    /// whole cell on virtual time: Control, a node, its keepers and an erase that waits its real time.
+    #[test]
+    fn an_erase_that_runs_out_while_an_embedded_caller_is_idle_takes_its_transaction_and_its_cursor() {
+        let det = DeterministicEffects::new(Seed(15), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(Box::pin(async move {
+            let clock = Arc::clone(effects.monotonic());
+            let now = effects.wall().now().to_system_time().unwrap();
+            let media = MemoryMedia::simulated(effects, Default::default()).unwrap();
+            let cache = rtdb_scratch::LocalDirectory::create().unwrap();
+            let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+            let controls = tokio::spawn(driver.run());
+            control.lifecycle().serving().await.unwrap();
+            let spec = media.embedded_node_spec(cache.path(), 512 << 20, now).unwrap();
+            let (node, driver) = assemble(spec, media.providers("local").await.unwrap()).await.unwrap();
+            let serves = tokio::spawn(driver.run());
+            let attachment = node.attach("held").await.unwrap();
+            let server = attachment.session().clone();
+            let open = || {
+                let principal = server.authenticator().authenticate_default_trust().unwrap();
+                let mut session = server.node().session(attachment.catalog(), principal).unwrap();
+                session.state_mut().finish_opening();
+                session
+            };
+
+            let held = Arc::new(HeldReads::default());
+            let judged = Arc::clone(&held);
+            let judges = tokio::spawn(rtdb_session::judge_in_rounds(server.node().monotonic(), move || judged.judgements()));
+            let mut eraser = open();
+            write(&mut eraser, "INSERT INTO docs (_id, v) VALUES (1, 'one'), (2, 'two')").await;
+
+            let mut session = open();
+            session.state_mut().begin().unwrap();
+            drop(session.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap());
+            assert_eq!(session.state().status(), TransactionStatus::Reading);
+            let watch = session.state().held_watch();
+            let transaction = Arc::new(SessionState::new(Some(session)));
+            held.keep_session(&transaction, watch);
+            let mut reader = open();
+            let (cursor, token) = (CursorState::open(reader.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap().into()), CancellationToken::new());
+            held.keep_cursor(&cursor, token.clone());
+
+            write(&mut eraser, "ERASE FROM docs WHERE _id = 1").await;
+            let erased = clock.now();
+            clock.sleep_until(erased.saturating_add(INFLIGHT / 2)).await;
+            assert_eq!(transaction.lock().await.as_ref().unwrap().state().status(), TransactionStatus::Reading, "the erase has not run out");
+            assert!(cursor.lock().is_ok() && !token.is_cancelled());
+
+            clock.sleep_until(erased.saturating_add(INFLIGHT)).await;
+            assert_eq!(transaction.lock().await.as_ref().unwrap().state().status(), TransactionStatus::Failed);
+            assert!(token.is_cancelled());
+            let refusal = cursor.lock().as_ref().err().cloned().expect("the cursor let its rows go");
+            assert_eq!(refusal.code.name, "rtdb/erased-since-basis");
+            clock.sleep(HeldJudgement::EVERY * 2).await;
+            assert_eq!(cursor.lock().as_ref().err().unwrap().code, refusal.code, "it keeps its first reason");
+
+            judges.abort();
+            drop((transaction, cursor, reader, eraser, server, attachment));
+            node.shutdown();
+            serves.await.unwrap().unwrap();
+            control.shutdown();
+            controls.await.unwrap().unwrap();
+        }));
+    }
+}

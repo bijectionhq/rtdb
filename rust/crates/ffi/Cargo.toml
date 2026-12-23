@@ -38,6 +38,9 @@ serde_json.workspace = true
 
 [dev-dependencies]
 rtdb-auth = { workspace = true, features = ["test-support"] }
+# A whole cell on virtual time.
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-host = { workspace = true, features = ["sim"] }
 prost-types.workspace = true
 
 [lints]

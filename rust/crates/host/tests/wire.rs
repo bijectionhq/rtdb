@@ -4188,8 +4188,11 @@ async fn long_reads(effects: &rtdb_effects::Effects) -> (Running, Arc<fixtures::
     (running, reads)
 }
 
-async fn in_memory_client(running: &Running) -> Client<tokio::io::DuplexStream> {
-    let (near, far) = tokio::io::duplex(1 << 16);
+async fn in_memory_client(running: &Running) -> Client<tokio::io::DuplexStream> { client_over(running, 1 << 16).await }
+
+/// A client whose stream holds `capacity` bytes each way.
+async fn client_over(running: &Running, capacity: usize) -> Client<tokio::io::DuplexStream> {
+    let (near, far) = tokio::io::duplex(capacity);
     let peer = rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 5432).into());
     running.server.serve_connection(rtdb_net::NetStream::plain(far, peer, running.node.monotonic())).unwrap();
     Client::startup_on(near, "rtdb", "rtdb", None, None).await
@@ -4255,6 +4258,45 @@ fn an_erase_that_runs_out_during_a_long_statement_cancels_it_and_fails_its_trans
         assert_eq!(answer.last().unwrap().1, b"E", "its transaction has failed");
         let ended = client.query("ROLLBACK").await;
         assert_eq!((tags(&ended), ended.last().unwrap().1.as_slice()), (b"CZ".to_vec(), b"I".as_slice()));
+        drop((client, eraser));
+        running.stop().await;
+    });
+}
+
+/// The client keeps its transaction open and the server busy, so the server never waits for its next message. It waits for
+/// the client to take an answer, and the read goes at its next judgement and not after the time that an unread answer has.
+#[test]
+fn an_erase_that_runs_out_while_a_client_sends_and_never_reads_ends_its_connection() {
+    on_virtual_time(|effects| async move {
+        let (running, _) = long_reads(&effects).await;
+        let mut client = client_over(&running, 1 << 10).await;
+        let mut eraser = in_memory_client(&running).await;
+        assert_eq!(tags(&client.query("BEGIN").await), b"CZ");
+        assert_eq!(rows(&client.query("SELECT count(*) FROM notes").await), [[Some(b"2".to_vec())]]);
+        let text = cstring("SET TIME ZONE 'UTC'");
+        let mut statement = vec![b'Q'];
+        statement.extend_from_slice(&(text.len() as i32 + 4).to_be_bytes());
+        statement.extend_from_slice(&text);
+        let sends = async {
+            while client.stream.write_all(&statement).await.is_ok() {}
+            effects.monotonic().now()
+        };
+        let erases = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
+            let erased_by = Timestamp(effects.wall().now().as_micros());
+            running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+            assert_eq!(running.server.status().active_connections, 2, "nothing ended the client before");
+            effects.monotonic().now()
+        };
+        let (ended, run_out) = tokio::join!(sends, erases);
+        assert!(ended.saturating_duration_since(run_out) <= rtdb_session::HeldJudgement::EVERY + Duration::from_secs(1));
+        let mut unread = Vec::new();
+        let _ = client.stream.read_to_end(&mut unread).await;
+        assert!(unread.len() <= 1 << 10, "only what the stream already held");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(running.server.status().active_connections, 1, "its session went with its connection");
+        assert_eq!(rows(&eraser.query("SELECT _id FROM notes").await), [[Some(b"2".to_vec())]]);
         drop((client, eraser));
         running.stop().await;
     });

@@ -312,6 +312,9 @@ pub(crate) struct CursorState {
     positioned: Option<ResultCursor>,
 }
 impl CursorState {
+    pub(crate) fn open(cursor: ResultCursor) -> Arc<CursorCell> {
+        Arc::new(parking_lot::Mutex::new(Ok(Self { read: cursor.statement_read(), positioned: Some(cursor) })))
+    }
     /// Ends the cursor of `state` for `reason`, unless it has ended.
     pub(crate) fn end(state: &CursorCell, reason: Anomaly) {
         let mut state = state.lock();
@@ -328,8 +331,7 @@ impl CursorHandle {
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
-        let state = CursorState { read: cursor.statement_read(), positioned: Some(cursor) };
-        let state = Arc::new(parking_lot::Mutex::new(Ok(state)));
+        let state = CursorState::open(cursor);
         region.held.keep_cursor(&state, token.clone());
         Ok(Arc::new(Self { region, session, token, schema, pull: Default::default(), state }))
     }
