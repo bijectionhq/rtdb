@@ -305,8 +305,8 @@ fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact)
     if refused.code == rtdb_log::errors::RECORD_TOO_LARGE {
         refused.message = Some(format!(
             "Nothing was erased. The erase takes {} entries of the ledger, one for each row, version and unit and its boundary, and one log record \
-            cannot hold it whole. No setting raises that. An erase by unit is recorded in parts where nothing else is in its batch \
-            and its copies under a hold fit", erase.ledger_subjects()));
+            cannot hold it whole. No setting raises that. An erase by unit is recorded in parts, and its copies under a \
+            hold go ahead of it, where the other operations of its batch fit and the batch has no alternative", erase.ledger_subjects()));
     }
     refused
 }

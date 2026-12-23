@@ -9,6 +9,7 @@ use super::state::{Input, Rows, View};
 use super::*;
 
 pub(in crate::transact) mod author;
+pub(crate) mod held_copies;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;

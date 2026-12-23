@@ -193,6 +193,21 @@ message ErasureSnapshot {
     sint64 time = 3;
   }
   repeated SettledCorrection settled_corrections = 6;
+  // The held copies that records of their own wrote ahead of the erase that keeps them, by the position of the first one.
+  message HeldCopies {
+    // The digest of the unit that every copy of it carries.
+    bytes unit = 1;
+    uint64 first = 2;
+    // The record that ended it. Left out while it is open.
+    optional uint64 ended = 3;
+    oneof state {
+      uint64 writing = 4;
+      uint64 removing = 5;
+      uint64 finished = 6;
+      bool removed = 7;
+    }
+  }
+  repeated HeldCopies held_copies = 7;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

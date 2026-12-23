@@ -28,6 +28,9 @@ mod generation_floors;
 mod global_generations;
 mod owner_counters;
 mod group_counts;
+mod held_copies;
+pub mod held_copies_step;
+pub use held_copies::HeldPreparation;
 mod lineage;
 pub mod lineage_mask;
 mod missing_key;
@@ -695,6 +698,7 @@ impl IndexHead {
                 self.custody_edep.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
+                self.erasure.held_copies.compact(record.position);
                 self.instant_series.compact_through(record.position)?;
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),

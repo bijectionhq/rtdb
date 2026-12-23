@@ -3553,13 +3553,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let evidence = progress.evidence(DATABASE, position).await.unwrap();
         assert!(evidence.covered.contains_key(&DATABASE));
         assert!(!evidence.recovery_settled());
-        assert!(matches!(seat.handle().erase_status(erased, &head, None).await.unwrap(),
+        assert!(matches!(seat.handle().erase_status(erased, &head).await.unwrap(),
             ErasureState::Pending { family_masked: true, .. }));
 
         recovery.hold_updates.store(false, Ordering::SeqCst);
         collector.run_erasures(DATABASE).await.unwrap();
         assert!(progress.evidence(DATABASE, position).await.unwrap().recovery_settled());
-        assert!(matches!(seat.handle().erase_status(erased, &head, None).await.unwrap(),
+        assert!(matches!(seat.handle().erase_status(erased, &head).await.unwrap(),
             ErasureState::Purged { erased: purged, .. } if purged.basis == erased));
         running.stop().await;
     }

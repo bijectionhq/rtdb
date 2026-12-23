@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{
-    history::{CountedGroup, GroupCount, StructuralMask},
+    history::{CountedGroup, GroupCount, StructuralMask, held_copies_step::HeldCopiesStep},
     meta::BranchTable,
     persisted::ReadKey,
 };
@@ -61,6 +61,9 @@ pub enum Effect {
     /// The record closes its units and leaves versions that carry them to later [`Self::FamilyErase`] records of the same
     /// database. It names only those of rows that its batch changes in another way too. The later ones add at most `subjects` to what the readers of its ledger hold.
     RowsOwed { subjects: u64 },
+    /// One step of the preparation of held copies whose rows carry the unit with digest `unit`: the record writes copies
+    /// ahead of an erase, is the erase that keeps them, or takes away those that no erase kept.
+    HeldCopies { unit: [u8; 32], step: HeldCopiesStep },
     FoldExpired {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
@@ -84,7 +87,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::HeldCopies { .. } | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -106,7 +109,7 @@ impl Effect {
                 _ => None,
             },
             Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::HeldCopies { .. } | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -126,7 +129,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
             Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::FoldExpired { .. }
-            | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::HeldCopies { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -135,7 +138,7 @@ impl Effect {
         match self {
             Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } | Self::Erase { .. } | Self::EraseIid { .. }
             | Self::CountGroup { .. } => true,
-            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
+            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::HeldCopies { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
             | Self::FoldExpired { .. } | Self::Place { .. } | Self::CensusIndex { .. } => false,
         }
     }
@@ -164,6 +167,8 @@ pub fn structural_change<'d>(
     for (_, definition) in defines {
         mask.record(Entry::Defines, false, definition.domain.as_ref());
     }
+    // Copies ahead of their erase show nothing until it closes. The erase then advances the epoch, or their removal does.
+    let ahead = effects.iter().any(|effect| matches!(effect, Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. }));
     for effect in effects {
         let (entry, row) = epoch_entry(effect);
         let Some((table, id)) = row else {
@@ -174,7 +179,7 @@ pub fn structural_change<'d>(
             EntityId::Binary(key) => key,
             id => id.handle_bytes(),
         });
-        mask.record_row(entry, gates_erasure(table, effect), domain_of(table), &key, |column| match effect {
+        mask.record_row(entry, !ahead && gates_erasure(table, effect), domain_of(table), &key, |column| match effect {
             Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
             _ => None,
         });
@@ -198,8 +203,14 @@ fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>
         Effect::Place { .. } => (Entry::Places, None),
         Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => (Entry::Closes, None),
         Effect::CountGroup { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. }
-        | Effect::LineageAttach(_) => (Entry::Keeps, None),
+        | Effect::HeldCopies { .. } | Effect::LineageAttach(_) => (Entry::Keeps, None),
     }
+}
+
+/// The tables that a put of a held copy writes: `sys.held` and its index tables.
+pub(crate) fn held_tables() -> BTreeSet<TableRef> {
+    let held = rtdb_typed::model::legal_hold_definition().table;
+    rtdb_typed::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()
 }
 
 /// Whether `effect` on `table` writes legal hold storage or changes non-live state of the unit binding or lineage

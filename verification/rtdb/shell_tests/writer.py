@@ -3390,8 +3390,8 @@ class WriterShellTests(ShellCase):
             ("a transaction's metadata commits beyond erasure",
              "if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {\n        return true;", "if false {\n        return true;"),
             ("erase tallies may pass but puts are commits",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }\n        | Effect::CountGroup { .. } => false,",
-             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::RowsOwed { .. }\n        | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. }\n        | Effect::HeldCopies { .. } | Effect::CountGroup { .. } => false,",
+             "Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::RowsOwed { .. }\n        | Effect::HeldCopies { .. } | Effect::CountGroup { .. } => false,\n        Effect::FamilyErase { .. } => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -3473,12 +3473,14 @@ class WriterShellTests(ShellCase):
             ("if !submission.erased_only() { return None; }", "let _ = submission.erased_only();"),
             # Held copies derived without a hold.
             ("if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {", "if true {"),
-            ("tables.insert(held.table.table_ref());", ""),
+            ("tables.extend(crate::record_effect::held_tables());", ""),
             # Every put in an erase-only record is derived, whatever its table.
             ("Effect::Put { table, .. } => derived.contains(table),", "Effect::Put { .. } => true,"),
-            # A member's resolution posts the changes of the rows that it erases, and any other order of the database derives nothing.
-            ("None => resolves.then(|| posted_changes(effects)),", "None => None,"),
-            ("None => resolves.then(|| posted_changes(effects)),", "None => Some(posted_changes(effects)),"),
+            # A member's resolution and a removal of unfinished copies post the changes of the rows that they erase. A record of
+            # copies ahead of their erase derives those. Any other order of the database derives nothing.
+            ("HeldCopiesStep::Removed { .. }, .. } => Some(posted_changes(effects)),", "HeldCopiesStep::Removed { .. }, .. } => None,"),
+            ("Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. } => Some(crate::record_effect::held_tables()),", ""),
+            ("            _ => None,\n        }),\n    };", "            _ => Some(posted_changes(effects)),\n        }),\n    };"),
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
             ("effect_commits_beyond_erasure(effect) && !derives(effect)",
              "effect_commits_beyond_erasure(effect)"),

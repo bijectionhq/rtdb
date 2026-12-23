@@ -528,7 +528,7 @@ impl MemoryDatabase {
         let issuer = DatabaseId(self.id);
         let databases = std::iter::once(issuer).chain(all_copies.members.keys().copied().filter(|db| *db != issuer)).collect();
         let evidence = PurgeFacts {
-            erased, databases, held: if self.retained(position.0).is_ok() { all_copies.held } else { 0 },
+            erased, databases, held: all_copies.held,
             backups: self.retention.pins_before(erased.system_time), pages, derived: 0, sections, settled: Some(settled),
             audited: &BTreeSet::new(), routers: &BTreeSet::new(), routers_at: None, kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
         }.evidence();

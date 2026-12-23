@@ -30,6 +30,7 @@ horizon is refused (`change_basis_time`), so what is held shows at both ends wha
 
 `Reads` is asked only where no change of the whole table lies after the basis: a restore, a drop or a new generation there
 makes the guard conflict (`TableChanges::wholesale`), and an erase of a row whose table is dropped posts no entry.
+The record that first shows copies under a legal hold, stored at or below the basis, makes it conflict in the same way.
 
 | Field | What supplies it |
 | --- | --- |

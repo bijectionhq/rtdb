@@ -226,8 +226,8 @@ class ReadShellTests(ShellCase):
             "        head.opened_as_owner(&self.masks)",
             ("        admission.require_resolved_at(head)?; head.opened_as_owner(&self.masks)",))
         for original, replacement in (
-            ("let held = self.erase_held(head.registers(), position).await?;",
-             "let held = self.erase_held(head.registers(), position).await?; let rows = head.registers().read(current, &[]).await?;"),
+            ("let state = self.handle.erase_status(erased, &head).await?;",
+             "let state = self.handle.erase_status(erased, &head).await?; let rows = head.registers().read(current, &[]).await?;"),
         ):
             self.check_forbidden_replacements(
                 shell, "an unopened head gives serving its registers and definitions alone", original, (replacement,))

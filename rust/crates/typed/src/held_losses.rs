@@ -1,4 +1,5 @@
-//! What an erase took from the legal holds: the versions it closed without a copy and the copies it ended.
+//! What an erase left to the legal holds and what it took from them: the copies it made, the versions it closed without a
+//! copy and the copies it ended.
 //!
 //! The numbers are fixed at the erase's own decision and stored with it. Only the erase's status answers them, for the
 //! service that erases. A hold's id is never for the caller of a commit nor for an app, so no commit answer carries it.
@@ -52,7 +53,7 @@ pub struct HeldLoss {
     pub versions: u64,
 }
 
-/// The losses of one erase. A kind missing in `counted` was not counted, which is not the same as none.
+/// The copies and the losses of one erase. A kind missing in `counted` was not counted, which is not the same as none.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "LossRecord", into = "LossRecord")]
 pub struct HeldLosses {
@@ -60,6 +61,7 @@ pub struct HeldLosses {
     /// Ascending by kind and hold, each pair once.
     lines: Vec<HeldLoss>,
     omitted: u64,
+    copies: u64,
 }
 
 /// The stored fields of [`HeldLosses`]: a line is its hold, its kind and its versions.
@@ -69,6 +71,7 @@ pub struct LossRecord {
     pub counted: Vec<u32>,
     pub lines: Vec<(Vec<u8>, u32, u64)>,
     pub omitted: u64,
+    pub copies: u64,
 }
 
 impl HeldLosses {
@@ -76,6 +79,8 @@ impl HeldLosses {
     pub fn lines(&self) -> &[HeldLoss] { &self.lines }
     /// How many lines the bound left out: the list is whole only at zero.
     pub fn omitted(&self) -> u64 { self.omitted }
+    /// The copies this erase made in `sys.held`, those that records of their own wrote ahead of it included. Each counts once.
+    pub fn copies(&self) -> u64 { self.copies }
 }
 
 impl From<HeldLosses> for LossRecord {
@@ -83,7 +88,7 @@ impl From<HeldLosses> for LossRecord {
         Self {
             counted: losses.counted.into_iter().map(LossKind::number).collect(),
             lines: losses.lines.into_iter().map(|line| (line.hold.0, line.kind.number(), line.versions)).collect(),
-            omitted: losses.omitted,
+            omitted: losses.omitted, copies: losses.copies,
         }
     }
 }
@@ -104,29 +109,34 @@ impl TryFrom<LossRecord> for HeldLosses {
             })
             && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES;
         if !valid { return Err(INVALID); }
-        Ok(Self { counted: counted.into_iter().collect(), lines, omitted: record.omitted })
+        Ok(Self { counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies })
     }
 }
 
 /// Counts the losses of one erase while it is judged.
 #[derive(Default)]
-pub(crate) struct LossTally(BTreeMap<(LossKind, HoldName), u64>);
+pub(crate) struct LossTally {
+    lost: BTreeMap<(LossKind, HoldName), u64>,
+    copies: u64,
+}
 
 impl LossTally {
     pub(crate) fn add(&mut self, kind: LossKind, hold: &[u8]) {
-        let versions = self.0.entry((kind, HoldName(hold.to_vec()))).or_default();
+        let versions = self.lost.entry((kind, HoldName(hold.to_vec()))).or_default();
         *versions = versions.saturating_add(1);
     }
 
+    pub(crate) fn copied(&mut self, copies: u64) { self.copies = self.copies.saturating_add(copies); }
+
     /// The lines in order up to the bound, and how many it left out.
     pub(crate) fn finish(self) -> HeldLosses {
-        let total = self.0.len() as u64;
+        let total = self.lost.len() as u64;
         let mut bytes = 0usize;
-        let lines: Vec<_> = self.0.into_iter().take(MAX_LINES).take_while(|((_, hold), _)| {
+        let lines: Vec<_> = self.lost.into_iter().take(MAX_LINES).take_while(|((_, hold), _)| {
             bytes = bytes.saturating_add(hold.0.len());
             bytes <= MAX_HOLD_BYTES
         }).map(|((kind, hold), versions)| HeldLoss { hold, kind, versions }).collect();
-        HeldLosses { counted: LossKind::ALL.into(), omitted: total - lines.len() as u64, lines }
+        HeldLosses { counted: LossKind::ALL.into(), omitted: total - lines.len() as u64, lines, copies: self.copies }
     }
 }
 
@@ -140,7 +150,11 @@ mod tests {
         for hold in 0..300u32 { tally.add(LossKind::Removed, &hold.to_be_bytes()); }
         tally.add(LossKind::NotCopied, b"hold");
         tally.add(LossKind::NotCopied, b"hold");
+        tally.copied(1);
+        tally.copied(0);
+        tally.copied(6);
         let losses = tally.finish();
+        assert_eq!(losses.copies(), 7);
         assert_eq!((losses.lines().len(), losses.omitted()), (MAX_LINES, 45));
         assert_eq!((losses.lines()[0].kind, losses.lines()[0].versions), (LossKind::NotCopied, 2));
 
@@ -162,7 +176,7 @@ mod tests {
     #[test]
     fn a_record_out_of_its_one_form_is_refused_and_no_debug_output_prints_a_hold() {
         let line = |hold: &[u8], kind, versions| (hold.to_vec(), kind, versions);
-        let record = |counted: &[u32], lines: Vec<_>| HeldLosses::try_from(LossRecord { counted: counted.to_vec(), lines, omitted: 0 });
+        let record = |counted: &[u32], lines: Vec<_>| HeldLosses::try_from(LossRecord { counted: counted.to_vec(), lines, omitted: 0, copies: 0 });
         let losses = record(&[1, 2], vec![line(b"secret", 1, 4), line(b"a", 2, 1)]).unwrap();
         assert!(!format!("{losses:?}").contains("secret") && !format!("{losses:?}").contains("115"));
         for refused in [

@@ -76,6 +76,15 @@ pub fn is_held_unit(unit: &[u8]) -> bool {
     unit.get(8..).and_then(|rest| rest.strip_prefix(HELD_UNIT)).is_some_and(|digest| digest.len() == 32)
 }
 
+const HELD_PREPARATION: &[u8] = b"rtdb.held-preparation.v1\0";
+
+/// The unit that every copy of one preparation carries: the copies that an erase under a hold writes in records of their
+/// own before the one that closes its units. `preparation` differs for each attempt, so no attempt finds copies of another.
+pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { [HELD_PREPARATION, preparation.as_slice()].concat() }
+
+/// Whether `unit` has the form of a [`held_preparation`]. Only the writer's own copies carry one, and no erase names one.
+pub fn is_held_preparation(unit: &[u8]) -> bool { unit.starts_with(HELD_PREPARATION) }
+
 /// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
 pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
 
@@ -228,7 +237,11 @@ mod tests {
         assert_eq!(unit_anchor_cell(&held_unit(ada)).unwrap(), unit_anchor_cell(ada).unwrap());
         for other in [ada.to_vec(), GenerationUnit { protection: [9; 32], generation: 1 }.to_unit(), held_unit(ada)[..40].to_vec()] {
             assert!(!is_held_unit(&other));
+            assert!(!is_held_preparation(&other));
         }
+        let mark = held_preparation(&[7; 32]);
+        assert!(is_held_preparation(&mark) && !is_held_unit(&mark) && !names_receipt_dependency(&mark));
+        assert!(GenerationUnit::from_unit(&mark).is_none());
     }
 
     #[test]

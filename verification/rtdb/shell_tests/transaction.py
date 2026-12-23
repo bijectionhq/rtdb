@@ -253,8 +253,8 @@ class TransactionShellTests(ShellCase):
             # inline everything (TooLarge)
             # non-deterministic copy key (duplicate copies)
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             '                        if version.presence != crate::submit::CopyPresence::Absent { continue; }\n',
-             ('',)),
+             'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += first; }',
+             ('copies.push(copy);', 'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); }')),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
              'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
              ('if true {',)),
@@ -658,8 +658,8 @@ class TransactionShellTests(ShellCase):
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
-            ("units.iter().map(index::digest_entries).collect();\n    let erased",
-             ("Vec::new();\n    let erased",)),
+            ("units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()", ("Vec::new()",)),
+            ("Names::Copies(unit) => *unit == digest", ("Names::Copies(_) => true",)),
             ("carried.iter().any(erased)", ("true", "carried.iter().all(erased)")),
             ("if !whole { return Ok((part, true)); }", ("if !whole { return Ok((part, false)); }",)),
         ):
@@ -1630,8 +1630,9 @@ class TransactionShellTests(ShellCase):
             ("no counter of a condition is created under an entry of a receipt",
              "|| !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))", ""),
             ("no untyped put carries an entry of a receipt or a held unit as a unit",
-             "if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit)) && !is_held_unit(&unit)) { return Err(Denied::Unit); }", ""),
+             "if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit)) && !is_held_unit(&unit) && !is_held_preparation(&unit)) { return Err(Denied::Unit); }", ""),
             ("no untyped put carries an entry of a receipt or a held unit as a unit", " && !is_held_unit(&unit)", ""),
+            ("no untyped put carries an entry of a receipt or a held unit as a unit", " && !is_held_preparation(&unit)", ""),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -1769,7 +1770,7 @@ class TransactionShellTests(ShellCase):
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "FamilyResolution::new(member, erase.clone(), part)", "FamilyResolution::new(erase.issuer, erase.clone(), part)"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
+             "let closure = self.database.erasure_work().hold_family_closure_keeping(request.held_copies()).await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
              "self.database.require_fresh_premises(premises)?;"),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "closure?;\n        let mut admission", "let _ = closure;\n        let mut admission"),
@@ -4139,8 +4140,9 @@ class TransactionShellTests(ShellCase):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(
             shell, "every judged held put checks attachment membership before its unit closures",
-            "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }",
-            ("true", "valid_held_attachments(row)", "if table.is_legal_hold() { valid_held_attachments(row) } else { true }"),
+            "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }",
+            ("true", "valid_held_attachments(row)", "if table.is_legal_hold() { valid_held_attachments(row) } else { true }",
+             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }"),
         )
         law = "a held put carries its hold's unit and the held unit of every plain unit of its image, and nothing but the image's generations beside them"
         self.check_rejected_replacements(shell, law, "None => held_unit(unit),", ("None => unit.clone(),",))
@@ -4159,9 +4161,12 @@ class TransactionShellTests(ShellCase):
              "if closing.contains(unit) || view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Err(Refusal::EvidenceUnavailable); }"))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
-            "match kept_copy(view, hold, source, image, &closing, Some(version.database))? {\n                            Some(copy) => copies.push(copy),\n                            None => losses.add(LossKind::NotCopied, &hold.id),",
-            ("match Some(held_copy(hold, source, image, &closing, Some(version.database))) {\n                            Some(copy) => copies.push(copy),\n                            None => losses.add(LossKind::NotCopied, &hold.id),",
-             "match kept_copy(view, hold, source, image, &closing, Some(version.database))? {\n                            Some(copy) => copies.push(copy),\n                            None => {},"))
+            "match kept_copy(view, hold, source, image, &closing, Some(version.database))? {",
+            ("match Some(held_copy(hold, source, image, &closing, Some(version.database))) {",))
+        self.check_rejected_replacements(
+            shell, "both copying paths of an erase take their copy from the one function",
+            "                            }\n                            None => losses.add(LossKind::NotCopied, &hold.id),",
+            ("                            }\n                            None => {},",))
         self.check_rejected_replacements(
             shell, "the judge refuses an erase whose held units do not stand beside their own units",
             "|| !crate::erase::names_its_held_units(erase)", ("",))
@@ -4181,7 +4186,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, "losses.add(LossKind::Removed, hold);", ("",))
         self.check_rejected_replacements(shell, law, "held_losses.insert(ordinal, losses.finish());", ("let _ = losses.finish();",))
         law = "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold"
-        self.check_rejected_replacements(shell, law, "omitted: total - lines.len() as u64, lines }", ("omitted: 0, lines }",))
+        self.check_rejected_replacements(shell, law, "omitted: total - lines.len() as u64, lines,", ("omitted: 0, lines,",))
         self.check_rejected_replacements(shell, law, 'f.write_str("HoldName(..)")', ('write!(f, "{:?}", self.0)',))
         for law, name in (("the wire reply of an erase prints no hold", "Loss"), ("the stored record of an erase prints no hold", "Line")):
             shown = f'f.debug_struct("{name}").field("kind", &self.kind)'

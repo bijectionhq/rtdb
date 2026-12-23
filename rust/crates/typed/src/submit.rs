@@ -365,6 +365,10 @@ impl BoundedAdd {
 /// A standing legal hold an erase copies its versions into `sys.held` under.
 /// The hold ID is the copy's read label.
 /// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
+///
+/// The erase answers success only when all its copies are durable and readable. A copy that went ahead of the erase has the
+/// position of the record that wrote it. That is below the erase's own and above every commit answered before the request
+/// was sent, so a reader that looks for the copies of an erase compares with such a commit and not with the erase.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Hold {
     pub id: Vec<u8>,

@@ -214,9 +214,9 @@ impl DatabaseHandle {
     /// past its deadline (round 28 G4).
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was
     /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
-    /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
+    /// The count of `sys.held` copies is the one that the erase's record fixed, however long ago its batch was collected.
     pub async fn erase_status(
-        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::UnopenedHead, held: Option<u64>,
+        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::UnopenedHead,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
@@ -224,7 +224,7 @@ impl DatabaseHandle {
         if let Some(retired) = records.retired(position).await? {
             return Ok(retired.state);
         }
-        match Self::live_erase_status(&site, &records, erased, head, held).await {
+        match Self::live_erase_status(&site, &records, erased, head).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
                 records.retired(position).await?.map(|retired| retired.state).ok_or(error)
             }
@@ -234,7 +234,7 @@ impl DatabaseHandle {
 
     async fn live_erase_status(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_value::coord::Cut,
-        head: &super::read_capture::UnopenedHead, held: Option<u64>,
+        head: &super::read_capture::UnopenedHead,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let Some(committed) = records.committed(erased.position()).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
@@ -243,7 +243,7 @@ impl DatabaseHandle {
         let state = match records.published(&committed).await? {
             Some(purged) => purged,
             None => {
-                let live = records.state(erased, &committed, held, |time| head.pins_before(time)).await?;
+                let live = records.state(erased, &committed, |time| head.pins_before(time)).await?;
                 let position = erased.position();
                 // The pass that owed the audit may have lost its due to another one that finished.
                 if let (rtdb_typed::purge::ErasureState::Pending { .. }, Some(dues)) = (&live, dues)

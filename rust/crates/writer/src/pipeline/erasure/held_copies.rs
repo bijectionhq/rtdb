@@ -1,0 +1,157 @@
+//! Writes the held copies that one record does not carry ahead of their erase, and removes those that no erase kept
+//! (`spec/erasure.allium` `HeldCopiesGoAhead`, `UnfinishedCopiesAreRemoved`).
+//!
+//! The erase stays one decision: its record judges the guards of the request, closes the units and names how many copies stand.
+//! Until that record, nothing is erased and no reader is shown a copy. A writer that finds copies without that record in its
+//! log removes them before it decides or serves anything. It needs no memory of the writer that stopped.
+
+use std::collections::BTreeSet;
+
+use rtdb_tx::{request::{HeldCopies, HeldCopiesWork}, transact::GuardedWrite};
+use rtdb_typed::{
+    erase::{HELD_IMAGE, binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
+    submit::{Branch, EraseUnits, FamilyHoldVersion, Mutation},
+};
+use rtdb_value::{error::{Anomaly, Result}, unit_digest::{UnitDigest, held_preparation, is_held_unit}};
+use sha2::{Digest as _, Sha256};
+
+use super::ErasureWork;
+
+/// About how many bytes of copies one record takes. An image compresses little, so this leaves the other half of a record to what
+/// it carries beside them. An erase with more copies than this writes them ahead of it.
+const COPIES_BYTES: u64 = ERASE_PART_BYTES / 2;
+
+/// The copies that a held erase makes, one for each version it captured and each of its operations that reaches it.
+struct Copies<'a> {
+    erases: Vec<&'a EraseUnits>,
+    closing: BTreeSet<Vec<u8>>,
+    /// The unit that marks every copy of this preparation.
+    mark: Vec<u8>,
+}
+
+impl<'a> Copies<'a> {
+    /// The copies of the one arm that `request` has, `None` where it holds nothing or has a second arm. Which arm is applied
+    /// is known at the decision alone, so such a batch carries its copies itself.
+    fn of(request: &'a GuardedWrite, mark: Vec<u8>) -> Option<Self> {
+        let (_, submit) = request.adapter_submit()?;
+        if request.validates_only() || submit.selected_ops(Branch::Alternative).is_some() { return None; }
+        let erases: Vec<_> = submit.selected_ops(Branch::Primary)?.iter()
+            .filter_map(|op| match op { Mutation::Erase(erase) => Some(erase), _ => None }).collect();
+        let closing = erases.iter().flat_map(|erase| erase.units.iter().cloned()).collect();
+        Some(Self { erases: erases.into_iter().filter(|erase| erase.hold.is_some()).collect(), closing, mark })
+    }
+
+    /// The copies of `version`. None where the batch takes the version from every hold, which its own judgement counts as a loss.
+    fn of_version(&self, version: &FamilyHoldVersion) -> Vec<Row> {
+        let source = &version.source;
+        let Some(image) = source.row.as_ref().filter(|_| !is_system_table(&source.table)) else { return Vec::new() };
+        let copies = self.erases.iter().filter(|erase| !erase.units.is_disjoint(&source.units)).filter_map(|erase| erase.hold.as_ref())
+            .map(|hold| {
+                let mut copy = held_copy(hold, source, image, &self.closing, Some(version.database));
+                copy.units.insert(self.mark.clone());
+                copy
+            }).collect::<Vec<_>>();
+        let taken = copies.iter().any(|copy| copy.units.iter().any(|unit| is_held_unit(unit) && self.closing.contains(unit)));
+        if taken { Vec::new() } else { copies }
+    }
+}
+
+/// About how many bytes of a record one copy takes: its image, its units with their index entries, and its key's other entries.
+fn copy_bytes(copy: &Row) -> u64 {
+    let image = match copy.columns.get(HELD_IMAGE) { Some(Value::Binary(image)) => image.len(), _ => 0 };
+    let units: usize = copy.units.iter().map(|unit| 2 * unit.len() + 128).sum();
+    (image + units + 1024) as u64
+}
+
+impl ErasureWork<'_> {
+    /// Writes the held copies of `request` ahead of it where one record would not carry them beside it, and answers the request
+    /// that closes them. A smaller erase is answered as it came and writes its copies in its own record.
+    ///
+    /// The versions were captured before the first copy, under the family's fence, so no copy is made from a read that a
+    /// later record could change. Every attempt writes a preparation of its own.
+    pub(in crate::pipeline) async fn write_held_copies(&mut self, request: GuardedWrite) -> Result<GuardedWrite> {
+        let Some(versions) = request.hold_family() else { return Ok(request) };
+        let member = *self.database.options.database.as_bytes();
+        let preparation: [u8; 32] = Sha256::new_with_prefix(b"rtdb/held-preparation/v1\0").chain_update(member)
+            .chain_update(request.logical_sha256()?).chain_update(self.database.authority()?.epoch.0.to_be_bytes())
+            .chain_update(self.database.durable_transactions()?.head().cut().basis.position().to_be_bytes()).finalize().into();
+        let mark = held_preparation(&preparation);
+        let unit = UnitDigest::of(&mark).0;
+        let Some(copies) = Copies::of(&request, mark) else { return Ok(request) };
+        let bytes: u64 = versions.iter().flat_map(|version| copies.of_version(version)).map(|copy| copy_bytes(&copy)).sum();
+        if bytes <= COPIES_BYTES { return Ok(request); }
+
+        let custody_edep = request.custody_edep();
+        let mut seen = BTreeSet::new();
+        let mut copied = Vec::with_capacity(versions.len());
+        let mut part = 0;
+        let mut waiting: Vec<Row> = Vec::new();
+        let mut waiting_bytes = 0;
+        for version in versions {
+            let made = copies.of_version(version);
+            copied.push(!made.is_empty());
+            for copy in made.into_iter().filter(|copy| seen.insert(copy.key())) {
+                waiting_bytes += copy_bytes(&copy);
+                waiting.push(copy);
+            }
+            while !waiting.is_empty() && (copied.len() == versions.len() || waiting_bytes >= COPIES_BYTES) {
+                let work = HeldCopiesWork::Write { copies: std::mem::take(&mut waiting), custody_edep };
+                let written = Box::pin(self.database.writes().apply_held_copies(HeldCopies { member, unit, part, work })).await;
+                waiting = match written {
+                    Ok((_, left)) => left,
+                    // Another erase closed the hold, or a unit that a copy keeps. The decision alone answers the caller why, and
+                    // the copies so far go before it.
+                    Err(refused) if refused.erased_unit().is_some() => return Ok(request),
+                    Err(refused) => return Err(refused),
+                };
+                waiting_bytes = waiting.iter().map(copy_bytes).sum();
+                part += 1;
+            }
+        }
+        Ok(request.with_held_copies(unit, &copied))
+    }
+
+    /// Removes the held copies whose closing record is not in this database's log. Each record names some of them, with its ledger
+    /// entry and its mark before the next. The head counts these records, so a writer that opens after a crash goes on after the
+    /// last one, and no write, flush or job result is decided before the last copy is gone.
+    ///
+    /// The register that says so is folded from the log and stored in the root with it. A log that cannot be read opens no head
+    /// and no writer, so nothing is removed for want of an answer.
+    pub(in crate::pipeline) async fn remove_unfinished_copies(&mut self) -> Result<()> {
+        if self.database.seat.phase.writer().is_none() || self.database.durable_transactions()?.head().meta.open_held_copies().is_none() {
+            return Ok(());
+        }
+        let removed = self.remove_open_copies().await;
+        if let Err(error) = &removed {
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
+                format!("Copies under a legal hold stand without the erase that makes them final, and their removal failed: {error}. No \
+                    reader is shown them. The next write or open tries again"),
+            ).with_database(self.database.options.database.to_string()));
+        }
+        self.database.erasure().report_due().await;
+        removed
+    }
+
+    async fn remove_open_copies(&mut self) -> Result<()> {
+        self.finish_owed_erasure().await?;
+        let member = *self.database.options.database.as_bytes();
+        let mut next = None;
+        while let Some(open) = self.database.durable_transactions()?.head().meta.open_held_copies() {
+            let part = open.state.next_removal();
+            if next.is_some_and(|next| next != part) {
+                return Err(Anomaly::from_code(rtdb_tx::errors::HELD_COPIES_UNFINISHED, "The head does not show the last record that removed held copies"));
+            }
+            let work = HeldCopiesWork::Remove { budget: ERASE_PART_BYTES };
+            let (receipt, _) = Box::pin(self.database.writes().apply_held_copies(HeldCopies { member, unit: open.unit, part, work })).await?;
+            self.database.retire_staged_payload_keys().await?;
+            if receipt.erasure.is_some() {
+                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
+                self.refresh_ledgers_now().await?;
+            }
+            next = Some(part + 1);
+        }
+        self.database.publish_exact_mirror();
+        Ok(())
+    }
+}

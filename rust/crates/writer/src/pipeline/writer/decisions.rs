@@ -398,6 +398,43 @@ impl Writes<'_> {
     }
 
     async fn apply_resolution_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        Box::pin(self.apply_own_order(Request::Resolve(resolution.clone()), resolution.retry().0)).await
+    }
+
+    /// Decides and commits one record of held copies ahead of their erase, or of their removal. A record that would be too large
+    /// takes fewer: a write answers the copies it left, and the caller goes on with those. Like a resolution it holds no
+    /// family closure first, because holding the closure is what removes unfinished copies.
+    pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed::model::Row>)> {
+        /// A removal names this much of any copy, as a part of a resolution does.
+        const LEAST_PART_BYTES: u64 = 64 << 10;
+        let read = self.database.missed_prefix();
+        let mut left = Vec::new();
+        let applied = loop {
+            match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => match &mut record.work {
+                    HeldCopiesWork::Write { copies, .. } if copies.len() > 1 => {
+                        let mut rest = copies.split_off(copies.len() / 2);
+                        rest.append(&mut left);
+                        left = rest;
+                    }
+                    HeldCopiesWork::Remove { budget } if *budget > LEAST_PART_BYTES => *budget /= 2,
+                    _ => break Err(refused),
+                },
+                applied => break applied,
+            }
+        };
+        let result = match applied {
+            Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
+            applied => applied,
+        };
+        if result.is_err() {
+            Box::pin(self.recover_after_failure()).await;
+        }
+        result.map(|receipt| (receipt, left))
+    }
+
+    /// Decides and commits one order of the writer's own, `kernel`, whose receipt lies at `key`.
+    async fn apply_own_order(&mut self, kernel: Request, key: TxKey) -> Result<Receipt> {
         let admission = self.database.write_view().admit_resolution()?;
         // A group closing over the family can meet the erase while earlier writes are in flight. Their positions come
         // first, so the resolution waits for them, and the refused group is decided after it.
@@ -410,10 +447,12 @@ impl Writes<'_> {
         let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
-        let kernel = Request::Resolve(resolution.clone());
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_typed::seek::is_units);
-        let head = head.with_lineage_erasures(Arc::new(masks));
+        // An order that takes rows away finds them behind the masks that hide them. One that puts copies is judged by those masks.
+        let head = if matches!(&kernel, Request::HeldCopies(record) if !record.removes()) { head } else {
+            let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_typed::seek::is_units);
+            head.with_lineage_erasures(Arc::new(masks))
+        };
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
@@ -428,7 +467,6 @@ impl Writes<'_> {
             context,
             None,
         ).await?;
-        let (key, _) = resolution.retry();
         match stage_ordered(writer, decision, grant, authority, stream, family_mask_read)?.holding(admission) {
             Planned::Answer(unsent) => unsent.answer(self.database).await.map(Answer::into_receipt),
             Planned::Append(write) => {
@@ -472,7 +510,8 @@ impl Writes<'_> {
         if request.uses_erasure() {
             Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
         }
-        let closure = self.database.erasure_work().hold_family_closure().await;
+        // The copies this request keeps are not final yet, and it is the one decision that may find them.
+        let closure = self.database.erasure_work().hold_family_closure_keeping(request.held_copies()).await;
         self.database.require_fresh_premises(premises)?;
         closure?;
         let mut admission = self.database.write_view().admit(request)?;
@@ -1483,7 +1522,11 @@ impl WriterCore {
             return self.resolve_admitted_serial_transaction(request, order, premises, None, Some(firing)).await;
         }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await;
+            let prepared = Box::pin(self.erasure_work().write_held_copies(request)).await;
+            let result = match prepared {
+                Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await,
+                Err(refused) => Err(refused),
+            };
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
@@ -1496,6 +1539,10 @@ impl WriterCore {
             }
             // Removes the hold instance where it did not become its publication; a no-op where it did.
             self.close_family_hold(&fence).await.map_err(interrupted)?;
+            // An erase that did not commit leaves its copies unfinished. They go now, or before the next decision where that fails.
+            if let Err(error) = self.erasure_work().remove_unfinished_copies().await {
+                tracing::warn!(code = %error.code, database = %self.options.database, "Unfinished held copies wait for the next decision");
+            }
             return result;
         }
         self.resolve_admitted_serial_transaction(request, order, premises, None, None).await

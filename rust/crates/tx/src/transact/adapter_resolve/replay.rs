@@ -1,6 +1,7 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
 use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
+use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::retry_identity::same_slot;
 use super::*;
 
@@ -441,9 +442,18 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
+            // The copies that records ahead of it wrote are among those it counts. The head's register compares them with what
+            // those records put ([`rtdb_fold_persisted::history::held_copies_step`]).
+            let counted = tx.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, u64::saturating_add);
+            if tx.effects.iter().any(|effect| matches!(effect, Effect::HeldCopies { step, .. }
+                if !matches!(step, HeldCopiesStep::Finished { copies } if *copies <= counted)))
+            {
+                return Err(invalid_record());
+            }
             // Every row effect was matched above, and an expiry fold is matched below. A record carries no other effect.
             if tx.effects.iter().any(|effect| !ordered_row(effect) && !effect.is_tally()
-                && !matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }))
+                && !matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
+                    | Effect::HeldCopies { .. }))
             {
                 return Err(invalid_record());
             }

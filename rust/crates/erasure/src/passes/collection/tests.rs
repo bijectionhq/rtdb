@@ -2510,7 +2510,7 @@ mod erase_retirement {
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();
         let erased = Cut::new(DATABASE.into_bytes(), 8);
-        let live = async || records.state(erased, &committed, None, |_| 0).await.unwrap();
+        let live = async || records.state(erased, &committed, |_| 0).await.unwrap();
         let failed = |pass| EraseProgress::AuditFailed { pass, family_mask_digest: mask.unwrap() };
         let passed = |answers: BTreeSet<[u8; 16]>| EraseProgress::Settled { at_micros: Some(27), family_mask_digest: mask, answers };
 
@@ -2559,7 +2559,7 @@ mod erase_retirement {
         record_child_clear(&cell, 8, 25).await;
         let records = ErasureRecords::new(store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let committed = records.committed(8).await.unwrap().unwrap();
-        let state = async || records.state(Cut::new(DATABASE.into_bytes(), 8), &committed, None, |_| 0).await.unwrap();
+        let state = async || records.state(Cut::new(DATABASE.into_bytes(), 8), &committed, |_| 0).await.unwrap();
         let ErasureState::Purged { observed: before, .. } = state().await else { panic!("a fork that shares the erase resolves nothing") };
 
         let resolves = [(DATABASE.into_bytes(), 8)];
@@ -3045,12 +3045,12 @@ mod erase_retirement {
             let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
             let committed = records.committed(8).await.unwrap().unwrap();
             let erased = Cut::new(DATABASE.into_bytes(), 8);
-            let owed = records.state(erased, &committed, None, |_| 0).await.unwrap();
+            let owed = records.state(erased, &committed, |_| 0).await.unwrap();
             let ErasureState::Pending { replica_unavailable_regions, .. } = owed else { panic!("nothing is destroyed yet") };
             assert!(replica_unavailable_regions.is_empty(), "the region is named only once this storage domain owes nothing");
 
             let _ = observed_receipt(&cell, 8).await;
-            let state = records.state(erased, &committed, None, |_| 0).await.unwrap();
+            let state = records.state(erased, &committed, |_| 0).await.unwrap();
             assert_eq!(records.purge_landed(8).await.unwrap(), !imported);
             if !imported {
                 assert!(matches!(state, ErasureState::Purged { .. }));
@@ -3063,7 +3063,7 @@ mod erase_retirement {
                 EraseProgressRecords::new(&marking, DOMAIN)
                     .write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
                 keys.publish().await.unwrap();
-                let live = records.state(erased, &committed, None, |_| 0).await.unwrap();
+                let live = records.state(erased, &committed, |_| 0).await.unwrap();
                 assert!(matches!(live, ErasureState::Pending { .. }));
                 assert_eq!(records.published(&committed).await.unwrap(), Some(told));
                 continue;
@@ -3092,7 +3092,7 @@ mod erase_retirement {
                     control: CertifiedControl { trust_revision: std::num::NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() },
                 };
                 lineage_secrets::record_region_destruction(&cell.store, DATABASE, statement, Timestamp(at)).await.unwrap();
-                records.state(erased, &committed, None, |_| 0).await.unwrap()
+                records.state(erased, &committed, |_| 0).await.unwrap()
             };
             let ErasureState::Pending { replica_unavailable_regions, .. } = destroyed("east", 0xe1, 900).await else { panic!("west remains") };
             assert_eq!(replica_unavailable_regions, [("west".to_owned(), Timestamp(19))].into());
@@ -3129,9 +3129,9 @@ mod erase_retirement {
         let committed = records.committed(8).await.unwrap().unwrap();
         assert_eq!(committed.entry().scope(), SCOPE);
         let erased = Cut::new(DATABASE.into_bytes(), 8);
-        assert!(records.state(Cut::new(CHILD.into_bytes(), 8), &committed, None, |_| 0).await.is_err());
-        assert!(records.state(Cut::new(DATABASE.into_bytes(), 9), &committed, None, |_| 0).await.is_err());
-        assert!(matches!(records.state(erased, &committed, None, |_| 0).await.unwrap(), ErasureState::Pending { .. }));
+        assert!(records.state(Cut::new(CHILD.into_bytes(), 8), &committed, |_| 0).await.is_err());
+        assert!(records.state(Cut::new(DATABASE.into_bytes(), 9), &committed, |_| 0).await.is_err());
+        assert!(matches!(records.state(erased, &committed, |_| 0).await.unwrap(), ErasureState::Pending { .. }));
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
         let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let progress = EraseProgressRecords::new(&marking, DOMAIN);
@@ -3142,7 +3142,7 @@ mod erase_retirement {
         progress.write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!records.purge_landed(8).await.unwrap());
-        let partial = records.state(erased, &committed, None, |_| 3).await.unwrap();
+        let partial = records.state(erased, &committed, |_| 3).await.unwrap();
         assert!(matches!(partial, ErasureState::Pending { .. }));
         assert_eq!(records.archive_settled(8, &committed, partial.clone(), async {
             panic!("a covered child without disposal cannot arm publication")
@@ -3152,7 +3152,7 @@ mod erase_retirement {
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
         progress.write(DATABASE, 8, &EraseProgress::Disposed { db: CHILD.into_bytes(), end: 4 }).await.unwrap();
         keys.publish().await.unwrap();
-        let state = records.state(erased, &committed, None, |time| { assert_eq!(time, ERASED); 3 }).await.unwrap();
+        let state = records.state(erased, &committed, |time| { assert_eq!(time, ERASED); 3 }).await.unwrap();
         let ErasureState::Purged { evidence, .. } = &state else { panic!("settled child") };
         let settlement = evidence.durable_settlement.as_ref().unwrap();
         assert_eq!(settlement.members[&DatabaseId::from_uuid(CHILD)], MemberDischarge::Disposed { at: 8, end: 4 });

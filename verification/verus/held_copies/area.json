@@ -1,0 +1,94 @@
+{
+  "summary": "The states of one preparation of held copies: records write copies, one record closes it and names all of them, or records take them away until none is left. A removal never turns back, a stopped one goes on at its next part, and a history cut before the closing record never closes it.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "held_copies_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::held_copies_step::HeldCopies::is_open": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::held_copies_step::HeldCopies::next_removal": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::held_copies_step::step": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::held_copies_step::remove": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::held_copies_step::cut_short": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::laws::the_closing_record_counts_every_copy_once": "verification/verus/held_copies/laws.rs",
+    "proof::laws::a_removal_never_turns_back": "verification/verus/held_copies/laws.rs",
+    "proof::laws::an_ended_preparation_takes_no_step": "verification/verus/held_copies/laws.rs",
+    "proof::laws::a_stopped_removal_is_asked_again": "verification/verus/held_copies/laws.rs",
+    "proof::laws::a_cut_before_the_closing_record_never_closes": "verification/verus/held_copies/laws.rs"
+  },
+  "controls": {
+    "miscounted_close": {
+      "defect": "The closing record names another number of copies than were written.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "            if before == copies { Some(HeldCopies::Finished { copies }) } else { None },\n        (Some(HeldCopies::Writing { .. }), HeldCopiesStep::Removed { part, more }) => remove(0, part, more),",
+          "replace": "            Some(HeldCopies::Finished { copies }),\n        (Some(HeldCopies::Writing { .. }), HeldCopiesStep::Removed { part, more }) => remove(0, part, more),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_removal_shown": {
+      "defect": "A preparation whose removal began is taken for a closed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "            HeldCopies::Writing { .. } | HeldCopies::Removing { .. } => true,\n            HeldCopies::Finished { .. } | HeldCopies::Removed => false,",
+          "replace": "            HeldCopies::Writing { .. } => true,\n            _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_skipped": {
+      "defect": "A removal goes on at any part.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "fn remove(parts: u64, part: u64, more: bool) -> Option<HeldCopies> {\n    if part != parts || part == u64::MAX { None }",
+          "replace": "fn remove(parts: u64, part: u64, more: bool) -> Option<HeldCopies> {\n    if part == u64::MAX { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "remove",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_keeps_the_later_end": {
+      "defect": "A history cut before the closing record takes the copies for final.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "    if closed { state } else { HeldCopies::Removing { parts: 0 } }\n}",
+          "replace": "    state\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "cut_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

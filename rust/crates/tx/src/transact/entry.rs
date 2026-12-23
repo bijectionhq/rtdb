@@ -17,6 +17,7 @@ use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_typed::instant::Edit;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
+    history::held_copies_step::HeldCopiesStep,
     history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, ReactionRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
@@ -459,6 +460,15 @@ impl ResolvedTransact {
         {
             return Err(invalid_record());
         }
+        // Copies go ahead of their erase, and leave without it, in the writer's own records alone. The erase that keeps them
+        // closes the units, and its replay checks that it names all of them.
+        let steps: Vec<_> = self.effects.iter().filter_map(|effect| match effect { Effect::HeldCopies { step, .. } => Some(*step), _ => None }).collect();
+        let owned = match steps.as_slice() {
+            [] => true,
+            [HeldCopiesStep::Finished { .. }] => self.adapter_frame.is_some() && !crate::record_effect::closed_by(&self.effects).is_empty(),
+            _ => self.is_held_copies_record(),
+        };
+        if !owned { return Err(invalid_record()); }
         // Only an adapter batch that closes a unit leaves rows to later records. Its replay checks which of them it names
         // itself ([`rtdb_typed::erase::parts::names_only_changed`]).
         let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
@@ -554,10 +564,10 @@ impl ResolvedTransact {
     }
 
     pub(super) fn check_custody_edep(&self) -> Result<()> {
-        let resolution = self.receipt_namespace == Some(crate::request::resolution_namespace());
+        let own_order = [crate::request::resolution_namespace(), crate::request::held_copies_namespace()].map(Some).contains(&self.receipt_namespace);
         if self.custody_edep().is_some()
             && (!writes_edep(&self.effects) && self.metadata.instant_edits().is_empty() || matches!(self.receipt.outcome, super::Outcome::Refused { .. })
-                || (self.adapter_frame.is_none() && !resolution))
+                || (self.adapter_frame.is_none() && !own_order))
         {
             return Err(invalid_record());
         }

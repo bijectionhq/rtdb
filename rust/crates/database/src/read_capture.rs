@@ -138,18 +138,21 @@ impl UnopenedHead {
 
     /// The head under the whole family closure `masks`.
     pub(crate) fn opened(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
-        CapturedHead(self.0.0.with_lineage_erasures(Arc::clone(masks)))
+        CapturedHead(self.0.0.for_readers(Arc::clone(masks)))
     }
 
     /// The head under the family closure `masks` and the erases it folded itself (SHARD-v2 R52).
     pub(crate) fn opened_as_owner(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
-        CapturedHead(self.0.0.admit_lineage_erasures(masks))
+        let admitted = self.0.0.admit_lineage_erasures(masks);
+        let masks = Arc::clone(admitted.snapshot().lineage_erasures());
+        CapturedHead(admitted.for_readers(masks))
     }
 
     /// The head of a database that neither forks nor succeeds another, whose own folded erases are its whole family closure.
     pub(crate) fn opened_alone(&self) -> Option<CapturedHead> {
         let meta = &self.0.0.meta;
-        (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| self.0.clone())
+        let masks = Arc::clone(self.0.0.snapshot().lineage_erasures());
+        (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| CapturedHead(self.0.0.for_readers(masks)))
     }
 
     /// The head with only the masks it held, for a test that reads below an admission.

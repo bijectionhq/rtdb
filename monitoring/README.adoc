@@ -290,7 +290,7 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`RtdbEraseLedgerFull`
 
 |`rtdb_erase_parts_stalled_total`
-|An attempt to go on with an erase that is recorded in parts failed. The rows are hidden and still stored, and the database takes no write until an attempt succeeds. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
+|An attempt to go on with an erase that is recorded in parts failed, or to remove copies under a legal hold whose erase never closed. The rows or copies are hidden and still stored, and the database takes no write until an attempt succeeds. The log line says which of the two it is. See "An erase of more rows than one record names" in `dev/architecture/erasure.md`.
 |`RtdbErasePartsStalled`
 
 |`rtdb_root_object_damaged_total`

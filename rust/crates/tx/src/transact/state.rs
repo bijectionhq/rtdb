@@ -225,6 +225,7 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
                 && adoption.unavailable_births.is_empty()
         })
         && adapter.hold_family.is_none()
+        && adapter.held_copies.is_none()
 }
 
 fn same_value_bits(left: &Value, right: &Value) -> bool {
@@ -1591,7 +1592,7 @@ impl TransactState {
                     })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. }
+                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::FoldExpired { .. }
                 | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
             };
             if let Some(iid) = iid {

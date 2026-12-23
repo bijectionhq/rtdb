@@ -607,7 +607,7 @@ impl WriterCore {
     ) -> Result<Option<(rtdb_history::Section, StoredCensus)>> {
         if self.require_prefix()?.transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(census) = self.applied_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
+        let Some(census) = self.counted_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
         let stored = self.persist_census_snapshot(epoch, at, &census).await?;
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
         Ok(Some((section, stored)))
@@ -626,7 +626,7 @@ impl WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;
         let epoch = self.authority()?;
-        let head = self.applied_head()?;
+        let head = self.counted_head()?;
         if head.meta.census_register() == &declaration { return Ok(()); }
         let previous = head.meta.census_register().version();
         let time = self.census_moment().await?;
@@ -684,7 +684,18 @@ impl WriterCore {
     /// Refuses as [`Self::require_prefix`] does while no prefix is recovered: such a database may hold rows, pins and a
     /// placed family, so it is never answered as an empty one.
     pub fn applied_head(&self) -> Result<HeadState> {
-        Ok(self.erasure().masked(self.durable_transactions()?.head()))
+        Ok(self.read_head(self.durable_transactions()?.head()))
+    }
+
+    /// The applied head with every stored row that a count has to hold. Held copies that no closing record keeps are among them,
+    /// because the record that removes them takes them out of the count.
+    fn counted_head(&self) -> Result<HeadState> { Ok(self.erasure().masked(self.durable_transactions()?.head())) }
+
+    /// `head` under the erasures as last read, for a reader: held copies that no closing record keeps yet are hidden.
+    fn read_head(&self, head: &HeadState) -> HeadState {
+        let masked = self.erasure().masked(head);
+        let masks = Arc::clone(masked.snapshot().lineage_erasures());
+        masked.for_readers(masks)
     }
 
     /// The applied head of a database the test has opened.
@@ -701,7 +712,7 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
                 "The requested basis has not applied"));
         }
-        Ok(self.erasure().masked(&HeadState::new(
+        Ok(self.read_head(&HeadState::new(
             head.snapshot().clone().with_system_time_cap(Some(at.system_time))?,
             Arc::clone(head.catalog()),
             Arc::clone(&head.meta),

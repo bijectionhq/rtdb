@@ -5,9 +5,9 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_legal_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",
+        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_legal_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\) \\|\\| is_held_preparation\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",
         "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on": "fn kept_copy\\([\\s\\S]*?for unit in copy\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\| is_held_unit\\(unit\\)\\) \\{\\s*if closing\\.contains\\(unit\\) \\|\\| view\\.is_erased\\(unit\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\? \\{ return Ok\\(None\\); \\}\\s*\\}\\s*Ok\\(Some\\(copy\\)\\)",
-        "both copying paths of an erase take their copy from the one function": "match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => copies\\.push\\(copy\\),\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, Some\\(version\\.database\\)\\)\\? \\{\\s*Some\\(copy\\) => copies\\.push\\(copy\\),\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}",
+        "both copying paths of an erase take their copy from the one function": "match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => \\{ losses\\.copied\\(u64::from\\(held_keys\\.insert\\(copy\\.key\\(\\)\\)\\)\\); copies\\.push\\(copy\\) \\}\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, Some\\(version\\.database\\)\\)\\? \\{\\s*Some\\(copy\\) => \\{\\s*let first = u64::from\\(held_keys\\.insert\\(copy\\.key\\(\\)\\)\\);\\s*losses\\.copied\\(first\\);\\s*if version\\.presence == crate::submit::CopyPresence::Absent \\{ copies\\.push\\(copy\\); \\} else \\{ copies_ahead \\+= first; \\}\\s*\\}\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}",
         "the judge refuses an erase whose held units do not stand beside their own units": "if view\\.has_open_ancestor\\(\\) \\|\\| !crate::erase::names_its_held_units\\(erase\\)\\s*\\|\\|"
       }
     },
@@ -90,7 +90,7 @@
         "rust/crates/typed/src/held_losses.rs"
       ],
       "require": {
-        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?HeldLosses \\{ counted: LossKind::ALL\\.into\\(\\), omitted: total - lines\\.len\\(\\) as u64, lines \\}"
+        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?HeldLosses \\{ counted: LossKind::ALL\\.into\\(\\), omitted: total - lines\\.len\\(\\) as u64, lines, copies: self\\.copies \\}"
       }
     },
     {

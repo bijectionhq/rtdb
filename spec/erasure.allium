@@ -564,8 +564,8 @@ rule IssuerErasesInParts {
     -- Its ledger entry says that the rows are owed, and its mark is raised before the acknowledgement as for any other erase.
     -- The issuer then resolves its own erase as a member resolves an inherited one, without a caller: at once after the acknowledgement, and before the next write, flush, job result or open that finds it owed.
     -- A failed attempt counts rtdb_erase_parts_stalled_total.
-    -- The first record decides about a hold. It carries the copies of a hold of its own, and a hold ordered before it is honoured. One ordered later finds the units closed and keeps nothing of them.
-    -- A record cannot hold the copies in parts, so an erase whose copies do not fit is refused whole.
+    -- The first record decides about a hold. It keeps the copies of a hold of its own, and a hold ordered before it is honoured. One ordered later finds the units closed and keeps nothing of them.
+    -- Copies that do not fit beside it lie in records before it (HeldCopiesGoAhead), so the units still close first and every row they hide has its copy by then.
     -- The first record decides every other operation and condition of the batch as if the rows were gone, and answers all of it. Only the names of rows wait.
     -- It names each row that another operation of the batch changes, because what that does to totals, expiries and deadlines depends on the erase.
     -- A write of the batch under a unit that the batch closes is refused, in either order, with the whole batch.
@@ -575,6 +575,57 @@ rule IssuerErasesInParts {
     ensures:
         issuer.units_closed = true
         issuer.unresolved_family_erase = true
+}
+
+rule HeldCopiesGoAhead {
+    -- An erase under a hold whose copies take more than about 2 MiB of a record writes them in records of their own before the one that closes its units.
+    -- The family's fence stands and its versions are captured before the first of them, so no copy is made from a read that a later write changes.
+    -- Every copy of one preparation carries the unit of that preparation beside its own. The unit is the writer's alone: a client's row or erase that names one is refused.
+    -- The records of one preparation follow each other in one turn of the writer, and one preparation is open at a time. The head counts its copies.
+    -- The guards, the holds and every other operation of the request are judged at the closing record, never at a record of copies.
+    -- A copy whose held unit an earlier erase closed is not written, and the closing record judges its source by the same rule.
+    -- The closing record names how many copies stand. A number other than the one the head counted closes nothing.
+    -- The erase answers success only when the closing record is durable, and then every copy is readable. No answer says that copies follow. A lost answer is asked again under the same retry key.
+    -- A copy keeps the position of the record that wrote it. That position is below the closing record's, and above every commit that was answered before the request was sent.
+    -- So a reader that looks for the copies of one erase compares with a commit from before the request, never with the position of the erase.
+    -- A batch with a second arm carries its copies itself, because only its decision says which arm applies. It is refused whole where they do not fit.
+    -- The capture and the copies are charged to the memory for reads. An erase whose versions do not fit there is refused retryably before the first copy, and nothing is closed.
+    when: HeldCopiesTooLarge(issuer)
+    ensures:
+        issuer.held_copies_open = true
+}
+
+rule UnfinishedCopiesAreRemoved {
+    -- The log alone decides. A closing record in it makes the copies final. Without one the writer removes them before it decides or serves anything.
+    -- A log or root that cannot be read says neither, and then no writer opens.
+    -- The removal takes several records where one does not name every copy. Each counts in the head, so a writer that stops in the middle leaves the same question to the next, which goes on after the last record.
+    -- A removal never turns back: once it began, no record closes that preparation.
+    -- Each record of it is an erase of exact versions with a ledger entry and a mark of its own, and the files that hold the copies are purged as for any other erase.
+    -- An erase that is refused at its closing record, or stops before it, leaves its copies to this rule. A repeat of the request copies everything again.
+    -- A failed attempt counts rtdb_erase_parts_stalled_total.
+    -- A fork, copy or restore into a new database whose cut lies between a record of copies and its closing record has no closing record in its own log. Its first writer removes the copies, whatever the parent did after the cut.
+    -- The erase of another person finds no unfinished copy. The writer removed them before it decides that erase, and at a closing record no copy stands that a completed erase should have taken.
+    when: WriterDecides(database)
+    requires: database.held_copies_open and not database.closing_record_ordered
+    ensures:
+        database.held_copies_open = false
+        database.unfinished_copies = 0
+}
+
+rule UnfinishedCopiesAreHidden {
+    -- A head that serves a read masks the unit of an open preparation, so no point read, scan, count, index read, answer or witness shows one of its copies.
+    -- A change feed goes no further than the last position before an open preparation. A cursor that stood between its first copy and its closing record reads the table again, because no change after the cursor names the copies below it.
+    -- A guard on sys.held whose basis lies there conflicts at the closing record for the same reason.
+    -- An erase that itself guards a read of sys.held finds its own copies changed and is refused when they went ahead of it.
+    when: ReadServed(database)
+    ensures:
+        reply.unfinished_copies = 0
+}
+
+invariant HeldCopiesAreFinalOrGone {
+    -- RTDB.Erase has no term for a preparation. Its states and their only steps are the Verus area held_copies.
+    for database in Databases where database.serves_writes:
+        database.unfinished_copies = 0
 }
 
 rule FamilyReadAdmitsCommittedErase {
@@ -868,7 +919,7 @@ invariant ReplacedRegionIsOutstanding {
 
 ---- Legal holds and HOLD(lineage)
 
--- A hold commits the selected non-held versions to sys.held in the same decision as their source mask.
+-- A hold makes the copies of the selected non-held versions in sys.held final in the same decision as their source mask. They ride in its record, or in records before it (HeldCopiesGoAhead).
 -- It also captures each non-held version newly hidden at an admitted retained cut of the issuer or a descendant.
 -- The judge requires complete family-cut evidence protected through the mask decision.
 -- The embedded decision holds the family lock from reading its cuts through copy publication and closure.
@@ -965,6 +1016,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
 -- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
 -- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A lift ends its own hold's copies, which is no loss.
+-- It also counts the copies it made, those that records before it wrote included, and each of them once.
 -- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
 -- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.
 -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
@@ -973,6 +1025,7 @@ invariant ReplacedRegionIsOutstanding {
 -- The judge, unit postings, captured mask and physical purge use the stored attachments.
 -- Promotion, fork, handoff and restore preserve the hold identity and original image.
 -- An in-place restore leaves sys.held and its index tables as they are, because the erase that made a copy stays applied: a copy written after the cut stays readable until its release.
+-- Only the copies of an erase that closed stay. The next writer removes those of a preparation without a closing record, after a restore as at any other time.
 -- A copy released before the restore stays released, since the erase of its hold unit stays applied too, and so does a copy that a typed delete removed.
 -- One function names the tables that survive a restore (rtdb_value::id::survives_restore), and reads, merges, rebuilt roots, the census and the embedded host all ask it.
 -- The cut of a fork still limits the copies its child starts with, and no valid time cuts one.
@@ -1461,7 +1514,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Objects, backups and Replica are dated no earlier than the audit and the last image retirement.
 -- The receipt is a record that waits for its evidence (Logkeeper.Settlement): the erase stays pending while any line is pending or settled without a recorded time, and the receipt is dated by its latest line, never before one.
 -- The key posture binds landed and judged objects, logged punctures and the settled keyring set.
--- The receipt records the audit digest and the number of copies written to sys.held, which is zero when the batch is no longer retained.
+-- The receipt records the audit digest and the number of copies in sys.held that the erase's record counted, however long ago its batch was collected.
 -- The pool signer authenticates the canonical receipt, including the mask digest, member discharges, surface lines and audit.
 -- Calls without a capability receive an unsealed receipt, and capability calls without an open pool signer refuse Unavailable.
 

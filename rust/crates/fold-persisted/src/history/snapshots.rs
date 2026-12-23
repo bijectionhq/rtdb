@@ -464,6 +464,7 @@ impl Schema for Erasure {
             settled_corrections: self.settled_corrections.iter().map(|((version, owner), time)| proto::erasure_snapshot::SettledCorrection {
                 version: *version, owner: *owner, time: time.0,
             }).collect(),
+            held_copies: self.held_copies.entries(),
         }.encode_to_vec())
     }
 
@@ -541,7 +542,7 @@ impl Schema for Erasure {
         }
         Ok(Self {
             deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, settled_events,
-            settled_corrections,
+            settled_corrections, held_copies: super::held_copies::HeldCopiesRegister::of_entries(snapshot.held_copies)?,
         })
     }
 }
@@ -1086,7 +1087,7 @@ mod tests {
     use super::*;
     use rtdb_value::coord::TimedCut;
 
-    use super::super::{KeptFork, RestoreRecord};
+    use super::super::{KeptFork, RestoreRecord, held_copies_step::HeldCopiesStep};
 
     #[test]
     fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
@@ -1376,7 +1377,13 @@ mod tests {
         erasure.deadlines.insert(4, Due { deadline: Timestamp(400), observation: Observation::Admitted(Timestamp(100)) });
         erasure.closed_through = Some(2);
         erasure.record_lineage_masks(Version(11), &[([5; 16], 7)]);
+        for (at, step) in [(5, HeldCopiesStep::Written { copies: 2 }), (6, HeldCopiesStep::Finished { copies: 2 })] {
+            erasure.held_copies.step(at, [6; 32], step)?;
+        }
+        erasure.held_copies.step(9, [7; 32], HeldCopiesStep::Written { copies: 3 })?;
+        erasure.held_copies.step(10, [7; 32], HeldCopiesStep::Removed { part: 0, more: true })?;
         let decoded = Erasure::try_decode(&erasure.encode()?)?;
+        assert_eq!(decoded.held_copies, erasure.held_copies);
         assert_eq!((decoded.deadlines, decoded.closed_through, decoded.applied_lineage_erases),
             (erasure.deadlines.clone(), erasure.closed_through, erasure.applied_lineage_erases.clone()));
 

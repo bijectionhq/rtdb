@@ -383,6 +383,7 @@ pub const RECEIPTS_TABLE: (&str, &str) = ("rtdb", "receipts");
 /// - the receipts: a row is the evidence that its key was used;
 /// - the copies under a legal hold, with their index tables: the erase that made a copy stays applied across the
 ///   restore, so the copy is the only image left of its source. A released copy was erased, and its erase stays too.
+///   Copies whose erase never closed are no such image. The next writer removes them, after a restore too.
 ///
 /// The cut of a fork still limits them, since the child starts with what its parent held there.
 pub fn survives_restore(table: &TableRef) -> bool {

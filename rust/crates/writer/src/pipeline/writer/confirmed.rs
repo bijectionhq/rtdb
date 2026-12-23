@@ -70,7 +70,7 @@ impl WriterHandle {
         if !still_live || self.input.is_closed() {
             return Ok(None);
         }
-        let head = prefix.head.with_lineage_erasures(masks)
+        let head = prefix.head.for_readers(masks)
             .with_erasure_reader(Arc::clone(&snapshot.erasures), mark.clone());
         Ok(Some((head, mark)))
     }

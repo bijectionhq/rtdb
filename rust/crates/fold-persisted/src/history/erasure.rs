@@ -69,6 +69,8 @@ pub(crate) struct Erasure {
     /// applied, keyed by the version of the decision (the `Xact`'s, or the erase's own) and the owner whose evidence they
     /// are, with the system time they were applied at. A correction it holds is never applied again.
     pub(crate) settled_corrections: Map<(u64, u32), Timestamp>,
+    /// The held copies that records of their own wrote ahead of the erase that keeps them.
+    pub(crate) held_copies: super::held_copies::HeldCopiesRegister,
 }
 
 impl Erasure {

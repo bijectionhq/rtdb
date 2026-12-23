@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::BTreeSet};
 
 use bincode::Options;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::{GenerationUnit, held_unit, is_held_unit}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::{GenerationUnit, held_unit, is_held_preparation, is_held_unit}};
 
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
@@ -66,8 +66,10 @@ pub(crate) fn valid_held_attachments(row: &Row) -> bool {
 /// Whether `erase` names each held unit beside the unit it stands for, and names none under a hold. A held unit is a
 /// digest, so the erase that names it has to say which unit it means, even one that is closed already. No held unit is then
 /// closed before its unit, nor does the ledger keep it longer. A hold keeps what it covers and a held unit takes that
-/// from every hold, so no erase asks for both.
+/// from every hold, so no erase asks for both. The mark of a preparation belongs to the writer alone: an erase that named
+/// one would take copies that a hold keeps.
 pub(crate) fn names_its_held_units(erase: &crate::submit::EraseUnits) -> bool {
+    if erase.units.iter().any(|unit| is_held_preparation(unit)) { return false; }
     let mut held = erase.units.iter().filter(|unit| is_held_unit(unit)).peekable();
     if held.peek().is_none() { return true; }
     let named: BTreeSet<_> = erase.units.iter().filter(|unit| !is_held_unit(unit)).map(|unit| held_unit(unit)).collect();

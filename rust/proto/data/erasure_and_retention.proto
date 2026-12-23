@@ -7,7 +7,16 @@ import "data/refusal.proto";
 import "data/types.proto";
 
 // A standing legal hold an erase copies its versions into sys.held under.
-// The erase writes the original image and masks the source at the same commit.
+// The copy is the original image. The erase masks its source and makes every
+// copy readable at one commit. It answers success only when that commit is
+// durable, so a caller that then reads sys.held finds all of its copies. There is
+// no answer that says copies follow. An error or a lost answer says nothing of them:
+// send the same request again under the same retry key.
+// A row version of a copy has the position that wrote the copy. Where the copies
+// did not fit in the commit of the erase, that position lies before the erase's
+// own, and after every commit that was answered before the request was sent. To
+// find the copies of an erase, compare with such an earlier commit, never with
+// the position of the erase.
 // Scoped readers of a copy must have the hold ID in their admitted read labels.
 message Hold {
   bytes id = 1;

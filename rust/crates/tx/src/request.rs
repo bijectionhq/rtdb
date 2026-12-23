@@ -33,6 +33,8 @@ pub enum Request {
     /// A fork family member's resolution of an erase by unit another database of its family issued: its writer's own,
     /// never a client's.
     Resolve(FamilyResolution),
+    /// One record that writes or removes held copies ahead of their erase: the writer's own, never a client's.
+    HeldCopies(HeldCopies),
     /// A place owner's internal router lifecycle transaction.
     Router(crate::typed::routers::RouterCommit),
     RouterCalibration(crate::typed::routers::RouterCalibrationCommit),
@@ -86,6 +88,55 @@ impl FamilyResolution {
     }
 }
 
+/// One record of a preparation of held copies (`spec/erasure.allium` `HeldCopiesGoAhead`). An erase whose copies one record
+/// does not carry writes them in such records before the one that closes its units. Where that one never comes, the next
+/// writer takes them away in such records.
+#[derive(Clone, Debug)]
+pub struct HeldCopies {
+    /// The database whose log the record is in. A fork keeps the receipts of its parent, and never takes one for its own.
+    pub member: [u8; 16],
+    /// The digest of the unit that every copy of the preparation carries.
+    pub unit: [u8; 32],
+    pub part: u64,
+    pub work: HeldCopiesWork,
+}
+
+#[derive(Clone, Debug)]
+pub enum HeldCopiesWork {
+    /// Writes `copies`, each of which carries the preparation's unit. `custody_edep` is the dependency of their erase.
+    Write { copies: Vec<rtdb_typed::model::Row>, custody_edep: Option<u64> },
+    /// Removes copies of about `budget` bytes of a record.
+    Remove { budget: u64 },
+}
+
+impl HeldCopies {
+    pub fn removes(&self) -> bool { matches!(self.work, HeldCopiesWork::Remove { .. }) }
+
+    /// Its receipt key under a namespace of its own, and the digest of its canonical request.
+    pub fn retry(&self) -> (TxKey, [u8; 32]) { retry_held_copies(self.member, self.unit, self.part, self.removes()) }
+}
+
+pub(crate) fn retry_held_copies(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool) -> (TxKey, [u8; 32]) {
+    let fingerprint: [u8; 32] = Sha256::new_with_prefix(b"rtdb/held-copies/v1\0")
+        .chain_update(held_copies_admission(member, unit, part, removes)).finalize().into();
+    #[allow(clippy::expect_used, reason = "The payload is 44 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([b"held-copies\0".as_slice(), &fingerprint].concat())
+        .expect("held-copies key has 44 bytes that start with text");
+    (TxKey { namespace: Some(held_copies_namespace()), key }, fingerprint)
+}
+
+/// The canonical `rtdb.tx.HeldCopiesAdmission` message of one record. The rows are in its effects, which its step counts.
+pub(crate) fn held_copies_admission(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool) -> Vec<u8> {
+    crate::family::proto::HeldCopiesAdmission {
+        member: Some(member.to_vec()), unit: Some(unit.to_vec()), part: Some(part), removes: Some(removes),
+    }.encode_to_vec()
+}
+
+/// The receipt namespace of every record of held copies, which no client's namespace digests to.
+pub(crate) fn held_copies_namespace() -> [u8; 32] {
+    Sha256::digest(b"rtdb/v1/held-copies-receipt\0").into()
+}
+
 /// The receipt namespace of every family erase resolution, which no client's namespace digests to.
 pub(crate) fn resolution_namespace() -> [u8; 32] {
     Sha256::digest(b"rtdb/v1/family-erase-receipt\0").into()
@@ -96,7 +147,7 @@ impl Request {
         match self {
             Self::Write(_) => RequestKind::Write,
             Self::Publication(_) => RequestKind::Publication,
-            Self::Resolve(_) => RequestKind::Erasure,
+            Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,
             Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
         }
@@ -106,6 +157,7 @@ impl Request {
         match self {
             Self::Write(write) => write.tables(),
             Self::Publication(_) | Self::Resolve(_) => BTreeSet::new(),
+            Self::HeldCopies(_) => crate::record_effect::held_tables(),
             Self::Router(_) | Self::RouterCalibration(_) => BTreeSet::from([
                 crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
             ]),
@@ -115,7 +167,7 @@ impl Request {
     pub fn admission_bytes(&self) -> Result<u64> {
         match self {
             Self::Write(write) => write.admission_bytes(),
-            Self::Publication(_) | Self::Resolve(_) => Ok(0),
+            Self::Publication(_) | Self::Resolve(_) | Self::HeldCopies(_) => Ok(0),
             Self::Router(request) => Ok(request.admission_bytes()),
             Self::RouterCalibration(request) => Ok(request.admission_bytes()),
         }

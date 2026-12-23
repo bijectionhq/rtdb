@@ -311,6 +311,22 @@ message Effect {
   message RowsOwed {
     optional uint64 subjects = 1;
   }
+  // A step of the preparation of held copies whose rows carry the unit with digest `unit`.
+  message HeldCopies {
+    // Takes copies away that no erase kept, as the part `part`. `more` are left.
+    message Removed {
+      optional uint64 part = 1;
+      optional bool more = 2;
+    }
+    optional bytes unit = 1;
+    oneof step {
+      // The record writes this many copies ahead of their erase.
+      uint64 written = 2;
+      // The record is the erase that keeps this many, all that the ones before it wrote.
+      uint64 finished = 3;
+      Removed removed = 4;
+    }
+  }
   // SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
   // the owner of the unit's anchor cell. A place is no bytes for home, its 4-byte iid prefix otherwise.
   message Anchor {
@@ -397,6 +413,7 @@ message Effect {
     BindingPremise binding_premise = 15;
     LineageAttach lineage_attach = 16;
     RowsOwed rows_owed = 17;
+    HeldCopies held_copies = 18;
   }
 }
 
@@ -754,7 +771,7 @@ message TransactionRecord {
   repeated HeldErasureLosses held_losses = 18;
 }
 
-// The holds' losses by one erase (rtdb_typed::held_losses).
+// The holds' copies and losses by one erase (rtdb_typed::held_losses).
 message HeldErasureLosses {
   message Line {
     bytes hold = 1;
@@ -771,6 +788,8 @@ message HeldErasureLosses {
   repeated Line lines = 3;
   // How many lines the bound left out.
   uint64 omitted = 4;
+  // The copies the erase made in the hold table, those of the records ahead of it included.
+  uint64 copies = 5;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.
@@ -2131,4 +2150,15 @@ message ResolutionAdmission {
   optional uint64 part = 4;
   // The database that resolves the erase.
   optional bytes member = 5;
+}
+
+// The canonical request of one record that writes or removes held copies ahead of their erase.
+message HeldCopiesAdmission {
+  // The database whose log it is in.
+  optional bytes member = 1;
+  // The digest of the unit that every copy of the preparation carries.
+  optional bytes unit = 2;
+  // The number of the record among those that write, or among those that remove.
+  optional uint64 part = 3;
+  optional bool removes = 4;
 }

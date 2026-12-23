@@ -45,9 +45,9 @@ impl VerifiedExactState {
 impl MirrorHead {
     fn projected(&self) -> &HeadState {
         self.projected.get_or_init(|| match &self.masks {
-            Some(masks) => self.applied.with_lineage_erasures(Arc::clone(&masks.erasures))
+            Some(masks) => self.applied.for_readers(Arc::clone(&masks.erasures))
                 .with_erasure_reader(Arc::clone(&masks.reader), masks.mark.clone()),
-            None => self.applied.with_lineage_erasures(LineageErasures::none()),
+            None => self.applied.for_readers(LineageErasures::none()),
         })
     }
 }

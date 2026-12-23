@@ -131,7 +131,7 @@ impl<'a> ErasureRecords<'a> {
         if let Some(retired) = self.retired(position).await? { return Ok(observed(retired.state)); }
         let Some(committed) = self.committed(position).await? else { return Ok(None) };
         let erased = Basis::new(self.issuer.into_bytes(), position);
-        match self.state(erased, &committed, None, |_| 0).await {
+        match self.state(erased, &committed, |_| 0).await {
             Ok(state) => Ok(observed(state)),
             Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => Ok(None),
             Err(error) => Err(error),
@@ -143,10 +143,9 @@ impl<'a> ErasureRecords<'a> {
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// Of a family imported from lost regions it says pending and names each that is not stated destroyed, once everything
     /// here is destroyed.
-    /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained, and `backups`
-    /// counts the history pins taken before a time.
+    /// The copies in `sys.held` are those that the erase's record counted, which its entry keeps. `backups` counts the history pins taken before a time.
     pub async fn state(
-        &self, erased: Basis, committed: &CommittedErase, held: Option<u64>, backups: impl FnOnce(Timestamp) -> u64,
+        &self, erased: Basis, committed: &CommittedErase, backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<ErasureState> {
         if erased != committed.basis || erased.database_id() != self.issuer.into_bytes() {
             return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The committed erase belongs to a different cut"));
@@ -184,7 +183,7 @@ impl<'a> ErasureRecords<'a> {
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         let mut evidence = PurgeFacts {
             erased, databases,
-            held: held.unwrap_or(0), backups: backups(erased.system_time), pages: evidence.patched,
+            held: entry.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, u64::saturating_add), backups: backups(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),

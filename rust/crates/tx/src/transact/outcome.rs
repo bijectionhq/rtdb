@@ -6,6 +6,7 @@
 //! through `SchemaAdmitted` before it writes the family.
 
 use prost::Message;
+use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
@@ -104,9 +105,9 @@ impl TransactionRecord {
 }
 
 fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
-    let LossRecord { counted, lines, omitted } = losses.clone().into();
+    let LossRecord { counted, lines, omitted, copies } = losses.clone().into();
     proto::HeldErasureLosses {
-        ordinal, counted, omitted,
+        ordinal, counted, omitted, copies,
         lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line { hold, kind, versions }).collect(),
     }
 }
@@ -116,7 +117,7 @@ fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u3
     if !messages.is_sorted_by(|left, right| left.ordinal < right.ordinal) { return Err(invalid_record()); }
     messages.into_iter().map(|message| {
         let record = LossRecord {
-            counted: message.counted, omitted: message.omitted,
+            counted: message.counted, omitted: message.omitted, copies: message.copies,
             lines: message.lines.into_iter().map(|line| (line.hold, line.kind, line.versions)).collect(),
         };
         Ok((message.ordinal, HeldLosses::try_from(record).map_err(|_| invalid_record())?))
@@ -155,6 +156,9 @@ impl ResolvedTransact {
     pub(super) fn validate_admission(&self) -> Result<()> {
         if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
             return super::decide::resolve::validate_admission(self);
+        }
+        if self.receipt_namespace == Some(crate::request::held_copies_namespace()) {
+            return super::decide::held_copies::validate_admission(self);
         }
         if self.receipt_namespace == Some(crate::typed::routers::router_namespace()) {
             return super::decide::router::validate_admission(self);
@@ -538,7 +542,7 @@ impl ResolvedTransact {
             Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
             | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
             Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
-            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CensusIndex { .. } => true,
+            | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::CensusIndex { .. } => true,
         }) && self.receipt.cancelled_deadlines.iter()
             .all(|ended| cancelled_deadline_of(cancelled_deadline(ended)).is_ok_and(|read| read == *ended));
         if !opens { return Err(invalid_record()); }
@@ -590,6 +594,14 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             part: (*part != 0).then_some(*part), more: more.then_some(true),
         }),
         Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
+        Effect::HeldCopies { unit, step } => {
+            use message::held_copies::{Removed, Step};
+            Kind::HeldCopies(message::HeldCopies { unit: Some(unit.to_vec()), step: Some(match *step {
+                HeldCopiesStep::Written { copies } => Step::Written(copies),
+                HeldCopiesStep::Finished { copies } => Step::Finished(copies),
+                HeldCopiesStep::Removed { part, more } => Step::Removed(Removed { part: Some(part), more: Some(more) }),
+            }) })
+        }
         Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
@@ -683,6 +695,19 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             part: family.part.unwrap_or_default(), more: family.more.unwrap_or_default(),
         },
         Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
+        Kind::HeldCopies(copies) => {
+            use proto::effect::held_copies::Step;
+            Effect::HeldCopies {
+                unit: array(required(copies.unit, "the unit of held copies")?, "held copies unit")?,
+                step: match required(copies.step, "a step of held copies")? {
+                    Step::Written(copies) => HeldCopiesStep::Written { copies },
+                    Step::Finished(copies) => HeldCopiesStep::Finished { copies },
+                    Step::Removed(removed) => HeldCopiesStep::Removed {
+                        part: required(removed.part, "a part of a removal")?, more: required(removed.more, "whether copies are left")?,
+                    },
+                },
+            }
+        }
         Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         Kind::BindingPremise(premise) => {
             use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
@@ -1057,6 +1082,7 @@ mod tests {
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]], part: 0, more: false },
             Effect::RowsOwed { subjects: 7 },
+            Effect::HeldCopies { unit: [4; 32], step: HeldCopiesStep::Written { copies: 3 } },
         ]
     }
 
@@ -1188,6 +1214,9 @@ mod tests {
         let units = std::collections::BTreeSet::from([Vec::new(), vec![1]]);
         let mut effects = vec![
             Effect::FamilyErase { issuer: [0; 16], position: u64::MAX, units: Vec::new(), part: 0, more: true },
+            Effect::HeldCopies { unit: [0; 32], step: HeldCopiesStep::Finished { copies: 0 } },
+            Effect::HeldCopies { unit: [9; 32], step: HeldCopiesStep::Removed { part: 0, more: false } },
+            Effect::HeldCopies { unit: [9; 32], step: HeldCopiesStep::Removed { part: u64::MAX, more: true } },
             Effect::RowsOwed { subjects: 0 },
             Effect::RowsOwed { subjects: u64::MAX },
             Effect::FamilyErase { issuer: [1; 16], position: 0, units: vec![[2; 32], [2; 32]], part: u64::MAX, more: false },

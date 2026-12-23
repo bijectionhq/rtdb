@@ -590,7 +590,9 @@ pub async fn read_adapter_owner_changes(
     }
     let mut budget = storage.read_budget()?;
     let time = |position| owner_time(owner, storage, line, position);
-    let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
+    // The row page of `change_window` says why neither a hidden copy nor one that was hidden at the cursor is passed over.
+    let settled = home.fold().meta.held_copies_settled();
+    let upper = request.through.unwrap_or(complete).min(complete).min(settled).min(after.saturating_add(CHANGE_WINDOW));
     let history = FeedHistory::from_head(home);
     let heads = || [owner, home].into_iter();
     let min_floor = heads().filter_map(CapturedHead::raised_floor).map(|floor| floor.position)
@@ -602,6 +604,9 @@ pub async fn read_adapter_owner_changes(
     };
     if after < min_floor {
         return expired_floor(&history, floor().await?, &time).await;
+    }
+    if let Some(shown) = copies_shown_after(home, &request.table, after) {
+        return expired_floor(&history, shown, &time).await;
     }
     let restore = history.restore(after);
     let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
@@ -1437,6 +1442,13 @@ async fn interval_erases(
     Ok(IntervalErases::whole(cap, mark.at, erases))
 }
 
+/// The record that showed held copies stored at or below `after`, where a reader of `table` that stood there was not shown
+/// them. No later change names such a copy, so that reader reads the table again.
+fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Option<u64> {
+    if !rtdb_value::id::matches_legal_hold_table(&table.schema, &table.table) { return None; }
+    head.fold().meta.held_copies_shown_after(Version(after)).map(|shown| shown.0)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
@@ -1447,7 +1459,9 @@ async fn change_window(
         None => applied_cut(head, storage).await?,
     };
     let seen = current.basis.position();
-    let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
+    // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
+    let settled = head.fold().meta.held_copies_settled();
+    let upper = through.unwrap_or(seen).min(seen).min(settled).min(after.saturating_add(CHANGE_WINDOW));
     let time = |position: u64| async move {
         if position != 0 && position != seen
             && let Some((line, _)) = line
@@ -1470,6 +1484,11 @@ async fn change_window(
     };
     if after < min_floor {
         return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);
+    }
+    if let Follows::Rows(request) = &follows
+        && let Some(shown) = copies_shown_after(head, &request.table, after)
+    {
+        return expired_floor(&history, shown, &time).await.map(ChangeWindow::Stopped);
     }
     let restore = history.restore(after);
     let finishes_cap = include_after && restore.is_some_and(|mark| mark.position == after);

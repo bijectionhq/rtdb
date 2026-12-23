@@ -413,9 +413,11 @@ fn place_changes_after(
             Err(error) => return Ok(Err(error)),
         }
     }
+    // Held copies stored at or below the basis, and shown only after it, change no row that the index names since.
+    let shown = def.table.is_legal_hold().then(|| view.meta().held_copies_shown_after(since)).flatten();
     changes.wholesale = whole_change(
         &view.meta().restore_links().collect::<Vec<_>>(), |restore| restore.marker.0, view.meta().table(&table).map(|definition| definition.generation),
         redefined.map(|at| at.0), since.0,
-    ).map(Version);
+    ).map(Version).into_iter().chain(shown).min();
     Ok(Ok(changes))
 }

@@ -4172,7 +4172,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
         ErasureState::Pending { .. } => logkeeper_contract::Verdict::Pending,
         ErasureState::Purged { .. } => logkeeper_contract::Verdict::Decided("purged"),
     };
-    let pending = reader.erase_status(erased, &current, None).await.unwrap();
+    let pending = reader.erase_status(erased, &current).await.unwrap();
     assert!(matches!(pending, ErasureState::Pending { family_masked: true, .. }));
     settlement.observe(&receipt, purge_verdict(&pending)).unwrap_or_else(|violation| panic!("{violation}"));
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
@@ -4184,11 +4184,11 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
             .await.unwrap();
         assert_eq!(resolved.last, None, "no member resolved the erase");
     }
-    let purged = reader.erase_status(erased, &current, None).await.unwrap();
+    let purged = reader.erase_status(erased, &current).await.unwrap();
     settlement.observe(&receipt, purge_verdict(&purged)).unwrap_or_else(|violation| panic!("{violation}"));
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
     Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
-    let again = reader.erase_status(erased, &current, None).await.unwrap();
+    let again = reader.erase_status(erased, &current).await.unwrap();
     assert_eq!(again, purged, "a published receipt is the answer from then on");
     settlement.observe(&receipt, purge_verdict(&again)).unwrap_or_else(|violation| panic!("{violation}"));
     settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));

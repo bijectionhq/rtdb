@@ -157,7 +157,7 @@ pub fn read_keys(
             }
             Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority))
         }
-        Request::Publication(_) | Request::Resolve(_) => Ok(BTreeSet::new()),
+        Request::Publication(_) | Request::Resolve(_) | Request::HeldCopies(_) => Ok(BTreeSet::new()),
         Request::Router(router) => {
             let key = router.retry()?;
             Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
@@ -174,7 +174,7 @@ pub fn read_keys(
 pub fn read_valid_from(head: &HeadState, request: &Request) -> Timestamp {
     match request {
         Request::Write(write) => state::read_valid_from(&head.meta, write, head.cut()),
-        Request::Publication(_) | Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) => Timestamp::MIN,
+        Request::Publication(_) | Request::Resolve(_) | Request::HeldCopies(_) | Request::Router(_) | Request::RouterCalibration(_) => Timestamp::MIN,
     }
 }
 
@@ -260,6 +260,10 @@ pub(crate) fn dispatch<'v>(
         }
         Request::Resolve(resolution) => {
             crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::HeldCopies(record) => {
+            crate::transact::decide::held_copies::decide_held_copies(view, record, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {

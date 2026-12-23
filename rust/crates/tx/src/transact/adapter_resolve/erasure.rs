@@ -107,6 +107,16 @@ pub async fn retained_hold_versions(
     Ok(versions)
 }
 
+/// What the versions that a part names carry.
+#[derive(Clone, Copy)]
+enum Names<'a> {
+    /// One of the units with these digests, in any typed table. Only the postings of these units go.
+    Units(&'a BTreeSet<[u8; 32]>),
+    /// The unit with this digest, in `sys.held`: the copies of one preparation. No erase closes their other units, so every
+    /// posting of such a copy goes with it.
+    Copies(&'a [u8; 32]),
+}
+
 /// The versions one part of a resolution names, by row, each with the units of its postings that no later part needs.
 type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)>;
 
@@ -121,11 +131,21 @@ const PART_READ_ROWS: usize = 4096;
 /// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part named nothing twice for the
 /// same reason: the masks of the parts before it hide what they named.
 fn part_versions(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>, budget: u64,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, names: Names<'_>, budget: u64,
 ) -> Result<(Part, bool)> {
-    let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    let erased = |unit: &Vec<u8>| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0);
-    let dropped = dropped_typed_tables(view, definitions);
+    let held;
+    let (definitions, dropped, ranges) = match names {
+        Names::Units(units) => (definitions, dropped_typed_tables(view, definitions), units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()),
+        Names::Copies(unit) => {
+            let table = typed::legal_hold_definition().table;
+            held = definitions.get(&table).map(|defined| (table, defined.clone())).into_iter().collect::<BTreeMap<_, _>>();
+            (&held, Vec::new(), vec![index::digest_entries(unit)])
+        }
+    };
+    let erased = |unit: &Vec<u8>| {
+        let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+        match names { Names::Units(units) => units.contains(&digest), Names::Copies(unit) => *unit == digest }
+    };
     let mut rows = Vec::new();
     for (name, defined, keys) in carrying_keys(view, definitions, &dropped, &ranges)? {
         rows.extend(keys.into_iter().map(|key| (name, defined, key)));
@@ -143,7 +163,7 @@ fn part_versions(
         let mut carrying = BTreeMap::<(TableName, Vec<u8>), BTreeMap<VersionAt, BTreeSet<Vec<u8>>>>::new();
         for version in found {
             carrying.entry((version.table, version.key)).or_default()
-                .insert(version.version, version.units.into_iter().filter(|unit| erased(unit)).collect());
+                .insert(version.version, version.units.into_iter().filter(|unit| matches!(names, Names::Copies(_)) || erased(unit)).collect());
         }
         for (row, versions) in carrying {
             let Some((named, postings, whole)) = left.take(row.1.len(), versions) else { return Ok((part, true)) };
@@ -299,9 +319,19 @@ fn settle_ended(
 pub(in crate::transact) fn resolution_ops(
     view: &View<'_>, units: &BTreeSet<[u8; 32]>, cut: Cut, budget: u64,
 ) -> Result<(Lowered, bool)> {
+    named_ops(view, Names::Units(units), cut, budget)
+}
+
+/// The operations that take about `budget` bytes of the held copies away whose unit has the digest `unit`, with all their
+/// index entries, and whether more are left.
+pub(in crate::transact) fn removal_ops(view: &View<'_>, unit: &[u8; 32], cut: Cut, budget: u64) -> Result<(Lowered, bool)> {
+    named_ops(view, Names::Copies(unit), cut, budget)
+}
+
+fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result<(Lowered, bool)> {
     let at = cut.system_time;
     let definitions = definitions(view)?;
-    let (rows, more) = part_versions(view, &definitions, units, budget)?;
+    let (rows, more) = part_versions(view, &definitions, names, budget)?;
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
         // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
         let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, false, Vec::new(), Vec::new())) };

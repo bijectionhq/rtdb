@@ -102,7 +102,7 @@ impl Edit {
         let key = |bytes: &[u8]| !bytes.is_empty() && bytes.len() <= MAX_KEY_BYTES;
         key(&self.place) && key(&self.series_id) && key(&self.label) && match &self.op {
             Op::Put(row) => row.label == self.label && !(row.expires_after_micros.is_some() && row.expires_micros.is_some()) && admitted_row_units(&row.units)
-                && row.units.iter().all(|unit| key(unit) && !rtdb_value::unit_digest::is_held_unit(unit)),
+                && row.units.iter().all(|unit| key(unit) && !rtdb_value::unit_digest::is_held_unit(unit) && !rtdb_value::unit_digest::is_held_preparation(unit)),
             Op::Point(_) => true,
             Op::Span { from, to } => to.is_none_or(|end| *from < end),
         }

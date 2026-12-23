@@ -324,6 +324,7 @@ impl DbHead {
         erasure_at_birth.applied_lineage_erases = erasure.applied_lineage_erases.iter()
             .filter(|(_, reflected)| **reflected <= selected.basis.version())
             .map(|(prefix, reflected)| (*prefix, *reflected)).collect();
+        erasure_at_birth.held_copies = erasure.held_copies.through(selected.basis.version());
         // The parent's partial as of the cut, own and absorbed, less what a replace carry at or below it superseded (SHARD-v2 R60
         // P1 K2): the child holds it as its own. At N = 1 nothing is absorbed or superseded, so these are the parent's own
         // entries through the cut, as before.

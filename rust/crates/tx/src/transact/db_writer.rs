@@ -514,7 +514,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
             Effect::Delete { table, id, valid, .. } | Effect::DeletePlaced { table, id, valid, .. } =>
                 valid.contains(cut.system_time).then_some((table, id)),
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
-            Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::Put { .. }
+            Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::Put { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. }
             | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         };
@@ -811,6 +811,7 @@ fn stage_over(
                 }
             }
             Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(erase_by()?)?,
+            Effect::HeldCopies { unit, step } => meta = meta.step_held_copies(*unit, *step)?,
             Effect::LineageAttach(_) => {}
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
@@ -1096,6 +1097,7 @@ fn owes_an_address(effect: &Effect) -> bool {
 #[cfg(test)]
 #[test]
 fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refused() {
+    use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
     let key = rtdb_value::place::row_key(b"input", b"x");
@@ -1124,6 +1126,7 @@ fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refus
         erase(Vec::new()), put(Value::I64(1)), Effect::Place { table: table.clone(), placement: Default::default() },
         Effect::FamilyErase { issuer: [1; 16], position: 1, units: vec![[2; 32]], part: 0, more: false },
         Effect::RowsOwed { subjects: 1 },
+        Effect::HeldCopies { unit: [3; 32], step: HeldCopiesStep::Written { copies: 1 } },
     ] {
         assert_eq!(silent.changed_row(), None, "{silent:?}");
         assert!(!owes_an_address(&silent));
@@ -1134,7 +1137,7 @@ fn erases_typed_row_whole(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => typed_data_table(table),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::EraseVersions { .. }
-        | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::LineageAttach(_) | Effect::BindingPremise { .. } | Effect::FoldExpired { .. }
+        | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::LineageAttach(_) | Effect::BindingPremise { .. } | Effect::FoldExpired { .. }
         | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => false,
     }
 }

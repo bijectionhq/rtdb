@@ -439,6 +439,8 @@ impl TransactState {
                 Lookup::NeedReads(keys) => Ok(Lookup::NeedReads(keys)),
             },
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
+            Request::HeldCopies(record) =>
+                lookup_view(set, self.head(), |view| super::decide::held_copies::retry_receipt(view, record).map(Slot::taken)),
             Request::Publication(_) => Ok(Lookup::Found(None)),
             Request::Router(router) => {
                 let key = router.retry()?;

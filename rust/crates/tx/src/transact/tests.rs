@@ -700,7 +700,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, held_copies: None, submit: Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],

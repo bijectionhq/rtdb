@@ -2126,33 +2126,11 @@ impl HostedDatabase {
                 return Ok(EraseStatusRead { state, held_losses, read_at: current });
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
-            let held = self.erase_held(head.registers(), position).await?;
-            let state = self.handle.erase_status(erased, &head, held).await?;
+            let state = self.handle.erase_status(erased, &head).await?;
             Ok(EraseStatusRead { state, held_losses, read_at: current })
         }).await
     }
 
-}
-
-impl HostedDatabase {
-    /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
-    async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
-        let request = crate::feeds::AdapterChangesRequest {
-            columns: None, table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
-            ranges: Vec::new(),
-            after: position - 1,
-            after_event: None,
-            pinned_rows: Default::default(), scan_events: None,
-            through: Some(position),
-            scope: ReaderScope::Unrestricted,
-        };
-        Ok(match crate::feeds::read_adapter_changes(head, &self.storage, &request).await? {
-            crate::feeds::AdapterChanges::Touches { touches, .. } => Some(
-                touches.iter().filter(|touch| touch.at == position && matches!(touch.change, crate::feeds::AdapterChange::Put { .. })).count() as u64,
-            ),
-            crate::feeds::AdapterChanges::Restored { .. } | crate::feeds::AdapterChanges::Expired { .. } => None,
-        })
-    }
 }
 
 fn interrupted() -> Anomaly {

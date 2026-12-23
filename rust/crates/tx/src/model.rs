@@ -247,6 +247,8 @@ pub struct AdapterSubmission {
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
+    /// The digest of the unit of the held copies that the writer wrote ahead of this erase, which its record keeps.
+    pub(crate) held_copies: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -571,6 +573,25 @@ impl GuardedWrite {
         }
         self
     }
+
+    /// This request after the writer wrote copies ahead of it, each carrying the unit with digest `unit`. `copied` says of
+    /// each version of [`Self::hold_family`], in order, whether its copies are among them.
+    pub fn with_held_copies(mut self, unit: [u8; 32], copied: &[bool]) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.held_copies = Some(unit);
+            if let Some(versions) = &mut adapter.hold_family {
+                for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| **copied) {
+                    version.presence = rtdb_typed::submit::CopyPresence::Present;
+                }
+            }
+        }
+        self
+    }
+
+    /// The custody dependency that the request names for what it writes.
+    pub fn custody_edep(&self) -> Option<u64> { self.adapter.as_ref()?.custody_edep }
+
+    pub fn held_copies(&self) -> Option<[u8; 32]> { self.adapter.as_ref()?.held_copies }
 
     pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
         self.adapter.as_ref()?.hold_family.as_deref()

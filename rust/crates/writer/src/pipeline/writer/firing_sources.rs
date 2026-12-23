@@ -446,6 +446,7 @@ fn consume_place<'a>(edit: &'a SourceConsume<'_>) -> (uuid::Uuid, &'a [u8]) {
 /// The writer's own order that committed `tx`, decided from its committed entry and never from timing.
 fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     if tx.is_family_erase_resolution() { return Ok(Some(OwnerOrder::FamilyEraseResolution)); }
+    if tx.is_held_copies_record() { return Ok(Some(OwnerOrder::HeldCopies)); }
     let Some(request) = tx.recorded_request() else { return Ok(None) };
     let Ok(request) = request.decode() else { return Ok(None) };
     let Some(submission) = request.submission().filter(|submission| *submission.principal() == SWEEP_PRINCIPAL) else { return Ok(None) };

@@ -805,7 +805,7 @@ Disposal progress requires this receipt and a keeper witness past its lease dead
 
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
 An embedded erase with a hold seeks the selected units across the retained cuts of its fork family while it owns the family erase lock.
-The issuer writes one copy per source version into `sys.held` in the same decision that closes the units for the family.
+The issuer keeps one copy per source version in `sys.held` by the decision that closes the units for the family. Copies that its record does not carry lie in records before it ([erasure.md](erasure.md#copies-that-one-record-does-not-carry)).
 Each retained cut contributes the visibility rule of its source table.
 Native puts can carry up to 64 generation attachments alongside up to 64 ordinary units.
 Each wrapping protection contributes at most one exact generation.
@@ -813,13 +813,13 @@ The attachment encodes a fixed tag, the caller's 32-byte protection identity and
 A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
-The erase writes each selected source version's canonical image to sys.held before masking the source, and commits both in the same decision.
+The erase writes each selected source version's canonical image to sys.held before masking the source, and one decision makes the copies final and masks the source.
 A held copy stores its hold unit, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
 It can carry up to 64 held units beside its hold unit and its generations.
 An erase that names a unit and its held unit takes the copies from every hold and lets no later erase make one. An erase that names the unit alone leaves them.
 EraseStatus tells how many versions each hold lost to the erase: versions closed under a hold without a copy, and standing copies ended.
 A kind that is missing in `counted` was not counted, and `omitted` above zero means that a bound cut the list.
-The log record of the erase, its ledger entry and its stored receipt carry the counts. The commit's answer and the embedded surface do not.
+The log record of the erase, its ledger entry and its stored receipt carry the counts, and the number of copies that the erase made. The commit's answer and the embedded surface do not.
 A hold's id in this list is for the service that erases. Never pass it to the caller of the commit or to an app.
 The canonical image retains every original unit.
 The judge, unit index, read masks and physical purge select held copies by their stored attachments.

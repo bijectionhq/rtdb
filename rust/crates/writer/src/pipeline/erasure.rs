@@ -10,6 +10,7 @@ use super::{AppendAuthority, HeadState, WriterCore};
 
 mod adoption;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
+mod held_copies;
 mod hold;
 pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 
@@ -165,7 +166,16 @@ impl ErasureWork<'_> {
     /// written and its mark raised ahead of the acknowledgement). A database whose chain is itself alone reads its own
     /// closures from its own log's markers and reads nothing here, unless it still owes a family erase it was born owing
     /// (a regional replacement's, RG-833), which it resolves here like one an ancestor issued.
-    pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
+    ///
+    /// It first removes the held copies that no closing record keeps. The log alone says so ([`Self::remove_unfinished_copies`]),
+    /// and while they cannot be removed nothing is decided here and no writer opens.
+    pub(crate) async fn hold_family_closure(&mut self) -> Result<()> { self.hold_family_closure_keeping(None).await }
+
+    /// [`Self::hold_family_closure`] for the erase that closes the preparation of held copies whose unit has the digest `kept`.
+    pub(super) async fn hold_family_closure_keeping(&mut self, kept: Option<[u8; 32]>) -> Result<()> {
+        if self.database.durable_transactions()?.head().meta.open_held_copies().is_some_and(|open| Some(open.unit) != kept) {
+            Box::pin(self.remove_unfinished_copies()).await?;
+        }
         let own = *self.database.options.database.as_bytes();
         if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own))
             && !self.database.erasure_reader.current().has_unresolved()

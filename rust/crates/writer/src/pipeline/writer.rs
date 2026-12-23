@@ -86,7 +86,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim};
 
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
+use rtdb_tx::request::{FamilyResolution, HeldCopies, HeldCopiesWork, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, HeadDecision, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};

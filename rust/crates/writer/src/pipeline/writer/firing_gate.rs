@@ -19,6 +19,8 @@ pub enum OwnerOrder {
     BoundSeed,
     IndexStageExpiry,
     FamilyEraseResolution,
+    /// Held copies written ahead of their erase, or the removal of copies that no erase kept.
+    HeldCopies,
 }
 
 /// What the ordered predecessor says about one source event, in classification order (G3).

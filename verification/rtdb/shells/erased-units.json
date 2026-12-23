@@ -169,7 +169,7 @@
       ],
       "require": {
         "an erase by unit reads the postings of dropped tables and the rows of every generation": "let dropped = dropped_typed_tables\\(view, definitions\\);\\s*let carrying = carrying_keys\\(view, definitions, &dropped, ranges\\)\\?;[\\s\\S]*?let tables = definitions\\.iter\\(\\)[^;]*?\\.chain\\(dropped\\.iter\\(\\)\\.map\\(\\|name\\| \\(name, None\\)\\)\\);[\\s\\S]*?unerased_carriers\\(unmasked_generation\\(view, &table, 0, events\\)\\)",
-        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+part_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*let\\s+erased\\s+=\\s+\\|unit:\\s+&Vec<u8>\\|\\s+units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\);\\s*let\\s+dropped\\s+=\\s+dropped_typed_tables\\(view,\\s*definitions\\);[\\s\\S]*?carrying_keys\\(view,\\s*definitions,\\s*&dropped,\\s*&ranges\\)\\?[\\s\\S]*?&\\|carried:\\s+&BTreeSet<Vec<u8>>\\|\\s+carried\\.iter\\(\\)\\.any\\(erased\\),[\\s\\S]*?else\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\)\\s+\\};[\\s\\S]*?if\\s+!whole\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\);\\s+\\}"
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+part_versions\\([\\s\\S]*?Names::Units\\(units\\)\\s+=>\\s+\\(definitions,\\s*dropped_typed_tables\\(view,\\s*definitions\\),\\s*units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect::<Vec<KeyRange>>\\(\\)\\),[\\s\\S]*?let\\s+erased\\s+=\\s+\\|unit:\\s+&Vec<u8>\\|\\s+\\{\\s*let\\s+digest\\s+=\\s+rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*match\\s+names\\s+\\{\\s*Names::Units\\(units\\)\\s+=>\\s+units\\.contains\\(&digest\\),\\s*Names::Copies\\(unit\\)\\s+=>\\s+\\*unit\\s+==\\s+digest\\s*\\}\\s*\\};[\\s\\S]*?carrying_keys\\(view,\\s*definitions,\\s*&dropped,\\s*&ranges\\)\\?[\\s\\S]*?&\\|carried:\\s+&BTreeSet<Vec<u8>>\\|\\s+carried\\.iter\\(\\)\\.any\\(erased\\),[\\s\\S]*?else\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\)\\s+\\};[\\s\\S]*?if\\s+!whole\\s+\\{\\s+return\\s+Ok\\(\\(part,\\s+true\\)\\);\\s+\\}"
       }
     },
     {
@@ -277,7 +277,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a serial write decision holds the family closure before it reads (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*self\\.database\\.require_fresh_premises\\(premises\\)\\?;\\s*closure\\?;\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit\\(request\\)\\?;",
+        "a serial write decision holds the family closure before it reads (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure_keeping\\(request\\.held_copies\\(\\)\\)\\.await;\\s*self\\.database\\.require_fresh_premises\\(premises\\)\\?;\\s*closure\\?;\\s*let\\s+mut\\s+admission\\s*=\\s*self\\.database\\.write_view\\(\\)\\.admit\\(request\\)\\?;",
         "a grouped decision holds the family closure before any of its writes (R5b)": "let closure = self\\.database\\.erasure_work\\(\\)\\.hold_family_closure\\(\\)\\.await;\\s*let family_mask_read = self\\.database\\.family_hold_mask_read\\(\\);\\s*let mut clock = GroupClock::default\\(\\);\\s*let mut deferred_drops: Vec<Prefetched> = Vec::new\\(\\);\\s*let\\s+mut\\s+remaining\\s+=\\s+requests\\.into_iter\\(\\);\\s+while\\s+!remaining\\.as_slice\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+if\\s+!missed\\s+\\&\\&\\s+closure\\.is_ok\\(\\)\\s+\\&\\&\\s+remaining\\.len\\(\\)\\s+>=\\s+4\\s+\\{\\s+let\\s+installed\\s+=\\s*Box::pin\\(self\\.try_parallel_adapter_wave\\(\\s+remaining\\.as_mut_slice\\(\\),\\s+\\&mut\\s+decisions,\\s+\\&mut\\s+deferred_drops,\\s+\\&mut\\s+clock,\\s+features,\\s+\\&family_mask_read,\\s+\\)\\)\\.await;\\s+if\\s+installed\\s+>\\s+0\\s+\\{\\s+remaining\\.nth\\(installed\\s+\\-\\s+1\\);\\s+continue;\\s+\\}\\s+\\}\\s+let\\s+Some\\(input\\)\\s+=\\s+remaining\\.next\\(\\)\\s+else\\s+\\{\\s+break\\s+\\};\\s*if input\\.preparation != Preparation::Pinned(?:(?!admit_prepared\\()[\\s\\S])*?break;\\s*\\}\\s*let decision = async \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order, premises, prefetched\\.as_ref\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Some\\(Planned::Answer\\(Unsent::Current\\(receipt\\)\\)\\)\\);\\s*\\}\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*let authority = order\\.authority\\(\\);\\s*let\\ features\\ =\\ if\\ authority\\.and_then\\(\\|scope\\|\\ scope\\.labels\\)\\.is_some\\(\\)\\ \\{\\ SCOPED_FEATURES\\ \\}\\ else\\ \\{\\ features\\ \\};\\s*let\\ \\(mut\\ admission,\\ request_matched\\) = self\\.database\\.write_view\\(\\)\\.admit_prepared\\(request, prefetched\\.as_ref\\(\\), 0\\)\\?;"
       }
     },
@@ -376,7 +376,7 @@
         "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: TableRef::engine_schema\\(schema\\) \\|\\| TableRef::retired_owned_schema\\(schema\\),",
         "no typed operation names an entry of a receipt as a unit": "if names_receipt_dependency\\(unit\\) \\{ return UnitName::Receipt; \\}[\\s\\S]*?table && supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\| may_name\\(used, unit_name\\(unit\\)\\)\\)",
         "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)",
-        "no untyped put carries an entry of a receipt or a held unit as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\) && !is_held_unit\\(&unit\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
+        "no untyped put carries an entry of a receipt or a held unit as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\) && !is_held_unit\\(&unit\\) && !is_held_preparation\\(&unit\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
       }
     },
     {
@@ -392,7 +392,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a resolution reads the unit postings under its own masks": "let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_typed::seek::is_units\\);\\s*let\\s*head\\s*=\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
+        "a resolution reads the unit postings under its own masks": "let\\s*head\\s*=\\s*if\\s*matches!\\(&kernel,\\s*Request::HeldCopies\\(record\\)\\s*if\\s*!record\\.removes\\(\\)\\)\\s*\\{\\s*head\\s*\\}\\s*else\\s*\\{\\s*let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_typed::seek::is_units\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)\\s*\\};"
       }
     }
   ]

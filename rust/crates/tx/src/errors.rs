@@ -20,6 +20,8 @@ pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(Faul
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
+/// The copies that the writer wrote ahead of an erase under a hold are not the ones that the erase keeps. It closes nothing.
+pub const HELD_COPIES_UNFINISHED: Code = Code::new("rtdb.adapter/held-copies-unfinished", Kind::Busy(BusyKind::Busy));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));

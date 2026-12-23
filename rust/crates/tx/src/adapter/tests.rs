@@ -30,6 +30,7 @@ struct View {
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
     family_cut_unavailable: bool,
+    family_versions: Vec<rtdb_typed::submit::FamilyHoldVersion>,
     forked: bool,
     label_columns: BTreeMap<TableName, String>,
     erased: BTreeSet<Vec<u8>>,
@@ -119,7 +120,7 @@ impl Predecessor for View {
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
     fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
         if self.family_cut_unavailable { return Err(Refusal::EvidenceUnavailable); }
-        Ok(Vec::new())
+        Ok(self.family_versions.clone())
     }
 
     fn has_open_ancestor(&self) -> bool { self.forked }
@@ -891,6 +892,41 @@ fn a_hold_refuses_when_the_family_cut_is_unavailable() {
         requested_at: None,
     });
     assert_eq!(decide(&view, &submit(vec![erase])).unwrap_err(), Refusal::EvidenceUnavailable);
+}
+
+/// Unrun. A copy that a record ahead of the erase wrote counts once and is not written again, also where two erases of the
+/// batch reach its version under one hold. A version whose held unit is closed counts as lost, whatever stands of it.
+#[test]
+fn an_erase_counts_the_copies_ahead_of_it_and_writes_the_others() {
+    use rtdb_typed::submit::{CopyPresence, FamilyHoldVersion};
+    use rtdb_value::unit_digest::held_unit;
+
+    let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
+    let held = |unit: &[u8]| Mutation::Erase(EraseUnits {
+        units: [unit.to_vec()].into(), permit: [1; 32],
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }), requested_at: None,
+    });
+    let mut view = defined();
+    for (id, units, presence) in [
+        (b"a", &[ada.as_slice(), &bob][..], CopyPresence::Present),
+        (b"b", &[ada.as_slice()][..], CopyPresence::Present),
+        (b"c", &[ada.as_slice()][..], CopyPresence::Absent),
+    ] {
+        view.family_versions.push(FamilyHoldVersion {
+            source: carrying(row(id, "a row", units), 50), database: rtdb_value::coord::DatabaseId([9; 16]), label_column: None, presence,
+        });
+    }
+    let judged = |ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { writes, held_losses, copies_ahead, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
+        let put = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if table.is_legal_hold())).count();
+        let copies: Vec<_> = held_losses.values().map(|losses| losses.copies()).collect();
+        let lost: u64 = held_losses.values().flat_map(|losses| losses.lines()).map(|line| line.versions).sum();
+        (put, copies, copies_ahead, lost)
+    };
+    assert_eq!(judged(vec![held(&ada)]), (1, vec![3], 2, 0));
+    assert_eq!(judged(vec![held(&ada), held(&bob)]), (1, vec![3, 0], 2, 0));
+    let takes = Mutation::Erase(EraseUnits { units: [bob.clone(), held_unit(&bob)].into(), permit: [1; 32], hold: None, requested_at: None });
+    assert_eq!(judged(vec![held(&ada), takes]), (1, vec![2, 0], 1, 1), "the register then sees one copy too many, and nothing closes");
 }
 
 #[test]
