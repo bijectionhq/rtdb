@@ -9,12 +9,16 @@ use rtdb_value::{error::Result, logical::TimeUnit, timestamp::Timestamp, value::
 use tokio_util::sync::CancellationToken;
 
 async fn answer(expression: &str, arguments: Vec<Value>) -> Result<Value> {
+    first(&format!("SELECT {expression} AS v"), arguments).await
+}
+
+async fn first(source: &str, arguments: Vec<Value>) -> Result<Value> {
     let memory = MemoryBudget::new(1 << 24);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
-    let options = PrepareOptions { parameter_types: arguments.iter().map(Value::logical_type).enumerate().collect(), ..PrepareOptions::default() };
-    let statement = rtdb_sql::prepare_in(&format!("SELECT {expression} AS v"), &context.catalog, &options, &memory)?.statement;
+    let options = PrepareOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).enumerate().collect(), ..PrepareOptions::default() };
+    let statement = rtdb_sql::prepare_in(source, &context.catalog, &options, &memory)?.statement;
     let Statement::Query(relation) = statement else { panic!("expected query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, arguments).await?;
     let batch = cursor.next_batch().await?.unwrap();
@@ -121,4 +125,37 @@ async fn an_integer_with_a_real_is_computed_as_a_double() {
     assert_eq!(answer("CAST(1 AS SMALLINT) + CAST('0.5' AS REAL)", vec![]).await.unwrap(), Value::F64(1.5));
     assert_eq!(answer("CAST(1 AS INTEGER) + CAST(NULL AS REAL)", vec![]).await.unwrap(), Value::Null);
     assert_eq!(answer("CAST('0.1' AS REAL) + CAST('0.2' AS REAL)", vec![]).await.unwrap(), Value::F32(0.1 + 0.2));
+}
+
+#[tokio::test]
+async fn a_sum_of_decimals_and_integers_is_the_exact_decimal() {
+    let sales = "(VALUES (TRUE, CAST('10.25' AS DECIMAL(10, 2))), (FALSE, CAST('99.99' AS DECIMAL(10, 2))), (TRUE, CAST('-0.50' AS DECIMAL(10, 2)))) AS sales(paid, price)";
+    let expected = |sum: &str| format!("SELECT {sum} = CAST('{{}}' AS DECIMAL(40, 2)) AS v FROM {sales}");
+    for (sum, total) in [
+        ("SUM(CASE WHEN paid THEN price ELSE 0 END)", "9.75"),
+        ("SUM(CASE WHEN paid THEN price ELSE -7 END)", "2.75"),
+        ("SUM(CASE WHEN paid THEN price ELSE 9223372036854775807 END)", "9223372036854775816.75"),
+        ("SUM(CASE WHEN paid THEN price ELSE CAST(-32768 AS SMALLINT) END)", "-32758.25"),
+        ("SUM(CASE WHEN paid THEN price WHEN NOT paid THEN NULL ELSE 0 END)", "9.75"),
+        ("SUM(price)", "109.74"),
+    ] {
+        assert_eq!(first(&expected(sum).replace("{}", total), vec![]).await.unwrap(), Value::Bool(true), "{sum}");
+    }
+    let Value::Decimal(total) = first(&format!("SELECT SUM(CASE WHEN paid THEN price ELSE 0 END) AS v FROM {sales}"), vec![]).await.unwrap() else { panic!("expected a decimal") };
+    assert_eq!((total.scale, total.bit_width), (2, 128));
+}
+
+#[tokio::test]
+async fn the_sign_of_an_unsigned_argument_is_an_integer() {
+    for (argument, negated, size) in [
+        (Value::U8(100), Value::I8(-100), Value::I8(100)),
+        (Value::U16(30_000), Value::I16(-30_000), Value::I16(30_000)),
+        (Value::U32(16_777_217), Value::I32(-16_777_217), Value::I32(16_777_217)),
+        (Value::U64((1 << 53) + 1), Value::I64(-(1 << 53) - 1), Value::I64((1 << 53) + 1)),
+    ] {
+        assert_eq!(answer("-?", vec![argument.clone()]).await.unwrap(), negated);
+        assert_eq!(answer("ABS(?)", vec![argument.clone()]).await.unwrap(), size);
+        assert_eq!(answer("ABS(-?)", vec![argument]).await.unwrap(), size);
+    }
+    assert_eq!(answer("-?", vec![Value::U64(1 << 63)]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
 }

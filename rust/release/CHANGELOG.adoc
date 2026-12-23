@@ -296,6 +296,10 @@ Compute again: a column that a statement filled from such an expression. It hold
 One `_` stands for one byte, and stood for half a byte.
 An XTQL `like` answers as before.
 Compute again: rows that a statement chose with `LIKE` over a `BINARY` column.
+* `SUM` over values that are partly `DECIMAL` and partly integers gives the exact `DECIMAL`, and was refused with `rtdb.query/decimal-sum-input`.
+`SUM(CASE WHEN paid THEN price ELSE 0 END)` over a `DECIMAL` price now answers.
+The result type holds every digit of both types, so it has more digits than the type of `price`.
+Nothing to compute again.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

@@ -800,6 +800,7 @@ impl ExpressionBinder<'_, '_> {
             [ast::CallArg::Expr(expr)] => Some(self.relational_expr(expr, input, &BTreeMap::new())?),
             _ => return Err(error("Aggregate requires one expression or COUNT(*)")),
         };
+        let argument = if kind == AggregateFunction::Sum { argument.map(exact_sum_input) } else { argument };
         let argument = argument
             .map(|expr| self.aggregate_input(input, expr, format!("_aggregate_in_{index}")))
             .transpose()?;
@@ -1042,6 +1043,34 @@ fn trunc_field(expression: &ast::Expr) -> Result<String> {
         }
     }
     Err(error("DATE_TRUNC requires a precision keyword or character string literal"))
+}
+
+/// The input of an SQL SUM. Decimals together with integers become one DECIMAL that holds every digit of both.
+/// Where no DECIMAL of at most 64 digits does, the SUM refuses the input.
+fn exact_sum_input(input: Expr) -> Expr {
+    use rtdb_value::logical::ScalarType as S;
+    let mut common: Option<S> = None;
+    let (mut decimal, mut integer) = (false, false);
+    for leg in &input.data_type().legs() {
+        let scalar = match leg {
+            LogicalType::Null => continue,
+            LogicalType::Scalar(scalar) => scalar,
+            _ => return input,
+        };
+        match scalar {
+            S::Decimal { .. } => decimal = true,
+            S::I8 | S::I16 | S::I32 | S::I64 => integer = true,
+            _ => return input,
+        }
+        let Some(next) = common.as_ref().map_or_else(|| Some(scalar.clone()), |common| rtdb_lang::promote_scalar(common, scalar)) else { return input };
+        common = Some(next);
+    }
+    if let (true, true, Some(S::Decimal { precision, scale, .. })) = (decimal, integer, common)
+        && let Ok(target) = CastTarget::decimal(Some(precision.into()), Some(scale.into()))
+    {
+        return Expr::cast_target(input, target);
+    }
+    input
 }
 
 fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
