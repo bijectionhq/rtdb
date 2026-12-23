@@ -27,24 +27,30 @@ fn kind_of(change: Change) -> crate::unexplained::Kind {
 
 /// What the operations of an applied arm ask for.
 struct Asked<'a> {
-    ops: &'a [adapter::Mutation],
     rows: BTreeSet<(TableName, Vec<u8>)>,
     /// The deletes and retracts, by the row that each names.
     removals: BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a adapter::Mutation>>,
     dropped: BTreeSet<&'a TableName>,
+    /// The erases by their permit and by each unit that they name, since an erase writes any number of rows.
+    erases: BTreeMap<[u8; 32], BTreeMap<&'a [u8], Vec<&'a adapter::EraseUnits>>>,
     holds: bool,
 }
 
 impl<'a> Asked<'a> {
     fn by(ops: &'a [adapter::Mutation], adds: &[adapter::BoundedAdd]) -> Self {
         let mut removals = BTreeMap::<_, Vec<_>>::new();
+        let mut erases = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
         for op in ops {
+            if let adapter::Mutation::Erase(erase) = op {
+                let named = erases.entry(erase.permit).or_default();
+                for unit in &erase.units { named.entry(unit.as_slice()).or_default().push(erase); }
+            }
             if let adapter::Mutation::Delete { table, place, id, .. } | adapter::Mutation::Retract { table, place, id, .. } = op {
                 removals.entry((table, rtdb_value::place::row_key(place, id))).or_default().push(op);
             }
         }
         Self {
-            ops, rows: adapter::row_addresses(ops, adds), removals,
+            rows: adapter::row_addresses(ops, adds), removals, erases,
             dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
             holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
         }
@@ -76,7 +82,9 @@ impl<'a> Asked<'a> {
     }
 
     fn erases(&self, permit: &[u8; 32], units: &BTreeSet<Vec<u8>>) -> bool {
-        self.ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.permit == *permit && units.is_subset(&erase.units)))
+        let Some(named) = self.erases.get(permit) else { return false };
+        // One erase names every unit of the write, so each erase that names the first of them is asked.
+        units.first().is_none_or(|unit| named.get(unit.as_slice()).into_iter().flatten().any(|erase| units.is_subset(&erase.units)))
     }
 }
 
@@ -307,14 +315,19 @@ pub(in crate::transact) fn check_record(
             }) {
                 return Err(invalid_record());
             }
+            let mut grounds = BTreeMap::<&[u8], &StructFields<Value>>::new();
+            if writes.iter().any(|write| matches!(write, adapter::Write::Define { .. })) {
+                let catalog = cells::definitions();
+                for effect in &tx.effects {
+                    if let Effect::Put { table, cells, .. } = effect && *table == catalog && let Some(Value::Binary(key)) = cells.get("_id") {
+                        grounds.entry(key).or_insert(cells);
+                    }
+                }
+            }
             for write in writes {
                 if let adapter::Write::Define { def, uncovered_fields, .. } = write {
                     let id = cells::definition_id(&def.table);
-                    let ground = tx.effects.iter().find_map(|effect| match effect {
-                        Effect::Put { table, cells, .. } if *table == crate::typed::cells::definitions()
-                            && matches!(cells.get("_id"), Some(Value::Binary(key)) if *key == id) => Some(cells),
-                        _ => None,
-                    }).ok_or_else(invalid_record)?;
+                    let ground = grounds.get(id.as_slice()).ok_or_else(invalid_record)?;
                     let stored = cells::decode_definition(ground)?;
                     if &stored.uncovered_fields != uncovered_fields { return Err(invalid_record()); }
                 }
@@ -952,19 +965,53 @@ fn check_binding_writes(
     ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
     head: &rtdb_fold_persisted::head::HeadState,
 ) -> Result<()> {
-    use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
+    use rtdb_typed::erase::binding::{self, BindingDecision, BindingIntent, BindingRef, BoundUnit};
     let table = binding::table();
     let attachments = binding::attachment_table();
-    let refs = || ops.iter().flat_map(adapter::Mutation::binding_refs);
+    // A client chooses how many units its batch binds, so each lookup below is by key and the check stays linear.
+    let mut issued = BTreeMap::<(Vec<u8>, BoundUnit), &BindingRef>::new();
+    let mut attaches = BTreeMap::<Vec<u8>, Vec<&BindingRef>>::new();
+    let mut adopts = BTreeMap::<Vec<u8>, Vec<&BindingRef>>::new();
+    let mut expected = BTreeSet::new();
+    for binding in ops.iter().flat_map(adapter::Mutation::binding_refs) {
+        match binding.intent {
+            BindingIntent::Propose(unit) => { issued.entry((binding.key(), unit)).or_insert(binding); }
+            BindingIntent::Adopt { unit, .. } => {
+                issued.entry((binding.key(), unit)).or_insert(binding);
+                adopts.entry(binding.attachment_key()).or_default().push(binding);
+            }
+            BindingIntent::Attach { unit, descendant } => {
+                attaches.entry(binding.attachment_key()).or_default().push(binding);
+                expected.insert((unit, descendant));
+            }
+            BindingIntent::Existing(_) => {}
+        }
+    }
     // Each carrier of bindings: a bound put names its exact units, and a bound add only the units it binds, since a
     // live counter keeps its own.
-    let carriers = || ops.iter().filter_map(|op| match op {
+    let carriers: Vec<_> = ops.iter().filter_map(|op| match op {
         adapter::Mutation::PutBound { table, row, bindings } =>
             Some((table, rtdb_value::place::row_key(&row.place, &row.id), bindings, Some(&row.units))),
         adapter::Mutation::Add(add) if !add.bindings.is_empty() =>
             Some((&add.table, rtdb_value::place::row_key(&add.place, &add.id), &add.bindings, None)),
         _ => None,
-    });
+    }).collect();
+    // The first stored put of each row, and every put of the frame. A batch without a carrier has a use for neither: any
+    // write of a binding in it is refused below.
+    let mut stored = BTreeMap::<(&TableRef, &[u8]), &StructFields<Value>>::new();
+    let mut puts = BTreeMap::<(&TableName, Vec<u8>), Vec<&typed::Row>>::new();
+    if !carriers.is_empty() {
+        for effect in effects {
+            if let Effect::Put { table, cells, .. } = effect && let Some(Value::Binary(id)) = cells.get("_id") {
+                stored.entry((table, id.as_slice())).or_insert(cells);
+            }
+        }
+        for write in writes {
+            if let adapter::Write::Put { table, row } = write { puts.entry((table, row.key())).or_default().push(row); }
+        }
+    }
+    let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
+    let (live_storage, attachment_storage) = (table.table_ref(), attachments.table_ref());
     let mut created = BTreeMap::new();
     for write in writes {
         let adapter::Write::Put { table: target, row } = write else { continue; };
@@ -972,22 +1019,14 @@ fn check_binding_writes(
         let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
         let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
         let key = row.key();
-        let named = refs().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(_) | binding::BindingIntent::Adopt { .. })
-            && binding.intent.unit() == unit && binding.key() == key).ok_or_else(invalid_record)?;
-        let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
-        if *row != named.live_row(unit, position) || created.insert(key.clone(), unit).is_some() {
-            return Err(invalid_record());
-        }
-        let stored = effects.iter().find_map(|effect| match effect {
-            Effect::Put { table: target, cells, .. } if *target == table.table_ref()
-                && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
-            _ => None,
-        });
-        let Some(stored) = stored else { return Err(invalid_record()); };
-        if !matches!(stored.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
-            || !matches!(stored.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice())
-            || !matches!(stored.get(binding::ISSUED), Some(Value::I64(value)) if *value == position)
-            || erased_units::row_units(stored.get(typed::UNITS)) != vec![unit.bytes()]
+        let named = issued.get(&(key.clone(), unit)).ok_or_else(invalid_record)?;
+        let cells = stored.get(&(&live_storage, key.as_slice())).ok_or_else(invalid_record)?;
+        if *row != named.live_row(unit, position)
+            || !matches!(cells.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes())
+            || !matches!(cells.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice())
+            || !matches!(cells.get(binding::ISSUED), Some(Value::I64(value)) if *value == position)
+            || erased_units::row_units(cells.get(typed::UNITS)) != vec![unit.bytes()]
+            || created.insert(key, unit).is_some()
         {
             return Err(invalid_record());
         }
@@ -998,28 +1037,23 @@ fn check_binding_writes(
         match write {
             adapter::Write::Put { table, row } if *table == attachments => {
                 let key = row.key();
-                let issued = i64::try_from(position.0).map_err(|_| invalid_record())?;
-                if !attached.insert(key.clone()) || !refs().any(|binding| {
-                    matches!(binding.intent, binding::BindingIntent::Attach { descendant, .. }
-                        if *row == binding.attachment_row(descendant, issued))
-                }) {
+                if !attaches.get(&key).into_iter().flatten().any(|binding| binding.intent.descendant()
+                    .is_some_and(|descendant| *row == binding.attachment_row(descendant, position)))
+                {
                     return Err(invalid_record());
                 }
                 let physical = cells::cells(row)?;
-                let put = effects.iter().find_map(|effect| match effect {
-                    Effect::Put { table, cells, .. } if *table == attachments.table_ref()
-                        && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
-                    _ => None,
-                });
-                if put.is_none_or(|cells| physical.iter().any(|(name, value)| cells.get(name) != Some(value))) {
+                let put = stored.get(&(&attachment_storage, key.as_slice()));
+                if put.is_none_or(|cells| physical.iter().any(|(name, value)| cells.get(name) != Some(value)))
+                    || !attached.insert(key)
+                {
                     return Err(invalid_record());
                 }
             }
             adapter::Write::Delete { table, key, valid, units } if *table == attachments => {
                 if !units.is_empty() || *valid != adapter::DeleteValidTime::All || !removed.insert(key)
-                    || !refs().any(|binding| matches!(binding.intent, binding::BindingIntent::Adopt { .. })
-                        && binding.attachment_key() == *key
-                        && created.get(&binding.key()) == Some(&binding.intent.unit()))
+                    || !adopts.get(key).into_iter().flatten()
+                        .any(|binding| created.get(&binding.key()) == Some(&binding.intent.unit()))
                 {
                     return Err(invalid_record());
                 }
@@ -1027,67 +1061,51 @@ fn check_binding_writes(
             _ => {}
         }
     }
-    let expected: BTreeSet<_> = refs().filter_map(|binding| match binding.intent {
-        binding::BindingIntent::Attach { unit, descendant } => Some((unit, descendant)),
-        _ => None,
-    }).collect();
     let mut recorded = BTreeSet::new();
+    let mut held = BTreeSet::new();
     for effect in effects {
-        if let Effect::LineageAttach(attach) = effect
-            && (!expected.contains(&(attach.unit, attach.descendant)) || !recorded.insert((attach.unit, attach.descendant)))
-        {
-            return Err(invalid_record());
+        match effect {
+            Effect::LineageAttach(attach) => {
+                if !recorded.insert((attach.unit, attach.descendant)) { return Err(invalid_record()); }
+            }
+            Effect::BindingPremise { carrier, point, decision, adopted_from: Some(from) } => {
+                held.insert((*carrier, *point, decision.unit(), *from));
+            }
+            _ => {}
         }
     }
     if recorded != expected { return Err(invalid_record()); }
+    // What a premise may say: the carrier's cell, the binding, and whether this batch created it.
+    let mut premises = BTreeMap::new();
     // A batch may put one row more than once, so some put of the row carries these units and not each. The effects match the
     // writes one by one, with their units.
-    for (table, key, bindings, units) in carriers() {
-        let has_attachment = writes.iter().any(|write| match write {
-            adapter::Write::Put { table: target, row: applied } if target == table && applied.key() == key => {
-                let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
-                let carried = match units {
-                    Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),
-                    None => bound.is_subset(&applied.units),
-                };
-                !bindings.is_empty() && carried
-            }
-            _ => false,
-        });
-        if !has_attachment { return Err(invalid_record()); }
+    for (table, key, bindings, units) in carriers {
+        let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
+        let exact = units.map(|units| units.union(&bound).cloned().collect::<BTreeSet<_>>());
+        if bindings.is_empty() || !puts.get(&(table, key.clone())).into_iter().flatten().any(|applied| match &exact {
+            Some(exact) => applied.units == *exact,
+            None => bound.is_subset(&applied.units),
+        }) {
+            return Err(invalid_record());
+        }
         let carrier_table = table.table_ref();
-        let carrier_present = effects.iter().any(|effect| matches!(effect, Effect::Put { table, cells, .. }
-            if *table == carrier_table && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key)));
-        if carrier_present {
-            let carrier = crate::typed::placer::declared_cell(head, &carrier_table, &key);
-            for binding in bindings {
-                let binding::BindingIntent::Adopt { descendant, unit } = binding.intent else { continue; };
-                let point = binding.point(unit.anchor().cell_number());
-                if !effects.iter().any(|effect| matches!(effect,
-                    Effect::BindingPremise { carrier: owner, point: held, decision, adopted_from: Some(from) }
-                    if *owner == carrier && *held == point && decision.unit() == unit && *from == descendant))
-                {
-                    return Err(invalid_record());
-                }
-            }
+        if !stored.contains_key(&(&carrier_table, key.as_slice())) { continue; }
+        let carrier = crate::typed::placer::declared_cell(head, &carrier_table, &key);
+        for binding in bindings.iter().filter(|binding| !binding.intent.attach_only()) {
+            let unit = binding.intent.unit();
+            let point = binding.point(unit.anchor().cell_number());
+            let descendant = binding.intent.descendant();
+            if let Some(from) = descendant && !held.contains(&(carrier, point, unit, from)) { return Err(invalid_record()); }
+            let creates = created.get(&binding.key()) == Some(&unit);
+            *premises.entry((carrier, point, unit, descendant)).or_insert(false) |= creates;
         }
     }
     for effect in effects {
         let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };
-        let unit = decision.unit();
-        let named = carriers().any(|(table, key, bindings, _)| {
-            let table = table.table_ref();
-            crate::typed::placer::declared_cell(head, &table, &key) == *carrier
-                && bindings.iter().any(|binding| {
-                    !binding.intent.attach_only()
-                        && binding.point(unit.anchor().cell_number()) == *point && binding.intent.unit() == unit
-                        && binding.intent.descendant() == *adopted_from
-                        && (!matches!(decision, BindingDecision::Create(_)) || created.get(&binding.key()) == Some(&unit))
-                })
-                && effects.iter().any(|effect| matches!(effect, Effect::Put { table: target, cells, .. }
-                    if *target == table && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key)))
-        });
-        if !named { return Err(invalid_record()); }
+        match premises.get(&(*carrier, *point, decision.unit(), *adopted_from)) {
+            Some(creates) if *creates || !matches!(decision, BindingDecision::Create(_)) => {}
+            _ => return Err(invalid_record()),
+        }
     }
     Ok(())
 }

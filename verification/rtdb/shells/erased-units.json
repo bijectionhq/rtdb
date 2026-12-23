@@ -106,7 +106,7 @@
       ],
       "require": {
         "canonical requests carry the sealed proposal bytes": "proposed_unit:\\ Some\\(binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\),",
-        "replay binds a put's carrier to exactly the selected sealed proposals and its other units, and an add's to every unit it binds": "let\\s+carriers\\s+=\\s+\\|\\|\\s+ops\\.iter\\(\\)\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+adapter::Mutation::PutBound\\s+\\{\\s+table,\\s+row,\\s+bindings\\s+\\}\\s+=>\\s+Some\\(\\(table,\\s+rtdb_value::place::row_key\\(&row\\.place,\\s+&row\\.id\\),\\s+bindings,\\s+Some\\(&row\\.units\\)\\)\\),[\\s\\S]*?let\\s+carried\\s+=\\s+match\\s+units\\s+\\{\\s+Some\\(units\\)\\s+=>\\s+applied\\.units\\s+==\\s+units\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(bound\\)\\.collect::<BTreeSet<_>>\\(\\),\\s+None\\s+=>\\s+bound\\.is_subset\\(&applied\\.units\\),\\s+\\};[\\s\\S]*?!bindings\\.is_empty\\(\\)\\s+&&\\s+carried"
+        "replay binds a put's carrier to exactly the selected sealed proposals and its other units, and an add's to every unit it binds": "let carriers: Vec<_> = ops\\.iter\\(\\)\\.filter_map\\(\\|op\\| match op \\{\\s*adapter::Mutation::PutBound \\{ table, row, bindings \\} =>\\s*Some\\(\\(table, rtdb_value::place::row_key\\(&row\\.place, &row\\.id\\), bindings, Some\\(&row\\.units\\)\\)\\),[\\s\\S]*?let exact = units\\.map\\(\\|units\\| units\\.union\\(&bound\\)[\\s\\S]*?if bindings\\.is_empty\\(\\) \\|\\| !puts\\.get[\\s\\S]*?Some\\(exact\\) => applied\\.units == \\*exact,\\s*None => bound\\.is_subset\\(&applied\\.units\\),"
       }
     },
     {

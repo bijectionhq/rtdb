@@ -1513,6 +1513,28 @@ fn bind_carrier(
     Ok(())
 }
 
+/// The stored versions that carry an erased unit, by unit. A batch can hold many erases, and each reads only its own versions.
+#[derive(Default)]
+struct ErasedVersions<'v> {
+    by_unit: Option<BTreeMap<&'v [u8], Vec<usize>>>,
+}
+
+impl<'v> ErasedVersions<'v> {
+    /// The versions that carry one of `units`, in the order in which `view` holds them.
+    fn carrying(&mut self, view: &'v impl Predecessor, units: &BTreeSet<Vec<u8>>) -> Result<Vec<&'v crate::submit::UnitVersion>, Refusal> {
+        let versions = view.unit_versions()?;
+        let by_unit = self.by_unit.get_or_insert_with(|| {
+            let mut by_unit = BTreeMap::<_, Vec<_>>::new();
+            for (at, version) in versions.iter().enumerate() {
+                for unit in &version.units { by_unit.entry(unit.as_slice()).or_default().push(at); }
+            }
+            by_unit
+        });
+        let found: BTreeSet<usize> = units.iter().filter_map(|unit| by_unit.get(unit.as_slice())).flatten().copied().collect();
+        Ok(found.into_iter().filter_map(|at| versions.get(at)).collect())
+    }
+}
+
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool, materialization: Materialization<'_>,
@@ -1556,6 +1578,7 @@ fn materialize<'v, V: Predecessor>(
     let mut held_losses = BTreeMap::new();
     // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
     let mut held_keys = BTreeSet::new();
+    let mut erased = ErasedVersions::default();
     let mut copies_ahead = 0;
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
@@ -1835,7 +1858,7 @@ fn materialize<'v, V: Predecessor>(
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
-                for source in view.unit_versions()?.iter().filter(|version| !version.units.is_disjoint(&erase.units)) {
+                for source in erased.carrying(view, &erase.units)? {
                     // A hold copies images, and a delete has none.
                     if let Some(hold) = &erase.hold && let Some(image) = &source.row && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, image)?;

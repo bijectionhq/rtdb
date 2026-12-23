@@ -593,7 +593,7 @@ class TransactionShellTests(ShellCase):
             ("unit posting membership uses the same held selection",
              "put_postings(unit_digests(table, &row.units), expires,", "put_postings(Vec::new(), expires,"),
             ("the erase judge selects held versions by the unit posting set",
-             "!version.units.is_disjoint(&erase.units)", "true"),
+             "units.iter().filter_map(|unit| by_unit.get(unit.as_slice()))", "by_unit.values()"),
             ("hosted erase decisions recheck the posting candidates by the same membership",
              "|carried| !carried.is_disjoint(units)", "|_| true"),
             ("a version's stored attachment digest is taken from its attachment cell",
@@ -1572,7 +1572,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "replay binds a put's carrier to exactly the selected sealed proposals and its other units, and an add's to every unit it binds",
-            "Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),", ("Some(_) => !applied.units.is_empty(),",),
+            "Some(exact) => applied.units == *exact,", ("Some(_) => !applied.units.is_empty(),",),
         )
 
     def test_selected_binding_is_atomic_at_its_owner(self):

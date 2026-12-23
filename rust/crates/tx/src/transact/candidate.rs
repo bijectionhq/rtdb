@@ -430,9 +430,10 @@ impl<'a> Candidate<'a> {
         use rtdb_typed::erase::binding::CarrierBindingVerdict;
 
         let mut lineage = Vec::new();
+        let mut attached = BTreeSet::new();
         let verdicts: Vec<_> = verdicts.iter().filter_map(|verdict| match &verdict.verdict {
             CarrierBindingVerdict::LineageAttach(attach) => {
-                if !lineage.contains(&attach) { lineage.push(attach); }
+                if attached.insert((attach.unit, attach.descendant)) { lineage.push(attach); }
                 None
             }
             CarrierBindingVerdict::Binding { decision, adopted_from } if adopted_from.is_some() =>

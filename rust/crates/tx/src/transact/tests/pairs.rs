@@ -200,6 +200,34 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
     Ok(())
 }
 
+/// The check of a record looks each binding up by its key. A walk over all of them for each one would stop the writer here.
+#[tokio::test]
+async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result<()> {
+    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+
+    let mut pairs = Pairs::opened("many bindings".into(), BTreeSet::new()).await?;
+    let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
+    let mut ops = Vec::new();
+    for carrier in 1..=200u8 {
+        let mut bindings = Vec::new();
+        for nth in 1..=32u8 {
+            let (mut subject, mut random) = ([0; 32], [0; 10]);
+            subject[..2].copy_from_slice(&[carrier, nth]);
+            random[..2].copy_from_slice(&[carrier, nth]);
+            let key = row_key(PLACE, &subject);
+            let place = crate::typed::placer::place_row(pairs.seats.author.head(), &binding::table(), &key)?;
+            let rtdb_value::cell::Cell::At(cell) = place else { panic!("a binding has a cell") };
+            let unit = BoundUnit::new_dated(cell, 0, random).expect("a dated unit");
+            bindings.push(BindingRef { place: PLACE.to_vec(), subject, intent: BindingIntent::Propose(unit) });
+        }
+        let row = rtdb_typed::submit::PutRow { id: vec![carrier, 0], ..row.clone() };
+        ops.push(Mutation::PutBound { table: table.clone(), row, bindings });
+    }
+    let request = pairs.submission(ops);
+    assert!(pairs.decide(&request).await?.is_some(), "the batch applies");
+    Ok(())
+}
+
 /// Batches after batches over tables with any number of features. The seed names a run, so a failure repeats.
 #[tokio::test]
 async fn a_seeded_run_of_batches_keeps_the_judge_the_check_and_the_replay_together() -> Result<()> {

@@ -152,7 +152,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "AD1 carrier replay requires the exact recorded adoption premise": "BindingPremise \\{ carrier: owner, point: held, decision, adopted_from: Some\\(from\\) \\}\\s*if \\*owner == carrier && \\*held == point && decision\\.unit\\(\\) == unit && \\*from == descendant"
+        "AD1 carrier replay requires the exact recorded adoption premise": "held\\.insert\\(\\(\\*carrier, \\*point, decision\\.unit\\(\\), \\*from\\)\\);[\\s\\S]*?if let Some\\(from\\) = descendant && !held\\.contains\\(&\\(carrier, point, unit, from\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}"
       }
     },
     {

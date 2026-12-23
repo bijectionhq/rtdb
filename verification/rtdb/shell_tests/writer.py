@@ -673,7 +673,7 @@ class WriterShellTests(ShellCase):
              "match probes.after_refusal(&receipt).await? {",
              "match probes.after_refusal(&receipt).await.unwrap_or(ProbeProgress::Retry) {"),
             ("AD1 carrier replay requires the exact recorded adoption premise",
-             "&& *from == descendant", "&& true"),
+             "&& !held.contains(&(carrier, point, unit, from))", "&& false"),
             ("AD1 a probe replan keeps its reservation",
              "rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },",
              "rtdb_typed::submit::Refusal::BindingProbeRetired,"),
