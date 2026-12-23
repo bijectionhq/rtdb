@@ -241,7 +241,7 @@ impl FootprintIndex {
     fn touches_beside_ranges(&self, reads: &ReadSet, snapshot: u64) -> bool {
         self.everything.after(snapshot)
             || reads.batch_times.keys().any(|pos| *pos > snapshot)
-            || reads.folds().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
+            || reads.counts.keys().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
             || reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
     }
