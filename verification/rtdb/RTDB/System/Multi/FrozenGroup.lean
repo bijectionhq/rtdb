@@ -11,7 +11,8 @@ noncomputable section
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 
-/- Original upload branch of writer/src/flush_cut.rs.
+/- Original upload branch of `flush_cut` in writer/src/flush_cut.rs.
+   Link area `table_commit` proves `commit` equal to the step that `commit_tables` takes (pipeline/flush/commit_step.rs).
    Rank represents TableRef order, independently of the resolved oid.
    The caller supplies the finite map enumeration, allocation and frozen section identities.
    A row token distinguishes effects at the same transaction, including receipt rows. -/

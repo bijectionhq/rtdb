@@ -19,7 +19,7 @@ Logkeeper's `replaced_writer` takes one structure of premises for each owner. Th
   it, or of the birth, linked over the frames between the two cuts. The second is that the image holds the records of
   the log through its cut.
 
-The first fact is the Verus contract of `FrameChain` (`rust/crates/writer/src/pipeline/flush/resident.rs`,
+The first fact is the Verus contract of `FrameChain` (`rust/crates/tx/src/replay/chain.rs`,
 `linked`), which every root that a writer publishes goes through (`FlushRead::chain_at`). `FrameChain::anchored` takes
 the pair of digest and cut from its caller, so that the earlier root was read whole rests on reading.
 The second is `System.RecoveredState.Made.exact`: an image whose last packet ends on the digest of the log holds the

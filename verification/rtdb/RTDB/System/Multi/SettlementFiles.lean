@@ -21,23 +21,23 @@ when the row was written.
 It refuses swapped rows (`swapped`), an object missing from the durable media (`incomplete`), an
 upload that a crash dropped before its barrier (`unbarriered`) and torn bytes (`torn`).
 
-Production order (R 8e75948).
-`rust/crates/writer/src/pipeline/flush.rs:635` `CutUpload::upload` writes every table object and
+Production order, in `rust/crates/writer/src/pipeline/flush.rs`.
+`CutUpload::upload` writes every table object and
 returns only after each upload is acknowledged; this is the barrier of `SecondImage.Disk`.
-`flush.rs:692` `TablePlan::prepare` then publishes each keyring (`keys.publish()`) and
+`TablePlan::prepare` then publishes each keyring (`keys.publish()`) and
 `FileRecords::of` encodes one `CatalogPublish` entry per uploaded publication, in upload order, only
 beside the objects put for it.
-`flush.rs:1256` `commit_tables` rechecks the settled root, the pending cut, the catalog and erase marks
+`commit_tables` rechecks the settled root, the pending cut, the catalog and erase marks
 and the upload lease margin, then appends the entries as one group (`append_files`).
 Rows `n` and `n+1` are therefore written only after both objects are durable (`landed`).
-`flush.rs:1221` `seal_tip` builds the native Own cut, `FlushCut::Own { through_tx, seal }`, from the
+`seal_tip` builds the native Own cut, `FlushCut::Own { through_tx, seal }`, from the
 writer's committed batch seal at the head; the keeper row carrying it is `SuccessorSettlement.ownSeal`.
 
 The digest a reader checks always comes from the keeper row (the `Publish` output, like
-`RootPublish.root` at `flush.rs:181`), never from the object name or the bytes.
+`RootPublish.root`), never from the object name or the bytes.
 `Persisted` is a premise about the media at read time, not a consequence of the upload.
 An object the collector reclaimed after its upload claim lapsed (`commit_tables` refuses to append
-inside `UPLOAD_COMMIT_MARGIN`, `flush.rs:1277`) is absent and the group is refused (`incomplete`).
+inside `UPLOAD_COMMIT_MARGIN`) is absent and the group is refused (`incomplete`).
 `unbarriered` covers only objects that are not durable.
 Durable objects whose acknowledgement was lost leave the writer's outcome unknown; it appends no row,
 and a reader decides on the durable media alone.
@@ -45,7 +45,7 @@ and a reader decides on the durable media alone.
 Model divergence (b).
 Production writes one L0 file and one `Publish` per table written since its last flush, in catalog
 order, preceded by the stream-local `rtdb$batches` table when the cut freezes batches
-(`rust/crates/writer/src/flush_cut.rs:94`, `:129`).
+(`flush_cut` in `rust/crates/writer/src/flush_cut.rs`, which asks `live::coverage::decide` for the group).
 The fixed trace and this group abstract that set to two tables, material then receipts.
 Sessions travel inside the receipts payload; no third file is published, and an object no row names
 is never read (`onlyNamed`).
@@ -85,7 +85,7 @@ structure Group (M R : Type) where
   names : material.name ≠ receipts.name
 
 /-- The single-output publication a flush appends for one table of the group, in the production shape
-(`rust/crates/writer/src/flush_cut.rs:149`): based at the cut, no inputs, the tail from the table's
+(`flush_cut` in `rust/crates/writer/src/flush_cut.rs`): based at the cut, no inputs, the tail from the table's
 flushed position to the cut, one output. -/
 def publication (w : Window) (f : File) : Publication :=
   { base := w.upper

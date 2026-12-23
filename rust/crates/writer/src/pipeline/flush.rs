@@ -16,6 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
+use self::commit_step::{TableStep, table_step};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
@@ -44,6 +45,7 @@ use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, 
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
+mod commit_step;
 mod cut_root;
 pub use cut_root::CutRoot;
 
@@ -1340,25 +1342,26 @@ impl FlushWriter<'_> {
     ) -> Result<Option<RootCut>> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         let TableBasis { cut, catalog, erase } = prepared.basis;
-        let Some(pending) = &self.database.require_prefix()?.cut else { return Ok(None) };
-        if pending.at != cut.at || pending.tip != cut.tip || !Arc::ptr_eq(&pending.meta, &cut.meta) {
-            return Ok(None);
-        }
-        if !Arc::ptr_eq(self.database.require_prefix()?.transactions.head().catalog(), &catalog)
-            || self.database.erasure_reader.mark() != erase
-        {
-            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-                "The catalog or erase ledgers changed while preparing the flush tables"));
-        }
-        if !prepared.files.named().entries().is_empty() {
-            preview_tables(self.database.require_prefix()?, prepared.files.named().entries()).await?;
-            let Some(files) = self.database.flush_read().publishable(prepared.files).await? else {
-                return Err(Anomaly::from_code(
-                    crate::errors::ROOT_OVERTAKEN,
-                    "The flush upload lease is too close to expiry to commit; the cut retries with a fresh upload",
-                ));
-            };
-            self.database.writes().append_files(writer_epoch, files).await?;
+        let state = self.database.require_prefix()?;
+        let stands = state.cut.as_ref().is_some_and(|pending| {
+            pending.at == cut.at && pending.tip == cut.tip && Arc::ptr_eq(&pending.meta, &cut.meta)
+        });
+        let unmoved = Arc::ptr_eq(state.transactions.head().catalog(), &catalog) && self.database.erasure_reader.mark() == erase;
+        match table_step(stands, unmoved, prepared.files.named().entries().is_empty()) {
+            TableStep::Stale => return Ok(None),
+            TableStep::Overtaken => return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                "The catalog or erase ledgers changed while preparing the flush tables")),
+            TableStep::Settled => {}
+            TableStep::Append => {
+                preview_tables(state, prepared.files.named().entries()).await?;
+                let Some(files) = self.database.flush_read().publishable(prepared.files).await? else {
+                    return Err(Anomaly::from_code(
+                        crate::errors::ROOT_OVERTAKEN,
+                        "The flush upload lease is too close to expiry to commit; the cut retries with a fresh upload",
+                    ));
+                };
+                self.database.writes().append_files(writer_epoch, files).await?;
+            }
         }
         Ok(Some(RootCut::Flush { through: Version(cut.through()), meta: cut.meta }))
     }

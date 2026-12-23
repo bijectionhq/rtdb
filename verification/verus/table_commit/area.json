@@ -1,0 +1,67 @@
+{
+  "summary": "What the writer does with a prepared table group. table_step discards it where its cut is no longer pending, prepares it again where the catalog or the erase mark moved, and otherwise appends it, or nothing where it names no file. Link area table_commit proves the decision equal to Lean RTDB.System.Multi.FrozenGroup.commit for a group whose files are all recorded.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::commit_step::table_step": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+    "proof::laws::an_append_is_for_the_pending_cut": "verification/verus/table_commit/laws.rs",
+    "proof::laws::a_settled_group_has_no_file": "verification/verus/table_commit/laws.rs"
+  },
+  "controls": {
+    "a_superseded_cut_is_retried": {
+      "defect": "Work for a cut that is no longer pending is prepared again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "find": "if !stands { return TableStep::Stale; }",
+          "replace": "if !stands { return TableStep::Overtaken; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "function": "table_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_catalog_is_ignored": {
+      "defect": "A group is appended after the catalog or the erase mark moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "find": "    if !unmoved { return TableStep::Overtaken; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "function": "table_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_group_is_appended": {
+      "defect": "A group that names no file is appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "find": "if empty { TableStep::Settled } else { TableStep::Append }",
+          "replace": "TableStep::Append"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+          "function": "table_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

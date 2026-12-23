@@ -27,7 +27,8 @@ every table that still holds one through the cut is flushed through it (`settle`
 
 A prefix of a group is a lawful head and is not refused. What it refuses is the root: `checkpoint` in
 `rust/crates/writer/src/pipeline/flush.rs` answers `ROOT_COVERS_UNFLUSHED` while a live row or a live
-batch time is at or below the cut. `Rootable` is that check alone. The lease, erase and fence checks of
+batch time is at or below the cut: `HeadState::coverage` answers `Cover::Complete` only for a cut with none, and a
+`RootBasis` holds that `Covered`. `Rootable` is that check alone. The lease, erase and fence checks of
 a root are elsewhere.
 
 Limits. Rows are given with their table; reading the table from a frame is `NativeControl`'s and

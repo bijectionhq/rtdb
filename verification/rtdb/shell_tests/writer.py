@@ -1841,10 +1841,10 @@ class WriterShellTests(ShellCase):
             (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
             (naming, "FileRecords::of(uploaded.publications)?.claimed(uploaded.claim)", "FileRecords::of(uploaded.publications)?.claimed(Claim { expires: 0, ..uploaded.claim })"),
             (commit, "let files = if absorbed.is_empty()", "let files = if true"),
-            (commit, "pending.tip != cut.tip || ", ""),
-            (commit, "!Arc::ptr_eq(&pending.meta, &cut.meta)", "false"),
-            (commit, "!Arc::ptr_eq(self.database.require_prefix()?.transactions.head().catalog(), &catalog)", "false"),
-            (commit, "self.database.erasure_reader.mark() != erase", "false"),
+            (commit, "pending.tip == cut.tip && ", ""),
+            (commit, "Arc::ptr_eq(&pending.meta, &cut.meta)", "true"),
+            (commit, "Arc::ptr_eq(state.transactions.head().catalog(), &catalog)", "true"),
+            (commit, "self.database.erasure_reader.mark() == erase", "true"),
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 

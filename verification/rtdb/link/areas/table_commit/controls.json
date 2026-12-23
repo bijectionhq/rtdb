@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_moved_catalog_is_stale",
+    "file": "rust/crates/writer/src/pipeline/flush/commit_step.rs",
+    "find": "        TableStep::Overtaken\n    } else if empty",
+    "replace": "        TableStep::Stale\n    } else if empty",
+    "theorem": "link_judged"
+  }
+]
