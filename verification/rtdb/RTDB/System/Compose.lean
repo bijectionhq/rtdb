@@ -24,6 +24,7 @@ import RTDB.System.Compose.ProductionSteps
 import RTDB.System.Compose.StampedHistory
 import RTDB.System.Compose.WriterClock
 import RTDB.System.Compose.NodeClock
+import RTDB.System.Compose.NodeClockWitness
 import RTDB.System.Compose.TrimRelease
 import RTDB.System.Compose.HeadImage
 import RTDB.System.Compose.SignedLog

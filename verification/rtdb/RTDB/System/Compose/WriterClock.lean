@@ -146,12 +146,12 @@ def Follows (held : Option Int) : Database.Slot V → Option Int → Prop
         next = some (frameTime f)
     else next = held
 
-private theorem follows_batch {f : Framed V} (batch : f.stored.entry.isBatch = true) (held next : Option Int) :
+theorem follows_batch {f : Framed V} (batch : f.stored.entry.isBatch = true) (held next : Option Int) :
     Follows held (some f) next =
       ((∃ granted lead request, covers granted held ∧ assign lead granted request = .ok (frameTime f)) ∧
         next = some (frameTime f)) := ite_eq_left batch
 
-private theorem follows_other {f : Framed V} (other : ¬ f.stored.entry.isBatch = true) (held next : Option Int) :
+theorem follows_other {f : Framed V} (other : ¬ f.stored.entry.isBatch = true) (held next : Option Int) :
     Follows held (some f) next = (next = held) := ite_eq_right other
 
 /-- A history that writers leave, one after the other, beside the time of the head that the last one holds. -/

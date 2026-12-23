@@ -255,6 +255,21 @@ structure HeadTimes (run : Compose.Run (Database.machine V)) (time : Nat → Nod
       time (n + 1) node =
         lastTime (time n node) (((journalAt run n).take after.writer.applied).drop before.writer.applied)
 
+/-- The time of a head that starts empty and folds each slot that its node applies. -/
+def foldedTime (run : Compose.Run (Database.machine V)) : Nat → NodeId → Option Int
+  | 0, _ => none
+  | n + 1, node =>
+    match (run.state n).replicas node, (run.state (n + 1)).replicas node with
+    | .running _ before, .running _ after =>
+      lastTime (foldedTime run n node) (((journalAt run n).take after.writer.applied).drop before.writer.applied)
+    | _, _ => none
+
+/-- `HeadTimes` holds of every run, for those times. It asks nothing of the run. -/
+theorem folded_times (run : Compose.Run (Database.machine V)) : HeadTimes run (foldedTime run) where
+  moves n node boot before after ran live := by
+    refine Or.inr ?_
+    simp only [foldedTime, ran, live]
+
 theorem node_head {run : Compose.Run (Database.machine V)} {time : Nat → NodeId → Option Int}
     (times : HeadTimes run time) (n : Nat) : ∀ (node boot : Nat) (replica : Database.Replica),
     (run.state n).replicas node = .running boot replica →
@@ -303,6 +318,26 @@ theorem node_bounds {run : Compose.Run (Database.machine V)} (written : Written 
     ∀ g ∈ batchFrames (heldBy (run.state n) replica), ∃ clock, time n node = some clock ∧ frameTime g ≤ clock :=
   (node_run written times live).bounds
 
+/-- A step that leaves the journal as it is appends nothing. -/
+theorem nothing_written (h : List (Database.Slot V)) : WrittenFrom h h := by
+  intro i slot past placed
+  obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp placed
+  omega
+
+/-- A step that appends one slot, granted over a head at the end of the journal. -/
+theorem one_written {h : List (Database.Slot V)} {slot : Database.Slot V} {held next : Option Int}
+    (head : HeadOf h h.length held) (step : Follows held slot next) : WrittenFrom h (h ++ [slot]) := by
+  intro i other past placed
+  obtain ⟨inside, found⟩ := List.getElem?_eq_some_iff.mp placed
+  have length : (h ++ [slot]).length = h.length + 1 := by simp
+  have here : i = h.length := by omega
+  subst here
+  have same : slot = other := by
+    rw [← found]
+    simp
+  rw [← same]
+  exact ⟨held, next, head.grows (List.prefix_append _ _), step⟩
+
 /-- Control: a slot whose time is not after its predecessor's is granted over no head that covers it. -/
 theorem a_repeated_time_follows_nothing {f : Core.Framed V} (batch : f.stored.entry.isBatch = true) (next : Option Int) :
     ¬ Follows (some (frameTime f)) (some f) next := by
@@ -321,6 +356,7 @@ theorem a_repeated_time_follows_nothing {f : Core.Framed V} (batch : f.stored.en
 
 #print axioms machine_run
 #print axioms node_run
+#print axioms folded_times
 #print axioms node_bounds
 
 end RTDB.System.Compose.WriterClock
