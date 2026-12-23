@@ -14,7 +14,8 @@
       ],
       "require": {
         "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges\\)\\.await",
-        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*BoundedCatalog::check_census_digest\\(&derived, digest\\)\\?;\\s*Ok\\(derived\\)",
+        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*if let Err\\(mismatch\\) = BoundedCatalog::check_census_digest\\(&derived, digest\\) \\{\\s*return self\\.same_census_without_earlier_tables\\(census, derived\\)\\?\\.ok_or\\(mismatch\\);\\s*\\}\\s*Ok\\(derived\\)",
+        "a mismatch passes only for rows of an earlier table of a name": "Ok\\(\\(counted && recorded\\.same_rows\\(&derived\\)\\)\\.then_some\\(derived\\)\\)",
         "Restore binds the snapshot's two time coordinates to the cap and marker": "census\\.time\\(\\) != restore\\.cap\\s*\\|\\| restore\\.marker_commit != Some\\(census\\.moment_time\\(\\)\\)"
       }
     },

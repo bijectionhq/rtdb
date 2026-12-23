@@ -1432,6 +1432,8 @@ rule CensusCountsTheIndexHeadsLiveRows {
     -- A declaration edit installs the recount that its entry names, and a recount under another declaration than the one in force is refused.
     -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
     -- A commit that drops a table takes all of its rows out of the census, also where it defines the table again.
+    -- An earlier build kept those rows when one commit did both, and roots hold such a census. Every opening of a database takes out each version that was written before the generation of its table.
+    -- What such a row weighed until then stays in the moments.
     when: CensusRecounted(fold, declaration)
     requires: declaration = fold.census_declared
 
@@ -1456,9 +1458,11 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
     -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
     -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
+    -- One mismatch is no fault: an earlier build recorded a census that still counted rows of an earlier table of a name. Without those rows both must count the same versions of the same rows, and replay then publishes the derived census.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
     requires: fold.head = predecessor
-        and derived.root_digest = entry.census_root_digest
+        and (derived.root_digest = entry.census_root_digest
+            or derived.rows_of_present_tables = entry.census.rows_of_present_tables)
 
     ensures:
         fold.census_counted = fold.census_declared

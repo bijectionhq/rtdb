@@ -652,8 +652,35 @@ impl HeadState {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
-        BoundedCatalog::check_census_digest(&derived, digest)?;
+        if let Err(mismatch) = BoundedCatalog::check_census_digest(&derived, digest) {
+            return self.same_census_without_earlier_tables(census, derived)?.ok_or(mismatch);
+        }
         Ok(derived)
+    }
+
+    /// The `derived` census, where the `recorded` one differs from it only by rows of an earlier table of a name. The writer
+    /// of the record counted those rows still, and what the two weighed them for differs, so only their rows are compared.
+    fn same_census_without_earlier_tables(
+        &self, mut recorded: crate::census::CensusFold, mut derived: crate::census::CensusFold,
+    ) -> Result<Option<crate::census::CensusFold>> {
+        let counted = recorded.end_earlier_tables(self.generations())? | derived.end_earlier_tables(self.generations())?;
+        Ok((counted && recorded.same_rows(&derived)).then_some(derived))
+    }
+
+    /// Each table defined now whose name an earlier table had, by its census id, with its generation.
+    fn generations(&self) -> impl Iterator<Item = (rtdb_value::id::Iid, u64)> + '_ {
+        let keys = self.snapshot().lineage_keys();
+        self.meta.tables(self.cut().basis).filter(|(_, definition)| definition.generation > 0)
+            .map(move |(table, definition)| (crate::census::table_id(keys, table), definition.generation))
+    }
+
+    /// This head with a census that counts no row of an earlier table of a name, which one from an earlier build may.
+    /// A census that a fork still owes is left as it is: the persisted one replaces it.
+    pub fn counting_present_tables(self) -> Result<Self> {
+        if self.meta.census_fold().deferred_boundary().is_some() { return Ok(self); }
+        let mut census = self.meta.census_fold().clone();
+        if !census.end_earlier_tables(self.generations())? { return Ok(self); }
+        Ok(self.with_census(census))
     }
 
     pub fn with_folded_lineage_mask(

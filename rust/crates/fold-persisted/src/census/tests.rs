@@ -165,6 +165,28 @@ fn census_moment_matches_the_brute_force_integral_across_restore_and_erase() -> 
 }
 
 #[test]
+fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
+    let bucket = register(1).bucket(&table(), &stored(b"d/a"));
+    let valid = Interval::new(Timestamp(1), Timestamp(50))?;
+    let counting = |versions: &[(u8, u64)]| -> Result<CensusFold> {
+        let mut fold = CensusFold::empty(register(1));
+        for &(iid, version) in versions {
+            let id = (Iid::MIN, Iid([iid; 16]));
+            fold.apply_measured_put(id, bucket, &[], 0, row(b"d/a", b"value", 0), Timestamp(version as i64), valid, version, 0)?;
+        }
+        Ok(fold)
+    };
+    let mut recorded = counting(&[(1, 3), (2, 4), (2, 9)])?;
+    let mut present = counting(&[(2, 9)])?;
+    assert!(!recorded.same_rows(&present));
+    assert!(recorded.end_earlier_tables([(Iid::MIN, 5)])?);
+    assert!(!present.end_earlier_tables([(Iid::MIN, 5)])?);
+    assert!(recorded.same_rows(&present));
+    assert!(recorded.aggregate().groups().eq(present.aggregate().groups()));
+    Ok(())
+}
+
+#[test]
 fn census_moment_merge_adds_the_integrals_at_a_common_cut() -> Result<()> {
     let mut merged = Aggregate::empty(register(1));
     for (iid, from, until) in [(1, 5, 11), (2, 8, 15)] {

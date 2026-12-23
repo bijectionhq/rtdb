@@ -1040,7 +1040,7 @@ impl Committed {
                 head.with_catalog(Arc::new(catalog))
             }
             None => head,
-        };
+        }.counting_present_tables()?;
         let delta_base = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // Both cold and retained replay start on the selected line, even with no suffix.
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
@@ -3322,6 +3322,49 @@ mod stream_index_tests {
         assert!(birth::check(1, Some(&origin), || None).is_err());
         assert!(birth::check(1, None, || None).is_ok());
         assert!(birth::check(2, None, || panic!("ordinary records have no birth to load")).is_ok());
+        Ok(())
+    }
+
+    /// An earlier build kept counting the rows of a table that one commit dropped and defined again, and signed such a census.
+    #[tokio::test]
+    async fn a_mask_that_an_earlier_build_recorded_opens_and_an_opened_census_counts_only_present_tables() -> Result<()> {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{
+            catalog::{roots, write_census_snapshot}, census::{RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
+        };
+        use rtdb_value::{coord::{Cut, TimedCut}, id::{Iid, TableRef}, time::Interval};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let database = Uuid::from_u128(42);
+        let table = TableRef::new("app", "rows");
+        let empty = roots::empty(database, &catalogs);
+        let at = Timestamp(20);
+        let meta = empty.meta.advance(TimedCut { basis: Cut::new(database.into_bytes(), 2), system_time: at })?
+            .define(table.clone(), BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?;
+        let head = empty.with_meta(Arc::new(meta));
+        let id = table_id(head.snapshot().lineage_keys(), &table);
+        let counting = |versions: &[(u8, u64)]| -> Result<_> {
+            let mut fold = head.meta.census_fold().clone();
+            for &(iid, version) in versions {
+                let size = RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 };
+                fold.apply_measured_put((id, Iid([iid; 16])), 0, &[], 0, size, at, Interval::ALL, version, 0)?;
+            }
+            Ok(head.clone().with_census(fold))
+        };
+        let none = LineageErasures::default();
+        let earlier = counting(&[(4, 1), (5, 2)])?;
+        let recorded = earlier.census_for_lineage_masks(Timestamp(31), &none)?;
+        assert_eq!(recorded.aggregate().ungrouped().live_keys, 2);
+        let (digest, _) = write_census_snapshot(database, &recorded, catalogs.lineage_keys.object_names(), &catalogs.store).await?;
+        let snapshot = CensusSnapshot::base(digest);
+
+        let census = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
+        assert_eq!(census.aggregate().ungrouped().live_keys, 1);
+        let other = counting(&[(6, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
+        assert_eq!(other.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
+
+        let state = Committed::over(earlier, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await?;
+        assert_eq!(state.transactions.head().meta.census_aggregate().ungrouped().live_keys, 1);
         Ok(())
     }
 

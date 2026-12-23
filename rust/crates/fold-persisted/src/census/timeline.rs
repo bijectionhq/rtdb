@@ -125,6 +125,16 @@ impl RowTimeline {
         Ok(())
     }
 
+    /// Whether a version that `covered` names contributes now or at a later valid time.
+    pub(super) fn holds(&self, covered: impl Fn(Contribution) -> bool) -> bool {
+        self.current.iter().chain(self.changes.values().flatten()).any(|&version| covered(version))
+    }
+
+    /// Whether both contribute the same versions from now on, whenever each was last advanced.
+    pub(super) fn same_versions(&self, other: &Self) -> bool {
+        self.current == other.current && self.changes == other.changes
+    }
+
     pub(super) fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {
         let mut changed = false;
         if self.current.is_some_and(&covered) {

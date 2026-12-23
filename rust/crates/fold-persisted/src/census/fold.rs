@@ -348,6 +348,28 @@ impl CensusFold {
         Ok(())
     }
 
+    /// Takes out what this fold still counts of an earlier table of each name of `generations`, and says whether it counted
+    /// any. A build before this one kept those rows where one commit dropped a table and defined it again.
+    pub(crate) fn end_earlier_tables(&mut self, generations: impl IntoIterator<Item = (Iid, u64)>) -> Result<bool> {
+        let mut counted = false;
+        for (table, generation) in generations {
+            let earlier = |version: Contribution| super::predates_generation(generation, Some(version.version));
+            let rows: Vec<Iid> = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX))
+                .filter(|(_, row)| row.timeline.holds(earlier)).map(|((_, iid), _)| *iid).collect();
+            counted |= !rows.is_empty();
+            for iid in rows { self.mask_row((table, iid), earlier)?; }
+        }
+        Ok(counted)
+    }
+
+    /// Whether both folds count the same versions of the same rows.
+    pub(crate) fn same_rows(&self, other: &Self) -> bool {
+        self.rows.len() == other.rows.len() && self.rows.iter().zip(&other.rows).all(|((id, row), (other_id, other))| {
+            id == other_id && row.bucket == other.bucket && row.counter_slots == other.counter_slots
+                && row.timeline.same_versions(&other.timeline)
+        })
+    }
+
     pub fn start_moments(&mut self, at: Timestamp) {
         self.aggregate.reset_moments(at);
         self.moment_time = at;
