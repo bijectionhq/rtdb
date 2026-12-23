@@ -1,0 +1,77 @@
+{
+  "summary": "Where each slot of a transaction block ends. The first edit that displaced a sample counts, and the base mask holds what the floor absorbed. To raise the floor changes no cut at or above it. The caller checks that every masked slot lies in its block.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::slot_end::SlotEnd::displaced": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::above": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_at": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_sealed": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_live": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::mask_follows": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::live": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::seal": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::displace": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::of": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::into_slots": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::laws::the_first_mask_ends_the_sample": "verification/verus/slot_end/laws.rs"
+  },
+  "controls": {
+    "a_later_mask_moves_the_end": {
+      "defect": "A mask that repeats a slot moves its end to the later edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::Sealed | SlotEnd::At(_) => self,",
+          "replace": "SlotEnd::Sealed => self,\n            SlotEnd::At(_) => SlotEnd::At(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "displaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_leaves_its_own_mask": {
+      "defect": "A displacement at the floor itself stays above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "if at.0 > floor.0 { self }",
+          "replace": "if at.0 >= floor.0 { self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_at_the_creation_is_taken": {
+      "defect": "A block can hold a mask at the version that made it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "at.0 > floor.0 && at.0 > created.0",
+          "replace": "at.0 > floor.0 && at.0 >= created.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "mask_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

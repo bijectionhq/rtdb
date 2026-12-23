@@ -46,6 +46,8 @@ use crate::{
 
 use super::page_reader::ZoneMapPruningStats;
 
+mod slot_end;
+use slot_end::{SlotEnd, SlotEnds, mask_follows};
 mod undone;
 use undone::UndoneVersions;
 
@@ -1045,7 +1047,8 @@ impl PersistedTimeSeriesStore {
             let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
             let decoded = (crossing || block.created_at == floor).then(|| block.sample_block()).transpose()?;
             for (slot, &start) in self.inline[index].starts.iter().enumerate() {
-                let sealed = ends[slot] == SlotEnd::Sealed;
+                let end = ends.of(slot);
+                let sealed = end.is_sealed();
                 if let Some(columns) = &decoded {
                     let (origin, row) = PersistedTimeSeriesBlock::versioned_at(columns, slot, block.created_at)?;
                     if outside(origin) {
@@ -1055,11 +1058,11 @@ impl PersistedTimeSeriesStore {
                         if sealed || anchor.append.remove(&start).as_ref() != Some(&row) {
                             return Err(invalid("Packed floor sample differs from its creating edit"));
                         }
-                        live.insert(start, ends[slot]);
+                        live.insert(start, end);
                         continue;
                     }
                 }
-                if !sealed && (anchor.masks(start) || live.insert(start, ends[slot]).is_some()) {
+                if !sealed && (anchor.masks(start) || live.insert(start, end).is_some()) {
                     return Err(invalid("Missing sealed displacement of a retained start"));
                 }
             }
@@ -1072,7 +1075,7 @@ impl PersistedTimeSeriesStore {
             let change = reduce_ops(ops);
             for (lo, hi) in change.displaced() {
                 while let Some((&start, _)) = live.range(lo..=hi).next() {
-                    if live.remove(&start) != Some(SlotEnd::At(at)) {
+                    if !live.remove(&start).is_some_and(|end| end.is_at(at)) {
                         return Err(invalid("Transaction mask differs from its first displacing edit"));
                     }
                 }
@@ -1088,45 +1091,35 @@ impl PersistedTimeSeriesStore {
                 if PersistedTimeSeriesBlock::sample_at(&decoded, slot)? != row {
                     return Err(invalid("Transaction sample differs from its creating edit"));
                 }
-                live.insert(start, ends[slot]);
+                live.insert(start, ends.of(slot));
             }
         }
-        if blocks.next().is_some() || live.values().any(|end| *end != SlotEnd::Live) {
+        if blocks.next().is_some() || live.values().any(|end| !end.is_live()) {
             return Err(invalid("Transaction block or mask has no retained edit"));
         }
         Ok(())
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SlotEnd {
-    Sealed,
-    Live,
-    At(Version),
-}
-
 impl PersistedTimeSeriesBlock {
     // Detached stores may receive older deltas late. Once a bit is set,
     // a later occurrence cannot change any cut, even after rewind.
-    fn slot_ends(&self) -> Vec<SlotEnd> {
-        let mut ends = vec![SlotEnd::Live; self.row_count];
-        for slot in self.retractions.base().iter() { ends[slot as usize] = SlotEnd::Sealed; }
+    fn slot_ends(&self) -> SlotEnds {
+        let mut ends = SlotEnds::live(self.row_count);
+        for slot in self.retractions.base().iter() { ends.seal(slot); }
         for (at, bits) in self.retractions.deltas() {
-            for slot in bits.iter() {
-                let end = &mut ends[slot as usize];
-                if *end == SlotEnd::Live { *end = SlotEnd::At(*at); }
-            }
+            for slot in bits.iter() { ends.displace(slot, *at); }
         }
         ends
     }
 
-    fn inline_mask_positions(&self, floor: Version) -> Result<Vec<SlotEnd>> {
+    fn inline_mask_positions(&self, floor: Version) -> Result<SlotEnds> {
         if !matches!(self.source, BlockSource::Inline(_)) {
             return Err(invalid("Expected inline transaction history"));
         }
         let ends = self.slot_ends();
         for (at, bits) in self.retractions.deltas() {
-            if *at <= floor || *at <= self.created_at || bits.iter().any(|slot| ends[slot as usize] != SlotEnd::At(*at)) {
+            if !mask_follows(*at, floor, self.created_at) || bits.iter().any(|slot| !ends.of(slot as usize).is_at(*at)) {
                 return Err(invalid("Expected a single first displacement after creation and floor"));
             }
         }

@@ -169,7 +169,7 @@ impl InstantSeriesManifest {
         if closed.is_empty() { return Ok(self.clone()); }
         let mut next = self.retain_samples(|key, sample, end| {
             let erased = sample.is_erased(|unit| closed.contains(unit));
-            if erased && end != SlotEnd::Sealed { lost(key); }
+            if erased && !end.is_sealed() { lost(key); }
             !erased
         })?;
         next.purge_events(|unit| closed.contains(unit));
@@ -221,7 +221,7 @@ impl PersistedTimeSeriesBlock {
     fn transaction_slots(&self) -> Result<Vec<(Version, Sample, SlotEnd)>> {
         self.validate()?;
         let decoded = self.sample_block()?;
-        self.slot_ends().into_iter().enumerate().map(|(slot, end)| {
+        self.slot_ends().into_slots().into_iter().enumerate().map(|(slot, end)| {
             let (origin, row) = Self::versioned_at(&decoded, slot, self.created_at)?;
             Ok((origin, row, end))
         }).collect()
@@ -236,10 +236,10 @@ impl PersistedTimeSeriesBlock {
         let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
         for (origin, row, end) in slots {
             let slot = samples.len() as u32;
-            match end {
+            match end.above(floor) {
                 SlotEnd::Live => {}
-                SlotEnd::At(at) if at > floor => { suffix.entry(at).or_default().insert(slot); }
-                SlotEnd::At(_) | SlotEnd::Sealed => { base.insert(slot); }
+                SlotEnd::At(at) => { suffix.entry(at).or_default().insert(slot); }
+                SlotEnd::Sealed => { base.insert(slot); }
             }
             samples.push(row);
             origins.push(origin.0 as i64);
