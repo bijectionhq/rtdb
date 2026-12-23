@@ -34,6 +34,7 @@ impl DecodeCharge {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DecodeCharge {
     /// The timestamps of `rows` rows.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands_for(rows as nat * 8)))]

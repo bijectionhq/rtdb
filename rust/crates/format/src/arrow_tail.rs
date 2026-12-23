@@ -13,6 +13,7 @@ use vstd::bytes::spec_u32_from_le_bytes;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const TAIL_BYTES: usize = 10;
 
 /// Why the last bytes of a file name no footer.

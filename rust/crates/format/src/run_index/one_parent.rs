@@ -22,6 +22,7 @@ impl OneParent {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl OneParent {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out@.len() == nodes, forall|i: int| 0 <= i < nodes ==> !#[trigger] out@[i],

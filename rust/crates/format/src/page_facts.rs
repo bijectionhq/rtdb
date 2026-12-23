@@ -26,20 +26,27 @@ use crate::zone_skip::{PageFacts, UnitTag};
 use crate::zone_skip::{Names, Row, covers_row, describes};
 
 /// Page carries `all_erased_before_epoch = Some(..)`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_HAS_ALL_ERASED_BEFORE_EPOCH: u8 = 0x01;
 /// Page contains at least one row without an explicit label/place, or a non-Put control event
 /// (`Delete`, `Erase`, `Redacted`). Clearance pruning conservatively admits such pages so there
 /// are never false negatives on deletes, erases, or public rows.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_HAS_UNLABELED_OR_CONTROL: u8 = 0x02;
 /// Every row on the page carries at least one erasure-unit attachment.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_ALL_ROWS_UNIT_BOUND: u8 = 0x04;
 /// Bits in `erasure_unit_bloom` are exact collision-free interned slot IDs (`0..64`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_EXACT_UNIT_BITSET: u8 = 0x08;
 /// Page holds zero rows.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_EMPTY_PAGE: u8 = 0x10;
 /// Every row on the page shares a common erasure unit committed via `single_unit_salted_tag`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_SINGLE_UNIT_TAG: u8 = 0x20;
 /// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than an IFC visibility column.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_PLACE_LABELS: u8 = 0x40;
 
 /// What a row is to the summary of its page.
@@ -209,6 +216,7 @@ pub open spec fn reads_as(flags: u8, page: PageFacts, places: bool) -> bool {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PageFold {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.covers(Seq::<TaggedRow>::empty())))]
     pub fn new() -> PageFold {

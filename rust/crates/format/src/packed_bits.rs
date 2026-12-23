@@ -94,6 +94,7 @@ fn words_for(len: usize) -> usize {
     if len % 64 == 0 { len / 64 } else { len / 64 + 1 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PackedBits {
     /// `len` clear bits.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

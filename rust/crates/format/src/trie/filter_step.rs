@@ -10,6 +10,7 @@ use crate::packed_bits::PackedBits;
 use vstd::prelude::*;
 
 /// How many places each IID marks.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const PROBES: u64 = 5;
 
 #[cfg(verus_keep_ghost)]

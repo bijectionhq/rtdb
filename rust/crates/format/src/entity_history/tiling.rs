@@ -87,6 +87,7 @@ proof fn tiles_grow(spans: Seq<Span>, span: Span, limit: int)
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Tiling {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|limit: int| #[trigger] out.holds(Seq::empty(), limit)))]
     pub fn new() -> Tiling { Tiling { end: 0, place: None } }

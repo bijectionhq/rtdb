@@ -33,6 +33,7 @@ impl SlotEnd {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SlotEnd {
     /// This end after an edit at `at` displaced the sample. An earlier end stands.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -93,6 +94,7 @@ impl SlotEnds {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SlotEnds {
     /// `count` slots that no edit displaced.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

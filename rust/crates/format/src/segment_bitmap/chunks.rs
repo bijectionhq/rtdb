@@ -13,6 +13,7 @@ use rtdb_value::algebra::cut;
 use vstd::prelude::*;
 
 /// The number of 64-bit words that the identifier space spans, two to the 58th.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WORDS: u64 = 0x0400_0000_0000_0000;
 
 #[derive(Clone, Copy)]
@@ -280,6 +281,7 @@ fn follows(before: Chunk, after: Chunk) -> bool {
     end < start || (end == start && !both_full)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Chunk {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == first_word(self)))]
     pub fn start(self) -> u64 {
@@ -299,6 +301,7 @@ impl Chunk {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Chunks {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.seq() == Seq::<Chunk>::empty()))]
     pub fn with_capacity(chunks: usize) -> Chunks { Chunks { held: Vec::with_capacity(chunks) } }

@@ -32,6 +32,7 @@ impl FileBlock {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FileBlock {
     /// The block of `metadata` and then `body` bytes from `start`, where all of it lies inside `region`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

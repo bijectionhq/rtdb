@@ -96,6 +96,7 @@ impl UndoneVersions {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl UndoneVersions {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out.view().len() == 0))]
     pub fn new() -> Self { Self { spans: Vec::new() } }

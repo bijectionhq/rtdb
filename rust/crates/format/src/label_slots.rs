@@ -22,9 +22,11 @@ use crate::tag_marks::{Tag, joined, tag_mark};
 use crate::tag_marks::{mark, unions};
 
 /// The most tags that a slot can name.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WIDTH: usize = 128;
 
 /// Up to this many tags are put in one at a time. More are halved and merged.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const FEW: usize = 16;
 
 /// Distinct tags in byte order.
@@ -212,6 +214,7 @@ impl Slots {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Stems {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.list() == Seq::<Tag>::empty()))]
     pub fn new() -> Self { Self { held: Vec::new() } }
@@ -520,6 +523,7 @@ impl Stems {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Dictionary {
     /// `None` where there are more tags than slots.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -629,6 +633,7 @@ impl Dictionary {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Slots {
     /// The slots as a page directory stores them.
     #[inline]

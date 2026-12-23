@@ -13,6 +13,7 @@ use vstd::{
 };
 
 /// The largest leading-zero count the 5-bit field records.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MAX_LEADING: u64 = 31;
 
 /// The bits of an XOR between so many leading and so many trailing zeros.
@@ -36,40 +37,40 @@ pub(super) enum Coded {
 verus! {
 
 /// A window that holds at least one bit and whose bounds their fields can record.
-pub open spec fn sized(window: Window) -> bool {
+pub(super) open spec fn sized(window: Window) -> bool {
     window.leading <= MAX_LEADING && window.leading + window.trailing <= 63
 }
 
-pub open spec fn open_sized(open: Option<Window>) -> bool {
+pub(super) open spec fn open_sized(open: Option<Window>) -> bool {
     open matches Some(window) ==> sized(window)
 }
 
-pub open spec fn width(window: Window) -> u64 {
+pub(super) open spec fn width(window: Window) -> u64 {
     sub(sub(64, window.leading), window.trailing)
 }
 
 /// `bits` need no more places than `window` has.
-pub open spec fn narrow(bits: u64, window: Window) -> bool {
+pub(super) open spec fn narrow(bits: u64, window: Window) -> bool {
     bits >> width(window) == 0
 }
 
-pub open spec fn own(xor: u64) -> Window {
+pub(super) open spec fn own(xor: u64) -> Window {
     Window {
         leading: if u64_leading_zeros(xor) > MAX_LEADING { MAX_LEADING } else { u64_leading_zeros(xor) as u64 },
         trailing: u64_trailing_zeros(xor) as u64,
     }
 }
 
-pub open spec fn within(window: Window, xor: u64) -> bool {
+pub(super) open spec fn within(window: Window, xor: u64) -> bool {
     window.leading <= own(xor).leading && window.trailing <= own(xor).trailing
 }
 
-pub open spec fn holds(open: Option<Window>, xor: u64) -> bool {
+pub(super) open spec fn holds(open: Option<Window>, xor: u64) -> bool {
     open matches Some(window) && within(window, xor)
 }
 
 /// The one form of `xor` while `open` is the window.
-pub open spec fn coded(open: Option<Window>, xor: u64) -> Coded {
+pub(super) open spec fn coded(open: Option<Window>, xor: u64) -> Coded {
     if xor == 0 {
         Coded::Same
     } else if holds(open, xor) {

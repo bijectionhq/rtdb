@@ -10,6 +10,7 @@
 use vstd::{prelude::*, std_specs::bits::{axiom_u32_leading_zeros, u32_leading_zeros}};
 
 /// The bits of a hash, plus one. A rank leaves out the bits that choose the register.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_RANK: i32 = 33;
 
 #[cfg(verus_keep_ghost)]

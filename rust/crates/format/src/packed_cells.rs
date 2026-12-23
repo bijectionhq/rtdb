@@ -74,6 +74,7 @@ impl PackedCells {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Cuts {
     /// No cell yet, with room for `cells`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.offsets() == seq![0u32]))]
@@ -134,6 +135,7 @@ impl Cuts {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PackedCells {
     /// No cell yet, with room for `cells` cells of `bytes` bytes in all.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.cells() == Seq::<Seq<u8>>::empty()))]
