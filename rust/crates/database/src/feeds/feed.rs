@@ -7,11 +7,11 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
-use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
+use super::adapter_changes::{generation_at, of_generation, recorded_position, visibility_at_change};
 use super::batch_order::{Span, superseded};
 use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
-use rtdb_fold_persisted::history::require_database;
+use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
@@ -122,6 +122,15 @@ pub struct ChangeRow {
     pub erased_written_basis: Option<Basis>,
     pub before: Option<Arc<StructFields<Value>>>,
     pub after: Option<Arc<StructFields<Value>>>,
+    /// The positions that wrote `before` and `after`, where they name one.
+    pub written: (Option<u64>, Option<u64>),
+}
+
+impl ChangeRow {
+    fn images(&mut self) -> impl Iterator<Item = (&mut Arc<StructFields<Value>>, Option<u64>)> {
+        let (before, after) = self.written;
+        self.before.as_mut().map(|image| (image, before)).into_iter().chain(self.after.as_mut().map(|image| (image, after)))
+    }
 }
 
 /// The history a cursor needs is not there to deliver: it is below the retained floor, or an erase removed a row the reader
@@ -182,7 +191,7 @@ pub fn append_change_rows(
     images: ChangeImages,
 ) -> Result<()> {
     let row = |valid, kind, before, after| ChangeRow {
-        table: table.clone(), id: id.clone(), valid, kind, erased_written_basis: None, before, after,
+        table: table.clone(), id: id.clone(), valid, kind, erased_written_basis: None, before, after, written: (None, None),
     };
     let live = |cells: &StructFields<Value>| -> Result<bool> {
         Ok(rtdb_typed::model::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, written.system_from.0))
@@ -210,23 +219,26 @@ pub fn append_change_rows(
         let previous = image_at(before, from);
         if previous.is_some() || current.is_none() {
             let image = match previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both)) {
-                Some(cells) if live(&cells)? => Some(cells),
+                Some((cells, at)) if live(&cells)? => Some((cells, at)),
                 _ => None,
             };
-            output.push(row(slice, ChangeKind::Closed, image, None));
+            let (image, at) = image.map_or((None, None), |(cells, at)| (Some(cells), at));
+            output.push(ChangeRow { written: (at, None), ..row(slice, ChangeKind::Closed, image, None) });
         }
         if current.is_some() {
             let image = current.clone().filter(|_| matches!(images, ChangeImages::After | ChangeImages::Both));
-            output.push(row(slice, ChangeKind::Opened, None, image));
+            output.push(ChangeRow { written: (None, recorded_position(written)), ..row(slice, ChangeKind::Opened, None, image) });
         }
     }
     Ok(())
 }
 
-/// The image `history` (newest first) shows at `valid_at`: the newest event covering it, if a put.
-fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<Arc<StructFields<Value>>> {
-    match &history.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
-        StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
+/// The image `history` (newest first) shows at `valid_at`, with the position that wrote it: the newest event covering it,
+/// if a put.
+fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<(Arc<StructFields<Value>>, Option<u64>)> {
+    let event = history.iter().find(|event| event.valid_time.contains(valid_at))?;
+    match &event.operation {
+        StoredOperation::Put(cells) => Some((Arc::new(cells.clone()), recorded_position(event))),
         StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
 }
@@ -338,6 +350,37 @@ impl ChangeSource<'_> {
     }
 
     fn through(&self) -> u64 { self.head.cut().basis.position() }
+
+    /// Whether an image of `groups` is of a table that can have a typed definition.
+    pub fn images_typed_rows(&self, groups: &[ChangeGroup]) -> bool {
+        groups.iter().flat_map(|group| &group.rows).any(|row| {
+            (row.before.is_some() || row.after.is_some()) && may_define(self.head.fold().snapshot(), &row.table)
+        })
+    }
+
+    /// Shows in the images of a page what a read at `through`, the cut the page reaches, shows: the backfill of a column that
+    /// a later definition of the same table added. A page can pass a drop, and an image stays one of the table before it.
+    pub async fn show_backfills(&self, groups: &mut [ChangeGroup], through: u64) -> Result<()> {
+        if !self.images_typed_rows(groups) { return Ok(()); }
+        let definitions = ReadDefinitions::through_head(self.head.fold(), self.storage.engine_files()).await?;
+        let index = self.head.fold().meta.index();
+        for row in groups.iter_mut().flat_map(|group| &mut group.rows) {
+            if !may_define(self.head.fold().snapshot(), &row.table) { continue; }
+            let table = row.table.clone();
+            for (image, written) in row.images() {
+                let last = index.definition_history(&table)
+                    .filter(|(at, definition)| definition.generation == at.0 && at.0 > written.unwrap_or(0))
+                    .map(|(at, _)| at.0.saturating_sub(1)).fold(through, u64::min);
+                let columns = definitions.at(Version(last)).of(&table, None)?;
+                for (name, backfill) in &columns.backfills {
+                    if backfill.stands_for(image.get(name), written) {
+                        Arc::make_mut(image).insert(name.clone(), backfill.value.clone());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 
     pub async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<AppliedBatch>> {
         read_applied_batches(self.head, self.storage, self.memory, tables, after, upper).await
@@ -498,6 +541,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         (true, _) => next,
         (false, last) => last.filter(|_| more).map(|group| group.cut.basis.position()),
     });
+    source.show_backfills(&mut page, if descending { upper } else { coverage.through() }).await?;
     Ok(ChangePage {
         restored: bound.restored,
         groups: page,

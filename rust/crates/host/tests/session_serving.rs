@@ -5487,6 +5487,46 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
 }
 
 #[tokio::test]
+async fn a_native_change_page_shows_the_backfills_that_a_read_at_its_end_shows() {
+    use rtdb_typed::{model::{ColumnDef, ColumnType, Value as Typed}, submit::Mutation};
+
+    let (cell, clock, _, seat) = clocked_writer().await;
+    let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        submit_typed!(seat.handle(), epoch, retry, ops).basis
+    };
+    let with_late = |value| {
+        let Mutation::Define(mut wider) = notes_definition() else { unreachable!() };
+        wider.columns.push(ColumnDef { name: "late".into(), ty: ColumnType::Int64, nullable: false, backfill: Some(Typed::Int64(value)) });
+        Mutation::Define(wider)
+    };
+    commit(1, vec![notes_definition()]).await;
+    let put = commit(2, vec![note_write(b"a", Some("first"))]).await;
+    commit(3, vec![with_late(7)]).await;
+    commit(4, vec![note_write(b"a", None)]).await;
+    commit(5, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
+    commit(6, vec![notes_definition()]).await;
+    commit(7, vec![note_write(b"b", Some("second"))]).await;
+    commit(8, vec![with_late(8)]).await;
+
+    let cancellation = CancellationToken::new();
+    let images = async |order, until| {
+        let page = database.changes(Changes {
+            tables: BTreeSet::from([notes().table_ref()]), after: None, until, order,
+            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
+        }, &cancellation).await.unwrap();
+        page.groups.iter().flat_map(|group| &group.rows).flat_map(|row| row.before.iter().chain(&row.after))
+            .map(|image| (image["text"].clone(), image.get("late").cloned())).collect::<Vec<_>>()
+    };
+    let shown = |text: &str, late: Option<i64>| (Value::Utf8(text.into()), late.map(Value::I64));
+    assert_eq!(images(ChangeOrder::Ascending, Some(put)).await, [shown("first", None)], "the page ends before the definition");
+    assert_eq!(images(ChangeOrder::Ascending, None).await, [shown("first", Some(7)), shown("first", Some(7))], "it ends before the drop");
+    assert_eq!(images(ChangeOrder::Descending, None).await, [shown("second", Some(8)), shown("first", Some(7)), shown("first", Some(7))]);
+}
+
+#[tokio::test]
 async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_drop() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseUnits, Mutation}};

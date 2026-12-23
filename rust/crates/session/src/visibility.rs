@@ -158,6 +158,12 @@ impl ServingScope {
             let last = group.cut.basis.position();
             if descending { last.saturating_sub(1) } else { last }
         }));
+        if source.images_typed_rows(&groups) {
+            // The cut that a read of this scope at the page's end takes.
+            let reached = Basis::new(projected_head.database_id(), if descending { upper } else { coverage.through() });
+            let (ScopedCut::At(cut) | ScopedCut::Undone(cut)) = storage.scoped_cut(head, memory, &self.labels, reached).await?;
+            source.show_backfills(&mut groups, cut.basis.position()).await?;
+        }
         Ok(ChangePage {
             restored: bound.restored,
             groups,

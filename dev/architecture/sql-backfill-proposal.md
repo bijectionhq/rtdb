@@ -39,8 +39,8 @@ Other columns keep their page tests.
 
 ## What is open
 
-- The `rtdb.v1` feed gives the stored cells.
-  A client that copies a table by SQL and follows it by that feed must apply the backfill itself to an image without the cell, or follow the typed feed.
+- The `rtdb.v1` feed shows the backfills in its images and has no event for a definition.
+  A follower that was past a row before the definition added a column must read the table again to get the value.
 - A statement after a drop whose `FOR SYSTEM_TIME` reaches back before it reads the rows of the dropped table under the columns and backfills of the later one.
   A read at a cut before the drop does not: it takes the definition of that cut.
 - A table outside `app` and `sys` has no definition, and its column types are kept only as the join of all writes.

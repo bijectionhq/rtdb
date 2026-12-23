@@ -77,6 +77,14 @@ pub struct ReadDefinitions {
 }
 
 impl ReadDefinitions {
+    /// Every definition that `head` has applied.
+    pub async fn through_head(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Self> {
+        Ok(Self { history: definition_history(head, storage, head.cut()).await?, through: head.cut().basis.version() })
+    }
+
+    /// These definitions as of an earlier version.
+    pub fn at(&self, version: Version) -> Self { Self { history: Arc::clone(&self.history), through: version.min(self.through) } }
+
     /// The columns of `table` under the newest definition at the cut that is set by `cap`, the time a statement lowers
     /// its read to.
     pub fn of(&self, table: &TableRef, cap: Option<Timestamp>) -> Result<Arc<DefinedColumns>> {
@@ -154,8 +162,7 @@ async fn definition_history(head: &HeadState, storage: &Arc<BufferPool>, at: Tim
 impl AdmittedCut {
     /// The typed definitions at the admitted cut. The head's whole history is read, so that it serves every other cut too.
     pub async fn typed_definitions(&self, storage: &Arc<BufferPool>) -> Result<ReadDefinitions> {
-        let history = definition_history(self.head(), storage, self.head().cut()).await?;
-        Ok(ReadDefinitions { history, through: self.cut().basis.version() })
+        Ok(ReadDefinitions::through_head(self.head(), storage).await?.at(self.cut().basis.version()))
     }
 }
 

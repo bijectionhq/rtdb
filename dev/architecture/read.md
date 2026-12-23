@@ -1739,7 +1739,8 @@ A hosted scan carries its table and scope's union of filter and requested fields
 The decoder skips unrelated virtual defaults and reserves selected backfills against the scan's memory budget before copying them.
 An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
 Typed reads, guards, indexes, this feed, SQL and XTQL read a backfill.
-The `rtdb.v1` feed gives the stored cells, so a version older than the column has no value there.
+The `rtdb.v1` feed shows it too, by the definition at the cut that its page reaches (`ChangeSource::show_backfills`).
+That feed has no schema event, so a follower reads the table again after a definition that adds a column with a backfill.
 [How SQL reads it](sql-backfill-proposal.md) says where the definitions come from and what a filter costs.
 A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.

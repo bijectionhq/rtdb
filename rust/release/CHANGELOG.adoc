@@ -570,7 +570,8 @@ Rows:
 `WHERE`, joins, aggregates and `INSERT ... SELECT` read the same value, also before any row stores the column.
 A required column of this kind is declared without null in the Arrow schema and in Describe.
 A read at a cut before the define shows no backfill.
-The `rtdb.v1` feed still gives the stored cell: a client that copies by SQL and follows that feed must apply the backfill itself, or follow the typed feed.
+The images of the `rtdb.v1` feed show the backfill as well, by the definition at the cut that the page reaches.
+That feed has no event for a new definition: a follower that was past a row before the define reads the table again to get the value.
 Compute again: copies and totals that a statement took from such a column.
 * A typed table has the columns and types of its definition at the cut of the statement, and had those that the rows of the node's head stored.
 So `SELECT *` at one cut always has the same columns, a column that a later define added is unknown there, and a column that no row stores yet is there.
