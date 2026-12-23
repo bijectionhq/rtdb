@@ -138,10 +138,20 @@ async fn arithmetic_and_parentheses_nested_up_to_the_parser_limit_never_overflow
 }
 
 #[tokio::test]
-async fn an_integer_grouping_element_groups_by_the_constant() {
-    assert_eq!(query("SELECT COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(2)]]);
+async fn an_integer_grouping_element_groups_by_the_output_column() {
+    let rows = "FROM (VALUES (1, 'a'), (2, 'b'), (3, 'a')) AS t (x, y)";
+    let expected = [vec![V::Utf8("a".into()), V::I64(2)], vec![V::Utf8("b".into()), V::I64(1)]];
+    for sql in [
+        format!("SELECT y, COUNT(*) {rows} GROUP BY 1 ORDER BY 1"),
+        format!("SELECT y AS name, COUNT(*) {rows} GROUP BY 1 ORDER BY name"),
+        format!("SELECT UPPER(y) = 'B' AS b, COUNT(*) {rows} GROUP BY 1 ORDER BY 1"),
+    ] {
+        let answered = query(&sql).await.unwrap();
+        assert_eq!(answered.iter().map(|row| row[1].clone()).collect::<Vec<_>>(), [V::I64(2), V::I64(1)], "{sql}");
+        if !sql.contains("UPPER") { assert_eq!(answered, expected, "{sql}"); }
+    }
     assert_eq!(query("SELECT 1, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.unwrap(), [vec![V::I64(1), V::I64(2)]]);
-    assert!(query("SELECT t.y, COUNT(*) FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.is_err());
+    assert!(query("SELECT COUNT(*), t.y FROM (VALUES (1, 'a'), (2, 'b')) AS t (x, y) GROUP BY 1").await.is_err());
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

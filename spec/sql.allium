@@ -135,6 +135,7 @@
 ---- Aggregates
 
 -- A SELECT with an aggregate or a HAVING and without GROUP BY groups by the input columns that SELECT and HAVING read outside aggregates. Where they read none, it has exactly one group, also over no rows.
+-- An integer in GROUP BY is the position of a selected expression, counted from one. A position out of range, or one at or after a wildcard, is refused.
 -- An expression of SELECT, HAVING or ORDER BY takes the value of a grouping expression only if both have the same tokens. White space inside a literal or a quoted name is part of its token.
 -- Numeric SUM, AVG and the variance sums fold the read subsystem's exact linear measure of their non-null inputs, so row order, batching, grouping strategy and demotion cannot change an answer or its refusal.
 -- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.

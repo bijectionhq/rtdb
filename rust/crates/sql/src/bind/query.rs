@@ -651,8 +651,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut named_groups = Vec::new();
         let groups = groups
             .into_iter()
-            .map(|group| alias_projection(group, projection, input.schema()).unwrap_or(group))
-            .collect::<Vec<_>>();
+            .map(|group| match ordinal(group)? {
+                Some(index) => projection_at(index, projection),
+                None => Ok(alias_projection(group, projection, input.schema()).unwrap_or(group)),
+            })
+            .collect::<Result<Vec<_>>>()?;
         for (index, &group) in groups.iter().enumerate() {
             let key = expr_key(self.expressions.source(), group);
             let expr = self.expression_binder().relational_expr(group, &mut input, &BTreeMap::new())?;
@@ -2006,6 +2009,19 @@ fn implicit_expression_label(mut syntax: &ast::Expr, expression: &Expr, schema: 
             _ => None,
         }
     }
+}
+
+/// The expression of the output column that an integer in GROUP BY names.
+fn projection_at(index: usize, projection: &[ast::SelectItem]) -> Result<&ast::Expr> {
+    for (place, item) in projection.iter().enumerate() {
+        let ast::SelectItem::Expr { expr, .. } = item else {
+            return Err(error("A GROUP BY position cannot count past a wildcard"));
+        };
+        if place == index {
+            return Ok(expr);
+        }
+    }
+    Err(error("GROUP BY position is out of range"))
 }
 
 fn alias_projection<'a>(expr: &ast::Expr, projection: &'a [ast::SelectItem], input: &Schema) -> Option<&'a ast::Expr> {

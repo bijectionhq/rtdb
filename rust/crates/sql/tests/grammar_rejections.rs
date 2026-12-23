@@ -181,11 +181,18 @@ fn hex_quote_literals_are_outside_the_reference_grammar() {
 }
 
 #[test]
-fn an_integer_grouping_element_is_a_constant_expression_not_an_output_position() {
-    prepare("SELECT COUNT(*) FROM docs GROUP BY 1", &Fixture, &PrepareOptions::default()).unwrap();
-    let error = rejection("SELECT a, COUNT(*) FROM docs GROUP BY 1");
-    assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
-    assert!(error.message.as_deref().is_some_and(|message| message.contains("Column a must appear in GROUP BY")));
+fn an_integer_grouping_element_is_an_output_position() {
+    prepare("SELECT a, COUNT(*) FROM docs GROUP BY 1", &Fixture, &PrepareOptions::default()).unwrap();
+    for (sql, message) in [
+        ("SELECT COUNT(*), a FROM docs GROUP BY 3", "GROUP BY position is out of range"),
+        ("SELECT a, COUNT(*) FROM docs GROUP BY 0", "SQL column positions start at one"),
+        ("SELECT *, a FROM docs GROUP BY 2", "A GROUP BY position cannot count past a wildcard"),
+    ] {
+        let error = rejection(sql);
+        assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
+        assert!(error.message.as_deref().is_some_and(|text| text.contains(message)), "{sql}: {error:?}");
+    }
+    rejection("SELECT COUNT(*), a FROM docs GROUP BY 1");
     assert_eq!(rejection("SELECT absent, COUNT(*) FROM docs GROUP BY 1").code.name, "rtdb.plan/column-not-found");
 }
 
