@@ -1,0 +1,88 @@
+{
+  "summary": "The arithmetic of the writer's flow estimates. sampled takes a rise at once and closes a quarter of a fall. free_room keeps a margin of an eighth to a quarter of the budget, group_window says how many writes fit in the rest, and cut_threshold starts a cut between half and all of the usual size. Writes of the estimated size that fill a window stay inside the budget.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flow.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::flow_step::sampled": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::free_room": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::group_window": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::flow_step::cut_threshold": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "proof::laws::a_full_window_stays_in_the_budget": "verification/verus/flow_step/laws.rs",
+    "proof::laws::an_unused_budget_opens": "verification/verus/flow_step/laws.rs",
+    "proof::laws::a_steady_load_is_reached": "verification/verus/flow_step/laws.rs"
+  },
+  "controls": {
+    "a_small_fall_never_closes": {
+      "defect": "A fall below four bytes leaves the estimate where it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if fall % 4 == 0 { fall / 4 } else { fall / 4 + 1 }",
+          "replace": "fall / 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "sampled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_margin_is_spent": {
+      "defect": "A group takes the margin kept for reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "let open = budget - margin;",
+          "replace": "let open = budget;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "free_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_group_is_empty": {
+      "defect": "A small budget admits no group before the first estimate.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if guess < 1 { 1 } else if guess > 32",
+          "replace": "if guess > 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "group_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_shrinks_without_bound": {
+      "defect": "A stalled store forces ever smaller cuts.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if excess < half { normal - excess } else { normal - half }",
+          "replace": "if excess < normal { normal - excess } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_threshold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

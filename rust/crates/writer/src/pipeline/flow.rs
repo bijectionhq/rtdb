@@ -4,6 +4,9 @@
 use std::time::Duration;
 use logkeeper_contract::effects::Tick;
 
+mod flow_step;
+use flow_step::{cut_threshold, free_room, group_window, sampled};
+
 #[derive(Default)]
 pub(super) struct Flow {
     retained_per_write: u64,
@@ -19,11 +22,6 @@ struct Phase {
     bytes: u64,
 }
 
-fn sample(previous: u64, observed: u64) -> u64 {
-    // React immediately to a larger working set, decay gradually after the workload changes.
-    observed.max(previous - previous.saturating_sub(observed).div_ceil(4))
-}
-
 fn rate(bytes: u64, elapsed: Duration) -> u64 {
     let value = u128::from(bytes) * 1_000_000_000 / elapsed.as_nanos().max(1);
     u64::try_from(value).unwrap_or(u64::MAX)
@@ -37,7 +35,7 @@ impl Flow {
     pub(super) fn observe_decision(&mut self, elapsed: Duration, mutations: u64) {
         if elapsed.is_zero() || mutations == 0 { return; }
         let per_mutation = elapsed.as_nanos().div_ceil(u128::from(mutations));
-        self.decision_ns_per_mutation = sample(self.decision_ns_per_mutation,
+        self.decision_ns_per_mutation = sampled(self.decision_ns_per_mutation,
             u64::try_from(per_mutation).unwrap_or(u64::MAX));
     }
 
@@ -48,13 +46,13 @@ impl Flow {
 
     pub(super) fn observe_group(&mut self, growth: u64, count: usize) {
         if count > 0 && growth > 0 {
-            self.retained_per_write = sample(self.retained_per_write, growth.div_ceil(count as u64));
+            self.retained_per_write = sampled(self.retained_per_write, growth.div_ceil(count as u64));
         }
     }
 
     pub(super) fn observe_turn(&mut self, growth: u64, elapsed: Duration) {
         if !elapsed.is_zero() {
-            self.incoming_per_second = sample(self.incoming_per_second, rate(growth, elapsed));
+            self.incoming_per_second = sampled(self.incoming_per_second, rate(growth, elapsed));
         }
     }
 
@@ -78,12 +76,11 @@ impl Flow {
             retained_bytes_per_write = self.retained_per_write);
     }
 
-    // Leave space for the predicted arrivals over a publication cycle. Bound the adjustment
-    // so one stalled store cannot force arbitrarily small runs and amplify compaction debt.
+    // Leave space for the predicted arrivals over a publication cycle.
     pub(super) fn threshold(&self, normal: u64) -> u64 {
         let arrivals = u128::from(self.incoming_per_second).saturating_mul(self.publication.as_nanos()) / 1_000_000_000;
         let predicted = u64::try_from(arrivals).unwrap_or(u64::MAX);
-        normal.saturating_mul(2).saturating_sub(predicted).clamp(normal.div_ceil(2), normal)
+        cut_threshold(normal, predicted)
     }
 
     // Scale back the early cut as touched tables run out of L0 slots.
@@ -97,20 +94,10 @@ impl Flow {
         live >= early + adjustment as u64
     }
 
-    // Keep working room for reads, staged growth and already accepted refreshes.
-    pub(super) fn room(&self, budget: u64, used: u64) -> u64 {
-        let margin = (budget / 8).max(self.retained_per_write.min(budget / 4));
-        budget.saturating_sub(margin).saturating_sub(used)
-    }
+    pub(super) fn room(&self, budget: u64, used: u64) -> u64 { free_room(budget, used, self.retained_per_write) }
 
     pub(super) fn window(&self, budget: u64, used: u64, slots: usize) -> usize {
-        let room = self.room(budget, used);
-        if room == 0 { return 0; }
-        if self.retained_per_write == 0 {
-            return slots.min(usize::try_from((room >> 16).clamp(1, 32)).unwrap_or(1));
-        }
-        let count = room / self.retained_per_write;
-        slots.min(usize::try_from(count).unwrap_or(usize::MAX))
+        group_window(self.room(budget, used), self.retained_per_write, slots as u64) as usize
     }
 }
 
