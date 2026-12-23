@@ -4998,3 +4998,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The maintenance test of masked files builds its catalog with `BoundedCatalog::reading_only`, under `test-support`.
   Lean `Repr.Catalog.Readmit.Masked` still states the merge as mathematics.
   Nothing was compiled or run. Owed: `cargo test --locked -p rtdb-fold-persisted catalog`, `-p rtdb-maintenance masked`, `-p rtdb-writer differential`, the shells `owned-mask`, `birth-compose`, `merge-readmission` and `sealed-changes`, the census, `tools/crate-graph/persisted-names.json` and the rendered index tables.
+- `fix(writer)` refuses a damaged stamp receipt where it is read.
+  Every reader of the receipt refused such a restore already, some of them only after the fence of its private segment.
+  Owes `cargo test --locked -p rtdb-writer a_finisher_behind_the_erases`, which now covers a damaged stamp.

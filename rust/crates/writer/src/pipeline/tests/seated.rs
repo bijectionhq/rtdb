@@ -8016,7 +8016,10 @@ async fn a_finisher_behind_the_erases_of_the_receipt_or_without_a_readable_one_i
     let good = recorded.encode().unwrap();
 
     recorded.erased = rtdb_fold_core::erasure::LedgerMark(vec![(DATABASE.into_bytes(), Some(u64::MAX))]);
-    for refused in [recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05")] {
+    let damaged_stamp = bytes::Bytes::from_static(b"RTDB-STAMPED-HEAD\x01");
+    for refused in [
+        recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05"), damaged_stamp,
+    ] {
         replace_receipt(&cell, &base, refused).await;
         let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
         let error = later.forks().settle_standing_restore(&log, None).await.unwrap_err();
