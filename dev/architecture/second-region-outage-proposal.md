@@ -143,8 +143,11 @@ A database that is written to before every pass saves nothing.
   It needs a role with `s3:DeleteObject` in both regions, and an exception in both denials. Whoever holds that role can delete the live images too.
 
 The rows of the witness are small: one manifest a pass, with less than 1 KB for each database, and one row for each cut. A time to live on the barriers, manifests and tenures would end them. It must leave the newest manifest.
+Today nothing can end them: the witness has no call that deletes, and no row carries a time.
+So this has to be built with either choice, and it includes the certificates of parked ends and the parts of large records.
+The rows of the cell, the bucket pages, the family tips and revisions, the newest publications and the exposed sources have to stay.
 
-**Before the gate opens:** one of the two is built and tested, and the size of the images is a metric with an alert.
+**Before the gate opens:** one of the two is built and tested, the witness ends its old rows, and the size of the images is a metric with an alert.
 
 **Can an image share its units with the one before, so that a pass costs what changed?** Yes, but it is another form of the image.
 Today an image is one object that holds every unit, sealed under the key of its bucket. A unit cannot be shared across buckets that way, because its key would have to live longer than the bucket, and an erased row with it.

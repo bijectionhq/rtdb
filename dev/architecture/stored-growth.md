@@ -13,7 +13,6 @@ The question behind each row is this: a database runs for years at one or two co
 - `unused`: the family is declared, and no code writes it.
 
 "At disposal" means that the row lives as long as its database.
-"Not followed" marks a deletion that was not read to its end.
 
 ## What grows without bound
 
@@ -25,12 +24,13 @@ The question behind each row is this: a database runs for years at one or two co
 | Tombstones of punctured keys, in the key service | Each publication and each log segment | A key that is gone must stay gone in both regions | One small row each |
 | Releases, `collection/keeper-release`, for staging that was given up | Each abandoned or discarded publication | It goes below the history floor and after the receipt retention, whichever is later | One small row each |
 | Member records, `register/member` | Each node process that crashed | A clean stop withdraws the row, and a crash leaves it. The census of members reads every row. | One row each |
+| Progress of an erase, `KeyFamily::EraseProgress`, and the records of a restore, `KeyFamily::AdapterEvidence` | Each erase and each restore | They end only with the database | A few small objects each |
 | Recovery images, with `witness/barrier`, `witness/manifest`, `witness/tenure`, `witness/parked` and `witness/part` | Each recovery pass, and each awake database in it | Nothing deletes an image, and the recovery bucket denies deletion | A full copy of each awake database in each pass |
 
 What follows are the bounds that somebody has to decide:
 
-- Recorded answers need an end by time, because the only other end is a floor that may never move.
-- Recovery images need a retention and a right to delete, before the recovery of a region is offered to users.
+- Recorded answers need an end by time, because the only other end is a floor that may never move. [How long a recorded answer is held](held-answers-proposal.md) recommends 24 hours.
+- Recovery images need a retention and a right to delete, before the recovery of a region is offered to users. [The choice](second-region-outage-proposal.md#what-the-images-cost) is the owner's.
 - The other rows are small. They are listed so that nobody takes them for bounded.
 
 ## Stored objects
@@ -41,9 +41,9 @@ What follows are the bounds that somebody has to decide:
 | `KeyFamily::CatalogPage` | deleted | Pages of the catalog | Publication | `sweep_retired_catalog_pages`, once the keyring is retired in both regions |
 | `KeyFamily::RootOfPositions` | deleted | Published roots by log position | Publication | `retire_root_objects`, by the ranking of roots, the register and the claims |
 | `KeyFamily::EraseLedger` | deleted | Entries and pages of an erase | Erase | `retire_erases`, once the receipt is settled and the windows elapsed |
-| `KeyFamily::EraseProgress` | deleted | Progress facts of an erase | Step of an erase | At disposal. An earlier end was not followed. |
+| `KeyFamily::EraseProgress` | deleted | Progress facts of an erase | Step of an erase | At disposal only. The retirement of an erase removes its ledger entry and pages, and leaves these. |
 | `KeyFamily::ErasurePatch` | deleted | Files that an erase puts in place of others | Rewritten file of an erase | Claimed before the upload and collected as an ended upload, or at disposal |
-| `KeyFamily::AdapterEvidence` | deleted | Seals of adapter receipts and of restores | Adapter restore or opening | At disposal. An earlier end was not followed. |
+| `KeyFamily::AdapterEvidence` | deleted | Seals of adapter receipts and of restores | Restore, with its opening, and 256 records of the log for each pack | The archive drops a pack below its own bound. The records of a restore stay until disposal. |
 | `KeyFamily::WrappedTokenKey` | deleted | Wrapped token keys of a database | Token key generation | At disposal |
 | `KeyFamily::HeldAnswer` | deleted | Recorded answers | Different recorded read at a cut | `collect_retired` below the history floor, an erase of what they name, or disposal. No end by time. |
 | `KeyFamily::ManifestOfIds` | deleted | Birth records, fork edges and receipts of the lineage | Birth, fork, loss | The steps that end a database remove edges and birth records. The receipts among them stay. |
@@ -111,7 +111,7 @@ What follows are the bounds that somebody has to decide:
 | `register/receipt` | deleted | Receipt of an order to Control | Order | Control's sweep, after the receipt retention |
 | `register/receipt-watermark` | overwritten | How far receipts have expired | One per pool | Never |
 | `register/receipt-sweep` | overwritten | Place of the sweep over receipts | One per pool | Never |
-| `register/lifecycle-retry` | unused | Receipt of a lifecycle retry | Nothing writes it | |
+| `register/lifecycle-retry` | unused | Receipt of a lifecycle retry | Nothing writes it since 2026-12-23 | The authority cut still reads it as evidence, and a cell from before can hold one. It goes with the next reset ([row 54](format-changes-before-first-data.md)). |
 | `register/principal-receipt-birth` | deleted | First use of a retry key by a principal | Retry key | Control's sweep, below the floor |
 | `register/principal-receipt-birth-floor` | overwritten | Floor of those births | One per cell | Never |
 | `register/terminal-principal-revocation` | stays | Final revocation of a principal | One per revoked principal | Never |
@@ -128,8 +128,8 @@ What follows are the bounds that somebody has to decide:
 | `register/pool-signer` | overwritten | Signer slot of a pool | One per slot | Never |
 | `register/pool-kek-order` | overwritten | Order to replace a key generation | Replaced generation | Never |
 | `register/pool-clock-statement` | overwritten | What Control waits for before it deletes receipts | One per pool | Never |
-| `register/pool-domain` | stays | Storage domain of a pool | One per pool | An operator's move of the media replaces it. Its deletion was not followed. |
-| `register/domain-media` | stays | Names of a domain's media | One per domain | `rtdb move-domain-media` replaces it |
+| `register/pool-domain` | stays | Storage domain of a pool | One per pool | Never |
+| `register/domain-media` | deleted | Names of a domain's media | One per domain | `rtdb move-domain-media` deletes it and binds the new one |
 | `register/fence-enrollment` | deleted | Enrollment of a database in a ledger | Database and ledger | At disposal |
 | `register/fence-lineage` | overwritten | Current fence lineage and the sealed ones before it | One per installation. The row grows by one id for each sealed predecessor. | Never |
 | `register/fence-installation` | overwritten | Admission of an installation | One per installation | Never |
