@@ -10,7 +10,8 @@
   "required_functions": {
     "proof::requirement_step::judge": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
     "proof::laws::an_absent_feature_is_never_met": "verification/verus/requirement_step/laws.rs",
-    "proof::laws::only_a_named_build_answers_a_data_call": "verification/verus/requirement_step/laws.rs"
+    "proof::laws::only_a_named_build_answers_a_data_call": "verification/verus/requirement_step/laws.rs",
+    "proof::laws::a_data_listener_has_to_say_what_it_offers": "verification/verus/requirement_step/laws.rs"
   },
   "controls": {
     "a_known_feature_is_enough": {
@@ -18,8 +19,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
-          "find": "=> known && offered,\n        Asked::Revision { accepted } => match",
-          "replace": "=> known,\n        Asked::Revision { accepted } => match"
+          "find": "Some(offered) => offered,\n            //",
+          "replace": "Some(_) => true,\n            //"
         }
       ],
       "expect": [
@@ -37,6 +38,23 @@
           "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
           "find": "Callee::Other => return Verdict::NotHeld,",
           "replace": "Callee::Other => accepted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_data_listener_passes": {
+      "defect": "A Data listener that does not say what it offers passes every feature of its release.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/requirement_step.rs",
+          "find": "None => matches!(callee, Callee::Other),",
+          "replace": "None => true,"
         }
       ],
       "expect": [

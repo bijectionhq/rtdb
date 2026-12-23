@@ -2529,7 +2529,7 @@ mod tests {
     }
 
     fn require_served_revision(accepted: &ServedRevisions, served: &str) -> Result<(), Status> {
-        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| true)
+        require(Callee::Data, &Requirement::ServedRevision(accepted.clone()), served, |_| None)
     }
 
     fn commits(digits: &[char]) -> ServedRevisions {
