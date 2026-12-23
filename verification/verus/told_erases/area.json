@@ -1,0 +1,70 @@
+{
+  "summary": "A held read is given every erase above its position, or a refusal. An entry that joins several erases cannot name them, and a closed erase is no longer listed. Premise: the persistent map lists its entries in key order.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/erasure.rs",
+    "rust/crates/fold-persisted/src/head.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::told::Span::above": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+    "proof::told::is_closed_above": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+    "proof::laws::a_list_holds_every_erase_above": "verification/verus/told_erases/laws.rs",
+    "proof::laws::an_entry_before_the_last_one_below_is_behind": "verification/verus/told_erases/laws.rs",
+    "proof::laws::each_step_of_the_record_accounts_for_every_erase": "verification/verus/told_erases/laws.rs"
+  },
+  "controls": {
+    "a_reader_inside_a_joined_entry_is_given_a_part": {
+      "defect": "A reader inside an entry of several erases is told only of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "find": "if self.single { Above::One(self.start) } else { Above::Unnamed }",
+          "replace": "Above::One(self.start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_that_ends_after_the_reader_is_passed_over": {
+      "defect": "An entry counts as seen although its last erase lies above the reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "find": "if self.through <= position { return Above::Nothing; }",
+          "replace": "if self.start <= position { return Above::Nothing; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_erase_is_not_missed": {
+      "defect": "A closed erase above the reader does not refuse the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "find": "Some(closed) => position < closed, None",
+          "replace": "Some(_) => false, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/told.rs",
+          "function": "is_closed_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

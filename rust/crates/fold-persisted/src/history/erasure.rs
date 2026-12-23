@@ -1,5 +1,8 @@
 //! The legal deadline of each erase whose deadline has not yet passed.
 
+mod told;
+
+use told::{Above, Span, is_closed_above};
 use rtdb_value::coord::HOME_OWNER;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
@@ -34,6 +37,10 @@ impl Due {
             Observation::Admitted(_) => start,
             Observation::CompactedThrough(end) => end,
         }
+    }
+
+    fn span(self, start: u64) -> Span {
+        Span { start, through: self.through(start), single: matches!(self.observation, Observation::Admitted(_)) }
     }
 
     /// Whether the erase is still named at `now`: until its deadline passed, and for as long as work that was in flight when
@@ -512,13 +519,13 @@ impl Erasure {
     pub(crate) fn erases_above(&self, position: u64) -> Result<Vec<(u64, Timestamp)>> {
         let incomplete = || Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
             "The held read predates a closed or compacted erase. Re-open it");
-        if self.closed_through.is_some_and(|closed| closed > position) { return Err(incomplete()); }
+        if is_closed_above(self.closed_through, position) { return Err(incomplete()); }
         let mut own = Vec::new();
         for (&start, &due) in self.deadlines.range(..position).next_back().into_iter().chain(self.deadlines.range(position..)) {
-            if due.through(start) <= position { continue; }
-            match due.observation {
-                Observation::Admitted(time) => own.push((start, time)),
-                Observation::CompactedThrough(_) => return Err(incomplete()),
+            match (due.span(start).above(position), due.observation) {
+                (Above::Nothing, _) => {}
+                (Above::One(erase), Observation::Admitted(time)) => own.push((erase, time)),
+                (Above::One(_) | Above::Unnamed, _) => return Err(incomplete()),
             }
         }
         Ok(own)

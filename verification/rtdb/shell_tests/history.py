@@ -3241,8 +3241,8 @@ class HistoryShellTests(ShellCase):
             "lapse::before(cutoff, witnessed_upper)", ("witnessed_upper <= cutoff",),
         )
         self.check_rejected_replacements(
-            shell, "closed and straddling spans refuse delivery", "due.through(start) <= position",
-            ("start <= position", "due.through(start) < position"),
+            shell, "closed and straddling spans refuse delivery", "due.span(start).above(position)",
+            ("due.span(start).above(start)", "Above::One(start)"),
         )
         self.check_rejected_replacements(
             shell, "the exact ledger admission supplies the bound or refuses",
@@ -3316,7 +3316,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery",
-            "if self.closed_through.is_some_and(|closed| closed > position) { return Err(incomplete()); }",
+            "if is_closed_above(self.closed_through, position) { return Err(incomplete()); }",
             ("",),
         )
         self.check_rejected_replacements(

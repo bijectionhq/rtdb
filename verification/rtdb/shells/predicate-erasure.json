@@ -86,7 +86,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "closed and straddling spans refuse delivery": "(?s)if self\\.closed_through\\.is_some_and\\(\\|closed\\| closed > position\\) \\{ return Err\\(incomplete\\(\\)\\); \\}.*?self\\.deadlines\\.range\\(\\.\\.position\\)\\.next_back\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.deadlines\\.range\\(position\\.\\.\\)\\) \\{\\s*if due\\.through\\(start\\) <= position \\{ continue; \\}\\s*match due\\.observation \\{\\s*Observation::Admitted\\(time\\) => own\\.push\\(\\(start, time\\)\\),\\s*Observation::CompactedThrough\\(_\\) => return Err\\(incomplete\\(\\)\\),"
+        "closed and straddling spans refuse delivery": "(?s)if is_closed_above\\(self\\.closed_through, position\\) \\{ return Err\\(incomplete\\(\\)\\); \\}.*?self\\.deadlines\\.range\\(\\.\\.position\\)\\.next_back\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.deadlines\\.range\\(position\\.\\.\\)\\) \\{\\s*match \\(due\\.span\\(start\\)\\.above\\(position\\), due\\.observation\\) \\{\\s*\\(Above::Nothing, _\\) => \\{\\}\\s*\\(Above::One\\(erase\\), Observation::Admitted\\(time\\)\\) => own\\.push\\(\\(erase, time\\)\\),\\s*\\(Above::One\\(_\\) \\| Above::Unnamed, _\\) => return Err\\(incomplete\\(\\)\\),"
       }
     },
     {
