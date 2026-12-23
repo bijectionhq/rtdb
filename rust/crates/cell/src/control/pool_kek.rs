@@ -93,7 +93,7 @@ impl ControlPlane {
                 },
             }
         }
-        Err(failure.unwrap_or_else(dispatch_unavailable))
+        Err(none_answered(failure, budget))
     }
 }
 

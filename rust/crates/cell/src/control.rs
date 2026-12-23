@@ -247,8 +247,14 @@ impl ActDispatcher for ControlDispatcher {
                 },
             }
         }
-        Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
+        Err(none_answered(failure, budget))
     }
+}
+
+/// Why none of the asked nodes answered: what the last one said, unless the time ran out. Then a node may be unasked or cut
+/// off, so its error says nothing of the pool.
+fn none_answered(failure: Option<Anomaly>, budget: &DispatchBudget) -> Anomaly {
+    failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable)
 }
 
 /// Reads what a node said instead of the answer that was asked for. `unexpected` is the error of an answer to another
@@ -1619,6 +1625,17 @@ impl Handler for ControlHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_whose_time_ran_out_does_not_blame_the_node_that_was_asked_last() {
+        let clock = rtdb_effects::system::monotonic();
+        let failure = || Some(unexpected_peer_read());
+        let open = DispatchBudget::within(&clock, Duration::from_secs(3_600));
+        assert_eq!(none_answered(failure(), &open).code, unexpected_peer_read().code);
+        assert_eq!(none_answered(None, &open).code, dispatch_unavailable().code);
+        let over = DispatchBudget::within(&clock, Duration::ZERO);
+        assert_eq!(none_answered(failure(), &over).code, dispatch_unavailable().code);
+    }
 
     fn admitted(node: u8, key: u8) -> AdminCall {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
