@@ -1,0 +1,192 @@
+//! A text index over rows that were there before it. The first write after its definition records the counts of every one of
+//! them, so a definition whose counts fit no record is refused, and a table whose counts are gone can drop its index.
+
+use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::TextWriteUpdates};
+use rtdb_history::admission::SchemaAdmitted;
+use rtdb_index::lifecycle::StageLease;
+use rtdb_typed::{
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
+    submit::{Mutation, PutRow, Term},
+};
+use rtdb_value::{error::OutcomeEffect, schema::Schema};
+
+use super::*;
+
+/// Each row has this many terms of its own. Four rows of them take more than what a definition leaves for them, and a write
+/// of one row takes far less.
+const TERMS: usize = 30_000;
+const ROWS: u8 = 4;
+
+fn body(id: u8) -> String { (0..TERMS).map(|term| format!("t{:x}", usize::from(id) * TERMS + term)).collect::<Vec<_>>().join(" ") }
+
+/// Whose writes the author decides and the follower replays, for either engine.
+struct Docs {
+    seats: BoundedSeats,
+    position: u64,
+    typed: bool,
+}
+
+impl Docs {
+    async fn new(typed: bool) -> Result<Self> {
+        let meta = DbHead::genesis(BoundedSeats::DATABASE.0).admit_schemas(
+            SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &rtdb_fold_persisted::catalog::roots::base_inventory(),
+        )?;
+        let mut seats = BoundedSeats::opened(meta, false).await?;
+        let memory = || rtdb_budget::memory::MemoryBudget::new(256 << 20);
+        seats.author = TransactState::new(seats.author.head().clone(), memory());
+        seats.follower = TransactState::new(seats.follower.head().clone(), memory());
+        Ok(Self { seats, position: 1, typed })
+    }
+
+    fn sql() -> TableRef { TableRef::new("public", "docs") }
+
+    fn name() -> TableName { TableName::new("app", "docs").unwrap() }
+
+    async fn decide(&mut self, typed: Vec<Mutation>, sql: Effects) -> Result<Option<TextWriteUpdates>> {
+        let at = self.position + 1;
+        let key = u8::try_from(at).unwrap();
+        let request = if self.typed {
+            BoundedSeats::request(key, typed, DecisionVisibility::unrestricted())
+        } else {
+            let mut request = super::request(&[key; 16]).decode()?;
+            request.then = sql;
+            request
+        };
+        let state = &self.seats.author;
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let mut reads = ReadSet::empty(state.cut());
+        let mut budget = read_admission(64 << 20)?;
+        let append = loop {
+            let now = Timestamp(20 * at as i64);
+            match state.resolve(&request, &reads, at, now, &[crate::transaction_api::RANKED_INDEX_DECLARATIONS], &claims)? {
+                Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &self.seats.buffers, &keys, state.cut(), &mut budget).await?)?,
+                Resolved::Decided(append) => break append,
+                Resolved::Answered(_) | Resolved::NotYet { .. } => panic!("a new request with no lower time bound is decided"),
+            }
+        };
+        let TransactionRecord::Tx(tx) = append.record();
+        let counts = tx.text_writes().cloned();
+        assert_eq!(self.seats.adopt_and_replay_prepared(append, at).await?.outcome, Outcome::Then);
+        self.position = at;
+        Ok(counts)
+    }
+
+    fn definition(indexed: bool) -> TableDef {
+        let index = IndexDef { name: "by_body".into(), kind: IndexKind::Text {
+            column: "body".into(), analyzer: "simple".to_owned().try_into().unwrap(), filter_fields: Vec::new(),
+        } };
+        TableDef {
+            table: Self::name(), columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: indexed.then_some(index).into_iter().collect(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        }
+    }
+
+    fn index(prepare: Option<StageLease>) -> Declaration {
+        Declaration::SideIndex(SideIndexDeclaration {
+            name: "by_body".into(), kind: rtdb_fold_persisted::index::sql::SEARCH_KIND, columns: vec!["body".into()],
+            partition_columns: Vec::new(), spec: b"\x01\x01\x06simple".to_vec(), prepare,
+        })
+    }
+
+    async fn declare(&mut self, typed: Mutation, sql: Vec<Declaration>) -> Result<()> {
+        let sql = sql.into_iter().map(|change| CatalogEffect::Declare { table: Self::sql(), change }).collect();
+        self.decide(vec![typed], Effects::catalog(sql)).await.map(drop)
+    }
+
+    async fn create(&mut self, indexed: bool) -> Result<()> {
+        let schema = Declaration::Schema(StructFields::from([("body".to_owned(), LogicalType::Utf8)]));
+        let index = indexed.then(|| Self::index(None));
+        self.declare(Mutation::Define(Self::definition(indexed)), [schema].into_iter().chain(index).collect()).await
+    }
+
+    /// Declares the index over the rows that the table has: from then on each write maintains it.
+    async fn stage(&mut self) -> Result<()> {
+        let lease = StageLease { owner: b"builder".to_vec(), expires_at_micros: 1 << 40 };
+        self.declare(Mutation::PrepareIndex { def: Self::definition(true), lease: lease.clone() }, vec![Self::index(Some(lease))]).await
+    }
+
+    async fn drop_index(&mut self) -> Result<()> {
+        self.declare(Mutation::Define(Self::definition(false)), vec![Declaration::DropIndex("by_body".into())]).await
+    }
+
+    async fn put(&mut self, id: u8, valid: Interval) -> Result<Option<TextWriteUpdates>> {
+        let typed = Mutation::Put { table: Self::name(), row: PutRow {
+            bound_debits: Default::default(), id: vec![id], place: b"home".to_vec(), units: Default::default(),
+            valid_from: None, valid_to: None, expires: None, columns: [("body".into(), Term::Value(Typed::Utf8(body(id))))].into(),
+        } };
+        let row = Row {
+            id: EntityId::Integer(id.into()), valid: Some(valid.into()),
+            cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8(body(id))))]),
+        };
+        self.decide(vec![typed], Effects::rows(vec![RowEffect::Put { table: Self::sql(), rows: vec![row], if_absent: false }])).await
+    }
+
+    async fn delete(&mut self, id: u8) -> Result<()> {
+        let typed = Mutation::Delete { table: Self::name(), place: b"home".to_vec(), id: vec![id], units: Default::default() };
+        self.decide(vec![typed], Effects::rows(vec![RowEffect::Delete {
+            table: Self::sql(), ids: vec![EntityId::Integer(id.into())], valid: None,
+        }])).await.map(drop)
+    }
+
+    /// What a restore and a fork leave: the rows and the definitions, and no counts.
+    fn lose_counts(&mut self) {
+        for state in [&mut self.seats.author, &mut self.seats.follower] {
+            let head = state.head().clone();
+            let meta = head.meta.record_lineage_masks(head.cut().basis.version(), &[]);
+            *state = TransactState::new(head.with_meta(Arc::new(meta)), rtdb_budget::memory::MemoryBudget::new(256 << 20));
+        }
+    }
+}
+
+fn assert_too_large(refused: Result<impl Sized>) {
+    let refused = refused.err().expect("the counts fit no record");
+    assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE, "{refused}");
+    assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
+    assert_eq!(refused.context.get("index").and_then(|index| index.as_str()), Some("by_body"));
+}
+
+/// Unrun.
+#[tokio::test]
+async fn a_text_index_over_more_rows_than_one_write_can_count_is_refused_at_its_definition() -> Result<()> {
+    for typed in [true, false] {
+        let mut docs = Docs::new(typed).await?;
+        docs.create(false).await?;
+        for id in 0..ROWS { docs.put(id, Interval::ALL).await?; }
+        let before = docs.seats.author.cut();
+        assert_too_large(docs.stage().await);
+        assert_eq!(docs.seats.author.cut(), before);
+        assert!(docs.put(0, Interval::ALL).await?.is_none(), "the refused index is not there, and the table takes writes");
+
+        for id in 1..ROWS - 1 { docs.delete(id).await?; }
+        docs.stage().await?;
+        assert!(docs.put(ROWS, Interval::ALL).await?.is_some(), "the first write counts the rows that were there");
+    }
+    Ok(())
+}
+
+/// Unrun. Such a table can be far larger than what one record counts. Its index goes without any count, and comes back only
+/// where the counts fit.
+#[tokio::test]
+async fn a_table_that_grew_with_its_index_and_lost_its_counts_drops_the_index_and_takes_writes_again() -> Result<()> {
+    for typed in [true, false] {
+        let mut docs = Docs::new(typed).await?;
+        docs.create(true).await?;
+        for id in 0..ROWS { assert!(docs.put(id, Interval::ALL).await?.is_some()); }
+        docs.lose_counts();
+        assert_too_large(docs.put(ROWS, Interval::ALL).await);
+        docs.drop_index().await?;
+        assert!(docs.put(ROWS, Interval::ALL).await?.is_none());
+        assert_too_large(docs.stage().await);
+    }
+    Ok(())
+}
+
+/// Unrun. The first write can come when the rows have begun.
+#[tokio::test]
+async fn a_definition_counts_the_rows_that_begin_later() -> Result<()> {
+    let mut docs = Docs::new(false).await?;
+    docs.create(false).await?;
+    for id in 0..ROWS { docs.put(id, Interval::new(Timestamp(1 << 30), Timestamp::MAX)?).await?; }
+    assert_too_large(docs.stage().await);
+    Ok(())
+}

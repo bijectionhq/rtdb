@@ -666,17 +666,33 @@ impl CapturedFrame {
 /// entry's tag, epoch and witnesses and for the frame's seal.
 const RECORD_ROOM: usize = APPEND_BYTES - 64 * 1024;
 
-/// Refuses a record that no keeper append can carry, before anything is staged on it or sent. It compresses as
+/// What a record has that no keeper append can carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordExcess {
+    /// The bytes found: as stored, or before compression where that bound is the one that is passed.
+    pub bytes: usize,
+    /// The bytes of that kind that the record may have.
+    pub room: usize,
+    /// The bound of the log that leaves this room.
+    max: usize,
+}
+
+/// How far `record` is over what one keeper append can carry when `beside` more bytes go with it. It compresses as
 /// [`PreparedPlain`] does, and only a record that does not fit as it is.
-pub fn require_record_fits(record: &[u8]) -> Result<()> {
-    if record.len() <= RECORD_ROOM { return Ok(()); }
-    if record.len() > MAX_DECODED_RECORD_BYTES {
-        return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
+pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess>> {
+    let (stored, decoded) = (RECORD_ROOM.saturating_sub(beside), MAX_DECODED_RECORD_BYTES.saturating_sub(beside));
+    if record.len() <= stored { return Ok(None); }
+    if record.len() > decoded {
+        return Ok(Some(RecordExcess { bytes: record.len(), room: decoded, max: MAX_DECODED_RECORD_BYTES }));
     }
     let packed = zstd::bulk::compress(record, 1)
         .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
-    if packed.len() > RECORD_ROOM { return Err(segment_log_error(SegmentLogError::TooLarge { max: APPEND_BYTES })); }
-    Ok(())
+    Ok((packed.len() > stored).then_some(RecordExcess { bytes: packed.len(), room: stored, max: APPEND_BYTES }))
+}
+
+/// Refuses a record that no keeper append can carry, before anything is staged on it or sent.
+pub fn require_record_fits(record: &[u8]) -> Result<()> {
+    record_excess(record, 0)?.map_or(Ok(()), |excess| Err(segment_log_error(SegmentLogError::TooLarge { max: excess.max })))
 }
 
 /// What one record may still take before compression. A caller that knows a part of a record charges it here, so that a
@@ -684,6 +700,9 @@ pub fn require_record_fits(record: &[u8]) -> Result<()> {
 pub struct RecordRoom(rtdb_value::budget::ByteBudget);
 
 impl RecordRoom {
+    /// The bytes of a whole record before compression.
+    pub const BYTES: usize = MAX_DECODED_RECORD_BYTES;
+
     pub fn whole() -> Self { Self(rtdb_value::budget::ByteBudget::new(MAX_DECODED_RECORD_BYTES as u64)) }
 
     pub fn take(&mut self, bytes: usize) -> Result<()> {
@@ -4080,6 +4099,13 @@ mod tests {
             let stored = PreparedPlain::new(WriterEpoch(7), record, Vec::new()).unwrap().bytes().len();
             assert!(stored + 32 * 1024 <= APPEND_BYTES);
         }
+
+        // Bytes that go with the record leave it less room, of either kind.
+        let excess = |record: &[u8], beside| record_excess(record, beside).unwrap().map(|excess| (excess.bytes > excess.room, excess.room));
+        assert_eq!(excess(&noise[..RECORD_ROOM], 0), None);
+        assert_eq!(excess(&noise[..RECORD_ROOM], 1024), Some((true, RECORD_ROOM - 1024)));
+        assert_eq!(excess(&vec![0; MAX_DECODED_RECORD_BYTES], 0), None);
+        assert_eq!(excess(&vec![0; MAX_DECODED_RECORD_BYTES], 1024), Some((true, MAX_DECODED_RECORD_BYTES - 1024)));
     }
 
     #[test]

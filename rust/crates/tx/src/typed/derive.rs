@@ -309,6 +309,50 @@ fn begin_text_statistics(
     Ok(())
 }
 
+/// The typed tables for which a definition of `write` begins to maintain a text projection.
+pub(crate) fn begun_text_tables(
+    write: &StagedWrite, histories: &dyn RowHistories, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
+) -> Result<Vec<Defined>> {
+    let registry = cells::definitions();
+    if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(Vec::new()); }
+    let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
+    Ok(definitions(write, histories)?.into_iter().filter(|(name, next)| {
+        let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
+        !next.def.valid_time() && !begun_text_sections(previous.get(name), next, generation, time).is_empty()
+    }).map(|(_, next)| next).collect())
+}
+
+/// The counts that later writes record of the rows that the table of `defined` has now, for each place and text index
+/// without counts ([`crate::index_derive::uncounted_rows`]).
+pub(crate) fn uncounted_rows(
+    defined: &Defined, histories: &dyn RowHistories, base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
+    room: &mut rtdb_log::segment_log::RecordRoom,
+) -> Result<crate::index_derive::UncountedRows> {
+    let (snapshot, table, at) = (base.snapshot(), defined.def.table.table_ref(), base.cut());
+    let mut uncounted = crate::index_derive::UncountedRows::new();
+    if !snapshot.contains_table(&table) { return Ok(uncounted); }
+    let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+    let visibility = meta.visibility(&table).cloned();
+    let column = visibility.as_ref().map(|held| held.column.as_str());
+    let targets: Vec<_> = index_targets(defined, generation, time).filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
+    let position = at.basis.position();
+    let mut entries = Vec::new();
+    for history in histories.catalog_rows(&table)? {
+        let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect::<BTreeMap<_, _>>();
+        let held = asserted(defined, &table, generation, history, snapshot.lineage_erasures())?;
+        for target in &targets {
+            for version in &held {
+                signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
+            }
+            for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
+                crate::index_derive::add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+            }
+            entries.clear();
+        }
+    }
+    Ok(uncounted)
+}
+
 pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange {
     rtdb_value::index_key::prefix_range(rtdb_value::place::row_key(place, &[]))
 }

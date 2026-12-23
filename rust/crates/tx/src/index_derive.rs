@@ -12,6 +12,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
+use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
@@ -20,6 +21,12 @@ use crate::record_effect::Effect;
 
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
+
+/// The counts of rows that no record has counted yet, by index and place.
+pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
+
+/// The least that one term of one row takes in a record: its digest.
+const TERM_BYTES: usize = 32;
 
 /// The stored rows from which a record counts one place of a table for its SQL text indexes, beside the rows that it writes.
 pub(crate) enum EpochRows {
@@ -305,6 +312,51 @@ fn rows_after_write(
         rows.entry(event.iid).or_default().push(event.clone());
     }
     Ok(rows)
+}
+
+/// The counts that later writes record of the rows that `table` has now, for each place and SQL text index without counts.
+///
+/// A row that begins at a later valid time is counted as it is then, because the write can come then. `room` ends the count
+/// early where it is too large for any record.
+pub(crate) fn uncounted_rows(
+    table: &TableRef, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, at: u64, time: i64, room: &mut RecordRoom,
+) -> Result<UncountedRows> {
+    let mut uncounted = UncountedRows::new();
+    let Some(definition) = meta.table(table).filter(|definition| !definition.dropped && snapshot.contains_table(table)) else {
+        return Ok(uncounted);
+    };
+    let targets: Vec<_> = sql::maintained_targets(table, definition, time)?.into_iter()
+        .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).collect();
+    let class = snapshot.placement(table);
+    let visibility = meta.visibility(table).cloned();
+    let column = visibility.as_ref().map(|label| label.column.as_str());
+    for history in histories.catalog_rows(table)? {
+        let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
+        let times: BTreeSet<_> = history.iter().map(|event| event.valid_time.lower().0).filter(|from| *from > time).chain([time]).collect();
+        for (target, &time) in targets.iter().flat_map(|target| times.iter().map(move |time| (target, time))) {
+            let entries = sql::current_text_entries(target, class, history, at, time)?;
+            for (place, sources) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
+                add_uncounted(&mut uncounted, meta, &target.key, place, column, sources, room)?;
+            }
+        }
+    }
+    Ok(uncounted)
+}
+
+/// Adds the counts `sources` of one row, unless counts of the place are held. Of two counts of one version it keeps the larger.
+pub(crate) fn add_uncounted(
+    uncounted: &mut UncountedRows, meta: &DbHead, key: &SectionKey, place: Vec<u8>, visibility: Option<&str>,
+    sources: SourceDeltas, room: &mut RecordRoom,
+) -> Result<()> {
+    if meta.current_text_checkpoint(key, &place, visibility).is_some() || meta.holds_text_partials(key, &place) { return Ok(()); }
+    let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
+    for (version, counted) in sources {
+        let terms = counted.1.corpus.frequencies.len();
+        if held.get(&version).is_some_and(|(_, held)| held.corpus.frequencies.len() >= terms) { continue; }
+        room.take(terms.saturating_mul(TERM_BYTES))?;
+        held.insert(version, counted);
+    }
+    Ok(())
 }
 
 fn rebuild_partitions<'a>(

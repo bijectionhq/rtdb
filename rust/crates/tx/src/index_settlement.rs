@@ -15,12 +15,14 @@ use rtdb_fold_persisted::{
     sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteEdit, TextWriteUpdates},
 };
 use rtdb_index::section::{IndexDelta, SectionKey};
+use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_row_deadlines::ExpiryDeadline;
+use rtdb_text_epochs::epochs::SourceDeltas;
 use rtdb_typed::model::TableName;
-use rtdb_value::{error::Result, id::TableRef, schema::Framed};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, schema::Framed};
 
 use crate::{
-    index_derive,
+    index_derive::{self, UncountedRows},
     record_effect::Effect,
     typed::{
         derive::{self as typed_derive, RowHistories, TextPublication},
@@ -146,8 +148,64 @@ pub(crate) fn require_counts_fit(
     let limit = refused.message.take().unwrap_or_default();
     refused.message = Some(format!(
         "Nothing was written. The text index {name} of {} has no counts yet, so this write has to record those of all {rows} row versions, and they \
-        fit no log record ({limit}). No setting raises that, and each later write is refused too. Drop the index to write again", key.table));
+        fit no log record ({limit}). No setting raises that. Write fewer rows at once, or drop the index to write again", key.table));
     Err(refused.with_context("index", name.into()).with_context("table", key.table.to_string().into()))
+}
+
+/// What the first write after a definition may bring itself, beside the counts of the rows that were there: its rows and
+/// their counts, as stored in its record.
+const FIRST_WRITE_BYTES: usize = 1024 * 1024;
+
+/// Refuses a definition that begins a text index over rows whose counts no later write could record.
+///
+/// The first write to a place without counts records those of every row there. No row is added before that write, so what is
+/// judged here is what it has to record, and [`FIRST_WRITE_BYTES`] is left for the write itself. Text indexes of the table that
+/// were defined earlier and hold no counts yet are judged with it, because one write counts them all. Only an author asks.
+pub(crate) fn require_definitions_countable(
+    defines: &[(TableRef, BranchTable)], write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState, meta: &DbHead,
+) -> Result<()> {
+    let (cut, time) = (meta.head(), write.tx_key().system_time.0);
+    let baseline = base.cut();
+    for (table, definition) in defines {
+        if sql::begun_text_sections(base.meta.table(table), definition, time).is_empty() { continue; }
+        let mut room = RecordRoom::whole();
+        let counted = index_derive::uncounted_rows(table, histories, base.snapshot(), meta, cut.basis.position(), time, &mut room);
+        require_countable(table, counted, write, histories, meta, |rows| TextWriteUpdates::new(cut, BTreeMap::new(),
+            edits(rows, SqlTextWriteEdit::Initialize)))?;
+    }
+    for defined in typed_derive::begun_text_tables(write, histories, meta, time)? {
+        let mut room = RecordRoom::whole();
+        let counted = typed_derive::uncounted_rows(&defined, histories, base, meta, time, &mut room);
+        require_countable(&defined.def.table.table_ref(), counted, write, histories, meta, |rows| TextWriteUpdates::new(cut,
+            edits(rows, |sources| TextWriteEdit::Seed { baseline, sources, changes: SourceDeltas::new() }), BTreeMap::new()))?;
+    }
+    Ok(())
+}
+
+fn edits<E>(rows: UncountedRows, edit: impl Fn(SourceDeltas) -> E) -> BTreeMap<SectionKey, BTreeMap<Vec<u8>, E>> {
+    rows.into_iter().map(|(key, places)| (key, places.into_iter().map(|(place, sources)| (place, edit(sources))).collect())).collect()
+}
+
+fn require_countable(
+    table: &TableRef, counted: Result<UncountedRows>, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
+    record: impl FnOnce(UncountedRows) -> Result<TextWriteUpdates>,
+) -> Result<()> {
+    let refused = |of: String, found: String, room: usize| Anomaly::from_code(rtdb_log::errors::RECORD_TOO_LARGE, format!(
+        "Nothing was defined. The first write after this definition has to record the counts of {of} that {table} already has, and they take \
+        {found} of one log record, where {room} bytes are left for them. No setting raises that. Define the text index while the table \
+        is empty or smaller")).with_context("table", table.to_string().into());
+    let rows = match counted {
+        Err(error) if error.code == rtdb_log::errors::RECORD_TOO_LARGE => {
+            return Err(refused("the rows".into(), format!("more than {} bytes", RecordRoom::BYTES), RecordRoom::BYTES));
+        }
+        counted => counted?,
+    };
+    let Some((key, count)) = rows.iter().map(|(key, places)| (key.clone(), places.values().map(SourceDeltas::len).sum::<usize>()))
+        .max_by_key(|(_, count)| *count) else { return Ok(()) };
+    let Some(excess) = record_excess(Framed::encode(&record(rows)?)?.bytes(), FIRST_WRITE_BYTES)? else { return Ok(()) };
+    let name = counted_index(write, histories, meta, &key)?;
+    Err(refused(format!("{count} row versions in the text index {name}"), format!("{} bytes", excess.bytes), excess.room)
+        .with_context("index", name.into()))
 }
 
 /// The declared name of the index maintained under `key`, or its identity where no declaration names it.

@@ -522,6 +522,14 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_an_author_judges_a_text_index_definition(self):
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "only an author judges a definition of a text index, over the rows that its record leaves without counts",
+            "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
+            ("if authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
+             "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, before)?;"),
+        )
+
     def test_numeric_sql_erase_needs_no_before_image_with_complete_checkpoints(self):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(

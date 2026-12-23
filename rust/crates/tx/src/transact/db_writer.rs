@@ -991,6 +991,9 @@ fn stage_over(
     if let (RecordTextWrites::Author, Some(updates)) = (text_writes, &sections.text_writes) {
         crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
     }
+    if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {
+        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;
+    }
     if address_admitted {
         for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {

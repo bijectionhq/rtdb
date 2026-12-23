@@ -1,6 +1,6 @@
 # Proposal: maintenance counts the rows of a new text index
 
-**This is a proposal. Only the refusal of step 0 and step 3 are built.** It was written on 2026-12-23 from the source.
+**This is a proposal. Only the refusals of step 0 and step 3 are built.** It was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is an estimate.
 
 ## The larger limit: the head holds the counts of every row
@@ -15,15 +15,29 @@ Decide that one first, because it also decides what a batch of the build has to 
 
 A text index needs counts for its ranks: documents, their length, and how often each term occurs.
 The first write to a place without counts reads every row of the place, or of the whole table for SQL, and records the counts of each row in its own log record.
-So `CREATE INDEX` on a full table succeeds, and then writes to the table fail.
+So a text index on a full table cannot be written to. Its definition is refused, before any write can fail.
+
+### What is refused now
+
+- **A definition, or the stage that prepares it,** where the counts of the rows that are there would not fit one record. 1 MiB of the record is left for the first write.
+  The refusal is `rtdb/log-record-too-large`, nothing is applied, and it names the bytes found and the bytes allowed. An empty or smaller table works.
+- **A write** to a table that is in this state all the same. Three ways lead there:
+  1. The index was defined by an older build.
+  2. The database was restored, or it is a fork. Neither keeps counts, so the first write counts every row again, and a table that grew with its index can be far over the limit.
+     The restore and the fork themselves succeed, because the rows are readable and the index can be dropped.
+  3. A build gives the index another name, because its analyzer changed.
+
+Dropping the index needs no counts, and writes work again at once. Defining it again is then refused, until the owner decides.
+
+The definition reads every row of the table, as the first write did before. A table whose rows do not fit the memory for reads is refused as overloaded, and not by this limit.
 
 | Limit | Where | What the caller sees |
 |---|---|---|
-| 4 MiB for one append, after compression | `rtdb_log::segment_log::require_record_fits` | `rtdb/log-record-too-large` on every write |
+| 4 MiB for one append, after compression | `rtdb_log::segment_log::record_excess` | `rtdb/log-record-too-large` on the definition, or on every write in the state above |
 | 64 MiB for the rows that one replay reads | `INDEX_READ_BYTES` in `tx/src/transact/state.rs` | an overload refusal, on the writer or on a follower |
 
 A row with 100 different terms needs about 4 KiB of counts, and most of that is digests, which do not compress.
-About 1,000 such rows reach the first limit.
+About 750 such rows reach the first limit at a definition.
 An index that gets another name, because its analyzer changed, meets the same limits.
 
 A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: the writer reads only the rows that are due (`EpochRows::Due`).

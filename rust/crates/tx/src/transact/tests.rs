@@ -10,6 +10,7 @@ use crate::valid_time::ValidTimeBound;
 use super::*;
 
 mod pairs;
+mod text_definitions;
 
 fn test_key(bytes: &[u8]) -> RetryIdentity {
     if let Ok(key) = RetryIdentity::decode_ledger_bytes(bytes) {
