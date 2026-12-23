@@ -248,3 +248,65 @@ pub(in crate::transact) fn erase_models(
     if missing { return Err(db_writer::need_reads()); }
     Ok(effects)
 }
+
+/// Checks that `effects` are what [`erase_models`] writes at `at`: each learned model by its versions, after the taint of its
+/// lifecycle row. A follower reads no model, so it cannot tell which units trained one or whether one is missing.
+pub(in crate::transact) fn check_erased_models<'e>(
+    mut effects: impl Iterator<Item = &'e Effect>, at: Version, iid: impl Fn(&EntityId) -> rtdb_value::id::Iid,
+) -> Result<()> {
+    while let Some(lifecycle) = effects.next() {
+        let (Effect::Put { table, valid, cells }, Some(Effect::EraseVersions { table: models, id, iid: model, versions, ends_visible, kept_counts })) =
+            (lifecycle, effects.next()) else { return Err(invalid_record()) };
+        let generation = decode_generation(cells)?;
+        if *table != router_generations_table() || *valid != Interval::ALL || generation_cells(&generation)? != *cells
+            || !matches!(generation.state(), RouterGenerationState::Tainted { tainted_at } if tainted_at <= at)
+            || *models != router_models_table() || *id != router_row_id(generation.id())? || *model != iid(id)
+            || versions.is_empty() || versions.iter().any(|version| version.version >= at.0) || !*ends_visible || !kept_counts.is_empty()
+        {
+            return Err(invalid_record());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_core::erasure::EraseMark;
+    use rtdb_index::generation::{RouterGenerationId, RouterScope};
+    use rtdb_value::id::Iid;
+
+    use super::*;
+
+    #[test]
+    fn a_replayed_erase_takes_only_whole_pairs_of_a_taint_and_its_model() -> Result<()> {
+        let scope = RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: b"alpha".to_vec() };
+        let pair = |staged: u64, tainted: u64| -> Result<[Effect; 2]> {
+            let generation = RouterGeneration::staged(scope.clone(), Version(staged)).taint(Version(tainted))?;
+            let id = router_row_id(&RouterGenerationId { scope: scope.clone(), staged_at: Version(staged) })?;
+            Ok([
+                Effect::Put { table: router_generations_table(), valid: Interval::ALL, cells: generation_cells(&generation)? },
+                Effect::EraseVersions {
+                    table: router_models_table(), id, iid: Iid([3; 16]),
+                    versions: vec![EraseMark { time: Timestamp(staged as i64), version: staged, ordinal: 0 }],
+                    ends_visible: true, kept_counts: Default::default(),
+                },
+            ])
+        };
+        let check = |effects: &[Effect]| check_erased_models(effects.iter(), Version(9), |_| Iid([3; 16]));
+        let [taint, model] = pair(4, 9)?;
+        check(&[])?;
+        check(&[taint.clone(), model.clone()])?;
+        check(&[pair(2, 9)?, pair(4, 9)?].concat())?;
+        let [_, other] = pair(5, 9)?;
+        let [late, _] = pair(4, 10)?;
+        for (effects, why) in [
+            (vec![taint.clone()], "a taint without its model"), (vec![model.clone()], "a model without its taint"),
+            (vec![model.clone(), taint.clone()], "the wrong order"), (vec![taint.clone(), other], "the model of another generation"),
+            (vec![late, model.clone()], "a taint from after the record"), (vec![taint.clone(), taint.clone()], "a second taint"),
+        ] {
+            assert!(check(&effects).is_err(), "{why}");
+        }
+        assert!(check_erased_models([taint, model].iter(), Version(9), |_| Iid([4; 16])).is_err(), "the row of another lineage");
+        Ok(())
+    }
+}

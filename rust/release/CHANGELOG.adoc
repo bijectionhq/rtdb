@@ -14,6 +14,8 @@ An opener computes the digest with `Audience::digest`, whose signature is unchan
 * `6858f309d0`: `TypedValue.Point` states a zero coordinate, and with it the digest of a request that holds one.
 `lon` and `lat` are `Option<f64>`, and a point without either is refused.
 * `07583bb945`: the sealed claim of a tracked query carries `live_at` and `valid_at` instead of `judged_at`.
+* `86856b4425`: the log record with which a fork resolves an erase of its family names the fork, and so does its receipt key.
+A log that holds such a record of an earlier build is refused with `rtdb/invalid-resolved-transaction`, and its database has to be made again.
 * `b2c65ba643`: the stored record of an owed erase has format 2.
 * The zone map of a stored instant-series block states its blooms, bounds and flags even when they are zero, and does not decode without them.
 * `ReactionDebtObservation` states zero counts.

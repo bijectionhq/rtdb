@@ -2803,6 +2803,44 @@ async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
     assert_eq!((retried.basis, retried.adapter), (erased.basis, erased.adapter), "a retried erase returns the original receipt");
 }
 
+/// The record of such an erase names the model beside the rows of its batch, and the writer and every later open replay it.
+#[tokio::test]
+async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
+    use rtdb_fold_core::erasure::LedgerMark;
+    use rtdb_index::generation::RouterScope;
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, router_generations_table, router_models_table};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"only", UNIT), put_value(b"kept", b"row")]);
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    let after = submission(&cell, &writer, 3, vec![], vec![put_value(b"after", b"row")]);
+    let pipeline = crate::WriterHandle::new(writer);
+    let submit = |request| pipeline.adapter_submit(epoch, PRINCIPAL, request, None, DecisionVisibility::unrestricted());
+    let (written, _) = submit(write).await.unwrap();
+
+    let vectors: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+    let units = std::collections::BTreeSet::from([rtdb_value::unit_digest::UnitDigest::of(UNIT).0]);
+    let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
+    let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
+    let scope = RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: b"alpha".to_vec() };
+    let stage = RouterCommit { basis: written.basis, change: RouterChange::Stage { scope, training } };
+    pipeline.commit_router(epoch, LedgerMark::empty(), stage).await.unwrap();
+
+    let (erased, _) = submit(erase).await.unwrap();
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
+    let (later, _) = submit(after).await.unwrap();
+    assert!(matches!(later.adapter, Some(Evidence::Applied { .. })), "the database goes on after the erase: {later:?}");
+
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(adapter_rows(&reader).await, [(b"after".to_vec(), b"row".to_vec()), (b"kept".to_vec(), b"row".to_vec())]);
+    let cut = reader.head().cut();
+    assert!(stored_table_rows_at(&reader, router_models_table(), cut).await.is_empty(), "the model is gone with the unit");
+    let lifecycle = stored_table_rows_at(&reader, router_generations_table(), cut).await;
+    assert_eq!(lifecycle.iter().map(|(_, cells)| cells.get("phase").cloned()).collect::<Vec<_>>(), [Some(Value::Utf8("tainted".into()))]);
+}
+
 /// C09-1, C09-5 (lane 09, unrun): a kept receipt holds plain digests of its request beside its retry key, so an erase that
 /// names an arm, a guard or a row beside its units says its outcome once, in the first reply. Every retry learns only where
 /// it committed, and commits nothing. Negative control: an erase by unit alone replays its first answer.
