@@ -7,7 +7,10 @@
 //! whether a recorded delta merges into the last seen one or is inserted right after the prefix. Lean
 //! `RTDB.Read.Changes.seenAt` states the rule (`seen_prefix_is_filter`: on ascending versions the prefix is the
 //! deltas at or before the cut; control `seen_needs_ascending`); `verification/verus/retraction_cut` mounts this
-//! file.
+//! file, and the link area `series_slot` proves `seen_prefix` equal to it.
+//!
+//! [`masked_at`] decides whether one row is hidden at a cut. Its `masked` is the mask of Lean
+//! `RTDB.Erase.SeriesInstant.Slot.openAt`. What a bitmap holds is the caller's answer.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,6 +25,31 @@ verus! {
     pub open spec fn ascending<T>(deltas: Seq<(Version, T)>) -> bool {
         forall |i: int, j: int| 0 <= i < j < deltas.len() ==> (#[trigger] deltas[i]).0.0 < (#[trigger] deltas[j]).0.0
     }
+
+    /// The versions of the deltas, in their order.
+    pub open spec fn stamps<T>(deltas: Seq<(Version, T)>) -> Seq<u64> {
+        Seq::new(deltas.len(), |i: int| deltas[i].0.0)
+    }
+
+    /// Whether each delta names the row.
+    pub open spec fn naming<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool) -> Seq<bool> {
+        Seq::new(deltas.len(), |i: int| names(deltas[i].1))
+    }
+
+    /// The first `seen` versions are at or before `cut`, and no other one is.
+    // lean-link: series_slot = RTDB.Read.Changes.seenAt
+    pub open spec fn seen_prefix(stamps: Seq<u64>, cut: u64, seen: int) -> bool {
+        &&& 0 <= seen
+        &&& seen <= stamps.len()
+        &&& forall|i: int| 0 <= i && i < seen ==> (#[trigger] stamps[i]) <= cut
+        &&& forall|i: int| seen <= i && i < stamps.len() ==> cut < (#[trigger] stamps[i])
+    }
+
+    /// The base names the row, or a delta at or before `cut` does.
+    // lean-link: series_slot = RTDB.Erase.SeriesInstant.Slot.openAt
+    pub open spec fn masked(base: bool, stamps: Seq<u64>, names: Seq<bool>, cut: u64) -> bool {
+        base || (exists|i: int| 0 <= i && i < stamps.len() && names[i] && (#[trigger] stamps[i]) <= cut)
+    }
 }
 
 /// The number of leading deltas committed at or before `cut`: every delta before it is seen at `cut`, and none
@@ -32,6 +60,7 @@ verus! {
         seen <= deltas@.len(),
         forall |i: int| 0 <= i < seen ==> (#[trigger] deltas@[i]).0.0 <= cut.0,
         forall |i: int| seen <= i < deltas@.len() ==> cut.0 < (#[trigger] deltas@[i]).0.0,
+        seen_prefix(stamps(deltas@), cut.0, seen as int),
 ))]
 pub fn seen_at<T>(deltas: &[(Version, T)], cut: Version) -> usize {
     let test = {
@@ -41,7 +70,61 @@ pub fn seen_at<T>(deltas: &[(Version, T)], cut: Version) -> usize {
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(|delta: (Version, T)| delta.0.0 <= cut.0) }
     let seen = cut::partition_point(deltas, test);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i && i < seen implies (#[trigger] stamps(deltas@)[i]) <= cut.0 by {
+            assert(deltas@[i].0.0 <= cut.0);
+        }
+        assert forall|i: int| seen <= i && i < stamps(deltas@).len() implies cut.0 < (#[trigger] stamps(deltas@)[i]) by {
+            assert(cut.0 < deltas@[i].0.0);
+        }
+    }
     seen
+}
+
+/// Whether a read at `cut` finds the row hidden. `base` says that the base mask names it, and `names_row` whether the mask of
+/// a delta does.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(names): Ghost<spec_fn(T) -> bool>
+    requires
+        ascending(deltas@),
+        forall|mask: &T| #[trigger] call_requires(names_row, (mask,)),
+        forall|mask: &T, held: bool| #[trigger] call_ensures(names_row, (mask,), held) ==> held == names(*mask),
+    ensures out == masked(base, stamps(deltas@), naming(deltas@, names), cut.0),
+))]
+pub fn masked_at<T, F: Fn(&T) -> bool>(base: bool, deltas: &[(Version, T)], cut: Version, names_row: F) -> bool {
+    if base { return true; }
+    let seen = seen_at(deltas, cut);
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= seen <= deltas@.len(),
+            seen_prefix(stamps(deltas@), cut.0, seen as int),
+            forall|mask: &T| #[trigger] call_requires(names_row, (mask,)),
+            forall|mask: &T, held: bool| #[trigger] call_ensures(names_row, (mask,), held) ==> held == names(*mask),
+            forall|i: int| 0 <= i < at ==> !(#[trigger] naming(deltas@, names)[i]),
+        decreases seen - at,
+    ))]
+    while at < seen {
+        if names_row(&deltas[at].1) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(naming(deltas@, names)[at as int]);
+                assert(stamps(deltas@)[at as int] <= cut.0);
+            }
+            return true;
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i && i < stamps(deltas@).len() && naming(deltas@, names)[i]
+            implies !((#[trigger] stamps(deltas@)[i]) <= cut.0) by {
+            if i < seen { assert(!naming(deltas@, names)[i]); }
+        }
+    }
+    false
 }
 
 /// Where `VersionedRetractions::record_delta` puts a delta committed at a version: the seen prefix it strips
@@ -168,7 +251,7 @@ pub fn follows(previous: Option<Version>, version: Version) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::seen_at;
+    use super::{masked_at, seen_at};
     use rtdb_value::coord::Version;
 
     #[test]
@@ -180,6 +263,17 @@ mod tests {
                 let expected = slice.iter().filter(|(version, _)| version.0 <= cut).count();
                 assert_eq!(seen_at(slice, Version(cut)), expected);
             }
+        }
+    }
+
+    #[test]
+    fn a_row_is_hidden_from_the_first_delta_that_names_it() {
+        let deltas = [(Version(2), 5), (Version(4), 6), (Version(7), 5)];
+        for (cut, five, six) in [(1, false, false), (2, true, false), (3, true, false), (4, true, true), (9, true, true)] {
+            assert_eq!(masked_at(false, &deltas, Version(cut), |row| *row == 5), five);
+            assert_eq!(masked_at(false, &deltas, Version(cut), |row| *row == 6), six);
+            assert!(masked_at(true, &deltas, Version(cut), |_| false));
+            assert!(!masked_at(false, &deltas, Version(cut), |_| false));
         }
     }
 }

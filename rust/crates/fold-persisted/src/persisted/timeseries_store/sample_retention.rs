@@ -41,15 +41,13 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             return Err(invalid("Expected a transaction block"));
         }
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
-            let end = chain.partition_point(|(index, _)| self.store.block(*index).created_at <= self.cut);
-            let Some(&(index, slot)) = chain.split_at(end).0.last() else { continue };
-            let block = self.store.block(index);
-            // Admission requires every older incarnation masked by the next creation.
-            let masked = match &self.decoded {
+            let hidden = |(index, slot): (usize, u32)| match &self.decoded {
                 Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
-                _ => block.retractions.is_retracted_at(slot, self.cut),
+                _ => self.store.block(index).retractions.is_retracted_at(slot, self.cut),
             };
-            if masked { continue; }
+            let created = |index: usize| self.store.block(index).created_at;
+            let Some((index, slot)) = super::standing(chain, created, hidden, self.cut) else { continue };
+            let block = self.store.block(index);
             let opened = match self.decoded.take() {
                 Some(opened) if opened.0 == index => opened,
                 other => {

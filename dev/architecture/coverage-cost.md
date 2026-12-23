@@ -78,7 +78,7 @@ In a second reading of 58 functions that were listed as deciding nothing, at lea
 - **It costs** 20 laws, their links and the tests of the premises.
   Today `verification/rtdb/TRACE.md` calls all 20 partial.
   One has a theorem under its own name, for a part of it, and 19 have none, though many parts are proved.
-  The premise ledger in the spec has 29 rows that name each premise, who makes it true and where a law uses it, but it has no column that says which test covers it. A test can find a false premise, and can't prove a true one.
+  The premise ledger in the spec has 30 rows that name each premise, who makes it true and where a law uses it, but it has no column that says which test covers it. A test can find a false premise, and can't prove a true one.
   Six guarantees also list open points: some are missing theorems, and some are places where the code doesn't do yet what they say.
   The number of laws is small, but each is hard, and we have no basis for a time.
 

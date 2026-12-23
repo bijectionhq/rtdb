@@ -7,6 +7,15 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_a_series_read_takes_its_slot_and_mask_from_the_proved_steps(self):
+        for law, before, after in (
+            ("a row is hidden by the base and by the deltas that name it", "masked_at(self.base.contains(row_idx), ", "masked_at(false, "),
+            ("a series read shows the standing slot of its own cut", "super::standing(chain, created, hidden, self.cut)",
+             "super::standing(chain, created, |_| false, self.cut)"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("series-slots", law, before, (after,))
+
     def test_the_sent_reply_names_the_cut_of_its_own_record(self):
         for law, before, after in (
             ("a recorded outcome takes its cut from the proved step", "let head = self.reply_cut(head)?;", ""),

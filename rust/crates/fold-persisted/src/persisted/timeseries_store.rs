@@ -59,6 +59,9 @@ use owed_end::{Settled, Unsettled, ends_with, settled};
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod standing_slot;
+use standing_slot::standing;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod undone;
 use undone::UndoneVersions;
 
@@ -2357,6 +2360,8 @@ impl InstantSeriesDelta {
     }
 }
 mod sample_retention;
+#[cfg(test)]
+mod replay_model;
 
 #[test]
 fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> Result<()> {

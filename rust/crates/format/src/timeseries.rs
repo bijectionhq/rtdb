@@ -663,7 +663,7 @@ impl VersionedRetractions {
     /// O(1) point check (with zero heap allocation) whether `row_idx` is retracted at `cut`.
     #[inline]
     pub fn is_retracted_at(&self, row_idx: u32, cut: Version) -> bool {
-        self.base.contains(row_idx) || self.seen(cut).iter().any(|(_, bm)| bm.contains(row_idx))
+        retraction_cut::masked_at(self.base.contains(row_idx), &self.deltas, cut, |bm| bm.contains(row_idx))
     }
 
     /// Returns whether any row in half-open index range `start..end` is retracted at `cut`.

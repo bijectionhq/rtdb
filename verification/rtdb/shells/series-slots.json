@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/timeseries.rs"
+      ],
+      "require": {
+        "a row is hidden by the base and by the deltas that name it": "pub fn is_retracted_at\\(&self, row_idx: u32, cut: Version\\) -> bool \\{\\s*retraction_cut::masked_at\\(self\\.base\\.contains\\(row_idx\\), &self\\.deltas, cut, \\|bm\\| bm\\.contains\\(row_idx\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+      ],
+      "require": {
+        "a series read shows the standing slot of its own cut": "_ => self\\.store\\.block\\(index\\)\\.retractions\\.is_retracted_at\\(slot, self\\.cut\\),\\s*\\};\\s*let created = \\|index: usize\\| self\\.store\\.block\\(index\\)\\.created_at;\\s*let Some\\(\\(index, slot\\)\\) = super::standing\\(chain, created, hidden, self\\.cut\\) else \\{ continue \\};"
+      }
+    }
+  ]
+}

@@ -1283,7 +1283,7 @@ The table says what is registered. A run record says what passed.
 
 [spec/README.md](../../spec/README.md) maps each subsystem spec to its proofs.
 Only `RTDB.System.Guarantee_RetentionSafety` ([source](RTDB/System/RetentionSafety.lean)) states part of a guarantee under its name; the other nineteen have no such theorem, and no `RTDB.Env` structure carries the premises as parameters.
-What may be assumed is the Premise ledger in [spec/rtdb.allium](../../spec/rtdb.allium). A premise about our own code (X-12, X-23) is owed there, not assumed.
+What may be assumed is the Premise ledger in [spec/rtdb.allium](../../spec/rtdb.allium). A premise about our own code (X-12, X-23, X-33) is owed there, not assumed.
 Each guarantee's premises are the `premises:` line of its block in `spec/rtdb.allium`, whose premise invariants become `RTDB.Env` parameters (PROOF-TASKS "System constitution C1–C7 over RTDB.Env"). The first table is rendered from them.
 The models of several writers are deleted, so a row that cites a `Multi/*` module other than `Activation`, `ClaimCut`, `RootChain` and `RootSketches` names a statement that is gone.
 This table names the theorems, Verus areas and shell rules that discharge each guarantee in `spec/rtdb.allium` today.
