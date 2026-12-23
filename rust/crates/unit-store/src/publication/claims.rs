@@ -6,7 +6,7 @@ use rtdb_keys::names::{KeyringId, LineageId};
 use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
-use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
+use crate::{collection_kind::CollectionKind, unit_name::exclusive_database, unit_store::UnitStore};
 
 /// What holds an uploaded object against collection while no current root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,16 +131,14 @@ impl ClaimName {
         if exclusive_database(object).is_some_and(|owner| owner != database) {
             return Err(Error::InvalidKey(object.to_string()));
         }
-        Ok(Passthrough::collection(&format!("claims/{}/{}/{}/{}", database.simple(), claimant.encode_segment(), encode_ring(ring), object))?.key().clone())
+        CollectionKind::Claim.of(database)?.object(format!("{}/{}/{object}", claimant.encode_segment(), encode_ring(ring)))
     }
 
     pub fn parse(key: &ObjectKey) -> Result<Self> {
         let invalid = || Error::InvalidKey(key.to_string());
-        let Some(tail) = key.as_str().strip_prefix("collection/claims/") else { return Err(invalid()) };
-        let mut parts = tail.splitn(4, '/');
-        let (Some(database), Some(claimant), Some(ring), Some(object)) =
-            (parts.next(), parts.next(), parts.next(), parts.next()) else { return Err(invalid()) };
-        let database = parse_simple_uuid(database).ok_or_else(invalid)?;
+        let Some((CollectionKind::Claim, database, Some(name))) = CollectionKind::read(key) else { return Err(invalid()) };
+        let mut parts = name.splitn(3, '/');
+        let (Some(claimant), Some(ring), Some(object)) = (parts.next(), parts.next(), parts.next()) else { return Err(invalid()) };
         let claimant = Claimant::parse_segment(claimant).ok_or_else(invalid)?;
         let ring = parse_ring(ring).ok_or_else(invalid)?;
         let object = ObjectKey::new(object)?;

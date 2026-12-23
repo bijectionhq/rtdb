@@ -9,7 +9,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
-use rtdb_unit_store::passthrough::delete_missing_ok;
+use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok};
 
 mod stored;
 
@@ -65,7 +65,7 @@ impl CollectionRecords<'_> {
         &self, database: Uuid, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<StagedPayloadKey>, Option<rtdb_blob::ListContinuation>)> {
         const PAGE: usize = 64;
-        let prefix = ObjectKey::new(format!("collection/staged-payload/{}", database.simple()))?;
+        let prefix = CollectionKind::StagedPayload.of(database)?.into_key();
         let listed = self.store.list_page(&prefix, after, PAGE).await?;
         let mut payloads = Vec::with_capacity(listed.entries.len());
         for entry in listed.entries {

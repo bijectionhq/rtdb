@@ -534,14 +534,6 @@ impl<'a> EraseProgressRecords<'a> {
         Ok(ScopedObjectPath::new(format!("data/{domain}/erase-progress"), issuer)?)
     }
 
-    /// Every prefix `issuer`'s erase ledger and erase progress live under in `domain`, swept by disposal once no
-    /// descendant reads it.
-    pub(crate) fn disposal_prefixes(domain: &str, issuer: Uuid) -> Result<Vec<ScopedObjectPath>> {
-        let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer)?);
-        prefixes.push(Self::issuer_prefix(domain, issuer)?);
-        Ok(prefixes)
-    }
-
     fn position_prefix(&self, issuer: Uuid, position: u64) -> Result<ObjectKey> {
         Ok(Self::issuer_prefix(self.domain, issuer)?.object(format!("{position:016x}"))?)
     }
@@ -914,15 +906,6 @@ mod tests {
         assert!(!evidence.recovery_settled(), "a keyring a later pass records reopens the recovery region");
         evidence.recovery_in_step.insert(evidence.keyrings_digest(), 100);
         assert!(evidence.recovery_settled());
-    }
-
-    #[test]
-    fn disposal_sweeps_the_erase_ledger_and_erase_progress_prefixes_only() {
-        let issuer = Uuid::from_u128(1);
-        let mut expected = Vec::from(erase_ledger::prefixes("test", issuer).unwrap().map(|prefix| prefix.to_string()));
-        expected.push(EraseProgressRecords::issuer_prefix("test", issuer).unwrap().to_string());
-        let swept: Vec<_> = EraseProgressRecords::disposal_prefixes("test", issuer).unwrap().iter().map(ToString::to_string).collect();
-        assert_eq!(swept, expected);
     }
 
     #[tokio::test]

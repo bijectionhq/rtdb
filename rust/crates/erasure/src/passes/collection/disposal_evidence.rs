@@ -13,7 +13,7 @@ use rtdb_reclaim::{
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
-use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -550,19 +550,61 @@ impl DisposalInventory {
     }
 }
 
-/// Exactly the owned prefixes the disposal sweep is responsible for. Each is a directory of `database` alone, so the sweep is
-/// handed no other database's object.
+/// When the sweep deletes the names of a directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SweptWith {
+    /// With the objects and claims, each once nothing reaches it.
+    Objects,
+    /// After every patch, since a patch that stays is read through them.
+    Progress,
+    /// Each patch once no fork follows it.
+    Ledger,
+}
+
+macro_rules! every_family {
+    ($($family:ident),+ $(,)?) => {
+        const EVERY_FAMILY: &[KeyFamily] = &[$(KeyFamily::$family),+];
+        /// A family that is missing from the list does not compile.
+        const _: fn(KeyFamily) = |family| match family { $(KeyFamily::$family)|+ => {} };
+    };
+}
+
+every_family!(Object, CatalogPage, EraseLedger, EraseProgress, ErasurePatch, AdapterEvidence, WrappedTokenKey, RootOfPositions,
+    HeldAnswer, ManifestOfIds, CollectionOfNames);
+
+/// The directories of `family` that the disposal sweep of `database` is responsible for. Each belongs to `database` alone, so
+/// the sweep is handed no other database's object.
+fn swept_directories(family: KeyFamily, domain: &str, database: Uuid) -> Result<(SweptWith, Vec<ScopedObjectPath>)> {
+    Ok(match family {
+        // A file's name is an address and says nothing of a database. The records of its root and its retirement lead to it.
+        KeyFamily::Object => (SweptWith::Objects, vec![]),
+        // The steps that end the lineage's edges and birth records remove them. The receipts among them stay.
+        KeyFamily::ManifestOfIds => (SweptWith::Objects, vec![]),
+        KeyFamily::CatalogPage => (SweptWith::Objects, vec![ScopedObjectPath::catalog("catalog", database)?]),
+        KeyFamily::WrappedTokenKey => (SweptWith::Objects, vec![ScopedObjectPath::new("~rtdb-v1", database)?]),
+        KeyFamily::RootOfPositions => (SweptWith::Objects, vec![ScopedObjectPath::hyphenated("db", database)?]),
+        KeyFamily::AdapterEvidence => (SweptWith::Objects, vec![rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?]),
+        KeyFamily::HeldAnswer => (SweptWith::Objects, vec![rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?]),
+        KeyFamily::CollectionOfNames => (SweptWith::Objects, CollectionKind::ALL.iter()
+            .filter(|kind| kind.on_disposal() == OnDisposal::Swept)
+            .map(|kind| Ok(kind.of(database)?)).collect::<Result<_>>()?),
+        KeyFamily::EraseLedger => (SweptWith::Progress, Vec::from(rtdb_erase_ledger::erase_ledger::prefixes(domain, database)?)),
+        KeyFamily::EraseProgress => (SweptWith::Progress, vec![crate::progress::EraseProgressRecords::issuer_prefix(domain, database)?]),
+        KeyFamily::ErasurePatch => (SweptWith::Ledger, vec![crate::passes::erasure::patch_prefix(domain, database)?]),
+    })
+}
+
+/// What is stored under every directory that the disposal sweep of `database` is responsible for.
 pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
-    let mut objects = vec![
-        ScopedObjectPath::catalog("catalog", database)?,
-        ScopedObjectPath::new("~rtdb-v1", database)?,
-        ScopedObjectPath::hyphenated("db", database)?,
-        rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?,
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?,
-    ];
-    objects.extend(CollectionRecords::sweep_prefixes(database)?);
-    let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database)?;
-    let ledger = [crate::passes::erasure::patch_prefix(domain, database)?];
+    let (mut objects, mut progress, mut ledger) = (vec![], vec![], vec![]);
+    for &family in EVERY_FAMILY {
+        let (with, directories) = swept_directories(family, domain, database)?;
+        match with {
+            SweptWith::Objects => objects.extend(directories),
+            SweptWith::Progress => progress.extend(directories),
+            SweptWith::Ledger => ledger.extend(directories),
+        }
+    }
     Ok(DisposalInventory {
         objects_and_claims: list(store, objects).await?,
         progress: list(store, progress).await?,
@@ -605,6 +647,25 @@ mod tests {
         use rtdb_fold_persisted::catalog::{database_id, page_directory};
         let db = Uuid::from_u128(9);
         assert_eq!(ScopedObjectPath::catalog("catalog", db).unwrap().into_key(), page_directory(database_id(db)).unwrap());
+    }
+
+    #[test]
+    fn a_disposal_sweeps_these_directories_of_its_database_and_no_others() {
+        let db = Uuid::from_u128(9);
+        let id = db.simple();
+        let swept = |with| -> BTreeSet<String> {
+            EVERY_FAMILY.iter().map(|&family| swept_directories(family, "test", db).unwrap())
+                .filter(|(found, _)| *found == with).flat_map(|(_, directories)| directories)
+                .inspect(|directory| assert_eq!(directory.database(), db)).map(|directory| directory.to_string()).collect()
+        };
+        let catalog = ScopedObjectPath::catalog("catalog", db).unwrap().to_string();
+        assert_eq!(swept(SweptWith::Objects), BTreeSet::from([catalog, format!("~rtdb-v1/{id}"), format!("db/{db}"),
+            format!("data/test/adapter-seals/{id}"), format!("held-answers/{id}"), format!("collection/roots/{id}"),
+            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}")]));
+        assert_eq!(swept(SweptWith::Progress), BTreeSet::from([format!("data/test/erase-ledger/{id}"),
+            format!("data/test/erase-ledger/pages/{id}"), format!("data/test/erase-ledger/punctured/{id}"),
+            format!("data/test/erase-progress/{id}")]));
+        assert_eq!(swept(SweptWith::Ledger), BTreeSet::from([format!("data/test/patches/{id}")]));
     }
 
     #[tokio::test]

@@ -842,6 +842,9 @@ A failed inventory read aborts the decision.
 The observer needs no tombstone key or list of names, but `sweep_disposed` rereads the names and keeps progress while a patch still has a reader.
 The driver still enumerates unsettled admissions even when a primary prefix is empty.
 The sweep lists only `ScopedObjectPath` directories, and refuses a listed key that lies outside its directory.
+Every key family names the directories the sweep takes from it, or says why it takes none (`swept_directories`), and a family without an answer does not compile.
+Every kind of `collection/` record is declared once in [`collection_kinds!`](../../rust/crates/unit-store/src/collection_kind.rs) with its name and its disposition: swept, deleted by a step with a condition of its own, or kept for a stated reason.
+The sweep takes exactly the swept kinds, so a new kind can neither be forgotten by the disposal nor deleted while it is still owed.
 A bare string or key does not compile there, so no edit can hand the sweep the directory of a whole family.
 The constructor takes a family and a database and writes the database's component itself, so there is no finished path to compare.
 The records of a database are named relative to its directory, and `ScopedObjectPath::object` alone joins the two.

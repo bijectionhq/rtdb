@@ -43,10 +43,8 @@ use uuid::Uuid;
 
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
-use rtdb_unit_store::{passthrough::{Passthrough, delete_missing_ok}, scoped_path::ScopedObjectPath, unit_name::KeyFamily};
+use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::{Passthrough, delete_missing_ok}, unit_name::KeyFamily};
 
-pub const COLLECTION_PREFIX: &str = "collection";
-pub const RETIRED_PREFIX: &str = "collection/retired";
 
 /// Wire format version for `Retirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
@@ -137,136 +135,97 @@ impl CollectionKey {
         }
     }
 
+    pub fn kind(&self) -> CollectionKind {
+        match self {
+            Self::RootRegister { .. } => CollectionKind::RootRegister,
+            Self::Retirement { .. } => CollectionKind::Retirement,
+            Self::SegmentRetirement { .. } => CollectionKind::SegmentRetirement,
+            Self::KeeperRelease { .. } => CollectionKind::KeeperRelease,
+            Self::LogKeysRetired { .. } => CollectionKind::LogKeysRetired,
+            Self::LossHolds { .. } => CollectionKind::LossHolds,
+            Self::KeySweepCursor { .. } => CollectionKind::KeySweepCursor,
+            Self::SegmentDropCursor { .. } => CollectionKind::SegmentDropCursor,
+            Self::RetiredKeyLeases { .. } => CollectionKind::RetiredKeyLeases,
+            Self::SegmentDemand { .. } => CollectionKind::SegmentDemand,
+            Self::FinalRetirement { .. } => CollectionKind::FinalRetirement,
+            Self::HeldAnswerFloor { .. } => CollectionKind::HeldAnswerFloor,
+            Self::Claim { .. } => CollectionKind::Claim,
+            Self::StagedPayload { .. } => CollectionKind::StagedPayload,
+            Self::Tombstone { .. } => CollectionKind::Tombstone,
+            Self::DisposalReady { .. } => CollectionKind::DisposalReady,
+            Self::DisposalSettled { .. } => CollectionKind::DisposalSettled,
+        }
+    }
+
     pub fn encode(&self) -> Result<ObjectKey> {
-        let suffix = match self {
-            Self::RootRegister { database } => format!("roots/{}", database.simple()),
-            Self::Retirement { database, identity: (at, root) } => {
-                format!("retired/{}/{at:020}-{}", database.simple(), hex(root))
-            }
-            Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
-            Self::KeeperRelease { database, segment, pool } => {
-                format!("keeper-release/{}/{}/{pool}", database.simple(), segment.simple())
-            }
-            Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
-            Self::LossHolds { database } => format!("loss-holds/{}", database.simple()),
-            Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
-            Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
-            Self::SegmentDemand { database } => format!("segment-demand/{}", database.simple()),
-            Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
-            Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
-            Self::HeldAnswerFloor { database } => return Ok(WitnessFence::key(*database)?),
+        let directory = self.kind().of(self.database())?;
+        let name = match self {
             Self::Claim { database, claimant, ring, object } => {
                 return ClaimName::encode(*database, *claimant, *ring, object)
                     .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
             }
-            Self::DisposalReady { database } => format!("disposal-ready/{}", database.simple()),
-            Self::StagedPayload { database, address } => format!("staged-payload/{}/{address}", database.simple()),
-            Self::DisposalSettled { database } => format!("disposal-settled/{}", database.simple()),
-            Self::Tombstone { database, version } => {
-                format!("tombstone/{}/{}", database.simple(), version.simple())
-            }
+            Self::Retirement { identity: (at, root), .. } => format!("{at:020}-{}", hex(root)),
+            Self::SegmentRetirement { segment, .. } => segment.simple().to_string(),
+            Self::KeeperRelease { segment, pool, .. } => format!("{}/{pool}", segment.simple()),
+            Self::StagedPayload { address, .. } => address.to_string(),
+            Self::Tombstone { version, .. } => version.simple().to_string(),
+            Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
+            | Self::SegmentDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
+            | Self::FinalRetirement { .. } | Self::HeldAnswerFloor { .. } | Self::DisposalReady { .. }
+            | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
         };
-        Ok(Passthrough::collection(&suffix)?.key().clone())
+        Ok(directory.object(name)?)
     }
 
     /// Parses `key` for `expected_database`, refusing malformed, non-canonical, or foreign-database keys at decode time.
     pub fn parse(key: &ObjectKey, expected_database: Uuid) -> Result<Self> {
-        let raw = key.as_str();
-        let rest = raw.strip_prefix("collection/").ok_or_else(|| bad_key(key, "missing collection/ prefix"))?;
-        let (kind, tail) = rest.split_once('/').ok_or_else(|| bad_key(key, "missing record kind"))?;
+        let (kind, database, name) = CollectionKind::read(key).ok_or_else(|| bad_key(key, "unknown record kind or invalid database"))?;
+        let one = |record: Self| match name {
+            None => Ok(record),
+            Some(_) => Err(bad_key(key, "extra path segment after the database")),
+        };
+        let named = || name.ok_or_else(|| bad_key(key, "missing record name"));
         let parsed = match kind {
-            "roots" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid root-register database"))?;
-                Self::RootRegister { database }
-            }
-            "retired" => {
-                let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing retirement name"))?;
-                if name_seg.contains('/') {
-                    return Err(bad_key(key, "extra path segment in retirement key"));
-                }
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid retirement database"))?;
-                let (at_seg, root_seg) = name_seg.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
+            CollectionKind::RootRegister => one(Self::RootRegister { database })?,
+            CollectionKind::LogKeysRetired => one(Self::LogKeysRetired { database })?,
+            CollectionKind::LossHolds => one(Self::LossHolds { database })?,
+            CollectionKind::KeySweepCursor => one(Self::KeySweepCursor { database })?,
+            CollectionKind::SegmentDropCursor => one(Self::SegmentDropCursor { database })?,
+            CollectionKind::RetiredKeyLeases => one(Self::RetiredKeyLeases { database })?,
+            CollectionKind::SegmentDemand => one(Self::SegmentDemand { database })?,
+            CollectionKind::FinalRetirement => one(Self::FinalRetirement { database })?,
+            CollectionKind::HeldAnswerFloor => one(Self::HeldAnswerFloor { database })?,
+            CollectionKind::DisposalReady => one(Self::DisposalReady { database })?,
+            CollectionKind::DisposalSettled => one(Self::DisposalSettled { database })?,
+            CollectionKind::Retirement => {
+                let (at_seg, root_seg) = named()?.split_once('-').ok_or_else(|| bad_key(key, "missing retirement root digest"))?;
                 let at = rtdb_value::decimal20::parse(at_seg.as_bytes()).ok_or_else(|| bad_key(key, "invalid retirement position"))?;
                 let root = rtdb_value::ordered_hex::parse_hex_bytes::<32>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root digest"))?;
                 Self::Retirement { database, identity: (at, root) }
             }
-            "segment-drops" => {
-                let (db, id) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing segment id"))?;
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid segment retirement database"))?;
-                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid segment id"))?;
+            CollectionKind::SegmentRetirement => {
+                let segment = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid segment id"))?;
                 Self::SegmentRetirement { database, segment }
             }
-            "keeper-release" => {
-                let mut parts = tail.split('/');
-                let (Some(db), Some(id), Some(pool), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-                    return Err(bad_key(key, "invalid keeper release name"));
-                };
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid keeper release database"))?;
+            CollectionKind::KeeperRelease => {
+                let (id, pool) = named()?.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
                 let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
                 Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() }
             }
-            "log-keys-retired" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
-                Self::LogKeysRetired { database }
-            }
-            "loss-holds" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid loss-holds database"))?;
-                Self::LossHolds { database }
-            }
-            "segment-drop-cursor" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment-drop cursor database"))?;
-                Self::SegmentDropCursor { database }
-            }
-            "key-sweep" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid key-sweep database"))?;
-                Self::KeySweepCursor { database }
-            }
-            "segment-demand" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment demand database"))?;
-                Self::SegmentDemand { database }
-            }
-            "retired-key-leases" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-key-leases database"))?;
-                Self::RetiredKeyLeases { database }
-            }
-            "final-retirement" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid final-retirement database"))?;
-                Self::FinalRetirement { database }
-            }
-            "held-answer-floor" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid held-answer floor database"))?;
-                Self::HeldAnswerFloor { database }
-            }
-            "disposal-ready" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
-                Self::DisposalReady { database }
-            }
-            "staged-payload" => {
-                let (db, object) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing staged payload address"))?;
-                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid staged payload database"))?;
-                let address = object.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
+            CollectionKind::StagedPayload => {
+                let address = named()?.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
                 Self::StagedPayload { database, address }
             }
-            "disposal-settled" => {
-                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
-                Self::DisposalSettled { database }
-            }
-            "claims" => {
+            CollectionKind::Claim => {
                 let ClaimName { database, claimant, ring, object } = ClaimName::parse(key)
                     .map_err(|_| bad_key(key, "invalid or foreign upload claim"))?;
                 Self::Claim { database, claimant, ring, object }
             }
-            "tombstone" => {
-                let (db_seg, ver_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "tombstone key has no version"))?;
-                if ver_seg.contains('/') {
-                    return Err(bad_key(key, "extra path segment in tombstone key"));
-                }
-                let database = parse_simple_uuid(db_seg).ok_or_else(|| bad_key(key, "invalid tombstone database"))?;
-                let version = parse_simple_uuid(ver_seg).ok_or_else(|| bad_key(key, "invalid tombstone version"))?;
+            CollectionKind::Tombstone => {
+                let version = parse_simple_uuid(named()?).ok_or_else(|| bad_key(key, "invalid tombstone version"))?;
                 Self::Tombstone { database, version }
             }
-            other => return Err(bad_key(key, &format!("unknown collection record kind {other}"))),
         };
         if parsed.database() != expected_database {
             return Err(bad_key(key, "collection key belongs to another database"));
@@ -1048,40 +1007,11 @@ pub fn journal_tiles_predecessor_prefix(
     frontier::predecessor(barrier.as_u128(), barrier_base, barrier_end, retirements, |id| id.as_u128())
 }
 
-fn segment_retirement_prefix(database: Uuid) -> String {
-    format!("collection/segment-drops/{}", database.simple())
-}
-
-use rtdb_unit_store::ephemeral::{WitnessChange, WitnessFence};
+use rtdb_unit_store::ephemeral::WitnessChange;
 
 impl<'a> CollectionRecords<'a> {
     pub fn new(store: &'a UnitStore) -> Self {
         Self { store }
-    }
-
-    /// Per-database records that the object sweep can retire before settling the terminal log.
-    /// Staged payload custody needs key puncture before removal.
-    /// Segment journals are kept until the prepared completion receipt supplies their final extent and deadline.
-    pub fn sweep_prefixes(database: Uuid) -> Result<[ScopedObjectPath; 4]> {
-        Ok([
-            ScopedObjectPath::new("collection/roots", database)?,
-            Self::retired_prefix(database)?,
-            ScopedObjectPath::new("collection/final-retirement", database)?,
-            // The terminal fence survives disposal. Absence would reopen generation zero.
-            Self::claims_prefix(database)?,
-        ])
-    }
-
-    pub fn retired_prefix(database: Uuid) -> Result<ScopedObjectPath> {
-        Ok(ScopedObjectPath::new(RETIRED_PREFIX, database)?)
-    }
-
-    pub fn claims_prefix(database: Uuid) -> Result<ScopedObjectPath> {
-        Ok(ScopedObjectPath::new("collection/claims", database)?)
-    }
-
-    pub fn tombstone_prefix(database: Uuid) -> String {
-        format!("collection/tombstone/{}", database.simple())
     }
 
     pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
@@ -1326,7 +1256,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Reads one pending retirement record at a time in root order.
     pub async fn retirement_records(&self, database: Uuid) -> Result<impl futures::Stream<Item = Result<(ObjectKey, Retirement)>> + Send + '_> {
-        let prefix = Self::retired_prefix(database)?.into_key();
+        let prefix = CollectionKind::Retirement.of(database)?.into_key();
         let mut keys: Vec<ObjectKey> = self.store.list(Some(&prefix)).await?.into_iter().map(|object| object.key).collect();
         keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         let store = self.store;
@@ -1463,7 +1393,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
     pub async fn segment_retirements(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         let mut records = Vec::new();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, database)? else {
@@ -1611,7 +1541,7 @@ impl<'a> CollectionRecords<'a> {
     async fn finish_segment_drops(
         &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
     ) -> Result<usize> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
+        let prefix = CollectionKind::SegmentRetirement.of(log.database())?.into_key();
         let mut dropped = Vec::new();
         type Position = (u64, u64, Uuid);
         let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
@@ -1984,13 +1914,12 @@ impl<'a> CollectionRecords<'a> {
     pub async fn segment_lease_page(
         &self, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<Result<Uuid>>, Option<rtdb_blob::ListContinuation>)> {
-        const DIRECTORY: &str = "collection/segment-demand";
-        let page = self.store.list_page(&ObjectKey::new(DIRECTORY)?, after, 16).await?;
+        let page = self.store.list_page(&CollectionKind::SegmentDemand.directory()?, after, 16).await?;
         let databases = page.entries.into_iter().map(|entry| {
-            let database = entry.key.as_str().strip_prefix(DIRECTORY)
-                .and_then(|suffix| suffix.strip_prefix('/')).and_then(parse_simple_uuid)
-                .ok_or_else(|| bad_key(&entry.key, "invalid segment demand database"))?;
-            Ok(database)
+            match CollectionKind::read(&entry.key) {
+                Some((CollectionKind::SegmentDemand, database, None)) => Ok(database),
+                _ => Err(bad_key(&entry.key, "invalid segment demand database")),
+            }
         }).collect();
         Ok((databases, page.next))
     }
@@ -2266,7 +2195,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Every claim of `database`, as a deletion takes them: an object that it does not name had no claim.
     pub async fn claims_listing(&self, database: Uuid) -> Result<rtdb_blob::Listing<BTreeMap<ObjectKey, Vec<Claim>>>> {
-        let prefix = Self::claims_prefix(database)?.into_key();
+        let prefix = CollectionKind::Claim.of(database)?.into_key();
         let mut by_object: BTreeMap<ObjectKey, Vec<Claim>> = BTreeMap::new();
         let listing = self.store.listing(&prefix).await?;
         for listed in listing.iter() {
@@ -2355,7 +2284,7 @@ impl<'a> CollectionRecords<'a> {
     /// deleted. Refuses all of them, and deletes none, where one is a claim of another database: what one database reads
     /// says nothing about the upload that another protects.
     pub async fn release_claims(&self, database: Uuid, claims: &[Claim]) -> Result<()> {
-        let owned = Self::claims_prefix(database)?;
+        let owned = CollectionKind::Claim.of(database)?;
         let keys = claims.iter().map(|claim| owned.admit(claim.key.clone())).collect::<std::result::Result<Vec<_>, _>>()?;
         for key in &keys {
             delete_missing_ok(self.store, key).await?;
@@ -2393,7 +2322,7 @@ impl<'a> CollectionRecords<'a> {
         if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstones_read", 120_000) {
             rtdb_effects::yield_now().await;
         }
-        let prefix = ObjectKey::new(Self::tombstone_prefix(database))?;
+        let prefix = CollectionKind::Tombstone.of(database)?.into_key();
         let mut observed = Vec::new();
         for listed in self.store.list(Some(&prefix)).await? {
             match CollectionKey::parse(&listed.key, database)? {
@@ -2641,7 +2570,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn sweep_segment_journals(&self, database: Uuid) -> Result<()> {
-        let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::SegmentRetirement { .. } = CollectionKey::parse(&object.key, database)? else {
                 return Err(bad_key(&object.key, "unexpected record in disposal journal"));
@@ -3147,7 +3076,16 @@ mod tests {
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15, expires: 42 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
+            CollectionKey::SegmentRetirement { database: db, segment: job },
+            CollectionKey::StagedPayload { database: db, address: "~objects/00000000000040008000000000000001/00".parse().unwrap() },
+            CollectionKey::LossHolds { database: db },
+            CollectionKey::HeldAnswerFloor { database: db },
+            CollectionKey::DisposalReady { database: db },
+            CollectionKey::DisposalSettled { database: db },
         ];
+        for kind in CollectionKind::ALL {
+            assert!(cases.iter().any(|case| case.kind() == *kind), "{kind:?} has no case");
+        }
         let other_db = Uuid::from_bytes([0x55; 16]);
         for expected in cases {
             let encoded = expected.encode().unwrap();
@@ -3172,6 +3110,10 @@ mod tests {
             "collection/claims/11111111111111111111111111111111/epoch.00000000000000000007.00000000000000000012/-/data",
             "collection/claims/11111111111111111111111111111111/log-tail.00000000000000000009/-/data",
             "collection/loss-released/11111111111111111111111111111111",
+            "collection/roots/11111111111111111111111111111111/extra",
+            "collection/keeper-release/11111111111111111111111111111111/33333333333333333333333333333333/pool-1/extra",
+            "collection/segment-drops/11111111111111111111111111111111",
+            "collection/tombstone/11111111111111111111111111111111/44444444444444444444444444444444/extra",
         ];
         assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001.00000000000000000000.00000000000000000000/-/s3://bucket/obj").is_err());
         for key in bad {
