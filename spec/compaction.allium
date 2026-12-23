@@ -147,6 +147,7 @@ rule PlanAvailableJob {
     -- When no worker gives a usable reply to a compaction, that is a refusal of the whole rewrite, so it is not built again at every pass.
     -- When no worker gives a usable reply to any other job, the job itself waits an hour, and a new process asks for it at once.
     -- The node raises rtdb_job_unusable_reply_total with the job when it is refused, and at most once a minute while a plan still wants the job.
+    -- When every worker of the pool is away or unavailable, nothing is built, the next pass plans the job again, and the node counts it by its kind in rtdb_job_untaken_total.
     -- A graduation of a run with a value that Parquet cannot hold is refused with rtdb.maintenance/stays-warm, and the run stays live in the warm tier.
     -- That run is not offered for graduation again for an hour, and every other job takes it, because its rows are all accounted for.
     -- The node raises rtdb_cold_run_refused_total with the run when it is refused, and at most once a minute while the catalog holds it.

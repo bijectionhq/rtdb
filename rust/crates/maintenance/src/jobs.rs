@@ -36,9 +36,11 @@ mod domain;
 mod receipt;
 mod refusals;
 mod removal_pace;
+mod untaken;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
 pub use receipt::ReceiptWork;
+pub use untaken::UntakenJobs;
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;

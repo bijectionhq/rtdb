@@ -1,0 +1,35 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_maintenance::jobs::UntakenJobs;
+use rtdb_value::error::Result;
+
+/// `monitoring/rtdb-alerts.yml` names this series and its `kind`.
+const JOB_UNTAKEN_TOTAL: &str = "rtdb_job_untaken_total";
+
+/// Exports the jobs that no worker took, by the kind of the job. No series names a database.
+pub(crate) fn register_untaken_jobs(
+    metrics: &crate::metrics::Registry, jobs: Arc<UntakenJobs>,
+) -> Result<crate::metrics::MetricRegistration> {
+    metrics.register_observed_counters(
+        series(&jobs),
+        Arc::new(move || jobs.totals().map(|(_, total)| total).to_vec()),
+        crate::metrics::MetricScope::Process,
+    )
+}
+
+fn series(jobs: &UntakenJobs) -> Vec<crate::metrics::ObservedSeries> {
+    jobs.totals().map(|(kind, _)| crate::metrics::ObservedSeries {
+        name: JOB_UNTAKEN_TOTAL,
+        tags: BTreeMap::from([("kind".into(), kind.into())]),
+    }).to_vec()
+}
+
+#[cfg(test)]
+#[test]
+fn each_kind_of_job_has_a_series_that_names_only_the_kind() {
+    let series = series(&UntakenJobs::default());
+    for kind in ["compaction", "artefact", "sections", "cold_offload", "cold_sections", "cold_erasure"] {
+        let tags = BTreeMap::from([("kind".to_owned(), kind.to_owned())]);
+        assert_eq!(series.iter().filter(|series| series.name == "rtdb_job_untaken_total" && series.tags == tags).count(), 1, "{kind}");
+    }
+}

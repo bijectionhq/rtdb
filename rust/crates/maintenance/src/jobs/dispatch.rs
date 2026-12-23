@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter};
+use super::{RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter, UntakenJobs};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
@@ -32,12 +32,16 @@ const TABLE_CONCURRENCY: usize = 4;
 pub struct JobDispatcher {
     jobs: Arc<DomainJobs>,
     workers: Arc<dyn JobWorkers>,
+    untaken: Arc<UntakenJobs>,
 }
 
 impl JobDispatcher {
     pub fn new(jobs: Arc<DomainJobs>, workers: Arc<dyn JobWorkers>) -> Self {
-        Self { jobs, workers }
+        Self { jobs, workers, untaken: Arc::default() }
     }
+
+    /// The jobs of this dispatcher that no worker took.
+    pub fn untaken(&self) -> &Arc<UntakenJobs> { &self.untaken }
 
     /// Builds `request` on the first worker in its rendezvous order that answers, or in this process when the domain
     /// has no workers. `None` when no worker could be reached: the job is planned again on the next pass.
@@ -51,7 +55,7 @@ impl JobDispatcher {
         if workers.is_empty() {
             return self.jobs.build_reply(request, cancellation).await.map(Some);
         }
-        dispatch_remote(self.workers.as_ref(), workers, request, cancellation).await
+        dispatch_remote(self.workers.as_ref(), workers, request, &self.untaken, cancellation).await
     }
 
     /// One pass over the newest Home catalog and its router maintenance.
@@ -259,7 +263,7 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
 }
 
 async fn dispatch_remote(
-    workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, cancellation: &CancellationToken,
+    workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest, untaken: &UntakenJobs, cancellation: &CancellationToken,
 ) -> Result<Option<JobReply>> {
     let mut unusable = None;
     for node in ranked(&request.affinity(), candidates) {
@@ -277,7 +281,9 @@ async fn dispatch_remote(
             Err(error) => return Err(error),
         }
     }
-    unusable.map_or(Ok(None), Err)
+    if let Some(error) = unusable { return Err(error); }
+    untaken.count(&request.job);
+    Ok(None)
 }
 
 /// `workers` in descending rendezvous score for `affinity`.
@@ -418,18 +424,39 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         let order = ranked(&request.affinity(), candidates.clone());
+        let untaken = UntakenJobs::default();
         let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable).code() };
-        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
+        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request, &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unavailable.seen.lock().unwrap(), &order[..2]);
         let unusable = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
-        assert!(matches!(dispatch_remote(&unusable, candidates.clone(), &request, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
+        assert!(matches!(dispatch_remote(&unusable, candidates.clone(), &request, &untaken, &CancellationToken::new()).await.unwrap(), Some(JobReply::NotOffered)));
         assert_eq!(&*unusable.seen.lock().unwrap(), &order[..2], "another build may give a record that can be used");
         let alone = Script { seen: Default::default(), first_error: crate::errors::UNUSABLE_REPLY };
-        let refused = dispatch_remote(&alone, candidates[..1].to_vec(), &request, &CancellationToken::new()).await.unwrap_err();
+        let refused = dispatch_remote(&alone, candidates[..1].to_vec(), &request, &untaken, &CancellationToken::new()).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::UNUSABLE_REPLY, "the planner is told, so that it does not ask for the same at once");
         let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid).code() };
-        assert!(dispatch_remote(&invalid, candidates, &request, &CancellationToken::new()).await.is_err());
+        assert!(dispatch_remote(&invalid, candidates, &request, &untaken, &CancellationToken::new()).await.is_err());
         assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
+        assert!(untaken.totals().iter().all(|(_, count)| *count == 0), "each job had a worker that answered");
+    }
+
+    #[tokio::test]
+    async fn a_job_that_no_worker_takes_counts_for_its_kind_alone() {
+        use rtdb_value::{error::UnavailableKind, id::TableRef, timestamp::Timestamp};
+        let worker = NodeId::new(Uuid::from_u128(1)).unwrap();
+        let root = JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1);
+        let ledger = rtdb_fold_core::erasure::LedgerMark::empty();
+        let table = TableRef::new("public", "docs");
+        let offload = JobRequest::cold_offload([1; 16], root, ledger.clone(), table.clone());
+        let erasure = JobRequest::cold_erasure([1; 16], root, ledger, table, "manifest".into());
+        let untaken = UntakenJobs::default();
+        for request in [&erasure, &offload, &erasure] {
+            let away = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable).code() };
+            assert!(dispatch_remote(&away, vec![worker.clone()], request, &untaken, &CancellationToken::new()).await.unwrap().is_none());
+        }
+        assert_eq!(untaken.totals(), [
+            ("compaction", 0), ("artefact", 0), ("sections", 0), ("cold_offload", 1), ("cold_sections", 0), ("cold_erasure", 2),
+        ]);
     }
 
     #[tokio::test]

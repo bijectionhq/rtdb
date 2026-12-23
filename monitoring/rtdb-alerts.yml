@@ -98,6 +98,12 @@ groups:
         expr: increase(rtdb_job_unusable_reply_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A maintenance job got no usable reply from any worker, is asked again only once an hour, and an erasure can wait for it
+      - alert: RtdbJobUntaken
+        # A worker that restarts can miss a pass. Only a pool whose workers all stay away is told of.
+        expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_job_untaken_total{job="rtdb"}[15m])) > 0
+        for: 30m
+        annotations:
+          summary: No worker of a pool takes the {{ $labels.kind }} jobs of its nodes, so they are not done. Compaction jobs also remove erased rows, whose legal deadline runs. The warning "A worker did not take a job; trying the next" names each worker and the error code
       - alert: RtdbMaskingMarkLost
         expr: increase(rtdb_masking_mark_lost_total{job="rtdb"}[1d]) > 0
         annotations:

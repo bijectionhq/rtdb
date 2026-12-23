@@ -4,6 +4,8 @@ pub(crate) mod histogram;
 mod accept;
 mod due_failures;
 pub(crate) use due_failures::register_due_failures;
+mod untaken_jobs;
+pub(crate) use untaken_jobs::register_untaken_jobs;
 mod key_home;
 pub(crate) use key_home::register_key_home;
 mod writer_key;

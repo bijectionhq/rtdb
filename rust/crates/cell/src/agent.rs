@@ -348,6 +348,7 @@ pub struct Agent {
     membership_client: rtdb_cell_membership::membership::MembershipClient,
     mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
+    untaken_jobs: Arc<rtdb_maintenance::jobs::UntakenJobs>,
     store_admitted: Receiver<bool>,
     /// Cancelled when the node must exit: drained, excluded by the store admission, or certificate expired.
     exit: CancellationToken,
@@ -388,6 +389,7 @@ impl Agent {
         let ownership = rtdb_cell_due::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
         let workers = MemberWorkers::new(job_client, membership.clone(), Arc::clone(&wall));
         let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
+        let untaken_jobs = Arc::clone(jobs.untaken());
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.
         let register_disposal = Arc::new(ControlRegisterDisposal::new(
@@ -475,6 +477,7 @@ impl Agent {
             membership_client,
             mover,
             due_runner,
+            untaken_jobs,
             store_admitted,
             exit,
         });
@@ -509,6 +512,8 @@ impl Agent {
     pub fn residency(&self) -> &NodeServing { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
+    /// The jobs of this node's databases that no worker took.
+    pub fn untaken_jobs(&self) -> &Arc<rtdb_maintenance::jobs::UntakenJobs> { &self.untaken_jobs }
     /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).
 
     pub fn bind_pool_acts(&self, acts: &PoolActs) {

@@ -729,6 +729,7 @@ The physical-removal throttle refuses new writes as `erasure_behind`, so the cal
 A file that no build of the node can rewrite holds the removal, and at the deadline the throttle, for as long as it is live.
 The operator sees the file from its first refusal in `rtdb_rewrite_unaccounted_total`, once a minute, and the incidents `rtdb_erasure_behind_total` and `rtdb_erasure_throttle_total` name it.
 Both counters rise when a database falls behind or starts to refuse writes, and once a minute while that lasts.
+While no worker takes a job, no file is rewritten, and `rtdb_job_untaken_total` with the kind `compaction` tells of that at once.
 The projection that refuses writes assumes the configured `eraseRewriteThroughput`.
 A planning node also measures the rate, as the bytes of the files that no longer owe a rewrite over the time in which any did, and warns by `rtdb_erasure_behind_total` when a deadline does not hold at that rate.
 A sample needs 64 MiB removed or a whole day, and a restart forgets it.
