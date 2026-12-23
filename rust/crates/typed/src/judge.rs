@@ -25,8 +25,11 @@ pub use bounds::{StoredRows, settle_erased};
 
 use write_gate::Written;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod judge_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod unchanged;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

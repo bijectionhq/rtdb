@@ -21,7 +21,9 @@ use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, Valid
 pub(crate) mod instants;
 mod kernels;
 mod leaf;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod mask;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod meaning;
 mod valid;
 

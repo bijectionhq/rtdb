@@ -150,8 +150,11 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
 
 mod posting;
 mod reach;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod row_postings;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod term;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window;
 pub use posting::{ChangedRow, Step, changes_key};
 pub use reach::{changed_after, expiring_at, family_entries};

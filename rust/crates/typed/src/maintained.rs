@@ -2,6 +2,7 @@
 //! Apply consolidated changes under exclusive access. Discard the whole
 //! circuit on error, including any output already produced in this step.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod byte_sums;
 mod counts;
 pub mod coverage;
@@ -9,6 +10,7 @@ pub mod fused_top_k;
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod signed384;
 pub mod text_top_k;
 pub mod top_k;

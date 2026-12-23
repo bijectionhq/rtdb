@@ -42,8 +42,11 @@
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod debits;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod prefix;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod rows;
 use debits::{Changes, Histories, Share, Unruled};
 use rows::Groups;

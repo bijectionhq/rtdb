@@ -9,6 +9,7 @@ use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
 
 use super::{Refusal, WindowSide};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 mod leaf;
 pub use layout::{Binding, Outcome, RefusalClass};

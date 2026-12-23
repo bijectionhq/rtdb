@@ -3,7 +3,9 @@
 
 pub mod columnar;
 pub mod decision;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fit;
 pub mod global_changes;
 mod instant;
@@ -1686,6 +1688,7 @@ pub struct AddResult {
     pub effective_delta: i64,
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erasure;
 pub use erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of};
 

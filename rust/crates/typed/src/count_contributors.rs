@@ -15,6 +15,7 @@ use crate::{
     seek,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cursor;
 mod frame;
 mod row;

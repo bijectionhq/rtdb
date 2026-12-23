@@ -13,6 +13,7 @@ use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Di
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod named;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

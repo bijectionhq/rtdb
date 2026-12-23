@@ -1,5 +1,6 @@
 //! Passive typed tables and cut-pinned query execution.
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #![forbid(unsafe_code)]
 
@@ -19,6 +20,7 @@ pub mod ordered_merge;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key_walk;
 mod primary_order;
 pub mod procedure;

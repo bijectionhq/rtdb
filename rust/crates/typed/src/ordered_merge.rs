@@ -5,6 +5,7 @@
 //! This shell only pulls the next entry of the range the step emitted.
 
 pub(crate) mod page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 
 use rtdb_index::errors::CORRUPT_SECTION;

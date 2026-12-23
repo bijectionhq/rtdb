@@ -13,10 +13,12 @@ pub use transition::{ChangeTransition, transition_binding, transition_columns, t
 mod hash_range;
 pub use hash_range::KeyedSelection;
 mod after_erase;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
 mod declared_key;

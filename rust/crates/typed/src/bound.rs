@@ -31,6 +31,7 @@
 
 pub(crate) mod exposure;
 pub mod ledger;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod scope;
 pub mod timeline;
 
