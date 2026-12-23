@@ -13,7 +13,7 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::held_losses::{LossKind, LossTally};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-use rtdb_value::{place::{row_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
+use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
@@ -229,6 +229,13 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         if column.is_none_or(|column| column == crate::model::PLACE) || self.visibility.writes_every_label() { return Ok(()); }
         stored()?.iter().filter(|row| row.live_at(self.time) && row.valid.overlaps(&put.valid))
             .try_for_each(|row| self.require_row_write(column, row))
+    }
+
+    /// The caller may write every version that a removal over `ended` ends: of the `stored` versions at its key, those that
+    /// overlap it.
+    fn require_ended_writes(&self, column: Option<&str>, ended: ValidTime, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
+        if column.is_none() || self.visibility.writes_every_label() { return Ok(()); }
+        stored()?.iter().filter(|row| row.valid.overlaps(&ended)).try_for_each(|row| self.require_row_write(column, row))
     }
 
     /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.
@@ -1492,6 +1499,7 @@ fn materialize<'v, V: Predecessor>(
         let mut emitted = Vec::new();
         match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
+                judged.require_change(Written::EveryRow)?;
                 let visibility = match op {
                     Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
                     Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
@@ -1614,7 +1622,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                judged.require_change(overlay.label_column(table).map_or(Written::Open, |_| Written::EveryRow))?;
+                judged.require_change(Written::EveryRow)?;
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
                 }
@@ -1643,12 +1651,7 @@ fn materialize<'v, V: Predecessor>(
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
                     let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
-                    if column.is_some() {
-                        let ended = valid.at(identity.time.0);
-                        for row in overlay.slices(table, &key)?.iter().filter(|row| row.valid.overlaps(&ended)) {
-                            judged.require_row_write(column, row)?;
-                        }
-                    }
+                    judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?;
                     emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
             }
@@ -1928,6 +1931,16 @@ fn materialize<'v, V: Predecessor>(
         if duplicate {
             return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);
         }
+    }
+    // A deadline ends its row when it is due, so an edit of one asks what a delete of that row asks. It is judged on the
+    // versions that the batch leaves.
+    for edit in &row_deadlines {
+        let key = &edit.address.key;
+        let Some(table) = key.typed_table() else { continue };
+        let column = overlay.label_column(&table);
+        judged.require_place_write(column, split_key(&key.bytes).map_or(&[][..], |(place, _)| place))?;
+        let ended = DeleteValidTime::FromCommit.at(identity.time.0);
+        judged.require_ended_writes(column, ended, || Ok(overlay.slices(&table, &key.bytes)?.into_owned()))?;
     }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
     // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).

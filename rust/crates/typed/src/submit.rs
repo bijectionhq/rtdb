@@ -128,7 +128,7 @@ pub struct Key {
 }
 
 impl Key {
-    fn typed_table(&self) -> Option<TableName> { TableName::new(&self.table.schema, &self.table.table) }
+    pub(crate) fn typed_table(&self) -> Option<TableName> { TableName::new(&self.table.schema, &self.table.table) }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

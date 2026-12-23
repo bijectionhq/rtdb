@@ -1903,9 +1903,37 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
     assert_eq!(judge_scoped(&by_place, &scoped(b"home", b"team"), &grouped(vec![counter(1, None)])).unwrap_err(),
         Refusal::ProtectedRowUnreadable);
 
-    let drop = || Mutation::DropTable { table: table(), permit: [4; 32] };
-    assert_eq!(judged(&by_place, b"home", drop()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert!(matches!(decide_with(&by_place, &submit(vec![drop()])), Ok(Resolution::Append(_))));
+    // A deadline ends its row, so an edit of one is judged as a delete is.
+    let cancel = |id: &[u8]| {
+        let Mutation::RowDeadline(mut deadline) = arm(id, 0) else { unreachable!() };
+        deadline.edit = rtdb_history::row_deadline::Edit::Cancel { event_id: uuid::Uuid::from_u128(7) };
+        Mutation::RowDeadline(deadline)
+    };
+    for op in [arm(b"c", 500), cancel(b"c")] {
+        assert_eq!(judged(&by_column, b"team", op.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
+        assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
+    }
+    for op in [arm(b"absent", 500), cancel(b"absent")] {
+        assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+}
+
+#[test]
+fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
+    let unlabelled = defined();
+    let mut labelled = defined();
+    labelled.label_columns.insert(table(), "_place".to_owned());
+    let mut wider = def();
+    wider.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_value::labels::Visibility { column: "_place".into() } };
+    let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
+    for (view, op) in [
+        (&unlabelled, Mutation::Define(def())), (&unlabelled, Mutation::Define(wider.clone())), (&unlabelled, governed),
+        (&unlabelled, drop.clone()), (&labelled, Mutation::Define(wider)), (&labelled, drop),
+    ] {
+        assert_eq!(judge_scoped(view, &scoped(b"home", b"home"), &submit(vec![op.clone()])).unwrap_err(), Refusal::ProtectedRowUnreadable);
+        assert!(decide_with(view, &submit(vec![op])).is_ok());
+    }
 }
 
 #[test]
