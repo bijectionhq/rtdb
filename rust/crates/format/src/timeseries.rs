@@ -24,6 +24,7 @@ use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 pub use roaring::RoaringBitmap;
 use rtdb_value::{
+    budget::count_admits,
     coord::Version,
     error::{Anomaly, Result},
 };
@@ -58,6 +59,8 @@ const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
 const MAX_DECOMPRESSED_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ROARING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RETRACT_DELTAS: usize = 1_048_576;
+/// A version and the length of a bitmap.
+const MIN_RETRACT_DELTA_BYTES: usize = 9;
 
 impl TimeSeriesValueType {
     /// The type stored as `tag` ([`value_tag::read_tag`]).
@@ -791,30 +794,18 @@ impl VersionedRetractions {
     }
 
     pub fn decode(input: &mut &[u8]) -> Result<Self> {
-        let base_len = usize::try_from(rtdb_value::varint::read(input, invalid)?)
-            .map_err(|_| invalid("VersionedRetractions base length exceeds usize"))?;
-        let base = if base_len == 0 {
-            RoaringBitmap::new()
-        } else {
-            if base_len > MAX_ROARING_BYTES {
-                return Err(invalid("VersionedRetractions base roaring exceeds limit"));
-            }
-            let slice = field::take(input, base_len)
-                .ok_or_else(|| invalid("VersionedRetractions base payload truncated"))?;
-            let mut cursor = Cursor::new(slice);
-            let bm = RoaringBitmap::deserialize_from(&mut cursor).map_err(invalid)?;
-            if cursor.position() != slice.len() as u64 {
-                return Err(invalid("Trailing bytes in VersionedRetractions base roaring"));
-            }
-            bm
+        let base = match roaring_length(input)? {
+            0 => RoaringBitmap::new(),
+            length => take_roaring(input, length)?,
         };
 
         let delta_count = usize::try_from(rtdb_value::varint::read(input, invalid)?)
             .map_err(|_| invalid("VersionedRetractions delta count exceeds usize"))?;
-        if delta_count > MAX_RETRACT_DELTAS {
+        if !count_admits(0, delta_count, MAX_RETRACT_DELTAS) {
             return Err(invalid("VersionedRetractions delta count exceeds limit"));
         }
-        let mut deltas = Vec::with_capacity(delta_count);
+        // The bytes at hand, not the declared count, bound what is set aside.
+        let mut deltas = Vec::with_capacity(delta_count.min(input.len() / MIN_RETRACT_DELTA_BYTES));
         let mut prev_ver: Option<Version> = None;
         for _ in 0..delta_count {
             let ver = field::u64_le(input)
@@ -1778,7 +1769,7 @@ impl<'a> Parsed<'a> {
             let uncompressed_len = if (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0 {
                 let len = field::u32_le(&mut rest)
                     .ok_or_else(|| invalid("TimeSeriesBlock uncompressed length truncated"))? as usize;
-                if len > MAX_DECOMPRESSED_PAYLOAD_BYTES {
+                if !count_admits(0, len, MAX_DECOMPRESSED_PAYLOAD_BYTES) {
                     return Err(invalid("TimeSeriesBlock decompressed payload exceeds limit"));
                 }
                 Some(len)
@@ -1949,9 +1940,17 @@ fn encode_roaring(bitmap: &RoaringBitmap, out: &mut Vec<u8>) -> Result<()> {
 }
 
 fn decode_roaring(input: &mut &[u8]) -> Result<RoaringBitmap> {
-    let byte_len = usize::try_from(rtdb_value::varint::read(input, invalid)?)
-        .map_err(|_| invalid("RoaringBitmap length exceeds usize"))?;
-    if byte_len > MAX_ROARING_BYTES {
+    let length = roaring_length(input)?;
+    take_roaring(input, length)
+}
+
+fn roaring_length(input: &mut &[u8]) -> Result<usize> {
+    usize::try_from(rtdb_value::varint::read(input, invalid)?)
+        .map_err(|_| invalid("RoaringBitmap length exceeds usize"))
+}
+
+fn take_roaring(input: &mut &[u8], byte_len: usize) -> Result<RoaringBitmap> {
+    if !count_admits(0, byte_len, MAX_ROARING_BYTES) {
         return Err(invalid("RoaringBitmap serialized payload exceeds limit"));
     }
     let slice = field::take(input, byte_len).ok_or_else(|| invalid("RoaringBitmap payload truncated"))?;
@@ -2033,6 +2032,19 @@ mod tests {
         let mut oob = RoaringBitmap::new();
         oob.insert(65_536);
         assert!(RetractionBitmap::from_roaring(65_536, oob).is_err());
+    }
+
+    #[test]
+    fn a_declared_retraction_size_is_held_to_its_limit_and_to_the_bytes_at_hand() {
+        let refusal = |numbers: &[u64]| {
+            let mut bytes = Vec::new();
+            for &number in numbers { rtdb_value::varint::append(&mut bytes, number); }
+            VersionedRetractions::decode_exact(&bytes).unwrap_err().message.unwrap_or_default()
+        };
+        assert!(refusal(&[0, MAX_RETRACT_DELTAS as u64 + 1]).contains("exceeds limit"));
+        assert!(refusal(&[0, MAX_RETRACT_DELTAS as u64]).contains("truncated"));
+        assert!(refusal(&[MAX_ROARING_BYTES as u64 + 1]).contains("exceeds limit"));
+        assert!(refusal(&[MAX_ROARING_BYTES as u64]).contains("truncated"));
     }
 
     #[test]
