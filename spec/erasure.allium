@@ -1155,6 +1155,7 @@ invariant ReplacedRegionIsOutstanding {
 -- An entry that no ledger entry names and that only a unit finds, such as one that a restore undid, is looked for in every section of each view that holds its row, and so is a version whose row an earlier attempt or erase left without an image.
 -- Such a version is found in a file of one version line and named beside a file of another, so its number counts only through the last version that both lines read of one ancestor. Past it the same number is another commit, whose key stays.
 -- The audit also asks the stored rows alone: a section must name no version whose row in the same view holds no image. It asks neither the ledger nor a unit for this, and it reads the files whose unit filter admits a closed unit. A version whose row a merge already dropped is not found this way.
+-- This search passes over a page whose leaf counts an id for each row, because it holds images alone. The search by unit refuses a page that it reads and that holds a row without an image where the leaf counts none, as a corrupt object with its key.
 -- A section attached to a file after its build is dropped where the file holds an event of a subject at any time and the build was planned before the erase: a child can end an inherited version after the erase and before it applies the mask.
 -- Pruning removes nothing for an erase. A merge drops a masked version before it decides what the horizon drops, and a patch replaces it where no merge runs.
 -- The content audit checks exact versions independently of the planning filter.

@@ -8287,6 +8287,79 @@ async fn a_purge_takes_the_retraction_of_an_undone_version_out_of_another_file_s
     assert!(!versions_named_by_sections(&cell, &root).await.contains(&undone), "the retraction's key holds the erased value");
 }
 
+/// Unrun. The row of an undone version was emptied by its purge, and a file written later names the version in its section
+/// all the same. No ledger entry names the version and no row carries its unit, so only the search from the stored rows
+/// fails. Negative control: without `named_without_image` the audit passes over the planted key.
+#[tokio::test]
+async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image() {
+    use crate::flush_cut::write_sections;
+    use rtdb_erasure::{EraseAudit, ErasureAudit};
+    use rtdb_index::section::{Section, SectionKey};
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let kept = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition), put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    let undone = submission(&cell, &root, 2, vec![], vec![put_unit(b"undone", b"secret", UNIT)]);
+    let undone = submit(&mut root, epoch, undone).await.basis.position();
+    root.forks().retained_root(None).await.unwrap();
+    let table = adapter_table().table_ref();
+    let mut planted = None;
+    for file in root.head().catalog().erasure_tries(&table).await.unwrap().files() {
+        for held in &file.descriptor.sections {
+            let identity: [u8; 32] = held.identity.as_deref().unwrap().try_into().unwrap();
+            let key = SectionKey { table: table.clone(), identity, generation: held.generation.unwrap() };
+            if rtdb_index::occupancy::is_occupancy(&key) { continue; }
+            let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            let object = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let bytes = cell.units().read_object(&object, rtdb_store::ObjectRead::Whole).await.unwrap();
+            let section = Section::decode(&bytes).unwrap();
+            if let Some(entry) = section.entries().iter().find(|entry| entry.version.version == undone) {
+                planted = Some((key, entry.clone()));
+            }
+        }
+    }
+    let (key, entry) = planted.expect("the index names the row before its erase");
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    let position = newest_erase(&root, DATABASE).await;
+    let audit = async || ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(audit().await, EraseAudit::default());
+
+    let later = submission(&cell, &root, 4, vec![], vec![put_value(b"later", b"value")]);
+    assert!(matches!(submit(&mut root, epoch, later).await.adapter, Some(Evidence::Applied { .. })));
+    let authority = root.authority().unwrap();
+    let upload = root.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    let mut uploaded = upload.upload().await.unwrap();
+    let publication = root.flush_read().publications().unwrap().publication();
+    let mut stored = rtdb_fold_persisted::durable_roots::publication::InStore::default();
+    let mut sections = write_sections(
+        vec![(key.clone(), Section::new(vec![entry]))], &publication.store, &publication.store.object_allocator().unwrap(), &mut stored,
+    ).await.unwrap();
+    uploaded.keys.push(publication.keys);
+    for (record, objects) in &mut uploaded.publications {
+        let mut wire = record.wire().clone();
+        for section in wire.outputs.iter_mut().flat_map(|file| &mut file.sections) {
+            if section.identity.as_deref() == Some(key.identity.as_slice()) {
+                *section = sections.pop().unwrap();
+                objects.join(stored.clone());
+            }
+        }
+        *record = rtdb_catalog::PublishRecord::try_from(wire).unwrap();
+    }
+    assert!(sections.is_empty(), "the later file carries the index");
+    root.flush_writer().finish_cut(authority, uploaded).await.unwrap().unwrap();
+    assert_eq!(audit().await, EraseAudit { index_sections: 1, ..EraseAudit::default() });
+}
+
 #[tokio::test]
 async fn a_legal_hold_captures_an_undone_descendant_version() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
