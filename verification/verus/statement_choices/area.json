@@ -17,6 +17,7 @@
     "proof::arrow_step::arrow_opens": "rust/crates/session/src/statement_read/arrow_step.rs",
     "proof::arrow_step::arrow_binds": "rust/crates/session/src/statement_read/arrow_step.rs",
     "proof::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
+    "proof::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::laws::an_unbound_request_never_hears_that_a_placement_is_gone": "verification/verus/statement_choices/laws.rs",
     "proof::laws::a_bound_request_takes_no_other_attachment": "verification/verus/statement_choices/laws.rs",
@@ -193,6 +194,23 @@
         {
           "file": "rust/crates/session/src/statement_read/arrow_step.rs",
           "function": "arrow_binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_token_is_set_without_the_authority": {
+      "defect": "A session that may not know the progress of the database sets the version that its reads wait for, and learns from the refusals how far the database is.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "ProgressAsked::Sets => true,",
+          "replace": "ProgressAsked::Sets => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "function": "needs_progress_authority",
           "category": "postcondition not satisfied"
         }
       ]

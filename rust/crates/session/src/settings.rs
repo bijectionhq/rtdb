@@ -12,7 +12,6 @@ use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
-use rtdb_value::instant_text::Instant;
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -270,6 +269,8 @@ fn render_statement_timeout(timeout: Option<Duration>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::instant_text::Instant;
+
     use super::*;
 
     fn initial() -> SessionSettings {

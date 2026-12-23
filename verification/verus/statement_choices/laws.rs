@@ -3,7 +3,7 @@
 use super::arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 use super::placement_step::{Absent, absent, takes};
 use super::rebind_step::{Rebinds, plans_in_the_query, rebinds};
-use super::show_step::{Shown, progress_shown, tells_progress};
+use super::show_step::{ProgressAsked, Shown, needs_progress_authority, progress_shown};
 use vstd::prelude::*;
 
 verus! {
@@ -26,7 +26,7 @@ fn a_bound_request_takes_no_other_attachment(same_name: Option<bool>) {
 /// CHOICE-3: every SHOW that reads the progress of a database is one that only a reader of every row may run.
 fn a_show_of_progress_needs_the_authority(shown: Shown, checked: bool) {
     let reads = progress_shown(shown, checked);
-    let guarded = tells_progress(shown);
+    let guarded = needs_progress_authority(ProgressAsked::Shows(shown));
     assert(reads.await_token || reads.snapshot_token || reads.last_error || reads.databases ==> guarded);
 }
 

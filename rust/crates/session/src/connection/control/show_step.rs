@@ -18,6 +18,16 @@ pub(super) enum Shown {
     Other,
 }
 
+/// What a statement asks of the progress of the database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ProgressAsked {
+    Nothing,
+    /// It sets the version that later reads wait for.
+    Sets,
+    Shows(Shown),
+}
+
 /// What a SHOW reads of the progress of the database.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -34,6 +44,17 @@ pub(super) fn tells_progress(shown: Shown) -> bool {
     match shown {
         Shown::AwaitToken | Shown::LatestSubmitted | Shown::LatestCompleted | Shown::SnapshotToken => true,
         Shown::Other => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (asked is Sets || (asked matches ProgressAsked::Shows(shown) && !(shown is Other))),
+))]
+pub(super) fn needs_progress_authority(asked: ProgressAsked) -> bool {
+    match asked {
+        ProgressAsked::Nothing => false,
+        ProgressAsked::Sets => true,
+        ProgressAsked::Shows(shown) => tells_progress(shown),
     }
 }
 
@@ -67,6 +88,7 @@ fn a_show_reads_progress_only_under_a_name_that_tells_it() {
             assert_ne!(progress_shown(shown, checked), nothing);
         }
     }
+    assert!(needs_progress_authority(ProgressAsked::Sets) && !needs_progress_authority(ProgressAsked::Nothing));
     assert!(tells_progress(Shown::SnapshotToken) && !tells_progress(Shown::Other));
     assert!(progress_shown(Shown::SnapshotToken, true).snapshot_token);
     assert_eq!(progress_shown(Shown::SnapshotToken, false), nothing);
