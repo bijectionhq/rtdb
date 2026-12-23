@@ -1,5 +1,5 @@
 name: Set up remote AWS S3 sccache
-description: Configure AWS OIDC credentials, install sccache, and normalize Rust path prefixes.
+description: Configure AWS OIDC credentials, install sccache with local L0 disk + S3 L1 multilevel caching, and normalize path prefixes.
 
 runs:
   using: composite
@@ -16,6 +16,29 @@ runs:
     - name: Set up sccache
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: 'v0.18.0'
+
+    - name: Install workspace-aware patched sccache on macOS arm64 (best effort)
+      if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && runner.os == 'macOS' && runner.arch == 'ARM64'
+      shell: bash
+      run: |
+        set -euo pipefail
+        expected_sha="29210be262935cd91eeb14ca5674460a0bc04eb00e7be1474763a7fe13d38d88"
+        archive="${RUNNER_TEMP}/sccache-aarch64-apple-darwin.tar.gz"
+        dest="${RUNNER_TEMP}/patched-sccache"
+        if aws --region eu-north-1 s3 cp \
+          "s3://bijection-sccache-227022023689-eu-north-1/tools/sccache-0.18.0-ws1/sccache-aarch64-apple-darwin.tar.gz" \
+          "$archive" --only-show-errors; then
+          actual_sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
+          if [[ "$actual_sha" == "$expected_sha" ]]; then
+            mkdir -p "$dest"
+            tar -C "$dest" -xzf "$archive" sccache
+            chmod 755 "$dest/sccache"
+            echo "$dest" >> "$GITHUB_PATH"
+          fi
+        fi
+        rm -f "$archive"
 
     - name: Export sccache environment
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -29,6 +52,10 @@ runs:
         {
           echo "RUSTC_WRAPPER=sccache"
           echo "CARGO_INCREMENTAL=0"
+          echo "SCCACHE_DIR=${RUNNER_TEMP}/sccache"
+          echo "SCCACHE_CACHE_SIZE=10G"
+          echo "SCCACHE_MULTILEVEL_CHAIN=disk,s3"
+          echo "SCCACHE_MULTILEVEL_WRITE_ERROR_POLICY=ignore"
           echo "SCCACHE_BUCKET=bijection-sccache-227022023689-eu-north-1"
           echo "SCCACHE_REGION=eu-north-1"
           echo "SCCACHE_S3_KEY_PREFIX=rust-v1/"
