@@ -266,6 +266,9 @@ pub struct SessionState {
     txn: TxnState,
     auto_commit: bool,
     settings: Arc<HeldSettings>,
+    /// The settings from before the first statement of an implicit transaction ([`Self::begin_unit`]). A statement that
+    /// only changes settings opens no transaction, so they stand here until one opens or the unit ends.
+    unit: Option<Arc<HeldSettings>>,
     /// The settings the session opened with: what `RESET` and `DISCARD ALL` return to.
     initial: Arc<HeldSettings>,
     read_floor: Option<Arc<HeldReadFloor>>,
@@ -284,7 +287,7 @@ impl SessionState {
         let initial = HeldSettings::charge(initial, service.memory())?;
         let cancellation = parent.child_token();
         let watch = HeldWatch::new(service.monotonic(), cancellation.clone());
-        Ok(Self { service, watch, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
+        Ok(Self { service, watch, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), unit: None, initial,
             read_floor: None, sql_preparations: BTreeMap::new(), last_submitted: None, work: cancellation.child_token(), cancellation })
     }
     /// The session's settings.
@@ -297,7 +300,7 @@ impl SessionState {
         self.ensure_open()?;
         if next != self.settings.settings {
             let placement = if next.database() != self.database() {
-                if self.txn.is_open() {
+                if self.txn.is_open() || self.unit.is_some() {
                     return Err(Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION,
                         "The session database can change only while its transaction is idle"));
                 }
@@ -313,14 +316,25 @@ impl SessionState {
     }
     /// What the open transaction holds of the settings, or what one that begins now takes.
     fn scope(&self) -> Scope {
-        self.txn.scope().cloned().unwrap_or_else(|| Scope { before: Arc::clone(&self.settings), timezone: None })
+        self.txn.scope().cloned().unwrap_or_else(|| Scope {
+            before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None,
+        })
     }
+    /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
+    /// [`Self::end_unit`] or a commit, a failure and a rollback also put back what its statements set before the
+    /// transaction itself opened.
+    pub fn begin_unit(&mut self) {
+        if !self.txn.is_open() { self.unit.get_or_insert_with(|| Arc::clone(&self.settings)); }
+    }
+    /// Ends the implicit transaction and keeps what stands. One that is still open keeps its own way back.
+    pub fn end_unit(&mut self) { self.unit = None; }
     /// Ends the open transaction without its commit, and puts back the settings of before it. The await floor stays: it
     /// only asks later reads to be as new as something that was committed.
     /// It raises no error of its own, so after a failed commit the caller tells the error of that commit. A cancelled
     /// session refuses [`Self::rollback_tx`], and that refusal says nothing about a write that may be held.
     pub fn abandon(&mut self) {
-        if let Some(scope) = self.txn.scope() { self.settings = Arc::clone(&scope.before); }
+        self.settings = self.scope().before;
+        self.end_unit();
         self.txn = TxnState::Idle;
     }
     /// The settings of now, as a front end tells them to its client.
@@ -628,8 +642,11 @@ impl SessionState {
         let next = self.settings().clone().with_timezone(&timezone.into())?;
         self.replace_zoned(next)
     }
-    /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back.
-    pub fn fail_transaction(&mut self) { self.txn.fail(); }
+    /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back. An
+    /// implicit one that has not opened has nothing to refuse, and ends here with its settings put back.
+    pub fn fail_transaction(&mut self) {
+        if self.txn.is_open() { self.txn.fail(); } else { self.abandon(); }
+    }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => basis.held.as_ref(),
@@ -663,6 +680,7 @@ impl SessionState {
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")); }
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
+        self.end_unit();
         self.read_floor = None;
         self.sql_preparations.clear();
         self.last_submitted = None;
@@ -1048,6 +1066,7 @@ impl SessionState {
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
         let timezone = self.effective_timezone().to_owned();
+        self.end_unit();
         let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
             TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
             TxnState::Failed(FailedTxn { scope }) => {

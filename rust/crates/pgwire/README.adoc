@@ -80,6 +80,7 @@ SQL EXECUTE derives its DML argument types from expressions; SQL argument-width 
 Bind captures the query context and opens the cursor.
 An extended-protocol error skips messages until Sync.
 Sync completes an implicit transaction and leaves an explicit transaction open.
+A `SET` belongs to the implicit transaction of its pipeline, as in PostgreSQL: if a statement after it fails before the Sync, the setting returns to its value from before the pipeline. A `COPY IN` outside a transaction commits on its own, and with it the settings before it.
 Execute limits suspend the portal even when the limit exactly matches the remaining rows; a subsequent Execute observes exhaustion and reports the cumulative count.
 Statement close releases portals bound from that registration, including portals that execute a different statement through SQL EXECUTE.
 Transaction completion releases transaction-scoped portals.

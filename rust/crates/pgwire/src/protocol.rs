@@ -656,7 +656,7 @@ impl ProtocolSession {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.session.state_mut().end_unit(); self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -1007,6 +1007,7 @@ impl ProtocolSession {
         let prepared = Arc::clone(&portal.prepared);
         let control = prepared.control();
         self.session.require_accepted(control, self.control_options())?;
+        self.session.state_mut().begin_unit();
         let (kind, command) = match &prepared.body {
             PreparedBody::Ordinary { kind, command, .. } => (kind, command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
@@ -1363,6 +1364,7 @@ impl ProtocolSession {
                 self.commit().await?;
             }
         }
+        self.session.state_mut().end_unit();
         Ok(())
     }
 }

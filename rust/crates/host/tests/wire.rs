@@ -2376,6 +2376,61 @@ async fn what_a_pooler_sends_between_two_users_is_answered_and_gives_no_rights_a
     running.stop().await;
 }
 
+/// PostgreSQL runs the statements between two Syncs as one transaction, also those that only change settings.
+#[tokio::test]
+async fn a_setting_of_a_pipeline_stays_only_if_the_pipeline_does() {
+    const SET: &str = "SET application_name = 'inside'";
+    const WRITE: &str = "INSERT INTO docs (_id, v) VALUES (1, 10)";
+    const FAILS: &str = "SELECT * FROM docs WHERE";
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    async fn pipeline(client: &mut Client, statements: &[&str]) -> Vec<(u8, Vec<u8>)> {
+        for sql in statements {
+            client.parse("", sql, &[]).await;
+            client.bind("", "").await;
+            client.execute("", 0).await;
+        }
+        client.send(b'S', &[]).await;
+        client.through(b'Z').await
+    }
+    async fn name(client: &mut Client) -> Vec<u8> { rows(&client.query("SHOW application_name").await)[0][0].clone().unwrap() }
+
+    let cases: [(&[&str], bool); 8] = [
+        (&[SET], true),
+        (&[SET, WRITE], true),
+        (&[SET, FAILS], false),
+        (&[SET, WRITE, FAILS], false),
+        (&[WRITE, SET, FAILS], false),
+        (&[SET, "ROLLBACK"], false),
+        (&[SET, "BEGIN", "COMMIT", FAILS], true),
+        (&["RESET ALL", SET, FAILS], false),
+    ];
+    for (statements, stays) in cases {
+        client.query("SET application_name = 'before'").await;
+        let answers = pipeline(&mut client, statements).await;
+        assert_eq!(tags(&answers).contains(&b'E'), statements.contains(&FAILS), "{statements:?}");
+        assert_eq!(answers.last().unwrap().1, b"I", "{statements:?}");
+        let told = answers.iter().rfind(|(tag, body)| *tag == b'S' && body.starts_with(b"application_name\0")).unwrap();
+        let stands: &[u8] = if stays { b"inside" } else { b"before" };
+        assert_eq!(told.1, [b"application_name\0", stands, b"\0"].concat(), "{statements:?}");
+        assert_eq!(name(&mut client).await, stands, "{statements:?}");
+    }
+
+    client.query("SET application_name = 'before'").await;
+    let begun = pipeline(&mut client, &[SET, "BEGIN"]).await;
+    assert_eq!(begun.last().unwrap().1, b"T");
+    client.query("ROLLBACK").await;
+    assert_eq!(name(&mut client).await, b"before", "BEGIN took over the transaction that the SET had started");
+
+    pipeline(&mut client, &[SET]).await;
+    pipeline(&mut client, &[FAILS]).await;
+    assert_eq!(name(&mut client).await, b"inside", "a failure after the Sync is another transaction's");
+    assert!(tags(&client.query(&format!("RESET ALL; {SET}; SELECT unknown_combo()")).await).contains(&b'E'));
+    assert_eq!(name(&mut client).await, b"inside");
+    drop(client);
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn a_local_time_zone_ends_with_its_transaction() {
     let running = Running::start(ServerConfig::default(), None).await;

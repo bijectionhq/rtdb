@@ -449,6 +449,7 @@ Over Flight SQL and gRPC the same limit now also holds for a client that never r
 A `SET` inside a transaction kept its value after `ROLLBACK`, except for the time zone, so the next user of a pooled connection ran with it.
 Every setting now returns to its value before `BEGIN`: after `ROLLBACK`, after `COMMIT` of a failed transaction, and after a `COMMIT` that fails or whose outcome is unknown.
 A PostgreSQL client receives a `ParameterStatus` for each setting that returned.
+The same holds in a pipeline without `BEGIN`: a `SET` returns if a statement after it fails before the next Sync, and stays if none does.
 A token set with `SET AWAIT_TOKEN` stays, so that the transaction can be started again with it.
 
 === `COMMIT` of a failed transaction ends it
