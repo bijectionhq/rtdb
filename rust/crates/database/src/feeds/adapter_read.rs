@@ -78,8 +78,6 @@ pub struct AdapterRows {
     /// Catalog publications captured for Describe, including all held placed owners.
     pub coverage_publications: Vec<(u32, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
-    /// Opt-in keyless audit proofs populated ONLY when `AdapterReadEvidence::Audit` is requested.
-    pub audit: Option<rtdb_history::audit::ReadAuditEvidence>,
     pub work: Vec<QueryWork>,
     pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
     /// Holds the read's memory admission through response projection.
@@ -105,11 +103,9 @@ pub struct IndexCoverageStats {
     pub plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>>,
 }
 
-/// Read options controlling audit-proof enforcement, page byte ceilings, and covering/late-materialization execution.
+/// What a typed read records, how it answers and how large a page may be.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypedReadOptions {
-    /// When `true`, forces base-table materialization so keyless audit proofs have full row images.
-    pub require_audit_proof: bool,
     /// Whether to record `Guard::Answer` observations.
     pub record_answers: bool,
     /// Whether to populate zero-copy columnar Arrow batches.
@@ -176,14 +172,6 @@ impl AdapterRows {
             ..Default::default()
         };
         read_typed_at(head, storage, queries, cut, register, scope, options, None, &work.into()).await
-    }
-
-    pub(crate) fn canonical_typed_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
-        canonical_typed_row_bytes(row, origin)
-    }
-
-    pub(crate) fn canonical_columnar_row_bytes(batch: &arrow_array::RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
-        canonical_columnar_row_bytes(batch, row)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -330,7 +318,7 @@ async fn read_typed_at_mode_inner(
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
     require_read_owner(head.fold(), cut.basis)?;
-    let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof, max_page_bytes } = options;
+    let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
@@ -431,7 +419,6 @@ async fn read_typed_at_mode_inner(
                         cut,
                         visibility,
                         access,
-                        require_audit_proof,
                         can_record,
                     )
                 {
@@ -510,7 +497,6 @@ async fn read_typed_at_mode_inner(
                                 current_incarnation,
                                 can_record,
                                 prefer_columnar,
-                                require_audit_proof,
                                 started,
                                 &now,
                                 &mut admission,
@@ -521,29 +507,6 @@ async fn read_typed_at_mode_inner(
                             fast_results.insert(index, (answer, qwork));
                             handled = true;
                         }
-                        rtdb_index::coverage::IndexCoveragePlan::LateMaterialize { .. }
-                            if require_audit_proof
-                                && matches!(
-                                    query.shape,
-                                    rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount
-                                )
-                                && planned.window.is_some() =>
-                        {
-                            let (answer, qwork) = eval_late_materialize_count(
-                                &source,
-                                defined,
-                                query,
-                                &planned,
-                                visibility,
-                                access,
-                                require_audit_proof,
-                                started,
-                                &now,
-                                &mut admission,
-                            ).await?;
-                            fast_results.insert(index, (answer, qwork));
-                            handled = true;
-                        }
                         _ => {}
                     }
                 }
@@ -551,7 +514,6 @@ async fn read_typed_at_mode_inner(
                 // Phase 2: Primary zero-copy Arrow columnar pipeline when requested.
                 if !handled
                     && prefer_columnar
-                    && !require_audit_proof
                     && query.section_after.is_none()
                     && access != RowAccess::Hidden
                     && let Some(plan) = read::PrimaryColumnarPlan::try_new(
@@ -769,7 +731,7 @@ async fn read_typed_at_mode_inner(
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
-        register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, audit: None, work: merged_work,
+        register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
         memory: Arc::new(admission),
     })
@@ -1885,167 +1847,6 @@ fn not_typed(table: &TableName) -> Anomaly {
 pub enum AdapterReadEvidence {
     None,
     Exact,
-    /// Exact cut evidence plus per-row keyless audit proofs (zero overhead unless selected).
-    Audit,
-}
-
-fn encode_typed_audit_value(encoder: &mut rtdb_history::audit::CanonicalRowEncoder, value: &rtdb_typed::model::Value) {
-    use rtdb_typed::model::Value as TV;
-    match value {
-        TV::Null => encoder.write_null(),
-        TV::Bool(v) => encoder.write_bool(*v),
-        TV::Int64(v) => encoder.write_i64(*v),
-        TV::Float64(v) => encoder.write_f64(v.0),
-        TV::Decimal { scale, unscaled } => encoder.write_decimal(*scale, *unscaled),
-        TV::Utf8(v) => encoder.write_utf8(v),
-        TV::Binary(v) | TV::Id(v) | TV::Geometry(v) => encoder.write_binary(v),
-        TV::Timestamp(v) => encoder.write_timestamp(*v),
-        TV::Vector(values) => {
-            encoder.begin_list(values.len());
-            for v in values {
-                encoder.write_f32(v.0);
-            }
-        }
-        TV::Point { lon, lat } => encoder.write_point(lon.0, lat.0),
-        TV::List(values) => {
-            encoder.begin_list(values.len());
-            for v in values {
-                encode_typed_audit_value(encoder, v);
-            }
-        }
-        TV::Struct(fields) => {
-            let non_null: Vec<(&String, &TV)> = fields.iter().filter(|(_, v)| !v.is_null()).collect();
-            encoder.begin_struct(non_null.len());
-            for (name, val) in non_null {
-                encoder.write_column_name(name);
-                encode_typed_audit_value(encoder, val);
-            }
-        }
-    }
-}
-
-/// Encodes a typed [`Row`] and its `_origin` version into canonical audit bytes.
-pub(crate) fn canonical_typed_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
-    let mut encoder = rtdb_history::audit::CanonicalRowEncoder::new();
-    let units: Vec<&[u8]> = row.units.iter().map(Vec::as_slice).collect();
-    encoder.write_header(&row.id, &row.place, &units, row.valid.from, row.valid.to, row.expires, origin);
-    let non_null: Vec<(&String, &rtdb_typed::model::Value)> = row
-        .columns
-        .iter()
-        .filter(|(name, value)| !name.starts_with('_') && !value.is_null())
-        .collect();
-    encoder.write_column_count(non_null.len());
-    for (name, value) in non_null {
-        encoder.write_column_name(name);
-        encode_typed_audit_value(&mut encoder, value);
-    }
-    encoder.finish()
-}
-
-fn encode_arrow_audit_cell(
-    encoder: &mut rtdb_history::audit::CanonicalRowEncoder,
-    array: &dyn arrow_array::Array,
-    row: usize,
-) -> Result<()> {
-    use arrow_array::{
-        BinaryArray, BooleanArray, Decimal128Array, FixedSizeBinaryArray, FixedSizeListArray, Float32Array,
-        Float64Array, Int64Array, ListArray, StringArray, StructArray, TimestampMicrosecondArray,
-    };
-    use arrow_schema::DataType;
-    let bad = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_INVALID, "Malformed columnar audit cell");
-    if array.is_null(row) {
-        encoder.write_null();
-        return Ok(());
-    }
-    match array.data_type() {
-        DataType::Boolean => encoder.write_bool(array.as_any().downcast_ref::<BooleanArray>().ok_or_else(bad)?.value(row)),
-        DataType::Int64 => encoder.write_i64(array.as_any().downcast_ref::<Int64Array>().ok_or_else(bad)?.value(row)),
-        DataType::Float64 => encoder.write_f64(array.as_any().downcast_ref::<Float64Array>().ok_or_else(bad)?.value(row)),
-        DataType::Float32 => encoder.write_f32(array.as_any().downcast_ref::<Float32Array>().ok_or_else(bad)?.value(row)),
-        DataType::Decimal128(_, scale) => {
-            let arr = array.as_any().downcast_ref::<Decimal128Array>().ok_or_else(bad)?;
-            encoder.write_decimal(u8::try_from(*scale).map_err(|_| bad())?, arr.value(row));
-        }
-        DataType::Utf8 => encoder.write_utf8(array.as_any().downcast_ref::<StringArray>().ok_or_else(bad)?.value(row)),
-        DataType::Binary => encoder.write_binary(array.as_any().downcast_ref::<BinaryArray>().ok_or_else(bad)?.value(row)),
-        DataType::FixedSizeBinary(_) => encoder.write_binary(array.as_any().downcast_ref::<FixedSizeBinaryArray>().ok_or_else(bad)?.value(row)),
-        DataType::Timestamp(_, _) => encoder.write_timestamp(array.as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(bad)?.value(row)),
-        DataType::FixedSizeList(_, _) => {
-            let arr = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(bad)?;
-            let slice = arr.value(row);
-            encoder.begin_list(slice.len());
-            for idx in 0..slice.len() {
-                encode_arrow_audit_cell(encoder, slice.as_ref(), idx)?;
-            }
-        }
-        DataType::List(_) => {
-            let arr = array.as_any().downcast_ref::<ListArray>().ok_or_else(bad)?;
-            let slice = arr.value(row);
-            encoder.begin_list(slice.len());
-            for idx in 0..slice.len() {
-                encode_arrow_audit_cell(encoder, slice.as_ref(), idx)?;
-            }
-        }
-        DataType::Struct(fields) => {
-            let arr = array.as_any().downcast_ref::<StructArray>().ok_or_else(bad)?;
-            let entries: BTreeMap<&str, &dyn arrow_array::Array> = fields
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, field)| {
-                    let col = arr.column(idx).as_ref();
-                    (!col.is_null(row)).then_some((field.name().as_str(), col))
-                })
-                .collect();
-            encoder.begin_struct(entries.len());
-            for (name, col) in entries {
-                encoder.write_column_name(name);
-                encode_arrow_audit_cell(encoder, col, row)?;
-            }
-        }
-        _ => return Err(bad()),
-    }
-    Ok(())
-}
-
-/// Encodes one row of a columnar [`arrow_array::RecordBatch`] into `(origin_version, canonical_row_bytes)`.
-pub(crate) fn canonical_columnar_row_bytes(batch: &arrow_array::RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
-    use arrow_array::{Array as _, BinaryArray, ListArray, TimestampMicrosecondArray, UInt64Array};
-    use rtdb_typed::model::{EXPIRES, PLACE, UNITS, VALID_FROM, VALID_TO};
-    let bad = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_INVALID, "Malformed columnar audit row");
-    let schema = batch.schema();
-    let id = batch.column(schema.index_of(ID).map_err(|_| bad())?).as_any().downcast_ref::<BinaryArray>().ok_or_else(bad)?.value(row);
-    let place = batch.column(schema.index_of(PLACE).map_err(|_| bad())?).as_any().downcast_ref::<BinaryArray>().ok_or_else(bad)?.value(row);
-    let units_list = batch.column(schema.index_of(UNITS).map_err(|_| bad())?).as_any().downcast_ref::<ListArray>().ok_or_else(bad)?;
-    let units_arr = units_list.value(row);
-    let units_bin = units_arr.as_any().downcast_ref::<BinaryArray>().ok_or_else(bad)?;
-    let units: Vec<&[u8]> = (0..units_bin.len()).map(|i| units_bin.value(i)).collect();
-    let valid_from_arr = batch.column(schema.index_of(VALID_FROM).map_err(|_| bad())?).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(bad)?;
-    let valid_from = if valid_from_arr.is_null(row) { i64::MIN } else { valid_from_arr.value(row) };
-    let valid_to_arr = batch.column(schema.index_of(VALID_TO).map_err(|_| bad())?).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(bad)?;
-    let valid_to = (!valid_to_arr.is_null(row)).then(|| valid_to_arr.value(row));
-    let expires_arr = batch.column(schema.index_of(EXPIRES).map_err(|_| bad())?).as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(bad)?;
-    let expires = (!expires_arr.is_null(row)).then(|| expires_arr.value(row));
-    let origin = batch.column(schema.index_of(read::ARROW_ORIGIN).map_err(|_| bad())?).as_any().downcast_ref::<UInt64Array>().ok_or_else(bad)?.value(row);
-
-    let mut encoder = rtdb_history::audit::CanonicalRowEncoder::new();
-    encoder.write_header(id, place, &units, valid_from, valid_to, expires, origin);
-    let declared: BTreeMap<&str, &dyn arrow_array::Array> = schema
-        .fields()
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, field)| {
-            let name = field.name().as_str();
-            if name.starts_with('_') { return None; }
-            let col = batch.column(idx).as_ref();
-            (!col.is_null(row)).then_some((name, col))
-        })
-        .collect();
-    encoder.write_column_count(declared.len());
-    for (name, col) in declared {
-        encoder.write_column_name(name);
-        encode_arrow_audit_cell(&mut encoder, col, row)?;
-    }
-    Ok((origin, encoder.finish()))
 }
 
 /// The session's custody grant for handing one adapter response frame to the transport.
@@ -3313,7 +3114,6 @@ fn plan_typed_covering_query(
     cut: Cut,
     visibility: Option<&Visibility>,
     access: RowAccess<'_>,
-    require_audit_proof: bool,
     record_answers: bool,
 ) -> Option<TypedCoveringPlan> {
     use rtdb_index::coverage::{
@@ -3523,7 +3323,7 @@ fn plan_typed_covering_query(
 
     // Sparse counts need the prefix work cap and continuation. Recorded residual
     // counts also need the typed evaluator's covered inputs.
-    if !require_audit_proof && !predicate_in_ranges
+    if !predicate_in_ranges
         && (matches!(query.shape, Shape::Count) || record_answers && matches!(query.shape, Shape::CompleteCount))
     {
         return None;
@@ -3533,7 +3333,6 @@ fn plan_typed_covering_query(
         shape,
         predicate_in_ranges,
         residual_predicate_columns,
-        require_audit_proof,
         has_unindexed_live_tail_or_overlay: false,
         requires_unindexed_visibility,
         requires_unindexed_erasure_units,
@@ -3858,11 +3657,7 @@ fn late_materialize_put_columns(
     defined: &Defined,
     visibility: Option<&Visibility>,
     needed_cols: &[bool],
-    require_audit_proof: bool,
-) -> Option<Vec<String>> {
-    if require_audit_proof {
-        return None;
-    }
+) -> Vec<String> {
     let mut cols = BTreeSet::new();
     cols.insert(ID.to_owned());
     cols.insert(rtdb_typed::model::PLACE.to_owned());
@@ -3879,264 +3674,7 @@ fn late_materialize_put_columns(
             cols.insert(col.name.clone());
         }
     }
-    Some(cols.into_iter().collect())
-}
-
-/// Executes [`rtdb_index::coverage::IndexCoveragePlan::LateMaterialize`] for `Shape::Count` and
-/// `Shape::CompleteCount` when `require_audit_proof` is active, verifying every surviving candidate
-/// row against the base table via batched IID lookups (never silently falling back to index-only count).
-#[allow(clippy::too_many_arguments)]
-async fn eval_late_materialize_count(
-    source: &DurableSections<'_>,
-    defined: &Defined,
-    query: &Query,
-    planned: &TypedCoveringPlan,
-    visibility: Option<&Visibility>,
-    access: RowAccess<'_>,
-    require_audit_proof: bool,
-    started: Option<std::time::Instant>,
-    now_clock: &(dyn Fn() -> std::time::Instant + Sync),
-    budget: &mut ReadBudget,
-) -> Result<(TypedAnswer, Option<QueryWork>)> {
-    use rtdb_index::{
-        encoding::decode_ordered_entry,
-        section::ContributorDigest,
-        zone_map::section_label_mask,
-    };
-    use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_typed::{
-        index_projection::ordered_slices,
-        query::{Answer, ReadFootprint},
-        seek,
-        summary_witness::SummaryWitness,
-    };
-
-    let window = planned.window.as_ref().ok_or_else(|| broken_read("A materialized count has no key window"))?;
-    let table = defined.def.table.table_ref();
-    let mut ranges = Vec::new();
-    for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
-        budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
-        ranges.push(range);
-    }
-    // Fetch order only: a count or a presence has no row order.
-    ranges.sort_unstable();
-
-    let enclosing = ranges
-        .first()
-        .zip(ranges.last())
-        .map(|(first, last)| (first.0.clone(), last.1.clone()));
-    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
-
-    let covered_cols = planned.descriptor.lossless_column_names();
-    let index_terms: Vec<_> = query.predicate.row_filter().into_iter()
-        .flat_map(seek::conjuncts)
-        .filter(|term| {
-            let mut refs = BTreeSet::new();
-            filter_all_referenced_columns(term, &mut refs);
-            refs.is_subset(&covered_cols)
-        })
-        .collect();
-
-    let mut filter_cols = BTreeSet::new();
-    if let Some(filter) = query.predicate.row_filter() {
-        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
-    }
-    let needed_cols: Vec<bool> = defined
-        .def
-        .columns
-        .iter()
-        .map(|col| require_audit_proof || filter_cols.contains(&col.name))
-        .collect();
-    let put_columns = late_materialize_put_columns(defined, visibility, &needed_cols, require_audit_proof);
-    let zm_query = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
-    let zm_ref = (!zm_query.is_unrestricted()).then_some(&zm_query);
-
-    let mut count = 0u64;
-    let mut rows_examined = 0u64;
-    let mut contributors = ContributorDigest::default();
-    let mut entries_scanned = 0usize;
-
-    if let Some(enclosing_range) = enclosing {
-        let held = source.sections(&planned.section_key, &enclosing_range, &[], budget).await?;
-        let base_read = held.read();
-        let zone_maps: Vec<_> = base_read
-            .sections()
-            .iter()
-            .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
-            .collect();
-        let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
-        let read = base_read.with_zone_maps(&zone_maps, clearance, temporal.map(|(w, _)| w));
-        let (sections_considered, sections_pruned) = read.zone_map_counts();
-
-        let mut by_iid: BTreeMap<Iid, Vec<&rtdb_index::section::SignedEntry>> = BTreeMap::new();
-        for range in &ranges {
-            let iter: Box<dyn Iterator<Item = &rtdb_index::section::SignedEntry> + Send + '_> = match temporal {
-                Some((win, now)) => Box::new(read.entries_valid_slices(range, ScanDirection::Forward, win, now)),
-                None => Box::new(read.entries(range, ScanDirection::Forward)),
-            };
-            for entry in iter {
-                entries_scanned += 1;
-                let passes_index = if index_terms.is_empty() && planned.indexed_visibility_column.is_none() {
-                    true
-                } else if let Some(decoded) = decode_ordered_entry(
-                    entry,
-                    planned.descriptor.partitions.len(),
-                    planned.descriptor.key_columns.len(),
-                    planned.descriptor.filter_columns.len(),
-                    planned.descriptor.carries_valid_slices,
-                ) {
-                    let probe_row = decoded_entry_to_row(defined, planned, &decoded);
-                    entry_visibility_admitted(&probe_row, planned.indexed_visibility_column.as_deref(), access)
-                        && query.predicate.valid.admits(&probe_row.valid)
-                        && index_terms.iter().all(|term| term.matches(&probe_row))
-                } else {
-                    true
-                };
-                if passes_index {
-                    by_iid.entry(Iid(entry.version.iid)).or_default().push(entry);
-                }
-            }
-        }
-        source.record_index_scan(sections_considered, sections_pruned, entries_scanned);
-
-        let all_iids: Vec<Iid> = by_iid.keys().copied().collect();
-        for chunk in all_iids.chunks(MAX_LATE_MATERIALIZE_BATCH) {
-            let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-            let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-                source.range.head(),
-                source.storage.engine_files(),
-                &table,
-                source.cut,
-                query.predicate.valid,
-                shown_from(defined, query.predicate.valid, source.cut),
-                chunk,
-                put_columns.as_deref(),
-                &mut budget.0,
-                zm_ref,
-                Some(&mut local_stats),
-                projected_typed_put(defined, visibility, access, &needed_cols),
-                put_bytes,
-            )
-            .await?;
-            source.record_zone_map_stats(local_stats);
-
-            let mut decoded_rows: Vec<AdapterRow> = Vec::with_capacity(chunk.len());
-            let mut iid_ranges = Vec::with_capacity(chunk.len());
-            for events in histories {
-                let start = decoded_rows.len();
-                visit_row_versions(
-                    &source.range,
-                    source.cut,
-                    Some(source.cut.system_time),
-                    defined.def.valid_time(),
-                    events,
-                    budget,
-                    |_version, (row, origin)| {
-                        decoded_rows.push((row, origin));
-                        Ok(())
-                    },
-                )
-                .await?;
-                iid_ranges.push(start..decoded_rows.len());
-            }
-            let fetched = decoded_rows.len() as u64;
-            source.record_base_table_access(local_stats.pages_decoded, fetched, fetched > 0);
-            if decoded_rows.is_empty() {
-                continue;
-            }
-
-            for (&iid, range) in chunk.iter().zip(iid_ranges) {
-                let mut matched_valid = Vec::new();
-                let history = decoded_rows.get(range).ok_or_else(|| broken_read("A fetched history has no rows"))?;
-                for (row, _) in history {
-                    if !query.predicate.valid.admits(&row.valid) {
-                        continue;
-                    }
-                    rows_examined += 1;
-                    if query.predicate.matches(row) {
-                        count = count.checked_add(1).ok_or_else(|| {
-                            Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Audit count overflows u64")
-                        })?;
-                        matched_valid.push(row.valid);
-                    }
-                }
-                if !matched_valid.is_empty()
-                    && let Some(entries) = by_iid.get(&iid)
-                {
-                    for entry in entries {
-                        let contributes = if defined.def.valid_time() {
-                            match entry.temporal_bounds() {
-                                Some((slice, _)) => matched_valid.iter().any(|v| {
-                                    let v_to = v.to.unwrap_or(i64::MAX);
-                                    v.from < slice.to && slice.from < v_to
-                                }),
-                                None => true,
-                            }
-                        } else {
-                            true
-                        };
-                        if contributes {
-                            contributors = contributors.combine(ContributorDigest::signed(entry));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let derived = if planned.predicate_in_ranges {
-        DerivedFootprint::summary(
-            planned.section_key.clone(),
-            ranges,
-            SummaryWitness::Count { covered: None, count, contributors },
-        )
-    } else {
-        DerivedFootprint::ranges(planned.section_key.clone(), ranges)
-    };
-    let footprint = ReadFootprint {
-        derived: Some(derived),
-        count_contributor_digest: Some(contributors.bytes()),
-        aggregate_contributor_digest: None,
-        ..(&query.predicate).into()
-    };
-
-    let query_work = started.map(|started| QueryWork {
-        choice: None,
-        plan: Some(fast_path_plan_receipt(
-            &defined.def,
-            visibility.is_some(),
-            access,
-            access == RowAccess::All,
-            rtdb_typed::planning::PlanDomain::Scan,
-            rtdb_typed::planning::PhysicalStrategy::OrderedIndexSeek,
-            rtdb_typed::planning::SelectionBasis::DeclarativePreference,
-        )),
-        join: None,
-        executor: read::Executor::LateMaterialize,
-        access: read::AccessPath::OrderedIndexSeek,
-        index: Some(planned.index_name.clone()),
-        secondary_index: None,
-        index_entries: entries_scanned as u64,
-        rows_examined,
-        rows_returned: 0,
-        ranked_candidates: 0,
-        sections_read: u64::from(entries_scanned > 0),
-        serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
-        exact: true,
-        exact_fallback: None,
-        member_roots: 0,
-    });
-    let answer = TypedAnswer {
-        def: Arc::new(defined.def.clone()),
-        visibility_column: visibility.map(|v| v.column.clone()),
-        uncovered_fields: defined.uncovered_fields.clone(),
-        answer: Answer::Count(count),
-        section_footprint: Some(footprint),
-        series_digest: None, row_erasure: None,
-        count_contributors: None,
-        row_system_from: None,
-    };
-    Ok((answer, query_work))
+    cols.into_iter().collect()
 }
 
 type CoveringEntries<'read> = Box<dyn Iterator<Item = (&'read [u8], &'read rtdb_index::section::SignedEntry)> + Send + 'read>;
@@ -4483,7 +4021,7 @@ async fn eval_index_only_rows(
 /// 1. Applies `SectionZoneMap` pruning and index-evaluable predicate conjuncts on index entries first.
 /// 2. Collects minimal surviving `(id, place)` handles in bounded batches.
 /// 3. Fetches ONLY surviving base-table rows and decodes ONLY the minimal needed columns
-///    (`residual_columns ∪ output_columns ∪ index_columns`, or all columns when `require_audit_proof`).
+///    (`residual_columns ∪ output_columns ∪ index_columns`).
 #[allow(clippy::too_many_arguments)]
 async fn eval_late_materialize_rows(
     source: &DurableSections<'_>,
@@ -4499,7 +4037,6 @@ async fn eval_late_materialize_rows(
     incarnation: u64,
     can_record: bool,
     prefer_columnar: bool,
-    require_audit_proof: bool,
     started: Option<std::time::Instant>,
     now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
@@ -4591,8 +4128,7 @@ async fn eval_late_materialize_rows(
         .columns
         .iter()
         .map(|col| {
-            require_audit_proof
-                || project.keeps(&col.name)
+            project.keeps(&col.name)
                 || output_columns.contains(&col.name)
                 || residual_columns.contains(&col.name)
                 || filter_cols.contains(&col.name)
@@ -4681,7 +4217,7 @@ async fn eval_late_materialize_rows(
 
     let zm_query = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
     let zm_ref = (!zm_query.is_unrestricted()).then_some(&zm_query);
-    let put_columns = late_materialize_put_columns(defined, visibility, &needed_cols, require_audit_proof);
+    let put_columns = late_materialize_put_columns(defined, visibility, &needed_cols);
     let mut min_batch = 1usize;
 
     loop {
@@ -4758,7 +4294,7 @@ async fn eval_late_materialize_rows(
             query.predicate.valid,
             shown_from(defined, query.predicate.valid, source.cut),
             &batch_iids,
-            put_columns.as_deref(),
+            Some(put_columns.as_slice()),
             &mut budget.0,
             zm_ref,
             Some(&mut local_stats),
@@ -6163,7 +5699,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -6174,25 +5710,12 @@ mod covering_scan_tests {
         assert_eq!(count_stats.base_table_page_reads, 0, "IndexOnlyCount must do 0 base-table page reads");
         assert_eq!(count_stats.base_table_rows_fetched, 0);
 
-        // Compare against audit-mode (forced base-table scan): bit-for-bit identical!
-        let (audit_count_res, audit_count_stats) = AdapterRows::read_typed_with_index_stats(
-            &head,
-            &files,
-            std::slice::from_ref(&count_q),
-            None,
-            &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false, max_page_bytes: None },
-            ReadReport::from(true),
-        )
-        .await
-        .unwrap();
-        assert_eq!(audit_count_res.work[0].executor, read::Executor::LateMaterialize);
-        assert_eq!(audit_count_res.answers[0].answer, count_res.answers[0].answer);
-        assert!(matches!(audit_count_stats.plans[0], Some(IndexCoveragePlan::LateMaterialize { .. })));
-        assert!(
-            audit_count_stats.base_table_page_reads > 0,
-            "audit-mode Count must verify base rows and read base pages",
-        );
+        let (general, general_stats) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { max_page_bytes: GENERAL_READER, ..Default::default() }, ReadReport::from(true),
+        ).await.unwrap();
+        assert!(general_stats.plans[0].is_none(), "a ceiling sends the count to the general evaluator");
+        assert_eq!(general.answers[0].answer, count_res.answers[0].answer);
 
         // Range-bounded IndexOnlyCount (`status == "open" AND amount >= 150`): ord-7(150), ord-2(250) => 2
         let count_ge_q = Query {
@@ -6208,7 +5731,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_ge_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -6225,7 +5748,7 @@ mod covering_scan_tests {
         ).await.unwrap();
         let (reference, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&complete), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, ..recorded }, true,
+            TypedReadOptions { max_page_bytes: GENERAL_READER, ..recorded }, true,
         ).await.unwrap();
         assert_eq!(covered.work[0].executor, read::Executor::IndexOnlyCount);
         assert_eq!(covered.answers[0].answer, Answer::Count(2));
@@ -6233,7 +5756,6 @@ mod covering_scan_tests {
         assert_eq!(stats.base_table_rows_fetched, 0);
         assert_eq!(covered.answers[0].answer, reference.answers[0].answer);
         let evidence = covered.recorded_answers[0].as_ref().unwrap().erasure();
-        assert_eq!(evidence, reference.recorded_answers[0].as_ref().unwrap().erasure());
         assert!(evidence.intersects(|_| false, |_, version| version.version == 2 && version.ordinal == 0));
 
         // 2. IndexOnlyProject (ascending & descending, row & columnar): 0 base-table page reads, exact parity!
@@ -6270,7 +5792,7 @@ mod covering_scan_tests {
                 std::slice::from_ref(&proj_q),
                 None,
                 &ReaderScope::Unrestricted,
-                TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true, max_page_bytes: None },
+                TypedReadOptions { record_answers: true, prefer_columnar: true, max_page_bytes: None },
                 ReadReport::default(),
             )
             .await
@@ -6283,24 +5805,19 @@ mod covering_scan_tests {
             assert_eq!(idx_stats.base_table_page_reads, 0, "IndexOnlyProject must do 0 base-table page reads");
             assert_eq!(idx_stats.base_table_rows_fetched, 0);
 
-            // Audit mode forces base-table materialization; compare bit-for-bit!
-            let (base_ref, base_stats) = AdapterRows::read_typed_with_index_stats(
-                &head,
-                &files,
-                std::slice::from_ref(&proj_q),
-                None,
-                &ReaderScope::Unrestricted,
-                TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: true, max_page_bytes: None },
+            let (general, general_stats) = AdapterRows::read_typed_with_index_stats(
+                &head, &files, std::slice::from_ref(&proj_q), None, &ReaderScope::Unrestricted,
+                TypedReadOptions { record_answers: true, max_page_bytes: GENERAL_READER, ..Default::default() },
                 ReadReport::default(),
             )
             .await
             .unwrap();
-            assert!(matches!(base_stats.plans[0], Some(IndexCoveragePlan::LateMaterialize { .. })));
-            assert!(base_stats.base_table_page_reads > 0, "audit mode must read base table");
-            assert_eq!(idx_only.answers[0].answer, base_ref.answers[0].answer, "desc={descending} answer mismatch");
+            assert!(general_stats.plans[0].is_none(), "a ceiling sends the page to the general evaluator");
+            assert_eq!(idx_only.answers[0].answer, general.answers[0].answer, "desc={descending} answer mismatch");
+            let Answer::Rows { rows: general_rows, .. } = &general.answers[0].answer else { panic!("expected Rows") };
             assert_eq!(
-                decode_wire_batch_to_rows(&def, &idx_only.columnar_answers[&0].batch).unwrap(),
-                decode_wire_batch_to_rows(&def, &base_ref.columnar_answers[&0].batch).unwrap(),
+                &decode_wire_batch_to_rows(&def, &idx_only.columnar_answers[&0].batch).unwrap(),
+                general_rows,
                 "desc={descending} columnar mismatch"
             );
             assert!(idx_only.recorded_answers[0].is_some(), "Guard::Answer recording preserved");
@@ -6330,12 +5847,15 @@ mod covering_scan_tests {
                 ),
                 position: rtdb_typed::query::SectionPosition::Rows { suffix, place: b"us".to_vec() },
             });
-            for audit in [false, true] {
+            for (executor, options) in [
+                (read::Executor::IndexOnlyRows, recorded),
+                (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: GENERAL_READER, ..recorded }),
+            ] {
                 let (page, _) = AdapterRows::read_typed_with_index_stats(
                     &head, &files, std::slice::from_ref(&resumed), None, &ReaderScope::Unrestricted,
-                    TypedReadOptions { require_audit_proof: audit, ..recorded }, true,
+                    options, true,
                 ).await.unwrap();
-                assert_eq!(page.work[0].executor, if audit { read::Executor::LateMaterialize } else { read::Executor::IndexOnlyRows });
+                assert_eq!(page.work[0].executor, executor);
                 let Answer::Rows { rows: tail, resume: None } = &page.answers[0].answer else { panic!() };
                 assert_eq!(tail.as_slice(), &rows[2..]);
                 assert!(page.recorded_answers[0].is_some());
@@ -6371,7 +5891,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: true, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -6425,7 +5945,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&residual_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -6449,7 +5969,7 @@ mod covering_scan_tests {
         for request in [&residual_q, &count_q] {
             assert!(plan_typed_covering_query(
                 &head, &source, &defs[&def.table], request, source.cut,
-                Some(&visibility), RowAccess::Labels(&labels), false, false,
+                Some(&visibility), RowAccess::Labels(&labels), false,
             ).is_none());
         }
 
@@ -6473,7 +5993,7 @@ mod covering_scan_tests {
         let staged_rows = Query { staged: staged.clone(), ..late_q.clone() };
         assert!(plan_typed_covering_query(
             &head, &source, &defs[&def.table], &staged_rows, source.cut,
-            None, RowAccess::All, false, false,
+            None, RowAccess::All, false,
         ).is_none());
         let staged_count_q = Query { staged, ..count_q.clone() };
         let (staged_res, staged_stats) = AdapterRows::read_typed_with_index_stats(
@@ -6482,7 +6002,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&staged_count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -6491,18 +6011,19 @@ mod covering_scan_tests {
         assert_eq!(staged_res.answers[0].answer, Answer::Count(4), "staged row must be included");
     }
 
+    /// A page byte ceiling sends a read to the general evaluator. This one never binds.
+    const GENERAL_READER: Option<u64> = Some(1 << 40);
+
     /// Every row a read delivers over all its pages, as `(place, id, valid start)`, and the number of its pages.
-    /// Each page is read by the index-only, late-materialized and general readers, which must agree on the whole
-    /// answer with its continuation, on its footprint and, when recorded, on its erasure dependencies.
+    /// Each page is read by `indexed` and by the general reader, which must agree on the whole answer with its continuation,
+    /// on its footprint and, when recorded, on its erasure dependencies.
     async fn read_every_page(
-        head: &CapturedHead, files: &DatabaseFiles, mut query: Query, record: bool,
+        head: &CapturedHead, files: &DatabaseFiles, mut query: Query, record: bool, indexed: read::Executor,
     ) -> (Vec<(Vec<u8>, Vec<u8>, i64)>, usize) {
         let options = TypedReadOptions { record_answers: record, ..Default::default() };
         let readers = [
-            (read::Executor::IndexOnlyRows, options),
-            (read::Executor::LateMaterialize, TypedReadOptions { require_audit_proof: true, ..options }),
-            // A page byte ceiling sends the read to the general evaluator. This one never binds.
-            (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: Some(1 << 40), ..options }),
+            (indexed, options),
+            (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: GENERAL_READER, ..options }),
         ];
         let mut delivered = Vec::new();
         for page in 1.. {
@@ -6539,7 +6060,8 @@ mod covering_scan_tests {
         unreachable!("a read ends")
     }
 
-    /// Unrun. The three readers of an ordered page agree on every page, and the pages together are the whole read.
+    /// Unrun. The index-only, late-materialized and general readers of an ordered page agree on every page, and the pages
+    /// together are the whole read.
     /// The page limits stop inside one row's slices, between two places at one suffix and between two suffixes.
     /// The work bounds stop on the tied row, just before the end of the range and exactly at it.
     #[tokio::test]
@@ -6569,7 +6091,13 @@ mod covering_scan_tests {
                     (false, true) => ties.iter().cloned().chain([row(b"zy", b"fill-0001", 100), row(b"zy", b"fill-0000", 100)]).collect(),
                 };
                 for &limit in limits {
-                    for record in [false, true] {
+                    for (record, indexed) in [
+                        (false, read::Executor::IndexOnlyRows), (true, read::Executor::IndexOnlyRows),
+                        (false, read::Executor::LateMaterialize), (true, read::Executor::LateMaterialize),
+                    ] {
+                        let mut columns = BTreeSet::from(["status".to_owned(), "amount".to_owned()]);
+                        // The index does not hold the notes, so a page that shows them fetches its rows.
+                        if indexed == read::Executor::LateMaterialize { columns.insert("notes".to_owned()); }
                         let query = Query {
                             predicate: Predicate {
                                 table: def.table.clone(),
@@ -6579,7 +6107,7 @@ mod covering_scan_tests {
                                 filter: Some(Filter::And(terms.clone())),
                             },
                             shape: Shape::Rows {
-                                project: Projection::Columns(BTreeSet::from(["status".into(), "amount".into()])),
+                                project: Projection::Columns(columns),
                                 order: vec![
                                     OrderKey { column: Column::Field("amount".into()), descending },
                                     OrderKey { column: Column::Id, descending },
@@ -6590,8 +6118,8 @@ mod covering_scan_tests {
                             staged: Staged::default(),
                             section_after: None,
                         };
-                        let (delivered, read) = read_every_page(&head, &files, query, record).await;
-                        assert_eq!(delivered, expected, "fillers={fillers} descending={descending} limit={limit} record={record}");
+                        let (delivered, read) = read_every_page(&head, &files, query, record, indexed).await;
+                        assert_eq!(delivered, expected, "fillers={fillers} descending={descending} limit={limit} record={record} {indexed:?}");
                         match pages[usize::from(descending)] {
                             Some(pages) if limit == 10 => assert_eq!(read, pages),
                             _ => assert!(read >= expected.len().div_ceil(limit as usize)),
@@ -6628,19 +6156,17 @@ mod covering_scan_tests {
         for (at, from, to, note) in [(200, 100, 400, "early"), (399, 100, 400, "early"), (400, 400, 1000, "late")] {
             // A page of one also proves the sibling takes no place in the page and leaves no resume position.
             for limit in [1, 10] {
-                for (columns, audit) in [
-                    (&["status", "notes"][..], false), (&["status", "notes"][..], true), (&["status", "amount"][..], false),
-                ] {
+                for columns in [&["status", "notes"][..], &["status", "amount"][..]] {
                     let covered = !columns.contains(&"notes");
                     let query = rows_at(ValidSelect::At(at), columns, limit);
                     let (answer, stats) = AdapterRows::read_typed_with_index_stats(
                         &head, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
-                        TypedReadOptions { require_audit_proof: audit, record_answers: true, prefer_columnar: false, max_page_bytes: None },
+                        TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
                         ReadReport::default(),
                     ).await.unwrap();
                     assert_eq!(stats.plans[0].as_ref().unwrap().is_index_only(), covered);
                     let Answer::Rows { rows, resume } = &answer.answers[0].answer else { panic!("expected Rows") };
-                    assert_eq!(rows.len(), 1, "at={at} limit={limit} columns={columns:?} audit={audit}");
+                    assert_eq!(rows.len(), 1, "at={at} limit={limit} columns={columns:?}");
                     assert_eq!(rows[0].0.valid, ValidTime { from, to: Some(to) });
                     if !covered { assert_eq!(rows[0].0.columns.get("notes"), Some(&TV::Utf8(note.into()))); }
                     assert!(resume.is_none());
@@ -6689,7 +6215,7 @@ mod covering_scan_tests {
     }
 
     #[tokio::test]
-    async fn late_materialize_multi_page_iid_batching_and_audit_count_on_large_table() {
+    async fn late_materialize_reads_each_page_of_a_large_table_once_and_its_count_reads_none() {
         const TOTAL_PAGES: usize = 16;
         const ROWS_PER_PAGE: usize = 128; // 2,048 rows total (> 1,500)
         const TOTAL_ROWS: usize = TOTAL_PAGES * ROWS_PER_PAGE;
@@ -6967,7 +6493,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -6988,8 +6514,6 @@ mod covering_scan_tests {
         );
         assert!(late_stats.base_table_page_reads < late_stats.base_table_rows_fetched * TOTAL_PAGES as u64 / 10);
 
-        // 2. Shape::Count with require_audit_proof: true must verify base rows (base_table_page_reads > 0)
-        //     and match IndexOnlyCount exactly!
         let count_q = Query {
             predicate: Predicate {
                 table: def.table.clone(),
@@ -7008,37 +6532,17 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
         .unwrap();
         assert_eq!(idx_count.answers[0].answer, Answer::Count(256));
         assert_eq!(idx_count_stats.base_table_page_reads, 0);
-
-        let (audit_count, audit_count_stats) = AdapterRows::read_typed_with_index_stats(
-            &head,
-            &files,
-            std::slice::from_ref(&count_q),
-            None,
-            &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false, max_page_bytes: None },
-            ReadReport::from(true),
-        )
-        .await
-        .unwrap();
-        assert_eq!(audit_count.answers[0].answer, Answer::Count(256));
-        assert!(
-            audit_count_stats.base_table_page_reads > 0
-                && audit_count_stats.base_table_page_reads <= TOTAL_PAGES as u64,
-            "audit-mode Count must verify base pages (got {} reads across {} pages)",
-            audit_count_stats.base_table_page_reads,
-            TOTAL_PAGES,
-        );
     }
 
     #[tokio::test]
-    async fn cached_covering_and_late_materialize_match_uncached_and_audit_and_purge_on_erasure() {
+    async fn cached_covering_and_late_materialize_match_uncached_and_general_reads_and_purge_on_erasure() {
         const TOTAL_PAGES: usize = 4;
         const ROWS_PER_PAGE: usize = 16;
         const TOTAL_ROWS: usize = TOTAL_PAGES * ROWS_PER_PAGE;
@@ -7309,17 +6813,17 @@ mod covering_scan_tests {
 
         let (cnt_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
 
@@ -7330,17 +6834,17 @@ mod covering_scan_tests {
 
         let (cnt_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(storage_pool.budget().section_decodes(), sec_decodes_after_warm);
@@ -7358,24 +6862,18 @@ mod covering_scan_tests {
         assert_eq!(storage_pool.budget().decoded_cache_stats().entry_count, 0);
         assert_eq!(storage_pool.budget().decoded_cache_stats().resident_bytes, 0);
 
-        let (cnt_audit, _) = AdapterRows::read_typed_with_index_stats(
+        let (general_count, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
-        assert_eq!(cnt_audit.answers[0].answer, cnt_warm.answers[0].answer);
-        assert_eq!(
-            cnt_audit.answers[0].section_footprint.as_ref().and_then(|f| f.count_contributor_digest),
-            cnt_warm.answers[0].section_footprint.as_ref().and_then(|f| f.count_contributor_digest),
-        );
-
-        let (late_audit, _) = AdapterRows::read_typed_with_index_stats(
+        assert_eq!(general_count.answers[0].answer, cnt_warm.answers[0].answer);
+        let (general_rows, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
-            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
-        assert_eq!(late_audit.answers[0].answer, late_warm.answers[0].answer);
-        assert_eq!(late_audit.columnar_answers[&0], late_warm.columnar_answers[&0]);
+        assert_eq!(general_rows.answers[0].answer, late_warm.answers[0].answer);
 
         storage_pool.budget().invalidate_decoded_unit(&sec_obj_key);
         storage_pool.budget().invalidate_decoded_unit(&meta_key);
@@ -7939,7 +7437,6 @@ mod covering_scan_tests {
                     None,
                     &ReaderScope::Unrestricted,
                     TypedReadOptions {
-                        require_audit_proof: false,
                         record_answers: false,
                         prefer_columnar,
                         max_page_bytes: None,
@@ -8016,7 +7513,6 @@ mod covering_scan_tests {
                 None,
                 &ReaderScope::Unrestricted,
                 TypedReadOptions {
-                    require_audit_proof: false,
                     record_answers: false,
                     prefer_columnar: false,
                     max_page_bytes: None,
@@ -8048,7 +7544,6 @@ mod covering_scan_tests {
                     None,
                     &ReaderScope::Unrestricted,
                     TypedReadOptions {
-                        require_audit_proof: false,
                         record_answers: false,
                         prefer_columnar,
                         max_page_bytes: None,
@@ -8108,7 +7603,6 @@ mod covering_scan_tests {
                         None,
                         &ReaderScope::Unrestricted,
                         TypedReadOptions {
-                            require_audit_proof: false,
                             record_answers: false,
                             prefer_columnar,
                             max_page_bytes: None,
@@ -8275,7 +7769,6 @@ mod covering_scan_tests {
             None,
             &ReaderScope::Unrestricted,
             TypedReadOptions {
-                require_audit_proof: false,
                 record_answers: false,
                 prefer_columnar: false,
                 max_page_bytes: None,
@@ -8301,7 +7794,6 @@ mod covering_scan_tests {
             None,
             &ReaderScope::Unrestricted,
             TypedReadOptions {
-                require_audit_proof: false,
                 record_answers: false,
                 prefer_columnar: false,
                 max_page_bytes: None,

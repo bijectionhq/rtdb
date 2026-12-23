@@ -1714,7 +1714,6 @@ rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request
 rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write and its scope to submit; open callees: submit (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	abandon_publication	shell	sends one request to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer/ports.rs	adapter_acknowledged_cut_evidence	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_cut_evidence	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_handoff	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	adapter_tip_seal	shell	sends one request to the writer and waits for its answer

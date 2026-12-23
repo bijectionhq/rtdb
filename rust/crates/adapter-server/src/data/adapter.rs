@@ -785,11 +785,11 @@ impl ReadCall {
             } else {
                 let evidence = match read_evidence {
                     AdapterReadEvidence::None => None,
-                    AdapterReadEvidence::Exact | AdapterReadEvidence::Audit if read.birth.is_some() => {
+                    AdapterReadEvidence::Exact if read.birth.is_some() => {
                         read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
                     }
-                    AdapterReadEvidence::Exact | AdapterReadEvidence::Audit => {
+                    AdapterReadEvidence::Exact => {
                         let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;

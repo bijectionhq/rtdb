@@ -753,9 +753,8 @@ impl<'a> Reader<'a> {
                 let mut found = Vec::new();
                 if !resolve_iids.is_empty() {
                     let iids: Vec<Iid> = resolve_iids.into_iter().collect();
-                    let mut no_audit = super::super::page_reader::NoAudit;
                     let histories = self
-                        .seek_histories_with_audit_and_zone_map(
+                        .seek_histories_with_zone_map(
                             table,
                             &tries,
                             &mut keyed,
@@ -765,7 +764,6 @@ impl<'a> Reader<'a> {
                             allowance.as_deref_mut(),
                             open,
                             charge,
-                            &mut no_audit,
                             history_query.as_ref(),
                             stats.as_deref_mut(),
                         )
@@ -889,10 +887,9 @@ impl<'a> Reader<'a> {
                     let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
                     iids.sort();
                     iids.dedup();
-                    let mut no_audit = super::super::page_reader::NoAudit;
                     let (mut histories, _) = self.seek_histories_opened(
                         table, &tries, &keyed, &iids, None, &mut decoded, versions, open, charge,
-                        &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
+                        history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
                     for (key, iid) in batch {
                         if !walk.resolve(iid) { continue; }
@@ -931,10 +928,9 @@ impl<'a> Reader<'a> {
                     let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
                     iids.sort();
                     iids.dedup();
-                    let mut no_audit = super::super::page_reader::NoAudit;
-                    let mut histories = self.seek_histories_with_audit_and_zone_map(
+                    let mut histories = self.seek_histories_with_zone_map(
                         table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), open, charge,
-                        &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
+                        history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
                     for (key, iid) in batch {
                         if !walk.resolve(iid) { continue; }
@@ -1041,7 +1037,6 @@ impl<'a> Reader<'a> {
             }
         }
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
-        let mut no_audit = super::super::page_reader::NoAudit;
         let (histories, live_versions) = self.seek_histories_opened(
             table,
             &tries,
@@ -1052,7 +1047,6 @@ impl<'a> Reader<'a> {
             versions,
             open,
             charge,
-            &mut no_audit,
             history_query.as_ref(),
             stats.as_deref_mut(),
         ).await?;
@@ -1150,30 +1144,17 @@ impl<'a> Reader<'a> {
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
         allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
     ) -> Result<Vec<Vec<E>>> {
-        let mut no_audit = super::super::page_reader::NoAudit;
-        self.seek_histories_with_audit(table, tries, keyed, iids, decoded, versions, allowance, open, charge, &mut no_audit).await
-    }
-
-    /// Audit-capable variant of [`Self::seek_histories`]. When `A` is [`super::super::page_reader::NoAudit`],
-    /// `A::ENABLED` is `false` at compile time and all audit leaf work compiles away completely.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn seek_histories_with_audit<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
-        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
-        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
-        allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
-        audit: &mut A,
-    ) -> Result<Vec<Vec<E>>> {
-        self.seek_histories_with_audit_and_zone_map(
-            table, tries, keyed, iids, decoded, versions, allowance, open, charge, audit, None, None,
+        self.seek_histories_with_zone_map(
+            table, tries, keyed, iids, decoded, versions, allowance, open, charge, None, None,
         ).await
     }
 
+    /// [`Self::seek_histories`] over the pages that `history_zone_map` does not rule out.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn seek_histories_with_audit_and_zone_map<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
+    pub(super) async fn seek_histories_with_zone_map<E: HistoryEvent + Send>(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
         mut allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
-        audit: &mut A,
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<Vec<Vec<E>>> {
@@ -1219,21 +1200,14 @@ impl<'a> Reader<'a> {
                     if !history.wants(&header) { break; }
                     if !admitted(header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
-                    if A::ENABLED {
-                        let canonical = rtdb_format::page_directory::canonical_event_batch_row_bytes(row.batch.view(), row.row)?;
-                        let row_index = u32::try_from(row.row).unwrap_or(u32::MAX);
-                        audit.record_live_row(header, row_index, canonical)?;
-                    }
                     history.offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
         }
         // A history the live versions leave unsettled over a narrower window reads its persisted versions by valid
-        // time (`window_closure`), below. An audited read keeps the recency order its audit records.
-        if !A::ENABLED {
-            for history in &mut histories {
-                if let SoughtHistory::Visible(history) = history { history.enter_closure(); }
-            }
+        // time (`window_closure`), below.
+        for history in &mut histories {
+            if let SoughtHistory::Visible(history) = history { history.enter_closure(); }
         }
         let compiled_history: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
             .iter()
@@ -1273,29 +1247,10 @@ impl<'a> Reader<'a> {
             decoded.insert((trie, page), events.len() as u64);
             let mut held = collect_matching_page_rows(source, &events, iids_sorted, iids, bounds, &admitted)?;
             held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
-            let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
             for (index, row, header) in held {
                 let history = numbered_mut(&mut histories, index)?;
                 if !history.wants(&header) { continue; }
                 if let Some(event) = open(&events, row, header)? {
-                    if A::ENABLED {
-                        let directory = keyed.directory().map(Arc::as_ref);
-                        if let Some(page_salt) = directory
-                            .and_then(|dir| dir.audit())
-                            .and_then(|audit| audit.pages.get(page))
-                            .map(|entry| entry.page_salt)
-                        {
-                            let leaves = match &page_leaves {
-                                Some(leaves) => leaves,
-                                None => {
-                                    let built = rtdb_format::page_directory::event_batch_audit_leaves(&events, &page_salt)?;
-                                    page_leaves.insert(built)
-                                }
-                            };
-                            let row_index = u32::try_from(row).unwrap_or(u32::MAX);
-                            audit.record_persisted_row(source, directory, page, row_index, header, leaves)?;
-                        }
-                    }
                     history.offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
@@ -1457,15 +1412,14 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// Prefetched shared-reference variant of [`Self::seek_histories_with_audit_and_zone_map`]
+    /// Prefetched shared-reference variant of [`Self::seek_histories_with_zone_map`]
     /// over already-opened [`KeyedTrie`]s when no [`RowWindowAllowance`] is active.
     #[allow(clippy::too_many_arguments)]
-    async fn seek_histories_opened<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
+    async fn seek_histories_opened<E: HistoryEvent + Send>(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &[super::super::page_reader::KeyedTrie], iids: &[Iid],
         put_columns: Option<&[String]>,
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
         open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
-        audit: &mut A,
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<(Vec<Vec<E>>, u64)> {
@@ -1485,19 +1439,13 @@ impl<'a> Reader<'a> {
                 for (header, row) in located {
                     if !admitted(header) || !history.wants(&header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
-                    if A::ENABLED {
-                        let canonical = rtdb_format::page_directory::canonical_event_batch_row_bytes(row.batch.view(), row.row)?;
-                        let row_index = u32::try_from(row.row).unwrap_or(u32::MAX);
-                        audit.record_live_row(header, row_index, canonical)?;
-                    }
                     history.offer(event, charge)?;
                 }
             }
         }
         let lookahead = self.prefetch.normalized_lookahead();
-        let page_cols = if A::ENABLED { None } else { put_columns };
         let prepared_proj = crate::persisted::page_reader::PreparedProjection::new(
-            page_cols.map_or(
+            put_columns.map_or(
                 crate::persisted::page_reader::DataProjection::Full,
                 crate::persisted::page_reader::DataProjection::PutColumns,
             ),
@@ -1556,29 +1504,10 @@ impl<'a> Reader<'a> {
                 if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 let mut held = collect_matching_page_rows(source, &events, iids_sorted, iids, bounds, &admitted)?;
                 held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
-                let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
                 for (index, row, header) in held {
                     let history = numbered_mut(&mut histories, index)?;
                     if !history.wants(&header) { continue; }
                     if let Some(event) = open(events.as_ref(), row, header)? {
-                        if A::ENABLED {
-                            let directory = keyed_trie.directory().map(Arc::as_ref);
-                            if let Some(page_salt) = directory
-                                .and_then(|dir| dir.audit())
-                                .and_then(|audit| audit.pages.get(page))
-                                .map(|entry| entry.page_salt)
-                            {
-                                let leaves = match &page_leaves {
-                                    Some(leaves) => leaves,
-                                    None => {
-                                        let built = rtdb_format::page_directory::event_batch_audit_leaves(events.as_ref(), &page_salt)?;
-                                        page_leaves.insert(built)
-                                    }
-                                };
-                                let row_index = u32::try_from(row).unwrap_or(u32::MAX);
-                                audit.record_persisted_row(source, directory, page, row_index, header, leaves)?;
-                            }
-                        }
                         history.offer(event, charge)?;
                     }
                 }
@@ -2300,7 +2229,7 @@ mod batch_tests {
         use crate::live::LiveIndex;
         use crate::persisted::page_reader::{
             DEFAULT_PREFETCH_LOOKAHEAD_PAGES, PageReader, PrefetchConfig,
-            audit_sink_tests::DelayedCountingBlobStore,
+            zone_map_tests::DelayedCountingBlobStore,
         };
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};

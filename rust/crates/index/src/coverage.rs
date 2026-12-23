@@ -287,8 +287,6 @@ pub struct CoverageRequest {
     pub predicate_in_ranges: bool,
     /// Columns referenced by residual predicates not completely enforced by key ranges.
     pub residual_predicate_columns: BTreeSet<String>,
-    /// `true` iff keyless audit proofs are requested (always forces base-table materialization).
-    pub require_audit_proof: bool,
     /// `true` iff unindexed live-tail mutations or staged overlays could shadow index entries.
     pub has_unindexed_live_tail_or_overlay: bool,
     /// `true` iff row/label visibility checks depend on a column absent from (or unpinned in) the index.
@@ -343,7 +341,6 @@ pub fn plan_index_coverage(
     // Global soundness blockers: NEVER activate any IndexOnly* plan when any of these holds.
     if !index.row_exact
         || !temporal_exact
-        || request.require_audit_proof
         || request.has_unindexed_live_tail_or_overlay
         || request.requires_unindexed_visibility
         || request.requires_unindexed_erasure_units
@@ -527,7 +524,6 @@ mod tests {
             shape,
             predicate_in_ranges: true,
             residual_predicate_columns: BTreeSet::new(),
-            require_audit_proof: false,
             has_unindexed_live_tail_or_overlay: false,
             requires_unindexed_visibility: false,
             requires_unindexed_erasure_units: false,
@@ -606,22 +602,17 @@ mod tests {
         lossy_residual.residual_predicate_columns = BTreeSet::from(["status".into()]);
         assert!(!plan_index_coverage(&lossy_index, &lossy_residual).is_index_only());
 
-        // 3. Audit mode
-        let mut audit = base_request(CoverageQueryShape::Exists);
-        audit.require_audit_proof = true;
-        assert!(!plan_index_coverage(&index, &audit).is_index_only());
-
-        // 4. Unindexed live tail / overlay
+        // 3. Unindexed live tail / overlay
         let mut overlay = base_request(CoverageQueryShape::Count);
         overlay.has_unindexed_live_tail_or_overlay = true;
         assert!(!plan_index_coverage(&index, &overlay).is_index_only());
 
-        // 5. Unindexed visibility label column
+        // 4. Unindexed visibility label column
         let mut vis = base_request(CoverageQueryShape::Exists);
         vis.requires_unindexed_visibility = true;
         assert!(!plan_index_coverage(&index, &vis).is_index_only());
 
-        // 6. Unindexed erasure units or `_units` column requested
+        // 5. Unindexed erasure units or `_units` column requested
         let mut units_req = base_request(CoverageQueryShape::Count);
         units_req.requires_unindexed_erasure_units = true;
         assert!(!plan_index_coverage(&index, &units_req).is_index_only());
@@ -634,7 +625,7 @@ mod tests {
         );
         assert!(!units_proj.is_index_only());
 
-        // 8. Non-indexed output column requested
+        // 7. Non-indexed output column requested
         let unindexed_proj = plan_index_coverage(
             &index,
             &base_request(CoverageQueryShape::Project {
@@ -647,7 +638,7 @@ mod tests {
             if output_columns.contains("notes")
         ));
 
-        // 9. Non-row-exact index (e.g., Text/Spatial/Vector)
+        // 8. Non-row-exact index (e.g., Text/Spatial/Vector)
         let mut text_index = base_descriptor();
         text_index.row_exact = false;
         assert!(!plan_index_coverage(&text_index, &base_request(CoverageQueryShape::Count)).is_index_only());

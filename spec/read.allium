@@ -675,7 +675,7 @@ entity TypedRead {
     -- Index-only projection reconstructs requested identity, place, valid-time, and losslessly encoded index-key columns directly from ordered index entries with zero base-table page reads.
     -- Late materialization evaluates ordered index predicates and section zone-map bounds first, retains only surviving row handles, and fetches only the required projected base-table columns for those handles.
     -- An index key names no valid slice, so late materialization tests every fetched slice against the requested valid time, even where the sought ranges enforce the whole filter.
-    -- Index-only plans never activate when a residual predicate references a non-indexed column, when any projected or filtered index column uses a lossy encoding, when audit proofs are required, when staged edits, unindexed live overlays, fork ancestry, erasure units, or unresolved bitemporal overlaps can shadow an index entry, or when visibility requires a column absent from the index.
+    -- Index-only plans never activate when a residual predicate references a non-indexed column, when any projected or filtered index column uses a lossy encoding, when staged edits, unindexed live overlays, fork ancestry, erasure units, or unresolved bitemporal overlaps can shadow an index entry, or when visibility requires a column absent from the index.
     -- Covering and late-materialized reads preserve the exact read footprint and answer guard witnesses of the equivalent base-table scan.
     -- For a label-scoped read, the ordered prefix must pin the stored visibility column to admitted nonempty labels before scanning.
     -- A virtual backfill is not a stored visibility label.

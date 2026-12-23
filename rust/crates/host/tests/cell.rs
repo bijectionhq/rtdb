@@ -957,8 +957,6 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
     let below = node.adapter_read_at(successor, scope.writer_epoch, surviving - 1, AdapterReadEvidence::Exact).await.map(|_| ()).unwrap_err();
     // The loss begins the successor's retained history at the cut, so a read below it is retired before evidence is asked.
     assert!(below.code.name == rtdb_value::error::CUT_RETIRED || below.context.get(INHERITED_THROUGH).is_some(), "{below:?}");
-    let audited = node.adapter_read_at(successor, scope.writer_epoch, surviving, AdapterReadEvidence::Audit).await.map(|_| ()).unwrap_err();
-    assert_eq!(audited.code.name, rtdb_value::error::CUT_UNSEALABLE);
     node.kill().await;
 }
 

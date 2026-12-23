@@ -734,70 +734,6 @@ impl BoundedCatalog {
         Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone() })
     }
 
-    /// Builds a keyless [`rtdb_history::audit::CatalogPathProof`] linking the live file `data_object`
-    /// of `table` through its `LeafPage`, `TablePage`, and `TopPage` at `through`.
-    ///
-    /// Invoked ONLY when opt-in audit mode (`require_audit_proof = true`) is requested; normal reads
-    /// never call this method. Returns `Ok(None)` if the file is absent or has no `dir_commitment`.
-    pub async fn catalog_proof_for(
-        &self,
-        table: &TableRef,
-        data_object: ObjectName,
-        through: Lsn,
-    ) -> Result<Option<rtdb_history::audit::CatalogPathProof>> {
-        let Some(body) = self.load_resident(table).await? else { return Ok(None); };
-        let mut found: Option<(Vec<u8>, Vec<u8>, Vec<u8>, [u8; 32])> = None;
-        for (prefix, leaf) in body.cat.leaves.by_prefix() {
-            if let Some(file) = leaf.live.get(&data_object) {
-                let Some(dir_commitment) = file.descriptor().dir_commitment.as_deref() else {
-                    return Ok(None);
-                };
-                let dir_commitment: [u8; 32] = dir_commitment
-                    .try_into()
-                    .map_err(|_| corrupt("Catalog file dir_commitment must be 32 bytes"))?;
-                let file_descriptor_bytes = file.descriptor().descriptor_body();
-                let leaf_page_bytes = encode(&LeafPage::of(leaf))?.to_vec();
-                found = Some((prefix.clone(), file_descriptor_bytes, leaf_page_bytes, dir_commitment));
-                break;
-            }
-        }
-        let Some((_prefix, file_descriptor_bytes, leaf_page_bytes, dir_commitment)) = found else {
-            return Ok(None);
-        };
-        let mut field = [0u8; 34];
-        field[..2].copy_from_slice(&rtdb_history::audit::PUBLICATION_DIR_COMMITMENT_PREFIX);
-        field[2..].copy_from_slice(&dir_commitment);
-        let dir_commitment_offset = find_subslice(&file_descriptor_bytes, &field)
-            .ok_or_else(|| corrupt("File descriptor missing encoded dir_commitment"))?;
-        let file_in_leaf_offset = find_subslice(&leaf_page_bytes, &file_descriptor_bytes)
-            .ok_or_else(|| corrupt("Leaf page missing encoded file descriptor"))?;
-
-        let leaf_digest = sha256(&leaf_page_bytes);
-        let table_page_bytes = encode_table(&TablePage::of(&body.leaves)).to_vec();
-        let leaf_digest_in_table_offset = find_subslice(&table_page_bytes, &leaf_digest)
-            .ok_or_else(|| corrupt("Table page missing leaf page digest"))?;
-
-        let table_digest = sha256(&table_page_bytes);
-        let (top_page_bytes, top_digest) = self.top_page(through)?;
-        let top_page_bytes = top_page_bytes.to_vec();
-        let table_digest_in_top_offset = find_subslice(&top_page_bytes, &table_digest)
-            .ok_or_else(|| corrupt("Top page missing table page digest"))?;
-
-        Ok(Some(rtdb_history::audit::CatalogPathProof {
-            file_descriptor_bytes,
-            dir_commitment_offset,
-            leaf_page_bytes,
-            file_in_leaf_offset,
-            table_page_bytes,
-            leaf_digest_in_table_offset,
-            top_page_bytes,
-            table_digest_in_top_offset,
-            top_digest,
-            root_publish_frame: None,
-            root_publish_opening: None,
-        }))
-    }
-
     /// The digest of the top page: refuses `rtdb.catalog/sketch-unsealed` for an image naming a sketch page whose
     /// digest it does not hold yet, which [`BoundedCatalog::with_sealed_sketches`] or
     /// [`BoundedCatalog::for_publication`] gives it.
@@ -848,32 +784,9 @@ struct TableFileWalk {
     expected_masked: u64,
 }
 
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<u32> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    let pos = haystack.windows(needle.len()).position(|window| window == needle)?;
-    u32::try_from(pos).ok()
-}
-
 #[cfg(test)]
-mod audit_catalog_tests {
+mod register_tests {
     use super::*;
-    use rtdb_budget::memory::MemoryBudget;
-    use rtdb_catalog::{
-        PublishRecord, TableCatalog, TableMeta,
-        proto::publication::{self, PhysicalObject, PositionRange, Summary},
-        publish::{CatalogEvent, Publication},
-    };
-    use rtdb_format::trie::FileMeta;
-    use rtdb_history::{
-        audit::{
-            IndexedRowAuditProof, PageRowProof, ReadAuditEvidence, ReturnedRowAudit, RowAuditProof,
-            audit_dir_commitment, audit_page_leaf, audit_row_leaf, verify_read_audit,
-        },
-        merkle::{RangeProof, TreeRoot},
-    };
-    use rtdb_value::{coord::Lsn, id::TableRef, object::ObjectSpace};
 
     #[test]
     fn only_a_pair_of_empty_register_lists_means_no_head() -> Result<()> {
@@ -893,124 +806,5 @@ mod audit_catalog_tests {
         root.head.bytes = Arc::new(top.encode()?);
         assert_eq!(root.head_sections()?, top.join(named, IndexHead::NAMED_SNAPSHOTS));
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn catalog_proof_for_verifies_real_catalog_pages_offline() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let names = rtdb_keys::memory::object_name_key();
-        let db = [0x33u8; 16];
-        let mut catalog_space = [0u8; 32];
-        catalog_space[..16].copy_from_slice(&db);
-        let space = SpaceId(catalog_space);
-        let table = TableRef::new("public", "audit_t");
-        let slug = TableSlug::for_oid(1);
-        let schema = TableCatalog::from_schema(
-            vec![TableEntry { oid: 1, table: table.clone(), slug }],
-            BTreeMap::from([(table.clone(), TableMeta::default())]),
-        )
-        .unwrap();
-
-        let page_salt = [0x12u8; 32];
-        let dir_salt = [0x34u8; 32];
-        let page_digest = [0x56u8; 32];
-        let row_bytes = b"canonical-row-payload".to_vec();
-        let row_leaf = audit_row_leaf(&page_salt, 0, &row_bytes);
-        let row_root = TreeRoot::of(&[row_leaf]);
-        let row_proof = RangeProof::prove(&[row_leaf], 0, 1).unwrap();
-        let page_leaf = audit_page_leaf(0, &page_digest, &page_salt, &row_root);
-        let dir_tree = TreeRoot::of(&[page_leaf]);
-        let dir_proof = RangeProof::prove(&[page_leaf], 0, 1).unwrap();
-        let dir_commitment = audit_dir_commitment(&dir_salt, &dir_tree);
-
-        let data_name = ObjectName { space: ObjectSpace::from(space), seq: 1 };
-        let meta_name = ObjectName { space: ObjectSpace::from(space), seq: 2 };
-        let data_obj = ObjectRef { name: data_name, digest: [0xaa; 32] };
-        let meta_obj = ObjectRef { name: meta_name, digest: [0xbb; 32] };
-        let descriptor = publication::File {
-            data: Some(PhysicalObject {
-                name: Some(data_name.into()),
-                sha256: Some(data_obj.digest.to_vec()),
-                length: Some(128),
-                ..Default::default()
-            }),
-            metadata: Some(PhysicalObject {
-                name: Some(meta_name.into()),
-                sha256: Some(meta_obj.digest.to_vec()),
-                length: Some(64),
-                ..Default::default()
-            }),
-            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(1)).unwrap().to_string()),
-            summary: Some(Summary {
-                positions: Some(PositionRange { first: Some(1), last: Some(1) }),
-                ..Default::default()
-            }),
-            dir_commitment: Some(dir_commitment.to_vec()),
-            ..Default::default()
-        };
-        let pub_record = PublishRecord::fixture(
-            &Publication {
-                table_oid: 1,
-                base: Lsn(0),
-                inputs: Vec::new(),
-                tail: Some((Version(0), Version(1))),
-                outputs: vec![data_obj],
-                drop_markers_below: None,
-                absorbs_erase: None,
-                horizon: None,
-            },
-            vec![descriptor],
-        )
-        .unwrap();
-
-        let empty = BoundedCatalog::empty(
-            space,
-            schema,
-            Arc::clone(&store),
-            names,
-            PageCache::new(MemoryBudget::new(1 << 20)),
-        );
-        let after = empty.step(Version(2), &CatalogEvent::Publish(pub_record)).unwrap();
-        let catalog_path = after
-            .catalog_proof_for(&table, data_name, Lsn(2))
-            .await
-            .unwrap()
-            .expect("catalog proof present when dir_commitment is set");
-
-        let evidence = ReadAuditEvidence {
-            cut_frame: None,
-            quorum_anchor: None,
-            row_proofs: vec![IndexedRowAuditProof {
-                answer_index: 0,
-                row_ordinal: 0,
-                proof: RowAuditProof::Persisted(PageRowProof {
-                    row_index: 0,
-                    page_salt,
-                    row_root,
-                    row_proof,
-                    page_index: 0,
-                    page_digest,
-                    dir_salt,
-                    dir_tree,
-                    dir_proof,
-                    catalog_path: catalog_path.clone(),
-                }),
-            }],
-        };
-        let rows = [ReturnedRowAudit {
-            answer_index: 0,
-            row_ordinal: 0,
-            origin_version: 1,
-            canonical_bytes: &row_bytes,
-        }];
-        let verified = verify_read_audit(&evidence, db, 0, &rows, None).unwrap();
-        assert_eq!(verified.persisted_rows, 1);
-
-        // Tampering with top page bytes fails verification.
-        let mut tampered = evidence.clone();
-        if let RowAuditProof::Persisted(p) = &mut tampered.row_proofs[0].proof {
-            p.catalog_path.top_page_bytes[0] ^= 1;
-        }
-        assert!(verify_read_audit(&tampered, db, 0, &rows, None).is_err());
     }
 }

@@ -69,7 +69,6 @@ pub(super) enum WriterControl {
     ReopenAdapterFrame { receipt: Receipt, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
-    AdapterAcknowledgedCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
@@ -366,10 +365,6 @@ impl WriterControl {
             }
             Self::AdapterCutEvidence { position, reply } => {
                 let result = db.write_view().adapter_cut_evidence(position).await;
-                finish(db, status, reply, result);
-            }
-            Self::AdapterAcknowledgedCutEvidence { position, reply } => {
-                let result = db.write_view().adapter_acknowledged_cut_evidence(position).await;
                 finish(db, status, reply, result);
             }
             Self::ReadCutOpening { position, parked, reply } => {
@@ -946,10 +941,6 @@ impl WriterHandle {
 
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         self.call_control(|reply| WriterControl::AdapterCutEvidence { position, reply }).await
-    }
-
-    pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.call_control(|reply| WriterControl::AdapterAcknowledgedCutEvidence { position, reply }).await
     }
 
     pub async fn read_cut_opening(&self, position: u64) -> Result<Option<crate::cut_evidence::CutOpening>> {

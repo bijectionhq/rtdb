@@ -2,19 +2,14 @@ use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
 use arrow_buffer::Buffer;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rtdb_history::{
-    audit::{CanonicalRowEncoder, audit_dir_commitment, audit_page_leaf, audit_row_leaf},
-    merkle::{Hash as MerkleHash, RangeProof, TreeRoot},
-};
+use rtdb_history::merkle::TreeRoot;
 use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{logical::TimeUnit, timestamp::Timestamp, value::Value};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 
 use crate::{
     arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place},
     batch::EventBatch,
-    event::{StoredEvent, StoredOperation, written_basis},
     field,
     frame_step::frame_is,
     ipc::PageDecoder,
@@ -33,170 +28,20 @@ const V3_SECTION_AUDIT: u8 = 0x01;
 const V3_SECTION_ZONE_MAPS: u8 = 0x02;
 const V3_KNOWN_SECTIONS: u8 = V3_SECTION_AUDIT | V3_SECTION_ZONE_MAPS;
 
-/// Salted per-page audit commitment stored strictly inside the erasure-puncturable `PageDirectory`.
+/// The salted root over the rows of one page, as a directory may store it. No build writes one, and nothing checks a row
+/// against it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageAuditEntry {
     pub page_salt: [u8; 32],
     pub row_root: TreeRoot,
 }
 
-/// Salted audit commitments for every page of a published run.
-/// Lives inside the sealed `PageDirectory` so cryptographic erasure of the metadata unit destroys all salts.
+/// The row roots of every page of a run with the salt of the directory. They lie inside the sealed directory, so that the
+/// erasure of the metadata unit takes the salts with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageDirectoryAudit {
     pub dir_salt: [u8; 32],
     pub pages: Vec<PageAuditEntry>,
-}
-
-/// Persisted page and directory proof fields extracted from a `PageDirectory` during an opt-in audited read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PageAuditProofParts {
-    pub page_salt: [u8; 32],
-    pub row_root: TreeRoot,
-    pub row_proof: RangeProof,
-    pub page_digest: [u8; DIGEST_LEN],
-    pub dir_salt: [u8; 32],
-    pub dir_tree: TreeRoot,
-    pub dir_proof: RangeProof,
-}
-
-/// Derives a domain-separated per-page audit salt from an erasure-puncturable run salt.
-pub fn derive_page_salt(unit_salt: &[u8; 32], page_index: u32) -> [u8; 32] {
-    let mut hash = Sha256::new_with_prefix(b"rtdb/audit-page-salt/v1\0");
-    hash.update(unit_salt);
-    hash.update(page_index.to_be_bytes());
-    hash.finalize().into()
-}
-
-/// Derives a domain-separated directory commitment salt from an erasure-puncturable run salt.
-pub fn derive_dir_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
-    let mut hash = Sha256::new_with_prefix(b"rtdb/audit-dir-salt/v1\0");
-    hash.update(unit_salt);
-    hash.finalize().into()
-}
-
-/// Computes the canonical audit row bytes of a decoded [`StoredEvent`], matching the client-side
-/// canonical encoding in `rtdb-adapter-api`.
-pub fn canonical_stored_event_bytes(event: &StoredEvent) -> Vec<u8> {
-    let mut encoder = CanonicalRowEncoder::new();
-    let origin = written_basis(event)
-        .map(|basis| basis.position())
-        .unwrap_or_else(|| event.header().version().transaction_version().0.max(0) as u64);
-    let valid_from = event.valid_time.lower().0;
-    let valid_to = (event.valid_time.upper() != Timestamp::MAX).then_some(event.valid_time.upper().0);
-
-    let StoredOperation::Put(cells) = &event.operation else {
-        encoder.write_header(&event.iid.0, &[], &[], valid_from, valid_to, None, origin);
-        encoder.write_column_count(0);
-        return encoder.finish();
-    };
-
-    let raw_key = match cells.get("_id") {
-        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => bytes.as_slice(),
-        _ => event.entity_key.as_deref().unwrap_or(&event.iid.0),
-    };
-    let (place_from_key, id) = rtdb_value::place::split_key(raw_key).unwrap_or((&[], raw_key));
-    let place = match cells.get("_place") {
-        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => bytes.as_slice(),
-        _ => place_from_key,
-    };
-    let mut units: Vec<Vec<u8>> = Vec::new();
-    if let Some(Value::List(list) | Value::FixedSizeList(list)) = cells.get("_units") {
-        for item in list.iter() {
-            if let Value::Binary(bytes) | Value::FixedSizeBinary(bytes) = item.as_ref() {
-                units.push(bytes.clone());
-            }
-        }
-    }
-    let unit_refs: Vec<&[u8]> = units.iter().map(Vec::as_slice).collect();
-    let expires = match cells.get("_expires") {
-        Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, TimeUnit::Microsecond).ok(),
-        _ => None,
-    };
-    encoder.write_header(id, place, &unit_refs, valid_from, valid_to, expires, origin);
-
-    let mut declared: Vec<(&str, &Value)> = cells
-        .iter()
-        .filter(|(name, value)| !name.starts_with('_') && !matches!(value, Value::Null | Value::Undefined))
-        .map(|(name, value)| (name.as_str(), value))
-        .collect();
-    declared.sort_unstable_by(|left, right| left.0.cmp(right.0));
-    encoder.write_column_count(declared.len());
-    for (name, value) in declared {
-        encoder.write_column_name(name);
-        encode_stored_value(&mut encoder, value);
-    }
-    encoder.finish()
-}
-
-fn encode_stored_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
-    match value {
-        Value::Null | Value::Undefined => encoder.write_null(),
-        Value::Bool(v) => encoder.write_bool(*v),
-        Value::I8(v) => encoder.write_i64(i64::from(*v)),
-        Value::I16(v) => encoder.write_i64(i64::from(*v)),
-        Value::I32(v) => encoder.write_i64(i64::from(*v)),
-        Value::I64(v) => encoder.write_i64(*v),
-        Value::U8(v) => encoder.write_i64(i64::from(*v)),
-        Value::U16(v) => encoder.write_i64(i64::from(*v)),
-        Value::U32(v) => encoder.write_i64(i64::from(*v)),
-        Value::U64(v) => encoder.write_i64(*v as i64),
-        Value::F32(v) => encoder.write_f32(*v),
-        Value::F64(v) => encoder.write_f64(*v),
-        Value::Decimal(dec) => {
-            let mut buf = [0u8; 16];
-            let raw = dec.unscaled.as_slice();
-            let fill = if raw.first().is_some_and(|b| b & 0x80 != 0) { 0xff } else { 0x00 };
-            buf.fill(fill);
-            for (to, from) in buf.iter_mut().rev().zip(raw.iter().rev()) { *to = *from; }
-            let unscaled = i128::from_be_bytes(buf);
-            let scale = u8::try_from(dec.scale).unwrap_or(0);
-            encoder.write_decimal(scale, unscaled);
-        }
-        Value::Utf8(v) | Value::Uri(v) => encoder.write_utf8(v),
-        Value::Binary(v) | Value::FixedSizeBinary(v) => encoder.write_binary(v),
-        Value::Uuid(v) => encoder.write_binary(v),
-        Value::Timestamp { value, unit, .. } => {
-            let micros = unit.rescale_ticks(*value, TimeUnit::Microsecond).unwrap_or(*value);
-            encoder.write_timestamp(micros);
-        }
-        Value::List(items) | Value::FixedSizeList(items) => {
-            encoder.begin_list(items.len());
-            for item in items.iter() {
-                encode_stored_value(encoder, item.as_ref());
-            }
-        }
-        Value::Struct(fields) => {
-            let non_null: Vec<(&String, &Value)> = fields
-                .iter()
-                .filter(|(_, v)| !matches!(v, Value::Null | Value::Undefined))
-                .collect();
-            encoder.begin_struct(non_null.len());
-            for (name, val) in non_null {
-                encoder.write_column_name(name);
-                encode_stored_value(encoder, val);
-            }
-        }
-        other => {
-            encoder.write_utf8(&format!("{other:?}"));
-        }
-    }
-}
-
-/// Computes the canonical audit row bytes of row `row` in an [`EventBatch`].
-pub fn canonical_event_batch_row_bytes(events: &EventBatch, row: usize) -> Result<Vec<u8>> {
-    Ok(canonical_stored_event_bytes(&events.read_event(row)?))
-}
-
-/// Computes all salted row leaves for one decoded [`EventBatch`] under `page_salt`.
-pub fn event_batch_audit_leaves(events: &EventBatch, page_salt: &[u8; 32]) -> Result<Vec<MerkleHash>> {
-    let mut leaves = Vec::with_capacity(events.len());
-    for row in 0..events.len() {
-        let canonical = canonical_event_batch_row_bytes(events, row)?;
-        let row_index = u32::try_from(row).map_err(|_| invalid("Audit row index exceeds u32"))?;
-        leaves.push(audit_row_leaf(page_salt, row_index, &canonical));
-    }
-    Ok(leaves)
 }
 
 /// The schema, physical page locations, frame digests, optional salted audit commitments,
@@ -254,35 +99,6 @@ impl PageDirectory {
         })
     }
 
-    /// Captures the page directory together with salted per-page row Merkle roots computed once at flush/compaction.
-    /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
-    pub fn capture_bytes_with_audit(
-        data: &[u8],
-        unit_salt: &[u8; 32],
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let mut directory = Self::capture_bytes(data, memory)?;
-        let decoder = decoder(&directory.footer, directory.footer_start)?;
-        let dir_salt = derive_dir_salt(unit_salt);
-        let mut pages = Vec::with_capacity(decoder.page_count());
-        for page in 0..decoder.page_count() {
-            let range = decoder.page_range(page)?;
-            let start = usize::try_from(range.start).map_err(invalid)?;
-            let end = usize::try_from(range.end).map_err(invalid)?;
-            let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
-            let page_index = u32::try_from(page).map_err(|_| invalid("Page index exceeds u32"))?;
-            let page_salt = derive_page_salt(unit_salt, page_index);
-            let batch = decoder.decode_page(page, Buffer::from_slice_ref(frame))?;
-            let row_root = match EventBatch::new(batch) {
-                Ok(events) => TreeRoot::of(&event_batch_audit_leaves(&events, &page_salt)?),
-                Err(_) => TreeRoot::of(&[audit_row_leaf(&page_salt, 0, frame)]),
-            };
-            pages.push(PageAuditEntry { page_salt, row_root });
-        }
-        directory.audit = Some(PageDirectoryAudit { dir_salt, pages });
-        Ok(directory)
-    }
-
     /// Captures the page directory together with salted per-page zone maps computed once at flush/compaction.
     /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
     pub fn capture_bytes_with_zone_maps(
@@ -311,46 +127,6 @@ impl PageDirectory {
         Ok(directory)
     }
 
-    /// Captures the page directory together with both salted audit commitments and salted per-page zone maps.
-    /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
-    pub fn capture_bytes_with_audit_and_zone_maps(
-        data: &[u8],
-        unit_salt: &[u8; 32],
-        label_column: Option<&str>,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let mut directory = Self::capture_bytes(data, memory)?;
-        let decoder = decoder(&directory.footer, directory.footer_start)?;
-        let dir_salt = derive_dir_salt(unit_salt);
-        let zone_map_salt = derive_zone_map_salt(unit_salt);
-        let mut audit_pages = Vec::with_capacity(decoder.page_count());
-        let mut zm_pages = Vec::with_capacity(decoder.page_count());
-        for page in 0..decoder.page_count() {
-            let range = decoder.page_range(page)?;
-            let start = usize::try_from(range.start).map_err(invalid)?;
-            let end = usize::try_from(range.end).map_err(invalid)?;
-            let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
-            let page_index = u32::try_from(page).map_err(|_| invalid("Page index exceeds u32"))?;
-            let page_salt = derive_page_salt(unit_salt, page_index);
-            let batch = decoder.decode_page(page, Buffer::from_slice_ref(frame))?;
-            let (row_root, zm) = match EventBatch::new(batch) {
-                Ok(events) => (
-                    TreeRoot::of(&event_batch_audit_leaves(&events, &page_salt)?),
-                    PageZoneMap::indexed_batch(&events, &zone_map_salt, label_column)?,
-                ),
-                Err(_) => (
-                    TreeRoot::of(&[audit_row_leaf(&page_salt, 0, frame)]),
-                    IndexedPage::conservative(zone_map_salt),
-                ),
-            };
-            audit_pages.push(PageAuditEntry { page_salt, row_root });
-            zm_pages.push(zm);
-        }
-        directory.audit = Some(PageDirectoryAudit { dir_salt, pages: audit_pages });
-        directory.zone_maps = Some(IndexedZoneMaps::from_indexed(zone_map_salt, zm_pages)?);
-        Ok(directory)
-    }
-
     fn from_footer(
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(Range<u64>) -> Result<[u8; DIGEST_LEN]>,
@@ -370,10 +146,6 @@ impl PageDirectory {
         }
         self.zone_maps = Some(zone_maps);
         Ok(self)
-    }
-
-    pub fn audit(&self) -> Option<&PageDirectoryAudit> {
-        self.audit.as_ref()
     }
 
     pub fn zone_maps(&self) -> Option<&PageDirectoryZoneMaps> {
@@ -454,64 +226,6 @@ impl PageDirectory {
             return ZoneMapDecision::MayMatch;
         };
         zms.evaluate(page, &zms.compile(query))
-    }
-
-    /// The RFC 6962 Merkle tree over all page audit entries in this directory, if audit metadata is present.
-    pub fn dir_tree(&self) -> Option<TreeRoot> {
-        let audit = self.audit.as_ref()?;
-        let leaves = self.page_audit_leaves(audit).ok()?;
-        Some(TreeRoot::of(&leaves))
-    }
-
-    /// The salted commitment stored in `Publication.File.dir_commitment`, if audit metadata is present.
-    pub fn dir_commitment(&self) -> Option<[u8; 32]> {
-        let audit = self.audit.as_ref()?;
-        let tree = self.dir_tree()?;
-        Some(audit_dir_commitment(&audit.dir_salt, &tree))
-    }
-
-    fn page_audit_leaves(&self, audit: &PageDirectoryAudit) -> Result<Vec<MerkleHash>> {
-        if audit.pages.len() != self.digests.len() {
-            return Err(invalid("Page audit entry count differs from page count"));
-        }
-        let mut leaves = Vec::with_capacity(audit.pages.len());
-        for (page, (digest, entry)) in self.digests.iter().zip(audit.pages.iter()).enumerate() {
-            let page_index = u32::try_from(page).map_err(|_| invalid("Page index exceeds u32"))?;
-            leaves.push(audit_page_leaf(page_index, digest, &entry.page_salt, &entry.row_root));
-        }
-        Ok(leaves)
-    }
-
-    /// Builds the persisted row + directory Merkle proof parts for `(page, row_index)` from precomputed `row_leaves`.
-    /// Returns `Ok(None)` when this directory was written without audit commitments (`RTDBDIR1`).
-    pub fn page_audit_proof(
-        &self,
-        page: usize,
-        row_leaves: &[MerkleHash],
-        row_index: u32,
-    ) -> Result<Option<PageAuditProofParts>> {
-        let Some(audit) = &self.audit else { return Ok(None); };
-        let entry = audit.pages.get(page).ok_or_else(|| invalid("Page is outside the published audit directory"))?;
-        let page_digest = self.digest(page)?;
-        let row_proof = RangeProof::prove(row_leaves, u64::from(row_index), 1)
-            .ok_or_else(|| invalid("Audit row index is outside the page's row tree"))?;
-        let computed_root = TreeRoot::of(row_leaves);
-        if computed_root != entry.row_root {
-            return Err(invalid("Page rows disagree with the published audit row root"));
-        }
-        let dir_leaves = self.page_audit_leaves(audit)?;
-        let dir_tree = TreeRoot::of(&dir_leaves);
-        let dir_proof = RangeProof::prove(&dir_leaves, page as u64, 1)
-            .ok_or_else(|| invalid("Page index is outside the directory audit tree"))?;
-        Ok(Some(PageAuditProofParts {
-            page_salt: entry.page_salt,
-            row_root: entry.row_root,
-            row_proof,
-            page_digest,
-            dir_salt: audit.dir_salt,
-            dir_tree,
-            dir_proof,
-        }))
     }
 
     pub(crate) fn encode(&self) -> Result<String> {
@@ -866,38 +580,27 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
+    fn row_roots(pages: u8) -> super::PageDirectoryAudit {
+        let page = |page| super::PageAuditEntry { page_salt: [page; 32], row_root: super::TreeRoot::of(&[[page; 32]]) };
+        super::PageDirectoryAudit { dir_salt: [0x11; 32], pages: (0..pages).map(page).collect() }
+    }
+
     #[test]
-    fn page_directory_v2_audit_round_trips_and_verifies_salted_proofs() {
+    fn page_directory_v2_reads_back_the_row_roots_it_stores() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17, 19])) as arrow_array::ArrayRef)]).unwrap();
         let data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
         let memory = MemoryBudget::new(1 << 24);
-        let salt_a = [0x11; 32];
-        let salt_b = [0x22; 32];
-        let dir_a = PageDirectory::capture_bytes_with_audit(&data, &salt_a, &memory).unwrap();
-        let dir_b = PageDirectory::capture_bytes_with_audit(&data, &salt_b, &memory).unwrap();
-
-        assert!(dir_a.audit().is_some());
-        assert_ne!(dir_a.dir_commitment(), dir_b.dir_commitment());
+        let mut directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        directory.audit = Some(row_roots(2));
 
         let mut encoded = Vec::new();
-        dir_a.encode_into(&mut encoded).unwrap();
+        directory.encode_into(&mut encoded).unwrap();
         assert!(encoded.starts_with(super::MAGIC_V2));
-        let (reopened, decoder) = PageDirectory::open(&encoded, &memory).unwrap();
-        assert_eq!(reopened.audit(), dir_a.audit());
-        assert_eq!(reopened.dir_commitment(), dir_a.dir_commitment());
-
-        let range = decoder.page_range(1).unwrap();
-        let frame = &data[range.start as usize..range.end as usize];
-        let page_salt = reopened.audit().unwrap().pages[1].page_salt;
-        let leaf = super::audit_row_leaf(&page_salt, 0, frame);
-        let proof = reopened.page_audit_proof(1, &[leaf], 0).unwrap().unwrap();
-        assert!(proof.row_proof.verifies(&[leaf], &proof.row_root));
-        let page_leaf = super::audit_page_leaf(1, &proof.page_digest, &proof.page_salt, &proof.row_root);
-        assert!(proof.dir_proof.verifies(&[page_leaf], &proof.dir_tree));
-        assert_eq!(
-            Some(super::audit_dir_commitment(&proof.dir_salt, &proof.dir_tree)),
-            reopened.dir_commitment()
-        );
+        assert_eq!(encoded.len(), directory.encoded_len().unwrap());
+        let (reopened, _) = PageDirectory::open(&encoded, &memory).unwrap();
+        assert_eq!(reopened.audit, directory.audit);
+        encoded.pop();
+        assert!(PageDirectory::open(&encoded, &memory).is_err());
         // RTDBDIR2 legacy directory has no zone maps and conservatively admits every page.
         assert!(reopened.zone_maps().is_none());
         assert!(reopened.may_match_zone_map(
@@ -956,17 +659,18 @@ mod tests {
         assert!(enc_zm.starts_with(super::MAGIC_V3));
         assert_eq!(enc_zm.len(), dir_zm.encoded_len().unwrap());
         let (reopened_zm, _) = PageDirectory::open(&enc_zm, &memory).unwrap();
-        assert!(reopened_zm.audit().is_none());
+        assert!(reopened_zm.audit.is_none());
         assert_eq!(reopened_zm.zone_maps(), dir_zm.zone_maps());
 
         // Combined audit + zone-maps RTDBDIR3
-        let dir_both = PageDirectory::capture_bytes_with_audit_and_zone_maps(&data, &unit_salt, Some("label"), &memory).unwrap();
+        let mut dir_both = PageDirectory::capture_bytes_with_zone_maps(&data, &unit_salt, Some("label"), &memory).unwrap();
+        dir_both.audit = Some(row_roots(2));
         let mut enc_both = Vec::new();
         dir_both.encode_into(&mut enc_both).unwrap();
         assert!(enc_both.starts_with(super::MAGIC_V3));
         assert_eq!(enc_both.len(), dir_both.encoded_len().unwrap());
         let (reopened_both, _) = PageDirectory::open(&enc_both, &memory).unwrap();
-        assert_eq!(reopened_both.audit(), dir_both.audit());
+        assert_eq!(reopened_both.audit, dir_both.audit);
         assert_eq!(reopened_both.zone_maps(), dir_both.zone_maps());
 
         let zm_salt = reopened_both.zone_map_salt().unwrap();
