@@ -1,9 +1,11 @@
 {
-  "summary": "One section rule for hot files and cold runs: advertised, predates on a known earlier bound, otherwise missing (fail closed). The mark of a live segment's section follows the same rule: a write that did not derive it leaves a gap that no later write closes.",
+  "summary": "One section rule for hot files and cold runs: advertised, predates on a known earlier bound, otherwise missing (fail closed). The mark of a live segment's section follows the same rule: a write that did not derive it leaves a gap that no later write closes. The summary of a cold manifest answers for a key only where each of its runs does.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "production",
+    "--verify-module",
+    "recorded_sections",
     "--verify-module",
     "laws"
   ],
@@ -17,7 +19,11 @@
     "proof::laws::a_gap_stays_a_gap": "verification/verus/section_status/laws.rs",
     "proof::laws::the_first_indexed_write_of_a_generation_is_complete": "verification/verus/section_status/laws.rs",
     "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs",
-    "proof::laws::a_recorded_gap_has_a_row_of_the_generation": "verification/verus/section_status/laws.rs"
+    "proof::laws::a_recorded_gap_has_a_row_of_the_generation": "verification/verus/section_status/laws.rs",
+    "proof::recorded_sections::run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+    "proof::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+    "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+    "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs"
   },
   "controls": {
     "unknown_bound_predates": {
@@ -70,10 +76,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_run_with_an_unknown_end_answers": {
+      "defect": "A cold run of unknown end is taken for older than the index, so a read leaves its rows out.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "    advertised || match last_written { Some(last) => last < generation, None => false }\n}",
+          "replace": "    advertised || match last_written { Some(last) => last < generation, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "run_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_manifest_that_ends_at_the_generation_answers": {
+      "defect": "A manifest whose newest run holds the first row of a generation is counted as having none.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "generation: u64) -> bool { generation <= through }",
+          "replace": "generation: u64) -> bool { generation < through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
     "rust/crates/fold-persisted/src/index.rs",
-    "rust/crates/fold-persisted/src/live/state/index.rs"
+    "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/catalog/src/cold_manifest.rs"
   ]
 }

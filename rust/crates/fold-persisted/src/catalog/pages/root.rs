@@ -639,8 +639,6 @@ impl BoundedCatalog {
         self.root.staging_image()
     }
 
-    /// The anchor table this image's top page names (SHARD-v2 §5.1 §2): the rows of the head it last recorded, which for a
-
     /// Reads a standalone persisted census snapshot written under `database` before a restore or register edit.
     pub async fn read_census_snapshot(&self, database: uuid::Uuid, digest: Digest) -> Result<crate::census::CensusFold> {
         super::census_pages::read_snapshot(&self.store, database, digest).await

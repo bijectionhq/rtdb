@@ -1,4 +1,5 @@
-use crate::production::{SectionStatus, marked, section_status, segment_covers};
+use crate::production::{SectionStatus, marked, section_status, section_status_spec, segment_covers};
+use crate::recorded_sections::{manifest_answers, run_answers};
 use vstd::prelude::*;
 
 verus! {
@@ -62,6 +63,37 @@ pub fn a_recorded_gap_has_a_row_of_the_generation(
 {
     let mark = marked(last, complete, indexed, position, generation);
     if !mark { assert(generation <= position); }
+}
+
+/// One run of a cold manifest: whether it has the section, the newest position of its rows if known, and where it ends.
+pub struct Run {
+    pub advertised: bool,
+    pub last_written: Option<u64>,
+    pub through: u64,
+}
+
+// LAW S5: where a manifest answers for a key, a reader finds no run of it missing the section, but for runs that end before the
+// generation. The summary records a key where every run answers for it.
+pub fn a_manifest_that_answers_has_no_missing_run(runs: &[Run], through: u64, generation: u64) -> (out: bool)
+    requires forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i]).through <= through,
+    ensures
+        out ==> forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i]).through < generation
+            || !(section_status_spec(runs@[i].advertised, runs@[i].last_written, generation) is Missing),
+{
+    let mut recorded = true;
+    let mut next = 0;
+    while next < runs.len()
+        invariant
+            next <= runs@.len(),
+            recorded ==> forall|i: int| 0 <= i < next
+                ==> !(section_status_spec((#[trigger] runs@[i]).advertised, runs@[i].last_written, generation) is Missing),
+        decreases runs@.len() - next,
+    {
+        let answers = run_answers(runs[next].advertised, runs[next].last_written, generation);
+        recorded = recorded && answers;
+        next += 1;
+    }
+    manifest_answers(through, generation, recorded)
 }
 
 }

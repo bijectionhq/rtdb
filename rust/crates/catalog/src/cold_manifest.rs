@@ -45,6 +45,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Admission, CatalogTrie, ForkCap, TrieCatalog};
 
+mod recorded_sections;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod span;
 mod standing;
@@ -408,7 +409,7 @@ impl ColdManifest {
 
         let runs = self.entries.iter().map(ColdRunEntry::section_keys).collect::<Result<Vec<_>>>()?;
         let sections = runs.iter().flat_map(|(keys, _)| keys.iter().copied()).collect::<BTreeSet<_>>().into_iter()
-            .filter(|key| runs.iter().all(|(keys, last)| keys.contains(key) || last.is_some_and(|last| last < key.1)))
+            .filter(|key| runs.iter().all(|(keys, last)| recorded_sections::run_answers(keys.contains(key), *last, key.1)))
             .collect();
 
         let run_count = u32::try_from(self.entries.len())
@@ -554,13 +555,14 @@ impl ColdManifestSummary {
     /// Whether a run of this manifest may hold rows of a table generation starting at `generation`: its newest run's
     /// `through` reaches it. A manifest that does not holds no row an index section of that generation covers.
     pub fn reaches(&self, generation: u64) -> bool {
-        self.max_through.0 >= generation
+        recorded_sections::reaches(self.max_through.0, generation)
     }
 
     /// Whether every run of this manifest a read of `key` reads carries `key`'s section: the manifest holds no row of the
     /// key's generation, or its summary records the key.
     pub fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        !self.reaches(key.generation) || self.sections.binary_search(&(key.identity, key.generation)).is_ok()
+        let recorded = self.sections.binary_search(&(key.identity, key.generation)).is_ok();
+        recorded_sections::manifest_answers(self.max_through.0, key.generation, recorded)
     }
 
     fn sort_key(&self) -> (Timestamp, Timestamp, &ObjectKey) {
