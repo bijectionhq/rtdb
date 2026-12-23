@@ -19,6 +19,10 @@ use logkeeper_contract::Lsn as KeeperLsn;
 /// L: the lease interval, one setting everywhere (H.15.11).
 pub const HOLD_LEASE: Duration = Duration::from_secs(1);
 
+/// How long an ancestor's fence stands before a refused write tells an operator of it. A hold takes seconds, and one whose
+/// issuer has no writer never ends by itself.
+const FENCE_STANDS_LONG: Duration = Duration::from_secs(60);
+
 /// `HOLD_POLL`: 1 ms doubling to 50 ms (H.15.11). Answers the pause after `pause`.
 pub fn hold_poll(pause: Option<Duration>) -> Duration {
     rtdb_value::pause::next_pause(pause, Duration::from_millis(1), Duration::from_millis(50))
@@ -49,7 +53,18 @@ struct AncestorMask {
 #[derive(Default)]
 struct SlotView {
     gating_gen: u64,
-    applicable: Vec<(FenceIdentity, FencePhase, HeldUnits)>,
+    applicable: Vec<SeenFence>,
+}
+
+/// One instance of an ancestor, as this gate last read it.
+struct SeenFence {
+    identity: FenceIdentity,
+    phase: FencePhase,
+    held: HeldUnits,
+    /// When this gate first saw it.
+    since: Tick,
+    /// Whether [`HoldGate::long_standing`] answered it already.
+    told: bool,
 }
 
 struct GateState {
@@ -84,8 +99,8 @@ impl LeaseStand {
 impl GateState {
     fn gating(&self) -> Gating {
         let mut gating = Gating { all: !self.draining.is_empty(), units: BTreeSet::new() };
-        for (_, _, held) in &self.view.applicable {
-            match held {
+        for fence in &self.view.applicable {
+            match &fence.held {
                 HeldUnits::All => gating.all = true,
                 HeldUnits::Units(units) => gating.units.extend(units.iter().copied()),
             }
@@ -192,6 +207,16 @@ impl HoldGate {
             return Err(fenced());
         }
         Ok(())
+    }
+
+    /// The issuer of a fence that has gated this stream for more than a minute, and for how long, each fence once. The refusal
+    /// of a write does not name the issuer, because the gate can not tell whether the caller may read that database.
+    pub async fn long_standing(&self) -> Option<(Uuid, Duration)> {
+        let now = self.monotonic.now();
+        let mut state = self.state.write().await;
+        let fence = state.view.applicable.iter_mut().find(|fence| !fence.told && now - fence.since >= FENCE_STANDS_LONG)?;
+        fence.told = true;
+        Some((fence.identity.issuer, now - fence.since))
     }
 
     /// The hot path: no I/O unless the lease is due. `mark_read(index, ancestor)` is the mark of `ancestor` the
@@ -340,10 +365,15 @@ impl HoldGate {
         }
         // H.19 G5: the slot first, then each ancestor's mark, in order and never in parallel.
         let slot = SlotRecord::current(&self.store, self.family).await?;
+        let now = self.monotonic.now();
         let view = SlotView {
             gating_gen: slot.gating_gen,
             applicable: slot.instances.iter().filter(|instance| self.ancestors.contains(&instance.identity.issuer))
-                .map(|instance| (instance.identity, instance.phase, instance.held.clone())).collect(),
+                .map(|instance| {
+                    let (since, told) = state.view.applicable.iter().find(|seen| seen.identity == instance.identity)
+                        .map_or((now, false), |seen| (seen.since, seen.told));
+                    SeenFence { identity: instance.identity, phase: instance.phase, held: instance.held.clone(), since, told }
+                }).collect(),
         };
         let mut masks = BTreeMap::new();
         for ancestor in &self.ancestors {
@@ -357,9 +387,9 @@ impl HoldGate {
         // H.19 U5: a removed hold instance drops its units at once; a removed publication keeps every unit gated
         // until its issuer's refreshed mark reaches the published one.
         let mut draining = state.draining.clone();
-        for (identity, phase, _) in &state.view.applicable {
+        for SeenFence { identity, phase, .. } in &state.view.applicable {
             if let FencePhase::Publishing { mark } = phase
-                && !view.applicable.iter().any(|(standing, _, _)| standing == identity)
+                && !view.applicable.iter().any(|standing| standing.identity == *identity)
             {
                 let held = draining.entry(identity.issuer).or_insert(*mark);
                 *held = (*held).max(*mark);
@@ -367,7 +397,7 @@ impl HoldGate {
         }
         draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));
         let unseen = view.applicable.iter()
-            .any(|(identity, _, _)| !state.view.applicable.iter().any(|(seen, _, _)| seen == identity));
+            .any(|fence| !state.view.applicable.iter().any(|seen| seen.identity == fence.identity));
         let (lease, _) = state.lease.held().ok_or_else(fenced)?;
         let open = match lease.state {
             HoldLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,

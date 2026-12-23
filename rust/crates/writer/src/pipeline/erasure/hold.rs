@@ -19,7 +19,7 @@ use rtdb_tx::{
 };
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
-use rtdb_lineage::{lineage, lineage::hold_fence, lineage::hold_fence::Closes, lineage::hold_fence::FenceInstance, lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence, lineage::hold_fence::HoldGate, lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState, lineage::hold_fence::HoldMarks, lineage::hold_fence::HoldOpen, lineage::hold_fence::RestoreParty, lineage_secrets::lineage_of};
+use rtdb_lineage::{lineage, lineage::hold_fence, lineage::hold_fence::Closes, lineage::hold_fence::FenceInstance, lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence, lineage::hold_fence::HoldGate, lineage::hold_fence::HoldLease, lineage::hold_fence::HoldLeaseState, lineage::hold_fence::HoldMarks, lineage::hold_fence::HoldOpen, lineage::hold_fence::RestoreParty, lineage::hold_fence::SlotRecord, lineage_secrets::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,
@@ -125,6 +125,7 @@ impl WriterCore {
     /// turn, unless the store failed as it did. This runs between turns, over a settled prefix, so what stands then has no owner.
     pub async fn settle_left_family_hold(&mut self) -> Result<()> {
         let epoch = self.settled_prefix()?.authority.epoch.0;
+        HoldFence::overtake(self.store.as_ref(), self.family_lineage()).await?;
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         self.settle_family_hold_below(epoch.saturating_add(1)).await?;
         self.erasure_work().finish_owed_erasure().await
@@ -261,7 +262,10 @@ impl WriterCore {
         // left by a restorer that died; the hold takes the family's party in its stead.
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
-        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
+        // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
+        let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
+        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures)
+            .timed_over(seen);
         // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
         // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
         if let Some(dues) = &self.options.due_reporter {
@@ -275,7 +279,7 @@ impl WriterCore {
             .await?
         {
             HoldOpen::Opened(instance) => instance,
-            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } => return Err(hold_fence::hold_busy()),
+            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
         };
         if retry {
             return Ok((fence, request.clone(), admission));

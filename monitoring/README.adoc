@@ -279,7 +279,7 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 
 |`scope_job`
 |The close of a legal hold does not reach the writer of its database.
-|The hold still stands where it was not closed, so nothing is lost. Check that the database opens and that nodes reach each other.
+|Until it does, forks of the database can be refused every write to the units under the hold, with `rtdb.error/busy-erasure-fenced`. No row is lost. Nothing else ends this while the database has no writer. If the database is quarantined, clear the quarantine or drop it. Else check that it opens and that nodes reach each other. A fork that is refused logs the warning `A legal-hold fence of an ancestor has stood for more than a minute`, which names the `issuer`.
 
 |`unbound`
 |A database that no name uses is not ended. Mostly it is the successor of a loss that was declared and refused, or not finished.

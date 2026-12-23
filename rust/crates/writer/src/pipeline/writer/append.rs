@@ -546,7 +546,13 @@ impl Authority {
             match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
                 Ok(GateCheck::Exempt) => None,
                 Ok(GateCheck::Admitted(ticket)) => Some(ticket),
-                Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
+                Err(error) => {
+                    if let Some((issuer, stood)) = gate.long_standing().await {
+                        tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
+                            "A legal-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused. It ends once the ancestor has a writer");
+                    }
+                    return Sending::Refused(AttemptError::BeforeAppend(error), batch);
+                }
             }
         } else {
             None
