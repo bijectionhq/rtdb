@@ -43,6 +43,9 @@ impl SessionClock {
     }
 }
 
+/// The names that `SET` binds to a typed setting, so none is ever a user GUC.
+const TYPED: [&str; 4] = ["timezone", "search_path", "application_name", "statement_timeout"];
+
 /// A session's settings: typed fields and opaque user GUCs, never a reserved parameter name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSettings {
@@ -137,7 +140,7 @@ impl SessionSettings {
     }
 
     /// Applies a typed `rtdb.session.v1.Settings` message: every field it carries replaces the setting, the rest stay;
-    /// `database` names the catalog it resolved to.
+    /// `database` names the catalog it resolved to. A typed setting named among the user GUCs is refused.
     pub fn applying_wire(&self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<Self> {
         let mut next = self.clone();
         if let Some(database) = database {
@@ -161,13 +164,15 @@ impl SessionSettings {
             next = next.with_statement_timeout(Some(Duration::new(seconds, nanos)));
         }
         if let Some(clock) = wire.pinned_clock {
-            let micros = clock.seconds.checked_mul(1_000_000)
-                .and_then(|seconds| seconds.checked_add(i64::from(clock.nanos / 1_000)))
-                .ok_or_else(|| Anomaly::from_code(INVALID_SETTING, "Pinned clock timestamp overflow"))?;
-            next.clock = SessionClock::Fixed(Timestamp(micros).into());
+            let at = Timestamp::from_epoch_parts(clock.seconds, clock.nanos)
+                .map_err(|_| Anomaly::from_code(INVALID_SETTING, "Invalid pinned clock timestamp"))?;
+            next.clock = SessionClock::Fixed(at.into());
         }
         if let Some(name) = wire.application_name {
             next.application_name = Some(name);
+        }
+        if let Some(name) = TYPED.iter().find(|name| wire.user_gucs.contains_key(**name)) {
+            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
         }
         next.user_gucs.extend(wire.user_gucs);
         Ok(next)
@@ -242,10 +247,10 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
 }
 
 /// Renders a statement timeout as PostgreSQL's `SHOW statement_timeout` does: `0` when disabled, else the largest unit
-/// that divides it.
+/// that divides it. A part of a microsecond counts as one, so that a timeout never reads as disabled.
 fn render_statement_timeout(timeout: Option<Duration>) -> String {
     let Some(timeout) = timeout else { return "0".into() };
-    let micros = timeout.as_micros();
+    let micros = timeout.as_nanos().div_ceil(1_000);
     for (unit, size) in [("d", 86_400_000_000u128), ("h", 3_600_000_000), ("min", 60_000_000), ("s", 1_000_000), ("ms", 1_000)] {
         if micros % size == 0 {
             return format!("{}{unit}", micros / size);
@@ -317,6 +322,7 @@ mod tests {
         }
         assert_eq!(render_statement_timeout(Some(Duration::from_millis(1500))), "1500ms");
         assert_eq!(render_statement_timeout(Some(Duration::from_secs(7200))), "2h");
+        assert_eq!(render_statement_timeout(Some(Duration::from_nanos(500))), "1us");
     }
 
     #[test]
@@ -354,5 +360,21 @@ mod tests {
         assert_eq!(next.search_path(), initial.search_path());
         let negative = rtdb_wire::session::v1::Settings { statement_timeout: Some(prost_types::Duration { seconds: -1, nanos: 0 }), ..Default::default() };
         assert!(initial.applying_wire(negative, None).is_err());
+    }
+
+    #[test]
+    fn a_wire_settings_message_refuses_a_malformed_clock_and_a_typed_name_among_the_user_gucs() {
+        let initial = initial();
+        let clock = |seconds, nanos| rtdb_wire::session::v1::Settings {
+            pinned_clock: Some(prost_types::Timestamp { seconds, nanos }), ..Default::default()
+        };
+        assert_eq!(initial.applying_wire(clock(-1, 999_999_000), None).unwrap().clock(), SessionClock::Fixed(Timestamp(-1).into()));
+        for (seconds, nanos) in [(0, -1), (0, 1_000_000_000), (i64::MAX, 0)] {
+            assert_eq!(initial.applying_wire(clock(seconds, nanos), None).unwrap_err().code, INVALID_SETTING);
+        }
+        for name in TYPED {
+            let shadowed = rtdb_wire::session::v1::Settings { user_gucs: [(name.to_owned(), "5s".to_owned())].into(), ..Default::default() };
+            assert_eq!(initial.applying_wire(shadowed, None).unwrap_err().code, INVALID_SETTING, "{name}");
+        }
     }
 }

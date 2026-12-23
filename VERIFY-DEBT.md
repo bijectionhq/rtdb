@@ -5308,3 +5308,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `refactor(writer)` decides in `pipeline/writer/decisions/member_step.rs` what a member of a decision group is decided on (Verus area `group_member`, 8 functions, 5 laws, 6 controls).
   The behaviour is the same. The two `group-commit` rules on `first_reads` follow the new text.
   Owes a build, `cargo test --locked -p rtdb-writer decisions`, the area with its controls, the shell tests that read `group-commit`, clippy and the census. The index tables are owed.
+- `fix(session)`: a typed settings message that names a typed setting among its user settings, or carries a malformed pinned clock, is refused; both were taken, the first without effect. `SHOW statement_timeout` renders a timeout below a microsecond as `1us`, not `0d`.
+  Owes a build and `cargo test --locked -p rtdb-session settings`.

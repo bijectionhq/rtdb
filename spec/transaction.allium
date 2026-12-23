@@ -1158,6 +1158,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
+-- A typed settings message that names a typed setting among its user settings, or carries a clock or a timeout that is no valid instant or duration, is refused whole.
 -- Changing a session's selected database requires an idle transaction and admits the new attachment before replacing the settings.
 -- An autonomous write with an explicit target retains that target's admitted attachment for the write and leaves the session's database selected.
 -- Admission of a name checks the caller's name-level authority before looking up its attachment.
