@@ -7,7 +7,7 @@ use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {logkeeper_contract::effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRecord, EndedAt, HoldDecision, HoldStatement};
 use rtdb_cell_records::registers_step::{HeadProof, RegistersNext, registers_next};
-use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, OrderedHolds};
+use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, HoldRuling, OrderedHolds, RuledDrop};
 
 use crate::databases::WriterDatabases;
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
@@ -84,20 +84,86 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
         DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {
-                decision, ended: ended_branch(statement), writer_epoch: stored.origin.scope_epoch,
+                decision, ended: ended_branch(statement), writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
             },
             Err(_) => OrderedHolds::Unknown,
         },
     }
 }
 
-/// The branch whose recorded end the decision names. No other decision rules out a hold placed later.
+/// The branch whose recorded end the decision names. A branch under any other decision is judged by the drop of its original.
 fn ended_branch(statement: &HoldStatement) -> Option<EndedBranch> {
     match statement.decision {
         HoldDecision::BranchRetired { database, .. } =>
             Some(EndedBranch { branch: statement.dropped.0.as_u128(), original: database.0.as_u128() }),
         HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::NoInstallation => None,
     }
+}
+
+/// The read of a list of holds that the decision rests on. The end of a branch is judged by the ids that it names.
+fn ruling(statement: &HoldStatement) -> Option<HoldRuling> {
+    match statement.decision {
+        HoldDecision::NoneStands { database, position, .. } => Some(HoldRuling::NoneStands { ledger: database.0.as_u128(), position }),
+        HoldDecision::Released { statement, .. } => {
+            let mut halves = [[0_u8; 16]; 2];
+            for (half, byte) in halves.iter_mut().flatten().zip(statement) { *half = byte; }
+            let [high, low] = halves.map(u128::from_be_bytes);
+            Some(HoldRuling::Released { high, low })
+        }
+        HoldDecision::BranchRetired { .. } | HoldDecision::NoInstallation => None,
+    }
+}
+
+/// What the drop of `dropped` tells its branches. It is judged by the same reading as the disposal of `dropped` itself.
+fn ruled_drop(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> Option<RuledDrop> {
+    let OrderedHolds::Clear { ruling: Some(ruling), writer_epoch, .. } = ordered_holds(dropped, stored, selected) else { return None };
+    Some(RuledDrop { ruling, writer_epoch, fence: stored?.holds.fence_told().and_then(|told| told.fence) })
+}
+
+/// The drops of one pool, read from their Ends and their stored orders.
+struct PoolDrops<'p> {
+    log: &'p PoolLog,
+    records: ControlRecords,
+    pool: &'p Pool,
+}
+
+impl PoolDrops<'_> {
+    async fn read(&self, db: Db) -> Result<Option<RuledDrop>> {
+        use crate::lifecycle::acts::DropEvidence;
+
+        let log = self.log.database(db.0);
+        let head = log.head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &head.value)?;
+        if head.pool != log.db.pool
+            || !matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty())
+        {
+            return Ok(None);
+        }
+        let bytes = drop_envelope(&log, &head).await?;
+        let (selected, _) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
+        let DropEvidence::Named { record, .. } = selected else { return Ok(None) };
+        let stored = self.records.dropped(self.pool, db).await?;
+        Ok(ruled_drop(db, stored.as_ref(), &SelectedOrder::Record(record)))
+    }
+}
+
+impl rtdb_erasure::RuledDrops for PoolDrops<'_> {
+    fn of<'a>(&'a self, database: uuid::Uuid) -> logkeeper_contract::BoxFuture<'a, Option<RuledDrop>> {
+        Box::pin(async move {
+            self.read(Db(database)).await.unwrap_or_else(|error| {
+                tracing::warn!(db = %database, code = %error.code.name, "The drop of a branch's original is unread, which settles nothing for the branch");
+                None
+            })
+        })
+    }
+}
+
+/// The checked envelope that the End of a drop selected.
+async fn drop_envelope(log: &rtdb_log::DatabaseLog, head: &Versioned<Head>) -> Result<bytes::Bytes> {
+    let scope = log.scoped_heads.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+        rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected Drop envelope is unavailable",
+    ))?;
+    scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(log_error)
 }
 
 /// Only the winning publication admits a fresh walk. A timer may race
@@ -147,11 +213,7 @@ impl DisposalRunner {
             }
             let mut selected_incident = None;
             if matches!(&head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
-                let scope = log.scoped_heads.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
-                    rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected Drop envelope is unavailable",
-                ))?;
-                let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                    .await.map_err(log_error)?;
+                let bytes = drop_envelope(&log, &head).await?;
                 let (selected, held) = crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, &head, &bytes)?;
                 over_restore = crate::lifecycle::pool_heads::ended_over_restore(&bytes);
                 use crate::lifecycle::{acts::DropEvidence, desk::DropScope};
@@ -305,9 +367,10 @@ impl DisposalRunner {
                 OrderedHolds::Unknown
             }
         };
+        let dropped = PoolDrops { log: &self.log, records: records.clone(), pool: &self.pool };
         let destroyed = RecordedStores::new(records, self.cell.clone());
         let owed = EndedPublisher(Arc::clone(&self.databases));
-        let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed };
+        let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed, dropped: &dropped };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let next = disposal_retry(step, self.deferrals(ended.db(), step), now);
@@ -409,7 +472,20 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&scoped), &named(&other))), "the End selected the order without a writer");
     let retired = drop(said(HoldDecision::BranchRetired { database: ledger, position: 9 }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
-        OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), .. }));
+        OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), ruling: None, .. }));
+
+    // What the drop tells the branches of the database.
+    let told = |stored: Option<&DropRecord>, selected: &SelectedOrder| ruled_drop(dropped, stored, selected);
+    let none_stands = HoldRuling::NoneStands { ledger: 4, position: 9 };
+    assert_eq!(told(Some(&scoped), &named(&scoped)), Some(RuledDrop { ruling: none_stands, writer_epoch: Some(6), fence: Some(40) }));
+    let half = u128::from_be_bytes([3; 16]);
+    assert_eq!(told(Some(&ordered), &named(&ordered)),
+        Some(RuledDrop { ruling: HoldRuling::Released { high: half, low: half }, writer_epoch: None, fence: Some(40) }));
+    let quarantined = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence: None }));
+    assert_eq!(told(Some(&quarantined), &named(&quarantined)), Some(RuledDrop { ruling: none_stands, writer_epoch: None, fence: None }));
+    assert_eq!(told(None, &named(&scoped)), None, "a record that is gone");
+    assert_eq!(told(Some(&scoped), &named(&other)), None, "another decision than the End selected");
+    for silent in [&unbound, &outside, &foreign, &retired] { assert_eq!(told(Some(silent), &named(silent)), None); }
 }
 
 #[cfg(test)]

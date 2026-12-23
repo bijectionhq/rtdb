@@ -1,13 +1,14 @@
 // Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`, `later_holds_step`,
-// `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, dropWriter, dropFence, suspendWriter}` for
+// `original_dropped_first`, `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, originalDroppedFirst, dropWriter, dropFence, suspendWriter}` for
 // `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `projects_known`, `compacts_through` and `hold_until` link directly from the
 // production contracts. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
-    DisposalFacts, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
-    SuspendWriter, UnreadStep, drop_fence_step, drop_writer_step, later_holds_step, lost_step, owed_step, removal_step, skips_coverage_step, suspend_writer_step,
+    DisposalFacts, DroppedOriginal, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
+    SuspendWriter, UnreadStep, drop_fence_step, drop_writer_step, later_holds_step, lost_step, original_dropped_first, original_dropped_first_of, owed_step, removal_step,
+    skips_coverage_step, suspend_writer_step,
     unread_step,
 };
 use vstd::prelude::*;
@@ -142,14 +143,46 @@ pub fn suspend_writer_projects_to_the_link(named: u64, current: u64, retired: u6
     assert(observed == suspend_code(named as nat, current as nat, retired as nat));
 }
 
-/// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first. `branch` and `original` count only
-/// if the order names an end. `writer` says that it names a writer epoch, whose value does not count.
+/// `originalDroppedFirst` coded: 1 if the drop of the original settles its branch. `own` and `above` are the founder and the
+/// parent of the original, `writer` and `fence` say that its order names both, and `same` that both orders have one ruling.
+// lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.originalDroppedFirst
+pub open spec fn dropped_code(
+    source: nat, founder: nat, name: nat, own: Option<nat>, above: Option<nat>, writer: bool, fence: bool, same: bool,
+) -> int {
+    match own {
+        None => 0,
+        Some(own) => match above {
+            None => if name == source && founder == source && own == source && writer && fence && same { 1 } else { 0 },
+            Some(above) => 0,
+        },
+    }
+}
+
+pub fn original_dropped_projects_to_the_link(parent: u128, founder: u128, ruling: HoldRuling, original: DroppedOriginal) {
+    let settled = original_dropped_first(parent, founder, ruling, &original);
+    let ghost observed = if settled { 1int } else { 0int };
+    let ghost own: Option<nat> = match original.founder { Some(id) => Some(id as nat), None => None };
+    let ghost above: Option<nat> = match original.parent { Some(id) => Some(id as nat), None => None };
+    assert(observed == dropped_code(
+        parent as nat, founder as nat, original.database as nat, own, above, original.writer_epoch is Some, original.fence is Some,
+        ruling == original.ruling,
+    ));
+}
+
+/// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first, 3 its original was dropped first.
+/// `branch` and `original` count only if the order names an end. `writer` says that it names a writer epoch, whose value does
+/// not count. `dropped` is the answer of `original_dropped_first`.
 // lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.laterHolds
 pub open spec fn later_code(
-    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat,
+    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat, dropped: bool,
 ) -> int {
     match parent {
-        Some(source) => if ended && branch == database && original == source { 2 } else { 0 },
+        Some(source) => if ended && branch == database && original == source { 2 } else {
+            match founder {
+                Some(first) => if !ended && writer && dropped { 3 } else { 0 },
+                None => 0,
+            }
+        },
         None => match founder {
             Some(first) => if !ended && writer && first == database { 1 } else { 0 },
             None => 0,
@@ -159,21 +192,27 @@ pub open spec fn later_code(
 
 pub fn later_holds_projects_to_the_link(
     database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, writer: bool, epoch: u64, branch: u128, original: u128,
+    ruling: Option<HoldRuling>, drop: Option<DroppedOriginal>,
 ) {
     let origin = HoldOrigin {
         database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None },
-        writer_epoch: if writer { Some(epoch) } else { None },
+        writer_epoch: if writer { Some(epoch) } else { None }, ruling, original: drop,
     };
     let later = later_holds_step(&origin);
     let ghost observed = match later {
         LaterHolds::Possible => 0int,
         LaterHolds::ClosedBeforeOrder => 1int,
         LaterHolds::BranchEndedFirst => 2int,
-        LaterHolds::SettledAtAdmission => 3int,
+        LaterHolds::OriginalDroppedFirst => 3int,
+        LaterHolds::SettledAtAdmission => 4int,
     };
     let ghost first: Option<nat> = match founder { Some(id) => Some(id as nat), None => None };
     let ghost source: Option<nat> = match parent { Some(id) => Some(id as nat), None => None };
-    assert(observed == later_code(database as nat, first, source, ended, writer, branch as nat, original as nat));
+    let ghost dropped = match (parent, founder, ruling, drop) {
+        (Some(parent), Some(founder), Some(ruling), Some(drop)) => original_dropped_first_of(parent, founder, ruling, drop),
+        _ => false,
+    };
+    assert(observed == later_code(database as nat, first, source, ended, writer, branch as nat, original as nat, dropped));
 }
 
 pub fn unread_projects_to_the_link(

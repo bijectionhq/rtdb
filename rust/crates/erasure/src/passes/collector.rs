@@ -1,9 +1,9 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
-use logkeeper_contract::Refusal;
+use logkeeper_contract::{BoxFuture, Refusal};
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
-use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
+use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, HoldRuling, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -21,11 +21,38 @@ pub struct DropOrder<'a> {
     pub destroyed: &'a dyn DestroyedStores,
     /// Publishes the erase that the ended log may still owe its relatives.
     pub owed: &'a dyn OwedErases,
+    /// The orders under which other databases were dropped.
+    pub dropped: &'a dyn RuledDrops,
+}
+
+/// The hold decision that a drop was admitted under, by the order that its End selected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuledDrop {
+    pub ruling: HoldRuling,
+    /// The writer epoch that the order named.
+    pub writer_epoch: Option<u64>,
+    /// The fence of the suspension that the decision was taken over.
+    pub fence: Option<u64>,
+}
+
+/// Reads under which hold decision a database was dropped.
+pub trait RuledDrops: Send + Sync {
+    /// `None` if `database` was not dropped under a usable decision, and also if that cannot be read.
+    fn of<'a>(&'a self, database: Uuid) -> BoxFuture<'a, Option<RuledDrop>>;
+}
+
+/// A caller that can read the order of no other database. A branch then waits as if its original still lived.
+pub struct NoDrops;
+
+impl RuledDrops for NoDrops {
+    fn of<'a>(&'a self, _: Uuid) -> BoxFuture<'a, Option<RuledDrop>> { Box::pin(async { None }) }
 }
 
 impl DropOrder<'_> {
     /// No order was read, which counts as a legal hold.
-    pub fn unknown() -> Self { Self { holds: OrderedHolds::Unknown, over_restore: false, destroyed: &NoneDestroyed, owed: &NoPublisher } }
+    pub fn unknown() -> Self {
+        Self { holds: OrderedHolds::Unknown, over_restore: false, destroyed: &NoneDestroyed, owed: &NoPublisher, dropped: &NoDrops }
+    }
 }
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
@@ -123,7 +150,7 @@ impl Collector {
         lineage::close_to_readers(self.storage.store().as_ref(), database).await?;
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
         let mark = self.settle_issuer(log, ended, &order).await?;
-        let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, destroyed: order.destroyed };
+        let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, destroyed: order.destroyed, dropped: order.dropped };
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
             let Some(Finding::Incident(incident)) = finding.filter(|_| admission.database() == database) else {

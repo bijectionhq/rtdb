@@ -4107,7 +4107,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     // The owner reads "none stands", the live writer commits a hold, and an order that names no writer would still arrive. The desk
     // refuses such an order, and the collector keeps waiting for one that is stored.
     let order = |writer_epoch| DropOrder {
-        holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch }, ..DropOrder::unknown()
+        holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch, ruling: None }, ..DropOrder::unknown()
     };
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order(None)).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");

@@ -719,14 +719,34 @@ It needs all of these:
   A quarantined database has no writer to suspend, and its order names the epoch of its head. So does the order for a head that has no version left for a park.
   The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
-  Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  Two things settle it.
+  The first is an order that carries `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
   The end says nothing about a hold that was placed in that database itself, so whoever orders the drop suspends it and reads its own holds first, as for an original.
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
+  The second is the drop of its original (`LaterHolds::OriginalDroppedFirst`), which is how an installation goes that deletes itself with its branches.
+  RTDB reads that drop in its own records: the End of the original selected the stored order, and the order names the frozen writer epoch and the fence of its suspension.
+  Nothing can commit in the original after it, so no later hold can stand there.
+  The original must be the founder of the family and forked from nothing, and the branch must be its direct child.
+  Both orders must carry the same decision: no hold stood at one position of one ledger, or one signed release.
+  A drop that an earlier version of RTDB recorded counts, and so does the drop of an original that was restored in place, because a restore keeps the id, the birth record and the lineage.
+  The record of that drop cannot disappear too early: the disposal of the original waits for every linked child, and a branch is unlinked only after its own disposal was admitted.
+  That the drop of the original settles the branch rests on premises about Bijection, which RTDB cannot check:
+  every hold over an installation or its branches is a commit of the original, and a branch refuses one, also the database that continues a lost branch;
+  the decision is taken after the original was frozen, over its whole list of holds;
+  a release is signed over exactly the holds that still stood;
+  the branches are dropped after the original and carry its decision unchanged.
+  The equality of the two decisions is there for the Copy, which is the original of another installation and takes holds of its own, but was made by an ordinary fork.
+  Its order was decided over its own ledger, so it never equals that of its source.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
-  A repeated order keeps the first decision and the first epoch, so only certified coverage ends that wait.
+  A branch of a branch, a branch of a Copy, of a successor of a lost original or of an imported family waits too, and so does one whose original was quarantined, declared lost, sealed or split instead of dropped over a suspension.
+  A repeated order keeps the first decision and the first epoch, so the wait ends by certified coverage or by the drop of the original.
+  A Copy itself has no such way out: its source is its parent, so one range that nothing certifies keeps it for ever.
+  To repair that, RTDB would need a readable proof that the Copy takes holds of its own and that no hold of its source covers it, for example a purpose recorded beside its birth record when it is made.
+  Its order could then be judged as that of an original.
+  The birth terms are no such proof, because RTDB keeps only their digest.
   One limit remains when the original is restored.
   The drop of a branch can be admitted, and the original then restored in place to a position below its record of the branch's end.
   The restored original has no such record, so a hold placed after the restore can cover the branch again.

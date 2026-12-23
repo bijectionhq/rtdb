@@ -3483,6 +3483,69 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     node.kill().await;
 }
 
+/// Loses what certifies the last commits of the parked `db`: its newest root object and the archive of its seals. The park retired
+/// the key of the segment, so nothing can read those commits again.
+async fn uncertify(cell: &Cell, db: Db, end: u64) {
+    let mut lost = 0;
+    for (key, root) in rtdb_fold_persisted::durable_roots::root_objects(cell.objects().as_ref(), db.0).await.unwrap() {
+        if matches!(root, Ok(ColdRoot::Root(root)) if root.through.0 == end) {
+            cell.lose(&key).await;
+            lost += 1;
+        }
+    }
+    assert!(lost > 0, "the park wrote a root through the end");
+    let archive = rtdb_reclaim_ledger::receipt_seals::prefix(support::DOMAIN, db.0).unwrap();
+    let mut empty = b"RTDB-SEAL-INDEX\x02".to_vec();
+    empty.extend_from_slice(&0_u64.to_be_bytes());
+    cell.plant(&ObjectKey::new(format!("{archive}/manifest")).unwrap(), bytes::Bytes::from(empty)).await;
+}
+
+// An installation that deletes itself: its original was restored in place while a branch stood, and part of the branch's history
+// can never be certified.
+// Actions and assertions:
+// 1. A branch and a copy are forked, and the parent is then restored to a position below both cuts and written again.
+// 2. The parent is frozen and dropped. Its order says that no hold stood at one position of its ledger.
+// 3. Each fork is frozen, loses what certifies its end and is dropped: the branch under the parent's decision, the copy under one
+//    that was read in a ledger of its own.
+// 4. The branch is disposed of. The copy waits, because a hold can stand in its own ledger.
+// Must NOT happen: a copy destroyed on the word of its source.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
+    use rtdb_cell_records::records::HoldDecision;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (first, _) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    node.put(parent, &[(2, "undone")]).await.unwrap();
+    let (branch, _) = node.fork(parent, "branch", None, None).await.unwrap();
+    let (copy, _) = node.fork(parent, "copy", None, None).await.unwrap();
+    node.restore(parent, first, None).await.unwrap();
+    node.put(parent, &[(3, "after the restore")]).await.unwrap();
+
+    let ledger = Db(uuid::Uuid::from_u128(0x1ed9e2));
+    let none_stands = |ledger, cut: rtdb_cell_records::standing::SuspensionCut| HoldDecision::NoneStands {
+        database: ledger, position: 9, fence: Some(cut.head_position),
+    };
+    let (writer, cut) = freeze(&node, parent, 1).await;
+    drop_frozen(&node, parent, "parent", writer, none_stands(ledger, cut)).await.unwrap();
+
+    for (fork, name, read_in) in [(branch, "branch", ledger), (copy, "copy", Db(uuid::Uuid::from_u128(0xc0b1)))] {
+        node.put(fork, &[(4, name)]).await.unwrap();
+        let (writer, cut) = freeze(&node, fork, 2).await;
+        uncertify(&cell, fork, cut.head_position).await;
+        drop_frozen(&node, fork, name, writer, none_stands(read_in, cut)).await.unwrap();
+    }
+
+    wait_for_storage_disposal(&cell, &node, &[branch]).await;
+    for _ in 0..4 { node.dispose_due().await.unwrap(); }
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    assert!(!disposal.disposal_admitted(copy.0).await.unwrap(), "a later hold can stand in the copy");
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the parent's order stays for as long as a fork is judged by it");
+    node.kill().await;
+}
+
 // A fork that was prepared and never attached, whose parent is dropped.
 // Actions and assertions:
 // 1. The list of forks, read after the drop, names the fork and can no longer grow. The parent's disposal waits for the fork.

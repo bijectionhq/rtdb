@@ -95,7 +95,8 @@ message HoldDecision {
   // The Drop is for a branch, and the branch's parent recorded its end before this order was sent. No hold stood at
   // `position` of the parent, and none was committed between `position` and that record. The owner never lets a hold that is
   // placed after the record cover the branch. A Drop of a branch that carries `none_stands` instead says nothing about
-  // holds placed after it, so the branch waits until its whole history is certified.
+  // holds placed after it. If part of its history can never be certified, the branch then waits until its parent is dropped too,
+  // over a suspension and with the same decision.
   // The successor of a branch that was lost is dropped by the same end, and then it is `dropped_database_id`. A hold can have
   // been placed in the successor itself, which the parent does not know. So the issuer suspends the successor too and
   // reads its own holds before it sends the Drop.
