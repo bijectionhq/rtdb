@@ -111,6 +111,25 @@ impl WriterCore {
         self.seat.phase.writer().and_then(|writer| writer.hold_gate.clone())
     }
 
+    /// Brings the lease of the seated stream up to date for an eraser that waits for it ([`HoldGate::renew_for_eraser`]).
+    /// A founder's stream has none.
+    pub async fn settle_hold_lease(&self) -> Result<bool> {
+        self.authority()?;
+        match self.seated_hold_gate() {
+            Some(gate) => gate.renew_for_eraser().await,
+            None => Ok(true),
+        }
+    }
+
+    /// Ends what an erase or a restore of this writer left in the family's hold slot (H.2.5). Each ends its own within its
+    /// turn, unless the store failed as it did. This runs between turns, over a settled prefix, so what stands then has no owner.
+    pub async fn settle_left_family_hold(&mut self) -> Result<()> {
+        let epoch = self.settled_prefix()?.authority.epoch.0;
+        HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
+        self.settle_family_hold_below(epoch.saturating_add(1)).await?;
+        self.erasure_work().finish_owed_erasure().await
+    }
+
     /// A restore or rewind of this database (§2.10-H.19 G10, U13). A descendant's is refused while an ancestor's instance gates it
     /// (its gate, H.1.1). At an issuer, it takes the virtual party `HOLD(lineage)` in the family's hold queue, FIFO with every
     /// issuer's holds (U6), the same CAS a hold create is admitted by, at N = 1 and placed alike: no restore lands between a
@@ -165,8 +184,12 @@ impl WriterCore {
     /// Settles the hold instance a writer below `writer`'s epoch left. The log's fence below that epoch fixed whether
     /// its erase committed, so a writerless recovery at that fence makes the same choice a seated writer does.
     pub(in crate::pipeline) async fn settle_fenced_family_hold(&self, writer: AppendAuthority) -> Result<()> {
+        self.settle_family_hold_below(writer.epoch.0).await
+    }
+
+    async fn settle_family_hold_below(&self, epoch: u64) -> Result<()> {
         if let Some(fence) = HoldFence::previous_writer(
-            self.store.as_ref(), self.family_lineage(), self.options.database, writer.epoch.0,
+            self.store.as_ref(), self.family_lineage(), self.options.database, epoch,
         ).await? {
             // H.19 G4: the same choice the stopped writer made, from the log. Its hold erase committed when it left the entry
             // it owes: the hold becomes the publication of that mark in one CAS, which `finish_owed_erasure` then drives (or
@@ -459,7 +482,7 @@ impl FamilyCapture {
         interval: Duration,
     ) -> Result<Committed> {
         let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-        let settled = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover, self.monotonic.as_ref()).await?;
+        let settled = settle_stream(self.store.as_ref(), family, self.database, instance, &log, interval, takeover, self.monotonic.as_ref()).await?;
         match settled {
             SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
             // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
@@ -495,7 +518,7 @@ impl FamilyCapture {
             pending.extend(lineage::children(store, member).await?);
             let sibling = family_member_address(log.sibling(member)).await?;
             let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-            let settled = settle_stream(store, family, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
+            let settled = settle_stream(store, family, issuer, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
             if matches!(head, Head::End { .. }) {
@@ -623,10 +646,11 @@ pub fn hold_takeover_wait(interval: Duration) -> Duration {
     interval.saturating_mul(2) + crate::erasure::HOLD_XACT_WAIT
 }
 
-/// Who replaces a writer whose lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6).
+/// Who ends the wait for a writer whose lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6).
 #[derive(Clone, Copy)]
 pub enum StreamTakeover<'a> {
-    /// The pool's failover wake seats a Home successor, whose seal fences the old tenure in Logkeeper.
+    /// A due of the member's pool asks the member's live writer to bring its lease up to date, and seats a successor over a
+    /// writer that is gone, whose seal fences the old tenure in Logkeeper.
     /// Without a due reporter the settle waits out its bound.
     Wake(Option<&'a dyn crate::due::DueReporter>),
 }
@@ -659,7 +683,7 @@ pub enum SettledStream {
 /// instance's add, through its sent extent, or (d) a newer tenure, a `Cold` or `End` head, or a fenced private
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
-    store: &UnitStore, family: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
+    store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
     takeover: StreamTakeover<'_>, monotonic: &dyn logkeeper_contract::effects::Monotonic,
 ) -> Result<SettledStream> {
     let probe = FreshProbe::new(log.clone());
@@ -701,14 +725,14 @@ pub async fn settle_stream(
             if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }
-            // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is ended only by a successor's seal, which
-            // settles the stream by (d); it is never settled by its age.
+            // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer
+            // brings it up to date, or a successor's seal settles the stream by (d).
             if !taken_over && monotonic.now() >= arm_by
                 && lease.is_some_and(|lease| matches!(lease.state, HoldLeaseState::Open { .. } | HoldLeaseState::Opening { .. }))
             {
                 taken_over = true;
                 if let StreamTakeover::Wake(Some(reporter)) = takeover {
-                    reporter.arm_hold_takeover(log.database()).await?;
+                    reporter.arm_hold_takeover(log.database(), asker).await?;
                 }
             }
             let next = hold_fence::hold_poll(pause);

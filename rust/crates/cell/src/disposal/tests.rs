@@ -213,7 +213,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         records.put_fork_disposition(location, db, Some(&claimed), &ForkDisposition::Attached {
             binding, pool: (*location).clone(), writer_epoch: 1,
         }).await.unwrap().applied().unwrap();
-        let marker = DueMarker::of_db(location.clone(), 50, DueKind::Awake, db);
+        let marker = DueMarker::of_db(location.clone(), 50, DueKind::Unbound, db);
         registers.timers().arm(&marker, "node").await.unwrap();
     }
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();

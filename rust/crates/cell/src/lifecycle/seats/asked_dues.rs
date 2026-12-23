@@ -103,6 +103,7 @@ impl Seats {
             AskedWork::Erase => now(DueKind::Erasure),
             AskedWork::Collect => now(DueKind::Collect),
             AskedWork::Maintain => now(DueKind::Maintenance),
+            AskedWork::SettleHoldLease => now(DueKind::Awake),
             AskedWork::CloseHold => {
                 let store = self.databases.opener().store();
                 let family = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;

@@ -160,9 +160,11 @@ pub trait PoolDueWork: Send + Sync {
     async fn serve_woken(&self, db: Db);
 }
 
-/// What the awake timer does with a `Hot` head another node's writer holds.
+/// What the awake timer does with a `Hot` head.
 #[derive(Debug, PartialEq, Eq)]
 enum AwakeAct {
+    /// Ask the live writer for what the due was armed for.
+    Ask,
     /// Wake under this basis.
     Wake(WakeBasis),
     /// Seat over the exact `Hot` revision whose segment a certified quorum fence confirmed.
@@ -172,18 +174,18 @@ enum AwakeAct {
 /// What the exact standing read of another node's bound writer settles before any quorum-fence round.
 #[derive(Debug, PartialEq, Eq)]
 enum AwakeStanding {
-    /// The standing alone decides: a writer live at read start redirects, and a settled absence fences.
+    /// The standing alone decides: a writer live at read start is asked, and a settled absence fences.
     Act(AwakeAct),
     /// Neither live nor settled absent: only a certified quorum fence of the head's own segment recovers it.
     ProveFence,
 }
 
 /// The awake step the exact standing of the head's bound writer decides. A writer whose own advertisement lease was
-/// live at read start is reevaluated, so its wake redirects and the due is done without any quorum round. A settled
-/// absence fences over the exact predecessor it names. Anything else leaves recovery to a certified quorum fence.
+/// live at read start is asked to end the wait itself, without any quorum round. A settled absence fences over the exact
+/// predecessor it names. Anything else leaves recovery to a certified quorum fence.
 fn awake_standing(standing: NamedWriter) -> AwakeStanding {
     match standing {
-        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),
+        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),
         NamedWriter::Absent(absence) => {
             absence.trace_nomination();
             AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Absent(absence)))
@@ -192,11 +194,14 @@ fn awake_standing(standing: NamedWriter) -> AwakeStanding {
     }
 }
 
-/// The awake due's answer to its wake: a redirect to the live writer, a seat or nothing left is done.
-fn woken(outcome: Outcome) -> FireOutcome {
+/// What the wake of an awake due leaves to do. `None`: this node writes the database now, and its writer is asked like a
+/// live one. A redirect ends nothing, because the writer that it names did nothing for the due.
+fn woken(outcome: Outcome) -> Option<FireOutcome> {
     match outcome {
-        Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,
-        Outcome::Gone | Outcome::Elsewhere { .. } => FireOutcome::Superseded,
+        Outcome::Writing { .. } | Outcome::Created { .. } => None,
+        Outcome::Redirect { .. } => Some(FireOutcome::NotYet),
+        Outcome::Done => Some(FireOutcome::Done),
+        Outcome::Gone | Outcome::Elsewhere { .. } => Some(FireOutcome::Superseded),
     }
 }
 
@@ -677,7 +682,10 @@ impl PoolDueWork for NodePoolDueWork {
         }
         let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
         match (local, &self.family_peers) {
-            (Some(_), _) => Ok(HoldCloseOutcome::Nothing),
+            (Some(seated), _) => {
+                seated.seat.writer().settle_left_family_hold().await?;
+                Ok(HoldCloseOutcome::Nothing)
+            }
             (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::HoldFenceClose(due)).await,
             (None, None) => Err(scope_job_pending("the hold close has no route to the issuer's writer")),
         }
@@ -1314,9 +1322,13 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Awake { .. } => match self.classify_head(db).await? {
                 HeadFireState::Hot => match self.awake_basis(db).await? {
                     None => Ok(FireOutcome::NotYet),
+                    Some(AwakeAct::Ask) => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await,
                     Some(AwakeAct::Wake(basis)) => {
                         let acts = Arc::clone(&self.acts);
-                        Ok(woken(self.seat_to_serve(db, async move { acts.wake(db, basis, SeatKind::Serving).await }).await?))
+                        match woken(self.seat_to_serve(db, async move { acts.wake(db, basis, SeatKind::Serving).await }).await?) {
+                            Some(left) => Ok(left),
+                            None => self.work.maintain(db, &MaintenanceWork::SettleHoldLease).await,
+                        }
                     }
                     Some(AwakeAct::Recover(certified)) => {
                         let (database, predecessor) = certified.into_handoff();
@@ -1595,6 +1607,12 @@ mod tests {
         let before = SlotRecord::current(store, issuer).await.unwrap();
         assert_eq!(before.instances, [standing]);
 
+        writer.settle_left_family_hold().await.unwrap();
+        assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty(), "the live issuer ends what its erase left");
+        let HoldOpen::Opened(_) = fence.open_hold(store, Vec::new(), None, None, || 10).await.unwrap() else {
+            panic!("the issuer opens a hold in the empty family slot");
+        };
+
         timers.settle(&claim.work, 1).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);
 
@@ -1605,9 +1623,10 @@ mod tests {
     }
 
     #[test]
-    fn a_live_writer_redirects_and_the_awake_due_is_done_without_a_quorum_round() {
-        assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)));
-        assert_eq!(woken(Outcome::Redirect { writer: [4; 32] }), FireOutcome::Done);
+    fn a_live_writer_is_asked_without_a_quorum_round_and_a_redirect_ends_no_awake_due() {
+        assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Act(AwakeAct::Ask));
+        assert_eq!(woken(Outcome::Redirect { writer: [4; 32] }), Some(FireOutcome::NotYet));
+        assert_eq!(woken(Outcome::Writing { db: Db(Uuid::from_u128(1)) }), None);
     }
 
     #[test]

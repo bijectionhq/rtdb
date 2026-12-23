@@ -73,7 +73,7 @@ class WriterShellTests(ShellCase):
         """\u00a72.10-H-d2 (H.19 G6, G11 step 4): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-stream-takeover', "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)",
-             'reporter.arm_hold_takeover(log.database()).await?;', ('let _ = reporter;',)),
+             'reporter.arm_hold_takeover(log.database(), asker).await?;', ('let _ = reporter;',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
              'if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {',
              ('if same_head && (fixed_tenure || taken_over || HoldLease::settles(lease.as_ref(), instance, through)) {',)),

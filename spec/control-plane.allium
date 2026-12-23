@@ -689,7 +689,7 @@ rule NamedWriterAbsenceSettled {
     -- A wake that locates a different head version or writer discards it and redirects, and the keeper seal compares the same version.
     -- Demand wake, the awake timer and the receiving SealAbsent each resolve their own exact read.
     -- SealAbsent, like every other recovery of an absent writer, refuses a quarantined head: only ClearQuarantine or a Drop moves it.
-    -- The awake timer reevaluates this node's own head, redirects to a writer live at read start and answers Done; a writer neither live nor settled absent is recovered only under rule AwakeRecoversCertifiedQuorumFence.
+    -- The awake timer reevaluates this node's own head, asks a writer live at read start to settle its hold lease; a writer neither live nor settled absent is recovered only under rule AwakeRecoversCertifiedQuorumFence.
     when: WriterAbsenceNominated(predecessor, binding_verified, read, settled_at, nomination)
     requires: binding_verified
         and read.node == predecessor.writer_node
@@ -893,23 +893,27 @@ rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
         target.replayed_delta = fenced_predecessor.end - prewarm.through
 }
 
-rule AwakeRedirectsToLiveWriter {
+rule AwakeAsksTheLiveWriter {
     -- The awake timer takes the exact standing read of another node's bound Hot writer before anything else.
-    -- A writer whose own advertisement lease was live at read start is redirected to, and the due answers Done.
-    -- No quorum-fence round is read and no fence or seal follows, so a healthy remote writer never holds the due at its escalation ceiling.
+    -- The timer is armed in the pool of the database, by an eraser that waits for the database's hold lease.
+    -- A writer whose own advertisement lease was live at read start is asked to bring that lease up to date, whatever its age and whether or not a send needs it.
+    -- The due answers Done only once the writer did so and everything it sent has settled; until then it comes back soon.
+    -- A redirect alone ends nothing, because the writer that it names did nothing.
+    -- A live node that the head names and that holds no writer of the database seals its own head onward for this and for every other due that asks for the writer (cell/src/agent/mover.rs hold_for_due), because no other node seals over a live one.
+    -- No quorum-fence round is read, and no other node fences or seals.
     when: AwakeStandingRead(predecessor, standing, due)
     requires: predecessor.kind == Hot
         and standing == Live
 
     ensures:
-        due.redirect = predecessor.writer
-        due.answer = Done
+        due.asked = predecessor.writer
+        due.answer = if predecessor.lease_current and predecessor.tail_settled then Done else Later
         due.quorum_rounds = 0
 }
 
 rule AwakeRecoversCertifiedQuorumFence {
     -- The awake timer first takes the exact standing read of the Hot head's bound writer.
-    -- A writer whose own advertisement lease was live at read start is redirected to, and the due answers Done without any quorum-fence round.
+    -- A writer whose own advertisement lease was live at read start is asked under rule AwakeAsksTheLiveWriter, without any quorum-fence round.
     -- A settled absence fences through rule NamedWriterAbsenceSettled.
     -- Only a writer neither live nor settled absent, as when its handoff fenced its segment and then failed, may be recovered here.
     -- The only basis is a read-only quorum-fence round of the head's own segment that Logkeeper answers Certified.
@@ -2829,7 +2833,7 @@ rule ClaimDueInvitation {
     -- On lapse the next owner must observe the indexed generation and win its own claim.
     -- An act that names its invitation to another process names the successor it was claimed under; when a renewal has since re-timed it, the other process finds that invitation no longer armed and refuses the request as not the claim's owner, and the runner re-routes the item.
     -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
-    -- A HoldFenceClose visit to the one-log writer settles the invitation with no work left.
+    -- A HoldFenceClose visit has the issuer's writer release the restore turn and close or publish the hold instance that an earlier act of its own or of a predecessor left, between its turns, and only then settles the invitation.
     when: DueInvitationClaimed(tenure, invitation, successor)
     requires: tenure.firing
         and invitation.indexed

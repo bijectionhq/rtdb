@@ -5,7 +5,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "HG4 lease renewal opens the live hold lease before reading its fence slot": "self\\.open_lease\\(&mut state\\)\\.await\\?;\\s*\\}[\\s\\S]*?SlotRecord::current\\(&self\\.store, self\\.family\\)\\.await\\?;"
+        "HG4 lease renewal opens the live hold lease before reading its fence slot": "self\\.open_lease\\(state\\)\\.await\\?;\\s*\\}[\\s\\S]*?SlotRecord::current\\(&self\\.store, self\\.family\\)\\.await\\?;"
       },
       "forbid": {
         "HG4 lease renewal never inventories obsolete append claims": "sweep_claims|hold-appends"

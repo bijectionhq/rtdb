@@ -1889,6 +1889,7 @@ impl CutSubmissionKind {
                         | ports::WriterControl::ReclaimKeys(_)
                         | ports::WriterControl::ReplaceDamagedRoot { .. }
                         | ports::WriterControl::ApplyLineageMasks(_)
+                        | ports::WriterControl::SettleLeftHold(_)
                 ) =>
             {
                 Self::CheckpointSensitiveControl

@@ -332,6 +332,9 @@ pub enum MaintenanceWork {
     ReplaceDamagedRoot { root: Option<(u64, [u8; 32])> },
     /// Rewrite the tables and drop the segments that a raised history floor still owes. A collection found them owed.
     PruneHistory,
+    /// Bring the family hold lease up to date for an eraser that waits for it. It is not done while something that the stream
+    /// sent has not settled.
+    SettleHoldLease,
 }
 
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row
@@ -932,6 +935,13 @@ impl DueReporter for CellDueReporter {
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             self.arm(issuer, DatabaseDue::now(&self.pool, Db(issuer), DueKind::Collect, &self.armed_by)).await
+        })
+    }
+
+    fn arm_hold_takeover(&self, database: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let due = [DatabaseDue::now(&self.pool, Db(database), DueKind::Awake, &self.armed_by)];
+            self.registers.arm_database_dues(&self.cell, Db(asker), Some(&self.pool), &due).await.map(drop)
         })
     }
 

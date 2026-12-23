@@ -1924,6 +1924,43 @@ async fn cleared(node: &Node, db: Db, held: &[u8]) {
     }).await.expect("the quarantine clears at the held batch");
 }
 
+// A due that waits for a live node which holds no writer.
+// Setup: the first node serves a fork, and its seat is released. The head still names it, and its member record is live.
+// Actions and assertions: the second node fires the fork's awake due. The first node seats the fork again and the due is done.
+// Must NOT happen: a due that answers done while nothing writes the fork; a seal by the second node.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_awake_due_ends_only_after_the_live_node_that_the_head_names_writes_again() {
+    use rtdb_cell_due::due_runner::FireOutcome;
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let parent = cell.create("orders", &first).await.unwrap();
+    first.put(parent, &[(1, "parent")]).await.unwrap();
+    let (fork, _) = first.fork(parent, "fork", None, None).await.unwrap();
+    first.put(fork, &[(2, "fork")]).await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let log = second.log().database(fork.0);
+    let before = log.observe_head().await.unwrap();
+    first.acts().release(fork).await;
+    assert!(first.seats().held(fork).is_none());
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            match second.agent().due_runner().fire_purpose(fork, &DuePurpose::Awake { at_micros: 0 }).await {
+                Ok(FireOutcome::Done) => break assert!(first.seats().held(fork).is_some(), "done while nothing writes the fork"),
+                Ok(FireOutcome::Superseded) => panic!("the fork is awake"),
+                Ok(_) | Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    }).await.expect("the live node seats the fork again");
+    let after = log.observe_head().await.unwrap();
+    assert!(after.writer_epoch > before.writer_epoch);
+    assert!(matches!(after.head.value, Head::Hot { writer, .. } if writer == first.writer_key()));
+    assert_eq!(written(&first, fork).await, docs(&[(1, "parent"), (2, "fork")]));
+    first.kill().await;
+    second.kill().await;
+}
+
 // A second holder of the writer's key.
 // Setup: one node serves D. Two of D's three keepers take a batch the key's thief signed just before they see the
 // writer's own batch at the same positions.

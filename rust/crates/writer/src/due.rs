@@ -685,10 +685,11 @@ pub trait DueReporter: Send + Sync {
         self.report(database, position, set)
     }
 
-    /// Wakes `database`'s pool to seat a successor over a writer whose family hold lease outlived `HOLD_ARM_WAIT`
-    /// (§2.10-H.19 G6): the silent-writer `Awake` check, due now, whose failover wake seals the head onward and so fences
-    /// the old tenure. Arming it again arms the same due.
-    fn arm_hold_takeover(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    /// Arms the `Awake` due of `database`, whose family hold lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6), now and in the
+    /// pool that holds it. Its live writer then brings the lease up to date, and a successor is seated over a writer that is
+    /// gone. `asker` is the issuer that waits. Arming it again arms the same due.
+    fn arm_hold_takeover(&self, database: Uuid, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let _ = asker;
         let set = DueSet::from_iter([DuePurpose::Awake { at_micros: 0 }]);
         Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
     }

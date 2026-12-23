@@ -94,6 +94,8 @@ pub(super) enum WriterControl {
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
     EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
+    SettleHoldLease(Reply<bool>),
+    SettleLeftHold(Reply<()>),
     RestorePoints(Reply<(Timestamp, Duration, RestorableRange, Version)>),
     HistoryFloor(Reply<Timestamp>),
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
@@ -441,6 +443,14 @@ impl WriterControl {
             }
             Self::ApplyLineageMasks(reply) => {
                 let result = db.apply_lineage_masks().await;
+                finish(db, status, reply, result);
+            }
+            Self::SettleHoldLease(reply) => {
+                let result = db.settle_hold_lease().await;
+                finish(db, status, reply, result);
+            }
+            Self::SettleLeftHold(reply) => {
+                let result = db.settle_left_family_hold().await;
                 finish(db, status, reply, result);
             }
             Self::RestorePoints(reply) => {
@@ -1150,6 +1160,16 @@ impl WriterHandle {
 
     pub async fn apply_lineage_masks(&self) -> Result<bool> {
         self.call_control(WriterControl::ApplyLineageMasks).await
+    }
+
+    /// Brings the family hold lease up to date for an eraser that waits for it. False while something sent has not settled.
+    pub async fn settle_hold_lease(&self) -> Result<bool> {
+        self.call_control(WriterControl::SettleHoldLease).await
+    }
+
+    /// Ends what an earlier erase or restore of this writer left in the family's hold slot.
+    pub async fn settle_left_family_hold(&self) -> Result<()> {
+        self.call_control(WriterControl::SettleLeftHold).await
     }
 
     /// The history floor, the history window, the times a restore can land on, and the last commit.

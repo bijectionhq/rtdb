@@ -761,6 +761,11 @@ impl NodeServing {
             self.require_in_tenure(db, &hold).await?;
             return Ok(MaintenanceProgress::Done);
         }
+        if matches!(work, MaintenanceWork::SettleHoldLease) {
+            let settled = seat.writer().settle_hold_lease().await?;
+            self.require_in_tenure(db, &hold).await?;
+            return Ok(if settled { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon });
+        }
         if matches!(work, MaintenanceWork::PruneHistory) {
             // It leaves a maintenance pass that is running here alone.
             self.prune_seated(db, &seat).await?;
@@ -813,7 +818,8 @@ impl NodeServing {
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {
-        let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
+        let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
+        seat.writer().settle_left_family_hold().await?;
         Ok(crate::peer::HoldCloseOutcome::Nothing)
     }
 

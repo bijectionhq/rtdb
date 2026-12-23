@@ -169,6 +169,22 @@ mod tests {
         assert!(timers.markers_of(&here, &ancestor.to_string()).await.unwrap().is_empty());
     }
 
+    /// The eraser waits for the lease of a fork in another pool, and only that pool reaches the fork's writer.
+    #[tokio::test]
+    async fn an_eraser_arms_the_takeover_of_a_fork_in_the_pool_that_holds_the_fork() {
+        let registers = DueStore::in_memory();
+        let (cell, here, there) = (Cell::new("cell"), Pool::new("issuer"), Pool::new("fork"));
+        let (issuer, fork) = (Uuid::from_u128(7), Db(Uuid::from_u128(8)));
+        registers.control_records().publish_unnamed_route(&cell, &there, fork).await.unwrap();
+        let reporter = CellDueReporter::new(registers.clone(), cell, here.clone(), "n");
+        reporter.arm_hold_takeover(fork.0, issuer).await.unwrap();
+        let timers = registers.timers();
+        assert_eq!(
+            timers.markers_of(&there, &fork.to_string()).await.unwrap(), [DueMarker::of_db(there, 0, DueKind::Awake, fork)],
+        );
+        assert!(timers.markers_of(&here, &fork.to_string()).await.unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn a_due_that_follows_its_database_has_no_other_way_into_a_queue() {
         let registers = DueStore::in_memory();
@@ -176,9 +192,9 @@ mod tests {
         let erasure = DueMarker::of_db(pool.clone(), 0, DueKind::Erasure, db);
         assert_eq!(registers.timers().arm(&erasure, "n").await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
         assert!(!registers.timers().armed(&erasure).await.unwrap());
-        let awake = DueMarker::of_db(pool.clone(), 0, DueKind::Awake, db);
-        registers.timers().arm(&awake, "n").await.unwrap();
-        let mixed = [DatabaseDue::new(erasure, "n"), DatabaseDue::new(awake, "n")];
+        let unbound = DueMarker::of_db(pool.clone(), 0, DueKind::Unbound, db);
+        registers.timers().arm(&unbound, "n").await.unwrap();
+        let mixed = [DatabaseDue::new(erasure, "n"), DatabaseDue::new(unbound, "n")];
         assert!(registers.arm_database_dues(&Cell::new("cell"), db, Some(&pool), &mixed).await.is_err());
     }
 

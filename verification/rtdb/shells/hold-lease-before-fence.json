@@ -5,7 +5,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "HG3 announce Opening before reading the slot (\u00a72.10-H.8, H.19 G5)": "self\\.open_lease\\(&mut state\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let slot = SlotRecord::current\\(",
+        "HG3 announce Opening before reading the slot (\u00a72.10-H.8, H.19 G5)": "self\\.open_lease\\(state\\)\\.await\\?;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let slot = SlotRecord::current\\(",
         "HG3 no send while Opening (\u00a72.10-H.8)": "fn current[\\s\\S]*?matches!\\(lease\\.state, HoldLeaseState::Open \\{ \\.\\. \\}\\)"
       }
     },

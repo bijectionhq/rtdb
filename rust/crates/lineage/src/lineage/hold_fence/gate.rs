@@ -308,12 +308,35 @@ impl HoldGate {
         Ok(())
     }
 
+    /// Brings the stored lease up to date for an eraser that waits for it, although no send asks for it. A lease of this epoch
+    /// that has not ended is renewed at the slot as it stands, however fresh its last read is. Answers whether everything
+    /// that the stream sent has settled, so that the eraser's next look can end its wait.
+    pub async fn renew_for_eraser(&self) -> Result<bool> {
+        let mut state = self.state.write().await;
+        let ended = |lease: &HoldLease| matches!(lease.state, HoldLeaseState::Ended { .. });
+        let open = match &state.lease {
+            LeaseStand::Held(lease, _) => !ended(lease),
+            LeaseStand::Unanswered => true,
+            LeaseStand::Absent => HoldLease::read(&self.store, self.family, self.stream).await?
+                .is_some_and(|(lease, _)| lease.epoch == self.epoch && !ended(&lease)),
+        };
+        if open {
+            state.read_at = None;
+            self.renew_held(&mut state).await?;
+        }
+        Ok(!self.has_unsettled_tail())
+    }
+
     /// Publishing a lease never waits on the stream (H.15.1): it records the sent extent every released ticket raised.
     async fn renew(&self) -> Result<()> {
         let mut state = self.state.write().await;
         if self.current(&state) { return Ok(()); }
+        self.renew_held(&mut state).await
+    }
+
+    async fn renew_held(&self, state: &mut GateState) -> Result<()> {
         if !state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Opening { .. } | HoldLeaseState::Open { .. })) {
-            self.open_lease(&mut state).await?;
+            self.open_lease(state).await?;
         }
         // H.19 G5: the slot first, then each ancestor's mark, in order and never in parallel.
         let slot = SlotRecord::current(&self.store, self.family).await?;
@@ -354,7 +377,7 @@ impl HoldGate {
             HoldLeaseState::Ended { .. } => return Err(fenced()),
         };
         if let Some(open) = open {
-            self.replace_lease(&mut state, open).await?;
+            self.replace_lease(state, open).await?;
         }
         if unseen && self.has_unsettled_tail() {
             self.recovery_due.send_replace(true);
@@ -501,6 +524,22 @@ mod tests {
         gate.settle_recovered(KeeperLsn(4)).await.unwrap();
         assert!(matches!(stored(&gate).await.state, HoldLeaseState::Opening { sent_through: Lsn(4) }));
         assert!(!gate.current(&*gate.state.read().await));
+    }
+
+    #[tokio::test]
+    async fn a_waiting_eraser_gets_a_lease_that_says_how_far_the_stream_sent() {
+        let gate = gate(Duration::from_secs(3600));
+        assert!(gate.renew_for_eraser().await.unwrap());
+        assert!(HoldLease::read(&gate.store, FAMILY, STREAM).await.unwrap().is_none(), "a stream that holds no lease opens none");
+
+        gate.renew().await.unwrap();
+        end_unanswered(&gate).await;
+        gate.sent_through.store(9, Ordering::Release);
+        assert!(!gate.renew_for_eraser().await.unwrap(), "what was sent has not settled");
+        assert!(matches!(stored(&gate).await.state, HoldLeaseState::Open { sent_through: Lsn(9), .. }));
+
+        gate.acknowledge(KeeperLsn(9));
+        assert!(gate.renew_for_eraser().await.unwrap());
     }
 
     #[test]

@@ -296,8 +296,8 @@ class ControlPlaneShellTests(ShellCase):
              'ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Err("The peer replied with a retired hold-close result"),',
              ('ScopeJobLeft::Until(_) | ScopeJobLeft::Waiting => Ok(Self::Elsewhere),',)),
             ('hold-close-due', "H.2.5 local hold-close dispatch settles at the held Home",
-             '(Some(_), _) => Ok(HoldCloseOutcome::Nothing),',
-             ('(Some(_), _) => Ok(HoldCloseOutcome::Elsewhere),',)),
+             'seated.seat.writer().settle_left_family_hold().await?;',
+             ('let _ = seated;',)),
             ('hold-close-due', "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer",
              'if issuer != Db(due.0) {',
              ('if false {',)),
@@ -305,8 +305,8 @@ class ControlPlaneShellTests(ShellCase):
              'marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await?',
              ('!seats.registers().timers().holds_job_claim(&marker, claimant, now).await?', 'marker.db() != Some(db)')),
             ('hold-close-due', "H.2.5 forwarded hold-close dispatch settles at the held Home",
-             'Ok(crate::peer::HoldCloseOutcome::Nothing)',
-             ('Ok(crate::peer::HoldCloseOutcome::Elsewhere)',)),
+             'seat.writer().settle_left_family_hold().await?;\n        Ok(crate::peer::HoldCloseOutcome::Nothing)',
+             ('Ok(crate::peer::HoldCloseOutcome::Nothing)',)),
             ('hold-close-due', "H.2.5 the hold close uses the existing scope-job payload with fixed owner and erase",
              'Self { job: ScopeJobKind::HoldFenceClose, owner: HOME_OWNER, database: issuer, erase: 0 }',
              ('Self { job: ScopeJobKind::HoldFenceClose, owner: 1, database: issuer, erase: 0 }',)),
@@ -4981,12 +4981,11 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_awake_redirects_to_a_live_writer_before_any_quorum_fence_round(self):
-        live = "the awake timer redirects to a writer live at read start and answers Done before any quorum-fence round (PC-D37 live redirect)"
+        live = "the awake timer asks a writer live at read start to settle its hold lease before any quorum-fence round, and a redirect ends nothing (PC-D37 live redirect)"
         for original, mutant in (
-            ("NamedWriter::Live => AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)),",
+            ("NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),",
              "NamedWriter::Live => AwakeStanding::ProveFence,"),
-            ("Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,",
-             "Outcome::Writing { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,\n        Outcome::Redirect { .. } => FireOutcome::NotYet,"),
+            ("Outcome::Redirect { .. } => Some(FireOutcome::NotYet),", "Outcome::Redirect { .. } => Some(FireOutcome::Done),"),
             ("AwakeStanding::Act(act) => Some(act),", "AwakeStanding::Act(_) => None,"),
         ):
             self.check_rejected_replacements("tenure-fences", live, original, (mutant,))

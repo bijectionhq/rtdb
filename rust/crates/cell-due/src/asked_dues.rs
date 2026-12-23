@@ -45,6 +45,8 @@ pub enum AskedWork {
     AfterErase { position: u64, purpose: AskedFollowUp },
     /// The close of the holds that the database issued.
     CloseHold,
+    /// The hold lease of the database, which an eraser of its family waits for.
+    SettleHoldLease,
 }
 
 /// [`AfterErasePurpose`] without its times and its cell.
@@ -86,6 +88,7 @@ impl DatabaseDue {
             DueKind::Collect | DueKind::PinExpiry => Some(AskedWork::Collect),
             DueKind::Maintenance => Some(AskedWork::Maintain),
             DueKind::ScopeJob => Some(AskedWork::CloseHold),
+            DueKind::Awake => Some(AskedWork::SettleHoldLease),
             DueKind::AfterErase => {
                 let after = self.after_erase()?;
                 Some(AskedWork::AfterErase {
@@ -99,7 +102,7 @@ impl DatabaseDue {
                 })
             }
             DueKind::RowDeadline | DueKind::ReactionConversion | DueKind::RowExpiry | DueKind::HeldCopies | DueKind::IndexExpiry => None,
-            DueKind::Awake | DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
+            DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
             | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::DUE_KEY, format!("{} does not follow its database", self.marker.key()),
             )),

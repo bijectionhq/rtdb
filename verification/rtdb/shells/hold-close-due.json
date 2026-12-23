@@ -13,7 +13,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "H.2.5 local hold-close dispatch settles at the held Home": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(_\\),\\s*_\\)\\s*=>\\s*Ok\\(HoldCloseOutcome::Nothing\\),",
+        "H.2.5 local hold-close dispatch settles at the held Home": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(seated\\),\\s*_\\)\\s*=>\\s*\\{\\s*seated\\.seat\\.writer\\(\\)\\.settle_left_family_hold\\(\\)\\.await\\?;\\s*Ok\\(HoldCloseOutcome::Nothing\\)\\s*\\}",
         "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?let left = self\\.at_issuer\\(issuer, async move \\{ work\\.hold_fence_close\\(due\\)\\.await \\}\\)\\.await\\?;",
         "H.2.5 the pool fires the due at the issuer's Home": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await"
       }
@@ -31,7 +31,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let _seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*Ok\\(crate::peer::HoldCloseOutcome::Nothing\\)"
+        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*seat\\.writer\\(\\)\\.settle_left_family_hold\\(\\)\\.await\\?;\\s*Ok\\(crate::peer::HoldCloseOutcome::Nothing\\)"
       }
     },
     {

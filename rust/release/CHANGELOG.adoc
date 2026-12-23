@@ -628,6 +628,14 @@ Such a loss is refused now with `rtdb.multi/loss-uncovered`, and nothing is decl
 Control wrote a failed balance step only to its debug log, so a draining pool could keep its databases without a word.
 After an hour, and again after each hour, it now logs the class under `rtdb.incident`.
 
+=== An erase no longer waits for ever for a fork whose node is up
+
+An erase that keeps held copies waits until every fork of the family says how far it has written.
+Where the node of a fork was up but no longer wrote the fork, or its writer had stopped answering for its lease, the item that should have ended the wait was marked done without any work.
+Such an item now asks that writer, and the node takes the fork up again first if it has to.
+It is also filed in the pool of the fork, where an item in the pool of the erased database could not reach the fork.
+The same holds for a maintenance pass and for the end of a hold that an earlier erase or restore left: a node that is up and no longer writes the database takes it up again instead of refusing each time.
+
 === A drain moves databases side by side
 
 A node that stops moved its databases one after the other, so one node that did not answer cost each of its databases 30 seconds out of the 80 that the drain has.

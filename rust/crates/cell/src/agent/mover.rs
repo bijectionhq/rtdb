@@ -9,8 +9,9 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use crate::databases::catalog_name;
 use crate::handoff::{PreWarmAbort, PreWarmConfig, PreWarmPort, PreWarmReady};
-use crate::lifecycle::dispatch_unavailable;
+use crate::lifecycle::{acts::WakeBasis, dispatch_unavailable};
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
+use crate::seat::SeatKind;
 
 use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
@@ -267,6 +268,21 @@ impl Mover {
         }
     }
 
+    /// The writer that a claimed due asks for here. The head can name this node while nothing here writes the database, after
+    /// its seat was released or its handoff failed. No other node seals over a live one, so every due would come back to a
+    /// node that refuses it. This node seals its own head onward for the due.
+    async fn hold_for_due(&self, db: Db) -> Result<InUse> {
+        let id = DatabaseId::from(db.0);
+        if let Some(hold) = self.residency.use_holding_for(id, WakeKind::Demand)? { return Ok(hold); }
+        let (acts, residency) = (Arc::clone(self.residency.acts()), Arc::clone(&self.residency));
+        self.residency.acts().started().to_its_end(async move {
+            acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await?;
+            residency.serve_woken(db).await;
+            Ok(())
+        }).await?;
+        self.residency.use_holding_for(id, WakeKind::Demand)?.ok_or_else(not_held)
+    }
+
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
         &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
@@ -277,7 +293,7 @@ impl Mover {
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
-        let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        let hold = self.hold_for_due(db).await?;
         if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
             drop(hold);
             if error.is_not_here() {
@@ -301,7 +317,7 @@ impl Mover {
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
-        let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        let hold = self.hold_for_due(db).await?;
         if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
             drop(hold);
             if error.is_not_here() {

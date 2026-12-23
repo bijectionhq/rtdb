@@ -36,7 +36,9 @@ A certified miss, a matching lease that ended at or before the read start, or an
 A failed, uncertified or late read is `Unknown`, and `Unknown` never nominates a fence.
 A demand wake passes the absence as `WakeBasis::Absent`, which seals only over the exact head version and writer it names; the keeper seal compares the same version.
 The awake timer reevaluates this node's own head and first takes the exact standing read of another node's bound writer.
-A writer whose own advertisement lease was live at read start is redirected to and the due answers Done, with no quorum-fence round, so a healthy remote writer never holds the due at its escalation ceiling.
+A writer whose own advertisement lease was live at read start is asked to bring its hold lease up to date, with no quorum-fence round.
+An eraser waits for that lease, so the due ends only when the writer has renewed it and everything it sent is settled.
+A live node that the head names and that holds no writer of the database seats one for this and for every other due that asks for the writer, because no other node may seal over a live one.
 A settled absence fences through the wake as above.
 Only when the standing is neither, as after a handoff that fenced its segment and then failed, does the timer read a read-only Logkeeper quorum-fence round of that segment.
 Only a `Certified` round, whose certificate RTDB verifies again where it uses it, recovers the head: the timer seats over that exact Hot revision and writer, and the certificate's fenced end bounds every committed position of the predecessor.

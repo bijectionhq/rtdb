@@ -997,7 +997,9 @@ invariant ReplacedRegionIsOutstanding {
 -- Pending key leases and an unfinished key sweep still require work.
 -- A newer tenure, parked seal's Cold head, End head, or fenced pending private rewind also settles a stream when it fixes appends, including during Opening (HG3').
 -- Settling a stream proves that held-unit versions cannot land above the settled cut.
--- When the head's lease outlives HOLD_ARM_WAIT, the pool's failover wake seats a successor whose seal fences the old tenure.
+-- When the head's lease outlives HOLD_ARM_WAIT, the eraser arms the awake due of the member in the member's own pool.
+-- A live writer then renews its lease at the slot as it stands, and a successor's seal fences the tenure of a writer that is gone.
+-- The due is not done while a live writer has not renewed the lease or has sent something that is not settled.
 -- After one unsuccessful takeover, capture retries with TakeoverBlocked, while a Publishing instance stays and erasure-behind names its stuck streams.
 -- A member whose register holds a pending private rewind is settled by fencing its Hot working segment, or by its Cold image, never by the restorer, and the eraser never sends the rewind.
 -- A rewind is gated after its seal.

@@ -88,7 +88,8 @@ impl DueBucket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DueKind {
-    /// `awake/<db>`: armed when the writer that holds an erase back stays silent, and by nothing else. Head still `Hot` and its writer silent: request failover, then park.
+    /// `awake/<db>`: armed when the writer that holds an erase back stays silent, and by nothing else. A live writer brings its
+    /// hold lease up to date, seated again where its process holds no seat. A writer that is gone is failed over.
     Awake,
     /// `unbound/<db>`: armed before a create. No name binds the head: end it.
     Unbound,
@@ -182,9 +183,9 @@ impl DueKind {
     /// still refers to the source objects that its invitation was armed to check.
     pub(crate) fn follows_database(self) -> bool {
         match self {
-            Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
+            Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
-            Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
+            Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
     }
@@ -1045,6 +1046,8 @@ impl DueRegisters<'_> {
             MaintenanceWork::ReplaceDamagedRoot { .. } => return Ok(true),
             // It comes from a collection too. The writer reads what its own root and floor owe, and does no more than that.
             MaintenanceWork::PruneHistory => return Ok(true),
+            // The writer only says in its lease what it sent.
+            MaintenanceWork::SettleHoldLease => return Ok(true),
         };
         self.holds_job_claim(&marker, node, now).await
     }
@@ -2247,9 +2250,9 @@ mod tests {
         let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
         let head = FixedHead(std::sync::atomic::AtomicBool::new(false));
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
-        let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
+        let unbound = DueMarker::of_db(from.clone(), 20, DueKind::Unbound, home);
         let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::PinExpiry, other);
-        for marker in [&collect, &awake, &elsewhere] {
+        for marker in [&collect, &unbound, &elsewhere] {
             timers.arm_in_pool(marker, "source", None).await.unwrap();
         }
         let work = timers.due(&from, &collect.prefix(), collect.at, 8).await.unwrap()
@@ -2275,7 +2278,7 @@ mod tests {
         assert!(timers.armed(&DueMarker::of_db(to.clone(), 20, DueKind::Collect, home)).await.unwrap(), "at the time it was armed for");
         assert!(timers.armed(&DueMarker::of_db(to.clone(), 30, DueKind::PinExpiry, home)).await.unwrap(), "no due is in neither pool");
         assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap().len(), 2, "a repeated hand-over stays one item");
-        assert!(timers.armed(&awake).await.unwrap());
+        assert!(timers.armed(&unbound).await.unwrap());
         assert!(timers.armed(&elsewhere).await.unwrap());
     }
 
