@@ -33,6 +33,8 @@ the fork's own.
 * No restore undid a version of the window, since an undone batch is not in `h`.
 * The database is no filtered fork, whose files hold only the rows that its filter selected.
 
+`Read.FeedCopy` joins this law to what a reader then holds.
+
 ## What stays an assumption
 
 | Premise | Where it comes from |
