@@ -15,6 +15,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A way to combine two totals, and the total of nothing.
+#[verifier::reject_recursive_types(M)]
 pub ghost struct Monoid<M> {
     pub unit: M,
     pub op: spec_fn(M, M) -> M,

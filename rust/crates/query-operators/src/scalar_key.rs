@@ -261,7 +261,7 @@ impl<'a> ScalarKey<'a> {
                 OrderKey::Int(i128::from(left)).sql_eq(&OrderKey::Float(TotalF64::new(right))),
             (Self::Signed(_) | Self::Float(_), other) | (other, Self::Signed(_) | Self::Float(_))
                 if other.byte_buffer().is_some() => Some(false),
-            (Self::Uri(left), Self::Uri(right)) => Some(UriParts::parse(left).ok()?.compare(&UriParts::parse(right).ok()?).is_eq()),
+            (Self::Uri(left), Self::Uri(right)) => Some(UriParts::parse(left).ok()?.form() == UriParts::parse(right).ok()?.form()),
             _ => Some(self.byte_buffer()? == other.byte_buffer()?),
         }
     }

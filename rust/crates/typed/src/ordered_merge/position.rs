@@ -84,6 +84,7 @@ pub(crate) open spec fn lawful<V>(ord: spec_fn(V, V) -> Ordering) -> bool {
 }
 
 /// The order of the keys: how a value compares, and which keys descend.
+#[verifier::reject_recursive_types(V)]
 pub(crate) struct Keys<V> {
     pub ord: spec_fn(V, V) -> Ordering,
     pub down: spec_fn(int) -> bool,
@@ -217,7 +218,7 @@ pub(crate) proof fn a_sort_and_a_continuation_agree(values: Ordering, place: (Se
 pub(crate) proof fn a_written_position_reads_back(values: nat, places: bool, starts: bool)
     ensures ({
         let ties = kept(places, starts);
-        read_back(values + width(ties), values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)
+        read_back((values + width(ties)) as int, values as int, !(ties is Row), ties is PlaceAndStart) == Some(ties)
     }),
 {
 }

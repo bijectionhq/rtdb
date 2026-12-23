@@ -659,7 +659,7 @@
         {
           "file": "rust/crates/typed/src/ordered_merge/position.rs",
           "function": "settle",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     },

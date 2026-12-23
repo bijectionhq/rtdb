@@ -1,3 +1,5 @@
+use std::hash::{Hash, Hasher};
+
 use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}}};
@@ -45,7 +47,7 @@ const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 /// `join`. A leaf hashes only what its equality reads: a double that is an integer as that integer does (verified
 /// `scalar_order::numeral`, so `=` across numbers never splits a bucket), another number its value rounded to binary64,
 /// with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
-/// a time hashes its normal form (`Time.hash_of_same`). The members of a set, a map or a struct are summed,
+/// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_value::uri::UriForm`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, purpose: KeyPurpose }
@@ -70,7 +72,7 @@ impl KeyHash {
                 Numeral::Integer(integer) => ScalarKey::Signed(integer).hash(),
                 Numeral::Double(bits) => ScalarKey::Float(f64::from_bits(bits)).hash(),
             },
-            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
+            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
             key => key.hash(),
         }
     }
@@ -119,7 +121,7 @@ impl KeyHash {
             Value::Map { entries, .. } => self.unordered(entries.iter()
                 .map(|(key, value)| Ok::<_, Anomaly>(fold_member(self.value(key)?, self.value(value)?))))?,
             Value::Struct(fields) => self.unordered(fields.iter()
-                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(field_name_hash(name), self.value(value)?))))?,
+                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(fnv(name), self.value(value)?))))?,
             Value::Uri(_) => 0,
             value => rtdb_columnar::hash_value(value, 0)? as u32,
         })
@@ -130,8 +132,20 @@ impl KeyHash {
     }
 }
 
-fn field_name_hash(name: &str) -> u32 {
-    name.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+/// FNV-1a over what a value gives its derived hash.
+struct Fnv(u32);
+
+impl Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes { self.0 = (self.0 ^ u32::from(byte)).wrapping_mul(0x0100_0193); }
+    }
+    fn finish(&self) -> u64 { self.0.into() }
+}
+
+fn fnv(value: impl Hash) -> u32 {
+    let mut state = Fnv(0x811c_9dc5);
+    value.hash(&mut state);
+    state.0
 }
 
 fn combine_equality_hash(hash: u32, cell: u32) -> u32 {

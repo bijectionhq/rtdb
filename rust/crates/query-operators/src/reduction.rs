@@ -292,12 +292,12 @@ impl ScalarAccumulator {
         self.retain_bytes(bytes.len(), memory, winner)
     }
 
-    /// Keeps a URI that comes before (or after) the kept one in [`UriParts::compare`], the order of every comparison of URIs.
+    /// Keeps a URI that comes before (or after) the kept one by [`UriParts::form`], the order of every comparison of URIs.
     /// Only a URI that is kept is copied.
     pub fn uri_extremum(&mut self, text: &str, minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         let parts = UriParts::parse(text)?;
         let order = match self.accumulator.retained() {
-            Some(Value::Uri(previous)) => Some(parts.compare(&UriParts::parse(previous)?).into()),
+            Some(Value::Uri(previous)) => Some(parts.form().cmp(&UriParts::parse(previous)?.form()).into()),
             Some(_) => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a URI extremum")),
             None => None,
         };

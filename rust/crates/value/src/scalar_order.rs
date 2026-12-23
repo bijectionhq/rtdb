@@ -666,7 +666,7 @@ pub fn integral(bits: u64) -> Option<i64> {
         // A zero of either sign is the integer zero.
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(significand as int * scale(place as nat) == 0);
+            assert(significand as int * scale(place as nat) == 0) by (nonlinear_arith) requires significand == 0;
             assert(scaled_of(bits) == 0);
             assert(0int * scale(1074) == 0);
         };

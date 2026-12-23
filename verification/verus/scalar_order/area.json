@@ -258,7 +258,7 @@
       "expect": [{
         "file": "rust/crates/value/src/scalar_order.rs",
         "function": "integral",
-        "category": "postcondition not satisfied"
+        "category": "assertion failed"
       }]
     },
     "integral_remainder_ignored": {
@@ -271,7 +271,7 @@
       "expect": [{
         "file": "rust/crates/value/src/scalar_order.rs",
         "function": "integral",
-        "category": "postcondition not satisfied"
+        "category": "assertion failed"
       }]
     },
     "integral_zero_refused": {

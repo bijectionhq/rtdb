@@ -19,6 +19,7 @@ use vstd::prelude::*;
 verus! {
 
 /// When a high value covers a low one, and how two values become one that covers both.
+#[verifier::reject_recursive_types(T)]
 pub ghost struct Join<T> {
     pub covers: spec_fn(T, T) -> bool,
     pub join: spec_fn(T, T) -> T,

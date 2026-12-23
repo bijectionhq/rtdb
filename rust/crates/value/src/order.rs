@@ -607,7 +607,7 @@ impl Ord for OrderKey<'_> {
                 crate::lex_native::compare(a.as_bytes(), b.as_bytes()),
             (Self::Binary(a), Self::Binary(b)) => crate::lex_native::compare(a, b),
             (Self::Uuid(a), Self::Uuid(b)) => crate::lex_native::compare(a, b),
-            (Self::Uri(a), Self::Uri(b)) => compare_uris(a, b),
+            (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
             (
                 Self::TimestampTzRange { lower: la, upper: ua },
                 Self::TimestampTzRange { lower: lb, upper: ub },
@@ -651,10 +651,7 @@ impl Hash for OrderKey<'_> {
             Self::Binary(b) => b.as_ref().hash(state),
             Self::Uuid(u) => u.hash(state),
             Self::Keyword(k) => k.as_ref().hash(state),
-            Self::Uri(u) => match crate::uri::UriParts::parse(u) {
-                Ok(parts) => Some(parts.java_hash_code()).hash(state),
-                Err(_) => u.as_ref().hash(state),
-            },
+            Self::Uri(u) => uri_form(u).hash(state),
             Self::Oid(o) => o.hash(state),
             Self::RegClass(r) => r.hash(state),
             Self::RegProc(r) => r.hash(state),
@@ -802,16 +799,10 @@ fn instants(left: Instant, right: Instant) -> Ordering {
     ).into()
 }
 
-/// URIs order by their normal form ([`crate::uri::UriParts::compare`]). A spelling that does not parse orders after
-/// every URI, by its bytes.
-fn compare_uris(left: &str, right: &str) -> Ordering {
-    use crate::uri::UriParts;
-    match (UriParts::parse(left), UriParts::parse(right)) {
-        (Ok(left), Ok(right)) => left.compare(&right),
-        (Ok(_), Err(_)) => Ordering::Less,
-        (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => crate::lex_native::compare(left.as_bytes(), right.as_bytes()),
-    }
+/// What a URI compares and hashes by: its normal form, or its text where that does not parse. The texts that do not parse
+/// come after every URI.
+fn uri_form(text: &str) -> std::result::Result<crate::uri::UriForm<'_>, &str> {
+    crate::uri::UriParts::parse(text).map(|parts| parts.form()).map_err(|_| text)
 }
 
 /// A day is the instant of its UTC midnight: seconds, then nanoseconds (`scalar_order::then`).
