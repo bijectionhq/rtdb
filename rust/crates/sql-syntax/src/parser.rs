@@ -1425,10 +1425,9 @@ impl<'b> Parser<'b> {
         let user = self.parse_any_ident()?;
         self.expect_kw("WITH")?;
         self.expect_kw("PASSWORD")?;
-        let password = self.parse_string_value()?;
+        self.parse_string_value()?;
         Ok(AlterUser {
             user,
-            password,
             span: start.merge(self.prev_span()),
         })
     }

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use base64::{Engine as _, engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD}};
 use rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES;
 use rtdb_value::error::Result;
+use zeroize::Zeroizing;
 
 use crate::error::protocol;
 
@@ -27,7 +28,7 @@ pub struct PgStartup {
     /// Opaque user GUCs (lowercased keys). Never holds `rtdb.capability_chain` or any `rtdb.*` key.
     pub opaque_gucs: BTreeMap<String, String>,
     pub require_installation: Option<String>,
-    pub capability_chain: Option<Vec<u8>>,
+    pub capability_chain: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl PgStartup {
@@ -110,7 +111,7 @@ impl PgStartup {
     }
 }
 
-fn decode_capability_chain(encoded: &str) -> Result<Vec<u8>> {
+fn decode_capability_chain(encoded: &str) -> Result<Zeroizing<Vec<u8>>> {
     if encoded.is_empty() || encoded.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
         return Err(protocol("Invalid rtdb.capability_chain length"));
     }
@@ -121,7 +122,7 @@ fn decode_capability_chain(encoded: &str) -> Result<Vec<u8>> {
     if bytes.is_empty() {
         return Err(protocol("Empty rtdb.capability_chain"));
     }
-    Ok(bytes)
+    Ok(Zeroizing::new(bytes))
 }
 
 /// Splits PostgreSQL's `options` startup parameter per `pg_split_opts`:
@@ -223,13 +224,13 @@ mod tests {
         let mut top = BTreeMap::new();
         top.insert(CAPABILITY_CHAIN_PARAMETER.into(), encoded.clone());
         let parsed = PgStartup::parse(&top).unwrap();
-        assert_eq!(parsed.capability_chain.as_deref(), Some(chain_bytes.as_slice()));
+        assert_eq!(parsed.capability_chain.as_ref().map(|chain| chain.as_slice()), Some(chain_bytes.as_slice()));
         assert!(!parsed.opaque_gucs.contains_key(CAPABILITY_CHAIN_PARAMETER));
 
         let mut via_options = BTreeMap::new();
         via_options.insert("options".into(), format!("-c {CAPABILITY_CHAIN_PARAMETER}={encoded}"));
         let parsed = PgStartup::parse(&via_options).unwrap();
-        assert_eq!(parsed.capability_chain.as_deref(), Some(chain_bytes.as_slice()));
+        assert_eq!(parsed.capability_chain.as_ref().map(|chain| chain.as_slice()), Some(chain_bytes.as_slice()));
         assert!(!parsed.opaque_gucs.contains_key(CAPABILITY_CHAIN_PARAMETER));
     }
 

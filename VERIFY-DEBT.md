@@ -36,6 +36,8 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   The lineage secret now comes back as a `DataKey`, and the credential key of Flight sessions, the simulation's key seed and the token file's text are zeroed. An invalid AWS token file is reported by line and column, because the parser's own text can quote a value.
   This workspace still pins a Logkeeper whose `keyhome` can put the raw answer of a failed KMS `Decrypt` in an error message. Logkeeper `c3ca0a18d` closes it: move the pin with the version-fence change that its `VERIFY-DEBT.md` asks for.
   Not zeroed: `ring`'s and `rcgen`'s own keys, the SDK's response buffers and the environment map of `SecretRef::Env`.
+  A refused `ALTER USER .. WITH PASSWORD` printed its password in the refusal, by reading; the statement no longer keeps it. The capability chain of a PostgreSQL start is a `Zeroizing`.
+  Run the tests of `rtdb-sql-syntax`, `rtdb-sql` and `rtdb-pgwire`; both lockfiles got `zeroize` for `rtdb-pgwire` by hand.
   Bijection's `verification/gate/credential_fields.py --rtdb PATH` reads this repository's sources and lockfiles.
 
 - [ ] **A regional replacement of a source with signed row addresses opens.** Before `fix(history, database)!: a line says from which version its row addresses are signed`, `imported_birth` kept addresses that name the source, and the opening of the image refused them, so a lost region could not come back. Nothing below was compiled or run.

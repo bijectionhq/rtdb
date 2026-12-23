@@ -733,10 +733,11 @@ pub struct DetachDatabase {
     pub span: Span,
 }
 
+/// `ALTER USER .. WITH PASSWORD`, which no session carries out. It leaves the password out, because a refusal prints the
+/// statement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlterUser {
     pub user: Ident,
-    pub password: String,
     pub span: Span,
 }
 

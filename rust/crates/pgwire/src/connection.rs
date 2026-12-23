@@ -286,7 +286,7 @@ async fn startup(
                         principal.proved_account().map_or(MethodOutcome::NoRule, MethodOutcome::Proved)
                     }
                 };
-                let principal = auth.admit_login(outcome, parsed.capability_chain.as_deref(), proof, roots, host.node().now()).await?;
+                let principal = auth.admit_login(outcome, parsed.capability_chain.as_ref().map(|chain| chain.as_slice()), proof, roots, host.node().now()).await?;
                 let place = rtdb_net::timeout(host.monotonic().as_ref(), config.session_wait, Arc::clone(sessions).acquire_owned())
                     .await
                     .and_then(|place| place.ok())
