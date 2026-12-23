@@ -118,39 +118,7 @@ pub(crate) enum Work {
     ChangesUnderKey,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub(crate) open spec fn work_of(verb: Verb) -> Work {
-    match verb {
-        Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,
-        Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed | Verb::ReleaseFeedPin
-        | Verb::Handoff | Verb::RaiseFloor | Verb::FenceRegionLoss | Verb::ImportRegionLoss
-        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::RebuildFenceRegisters
-        | Verb::DisposeFenceRebuildMember | Verb::RotateGrantRoot | Verb::RetirePool | Verb::Create | Verb::Drop
-        | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
-        | Verb::Resume | Verb::DecideLossHolds | Verb::CreateInstallation | Verb::DeleteInstallation
-        | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
-        Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::SubscribeGlobalChanges
-        | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
-        | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
-        | Verb::WatchIndexCoverage | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
-        | Verb::SealedRead | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
-        | Verb::ReactionDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
-        | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
-        | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount
-        | Verb::ListCellAccounts | Verb::ResolveFenceActor | Verb::ReadFenceRebuild | Verb::WatchSession
-        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::FeedPosition | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines
-        | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
-        | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
-        | Verb::ReadSuspension | Verb::ListForks | Verb::ReadLossHolds | Verb::ReadGrantRoots => Work::Reads,
-    }
-}
-
-} // verus!
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == work_of(verb)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns work(verb)))]
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit | Verb::Publish | Verb::PublishPages => Work::ChangesUnderKey,
@@ -178,7 +146,7 @@ pub(crate) fn work(verb: Verb) -> Work {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (work_of(verb) is ChangesUnderKey)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (work(verb) is ChangesUnderKey)))]
 pub(crate) fn is_keyed_write(verb: Verb) -> bool {
     match work(verb) {
         Work::ChangesUnderKey => true,
@@ -186,7 +154,7 @@ pub(crate) fn is_keyed_write(verb: Verb) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(work_of(verb) is Reads)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(work(verb) is Reads)))]
 pub(crate) fn is_mutating(verb: Verb) -> bool {
     match work(verb) {
         Work::Changes | Work::ChangesUnderKey => true,

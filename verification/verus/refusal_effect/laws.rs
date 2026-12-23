@@ -2,7 +2,7 @@
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // MAY_HAVE_APPLIED exactly when `may_have_applied` holds.
 use crate::effect::{feed_may_have_applied, may_have_applied, FeedPin};
-use crate::table::{is_keyed_write, is_mutating, work_of, Verb};
+use crate::table::{is_keyed_write, is_mutating, work, Verb};
 use vstd::prelude::*;
 
 verus! {
@@ -52,7 +52,7 @@ pub fn before_handoff_only_a_keyed_write_is_open(verb: Verb, unknown: bool) {
 
 /// A verb that changes state never answers an unknown outcome as NOT_APPLIED.
 pub fn a_lost_change_is_never_settled(verb: Verb)
-    requires !(work_of(verb) is Reads),
+    requires !(work(verb) is Reads),
 {
     let effect = may_have_applied(false, is_keyed_write(verb), is_mutating(verb), true, true);
     assert(effect);

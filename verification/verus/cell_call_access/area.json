@@ -20,6 +20,7 @@
     "proof::laws::a_lifecycle_order_is_not_judged_as_a_read": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::only_a_copy_or_an_attach_asks_for_a_fork": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_drops_a_database_lists_its_forks": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs"
   },
@@ -86,9 +87,9 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
-          "function": "needed",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
+          "category": "assertion failed"
         }
       ]
     },
@@ -103,9 +104,14 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
-          "function": "needed",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "who_drops_a_database_lists_its_forks",
+          "category": "assertion failed"
         }
       ]
     },
@@ -120,9 +126,9 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
-          "function": "needed",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "only_a_copy_or_an_attach_asks_for_a_fork",
+          "category": "assertion failed"
         }
       ]
     },

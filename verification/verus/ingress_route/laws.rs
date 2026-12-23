@@ -1,13 +1,13 @@
 use vstd::prelude::*;
 
 use crate::ingress_step::{authorizing_pool, key_claim, lost_may_have_applied, needs_witness, writer_read_verb, KeyClaim, WriterRead};
-use crate::table::{is_keyed_write, is_mutating, work_of, Verb};
+use crate::table::{is_keyed_write, is_mutating, work, Verb};
 
 verus! {
 
 /// The ingress never settles a lost call that can change state.
 pub fn a_lost_change_is_never_settled(verb: Verb)
-    requires !(work_of(verb) is Reads),
+    requires !(work(verb) is Reads),
 {
     let out = lost_may_have_applied(Some(is_mutating(verb)));
     assert(out);
@@ -21,7 +21,7 @@ pub fn an_unknown_path_is_never_settled() {
 
 /// A keyed write stays unsettled, and once it is sent the ingress does not claim that nothing was appended.
 pub fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
-    requires work_of(verb) is ChangesUnderKey,
+    requires work(verb) is ChangesUnderKey,
 {
     let out = key_claim(is_keyed_write(verb), sent);
     assert(!(out is Unkeyed));
@@ -49,7 +49,7 @@ pub fn a_writer_read_needs_a_witness(read: WriterRead) {
 /// No answer of a call that changes state waits for a witness.
 pub fn only_a_read_needs_a_witness(verb: Verb) {
     let out = needs_witness(verb);
-    assert(out ==> work_of(verb) is Reads);
+    assert(out ==> work(verb) is Reads);
 }
 
 }

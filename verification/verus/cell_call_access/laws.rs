@@ -55,6 +55,12 @@ pub fn a_reader_and_writer_orders_nothing(verb: Verb, reach: Reach) {
     }
 }
 
+/// Only a verb that copies a database, or attaches one, asks for the access that a grant gets for its shape.
+pub fn only_a_copy_or_an_attach_asks_for_a_fork(verb: Verb) {
+    let out = needed(verb);
+    assert((out matches Some(access) && access is Fork) ==> copies(verb) || verb is Attach);
+}
+
 /// Who may drop a database may list the forks that outlive it.
 pub fn who_drops_a_database_lists_its_forks(reach: Reach, bits: u8) {
     if let (Some(list), Some(end)) = (needed(Verb::ListForks), needed(Verb::Drop)) {

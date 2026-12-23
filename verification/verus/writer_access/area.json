@@ -39,9 +39,14 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "function": "needs",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "a_change_asks_for_a_writing_grant",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "a_reader_only_places",
+          "category": "assertion failed"
         }
       ]
     },
@@ -56,9 +61,9 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "function": "needs",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_an_erasure_wakes",
+          "category": "assertion failed"
         }
       ]
     },
@@ -107,9 +112,14 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "function": "needs",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "a_change_asks_for_a_writing_grant",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "a_refusal_wakes_only_for_an_erasing_session",
+          "category": "assertion failed"
         }
       ]
     },

@@ -71,47 +71,8 @@ pub(super) enum Entry {
     AnotherPool,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub(super) open spec fn wire(call: WriterVerb) -> Verb {
-    match call {
-        WriterVerb::Place { .. } => Verb::Place,
-        WriterVerb::AdmitPublicationPart => Verb::AdmitPublicationPart,
-        WriterVerb::Publish => Verb::Publish,
-        WriterVerb::PublishPages => Verb::PublishPages,
-        WriterVerb::Abandon => Verb::Abandon,
-        WriterVerb::PinFeed => Verb::PinFeed,
-        WriterVerb::ReleaseFeedPin => Verb::ReleaseFeedPin,
-        WriterVerb::ReadPinRegister => Verb::ReadPinRegister,
-        WriterVerb::Handoff => Verb::Handoff,
-        WriterVerb::EraseStatus { .. } => Verb::EraseStatus,
-        WriterVerb::RaiseFloor => Verb::RaiseFloor,
-        WriterVerb::SwapFenceLineage => Verb::SwapFenceLineage,
-        WriterVerb::Submit { .. } => Verb::Submit,
-    }
-}
-
-pub(super) open spec fn asked(call: WriterVerb) -> Needs {
-    match call {
-        WriterVerb::Place { binds_unit } =>
-            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
-        WriterVerb::AdmitPublicationPart | WriterVerb::Publish | WriterVerb::PublishPages | WriterVerb::Abandon
-        | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>
-            Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
-        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
-            Needs { grant: Grant::Write, whole: true, opens: WriterPurpose::Serving },
-        WriterVerb::Handoff => Needs { grant: Grant::HandoffWriter, whole: true, opens: WriterPurpose::Serving },
-        WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },
-        WriterVerb::Submit { writes } =>
-            Needs { grant: if writes { Grant::Write } else { Grant::Erase }, whole: false, opens: WriterPurpose::Serving },
-    }
-}
-
-} // verus!
-
 /// The verb whose policy gives the effect of a refusal of `call`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == wire(call)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns verb_of(call)))]
 pub(super) fn verb_of(call: WriterVerb) -> Verb {
     match call {
         WriterVerb::Place { .. } => Verb::Place,
@@ -130,7 +91,7 @@ pub(super) fn verb_of(call: WriterVerb) -> Verb {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == asked(call)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs(call)))]
 pub(super) fn needs(call: WriterVerb) -> Needs {
     match call {
         WriterVerb::Place { binds_unit } =>

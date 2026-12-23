@@ -84,9 +84,9 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "function": "needs_witness",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_read_needs_a_witness",
+          "category": "assertion failed"
         }
       ]
     }

@@ -88,33 +88,7 @@ pub(crate) enum WriterRead {
     ReadRecoveryCertificate,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub(crate) open spec fn read_verb(read: WriterRead) -> Verb {
-    match read {
-        WriterRead::ReadFences => Verb::ReadFences,
-        WriterRead::OwnerCounterPage => Verb::OwnerCounterPage,
-        WriterRead::ReadGlobalGenerations => Verb::ReadGlobalGenerations,
-        WriterRead::WatchIndexCoverage => Verb::WatchIndexCoverage,
-        WriterRead::LookupReactionLane => Verb::LookupReactionLane,
-        WriterRead::LookupReactionLayout => Verb::LookupReactionLayout,
-        WriterRead::ReadRecoveryCertificate => Verb::ReadRecoveryCertificate,
-    }
-}
-
-pub(crate) open spec fn witnessed(verb: Verb) -> bool {
-    match verb {
-        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage
-        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane
-        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
-        _ => false,
-    }
-}
-
-} // verus!
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == read_verb(read)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns writer_read_verb(read)))]
 pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
     match read {
         WriterRead::ReadFences => Verb::ReadFences,
@@ -128,7 +102,7 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 }
 
 /// Whether the ingress gives an answer of `verb` to a client only under the keeper witness that the pool sent with it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == witnessed(verb)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs_witness(verb)))]
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
         Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage

@@ -53,20 +53,6 @@ pub(super) struct FreshCopy {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn asked(verb: Verb) -> Option<AccessVerb> {
-    match verb {
-        Verb::Create => Some(AccessVerb::Create),
-        Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::CopyAttach => Some(AccessVerb::Fork),
-        Verb::Restore => Some(AccessVerb::Restore),
-        Verb::Drop => Some(AccessVerb::Drop),
-        Verb::Split => Some(AccessVerb::Split),
-        Verb::Suspend => Some(AccessVerb::Suspend),
-        Verb::ReadSuspension | Verb::ListForks => Some(AccessVerb::ReadSuspension),
-        Verb::Resume => Some(AccessVerb::Resume),
-        Verb::SealTerminal => None,
-    }
-}
-
 /// The verbs that copy a database, or take such a copy back. An Attach that keeps the audience of its source is none: it
 /// only narrows that audience.
 pub(super) open spec fn copies(verb: Verb) -> bool {
@@ -76,7 +62,7 @@ pub(super) open spec fn copies(verb: Verb) -> bool {
 } // verus!
 
 /// The access that `verb` needs, or `None` for a verb that nobody gets.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == asked(verb)))]
+#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needed(verb)))]
 pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
     match verb {
         Verb::Create => Some(AccessVerb::Create),
