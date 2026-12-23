@@ -79,7 +79,7 @@ impl Node {
         Ok((local, authority))
     }
 
-    fn authorize_attachment(&self, database: &Database, needed: RightSet, principal: &Principal) -> Result<DatabaseAdmission> {
+    fn authorize_attachment(&self, database: &Database, needed: impl Into<RightSet>, principal: &Principal) -> Result<DatabaseAdmission> {
         let authority = authorize_principal(principal, database, needed, self.now()).map_err(|_| catalog_not_admitted())?;
         database.serving().placed().authorize_provisioned(principal.tenant_member()).map_err(|_| catalog_not_admitted())?;
         Ok(authority)

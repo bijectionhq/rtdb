@@ -178,7 +178,7 @@ impl ServiceAdmission {
         self.node.ensure_open()?;
         if cancellation.is_cancelled() { return Err(interrupted()); }
         let now = self.node.clock().now();
-        authorize_database_request(principal, database_name, right.into(), Timestamp(now.as_micros()))?;
+        authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
         let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
         authorize_principal(principal, &database, right, Timestamp(now.as_micros())).map_err(|_| catalog_not_admitted())?;
         check_attachment(principal, &database, &self.node, cancellation).map_err(|_| catalog_not_admitted())?;
@@ -191,7 +191,8 @@ pub fn catalog_not_admitted() -> Anomaly {
 }
 
 /// Checks the part of a named request's authority that does not depend on an attachment.
-pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: RightSet, now: Timestamp) -> Result<()> {
+pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp) -> Result<()> {
+    let needed = needed.into();
     let result = if let Some(capability) = principal.capability() {
         capability.check(WallTime::from_micros(now.0)).and_then(|()| {
             // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
