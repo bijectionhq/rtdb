@@ -1240,6 +1240,8 @@ rule FailSessionTransaction {
 -- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
 -- columns, with native valid time when declared; its definition is a row of the registry sys._tables.
 -- A row is its place and its id: it is stored at the key of both, so the same id at two places names two rows.
+-- A submission that cannot be lowered is told why: InvalidRequest, unless its reader named a closer reason, and never as a loss of history.
+-- A bounded add that names an unknown overflow policy is refused InvalidRequest.
 -- A typed submission is one ordered batch: guards over predicates, then define, drop, put, delete, bounded add, erase
 -- by unit and row-deadline operations, with an optional alternative selected by a guard group or an add group.
 -- Guests define app tables; the kernel defines its own sys tables, and sys.held is built in.

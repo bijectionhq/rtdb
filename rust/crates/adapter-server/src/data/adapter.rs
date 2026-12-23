@@ -1254,12 +1254,7 @@ impl WriteCall {
         let basis_generation = order.basis;
         let expected_epochs = order.epochs;
         let admit = || -> Outcome<_> {
-            let mut transaction = order.transaction.map_err(|error| match error {
-                DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
-                DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
-                DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
-                DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
-            })?;
+            let mut transaction = order.transaction.map_err(DataSubmitError::reason)?;
             let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
             let fences = std::mem::take(&mut transaction.fences);
             let mut submit = transaction.bind(writer.db_log);

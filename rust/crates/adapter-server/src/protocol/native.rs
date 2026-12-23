@@ -16,7 +16,7 @@ use rtdb_value::{admission::ClientAdmissionTag, id::TableRef, timestamp::Timesta
 use tonic::Status;
 
 use crate::protocol::{
-    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto,
+    Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto::{self, refusal::Reason},
     decode::data as decode, fields::retry_identity,
     status::{RefusalVerbExt as _, effect_for},
 };
@@ -68,6 +68,20 @@ pub enum DataSubmitError {
     EnvelopeExceeded,
     RequiresOrderedControl,
     UnitIdTooShort,
+}
+
+impl DataSubmitError {
+    /// What a caller is told of a submission that cannot be lowered. A malformed one keeps the reason that its reader gave.
+    pub(crate) fn reason(self) -> Reason {
+        match self {
+            Self::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            Self::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
+            Self::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
+            Self::Malformed(status) => super::status::decode_status_refusal(&status)
+                .and_then(|refusal| refusal.reason)
+                .unwrap_or(Reason::InvalidRequest(proto::Empty {})),
+        }
+    }
 }
 
 impl From<Status> for DataSubmitError {
@@ -544,9 +558,10 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
         delta: add.delta,
         min: add.min,
         max: add.max,
-        overflow: match add.overflow() {
-            proto::Overflow::Refuse => rtdb_index::total::Overflow::Refuse,
-            proto::Overflow::Clamp => rtdb_index::total::Overflow::Clamp,
+        overflow: match proto::Overflow::try_from(add.overflow) {
+            Ok(proto::Overflow::Refuse) => rtdb_index::total::Overflow::Refuse,
+            Ok(proto::Overflow::Clamp) => rtdb_index::total::Overflow::Clamp,
+            Err(_) => return Err(invalid_request_status("a bounded add names an unknown overflow policy")),
         },
         expires: add.expires_at_micros,
         units_on_create: add.units_on_create.iter().map(|unit| unit.to_vec()).collect(),
@@ -1012,6 +1027,13 @@ mod tests {
             assert!(rights.contains(Right::Write));
             assert_eq!(rights.contains(Right::Read), reads, "a condition named beside the writes reads as one that guards them");
         }
+        let mut unknown = typed_wire::submit_to_wire(
+            &tx::Submit { ops: vec![tx::Mutation::Add(bounded.clone())], ..single.clone() }, database, "named", Some(4), None,
+        ).unwrap();
+        let Some(proto::mutation::Op::Add(add)) = &mut unknown.mutations[0].op else { panic!("expected a bounded add"); };
+        add.overflow = 7;
+        let refused = DecodedSubmit::decode(&unknown, unknown.encoded_len()).unwrap().order.unwrap().transaction.err().unwrap();
+        assert!(matches!(refused.reason(), Reason::InvalidRequest(_)), "an unknown overflow policy is no Refuse");
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());
         let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {
