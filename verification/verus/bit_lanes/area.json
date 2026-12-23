@@ -1,0 +1,76 @@
+{
+  "summary": "Values of one width side by side, lowest bit first (series_pack). A writer appends exactly the low bits of each value and ends in fewer than eight clear bits (Carry), and eight takes a group of eight values apart. So a group of codes reads back as it was packed.",
+  "caller_sources": [
+    "rust/crates/format/src/series_pack.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bit_lanes::joined": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::split": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::no_bit_past": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::no_bit_of_zero": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::taken": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::byte_of": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::same_value": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::Carry::new": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::Carry::push": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::Carry::finish": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::bit_lanes::eight": "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "proof::laws::what_is_packed_reads_back": "verification/verus/bit_lanes/laws.rs"
+  },
+  "controls": {
+    "a_value_overwrites_the_one_before_it": {
+      "defect": "A value starts at the low end of the open byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "as u128) << self.used);",
+          "replace": "as u128) << 0u32);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_bits_are_dropped": {
+      "defect": "The byte that is not full is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "if self.used != 0 { out.push(self.bits as u8); }",
+          "replace": "if self.used > 1 { out.push(self.bits as u8); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ninth_byte_is_not_read": {
+      "defect": "A value that reaches into a ninth byte loses its top bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "let value = ((word >> shift) | ((ninth << 1) << (63 - shift))) & mask;",
+          "replace": "let value = (word >> shift) & mask;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "eight",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

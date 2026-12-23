@@ -3,6 +3,10 @@ use crate::{field, timeseries::invalid};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod bit_lanes;
+use bit_lanes::{Carry, eight};
+
 pub(crate) const ROWS: usize = 128;
 /// The bytes of the digest that close a stream.
 const CHECK: usize = 8;
@@ -40,20 +44,9 @@ pub(crate) fn read<const N: usize>(input: &mut &[u8]) -> Result<[u8; N]> {
 fn truncated() -> Anomaly { invalid("Truncated series page") }
 
 pub(crate) fn pack(out: &mut Vec<u8>, values: impl IntoIterator<Item = u64>, width: u8) {
-    let mut bits = 0u128;
-    let mut used = 0;
-    for v in values {
-        bits |= u128::from(v) << used;
-        used += width;
-        while used >= 8 {
-            out.push(bits as u8);
-            bits >>= 8;
-            used -= 8;
-        }
-    }
-    if used != 0 {
-        out.push(bits as u8);
-    }
+    let mut carry = Carry::new();
+    for value in values { carry.push(out, value, u32::from(width)); }
+    carry.finish(out);
 }
 
 pub(crate) struct Packed<'a> {
@@ -77,24 +70,13 @@ impl<'a> Packed<'a> {
 
     /// Eight codes occupy exactly width bytes. Each lane can be extracted independently. Lanes past the last code of the
     /// page read zero.
-    #[allow(clippy::indexing_slicing, reason = "`parse` admits a width of 64 at most, so a lane starts by byte 56 and its 16 bytes lie inside the 80.")]
     pub(crate) fn unpack(&self, out: &mut [u64]) {
         if self.width == 0 {
             out.fill(0);
             return;
         }
-        let mask = (1u128 << self.width) - 1;
-        for (src, dst) in self.data.chunks(self.width).zip(out.chunks_mut(8)) {
-            let mut padded = [0u8; 80];
-            for (to, from) in padded.iter_mut().zip(src) {
-                *to = *from;
-            }
-            for (lane, value) in dst.iter_mut().enumerate() {
-                let bit = lane * self.width;
-                let start = bit / 8;
-                let word = u128::from_le_bytes(std::array::from_fn(|at| padded[start + at]));
-                *value = ((word >> (bit % 8)) & mask) as u64;
-            }
+        for (group, codes) in self.data.chunks(self.width).zip(out.chunks_mut(8)) {
+            for (to, code) in codes.iter_mut().zip(eight(group, self.width)) { *to = code; }
         }
     }
 }
