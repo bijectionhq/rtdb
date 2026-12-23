@@ -2086,6 +2086,8 @@ mod tests {
         for erased in [0_u8, 5, 31, 32] {
             let survivors = section.retaining(|entry| entry.version != sample(erased).version);
             let bytes = survivors.encode();
+            let never_held = Section::new((0..40).filter(|slot| *slot != erased).map(sample).collect());
+            assert_eq!(bytes, never_held.encode());
             assert_eq!(Section::decode(&bytes).unwrap(), survivors);
             let range = (sample(erased.saturating_add(1)).key, sample(erased.saturating_add(3)).key);
             assert_eq!(Section::decode_range(&bytes, Some(&range), |_| Ok(())).unwrap(), survivors.within(&range));

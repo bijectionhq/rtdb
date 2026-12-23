@@ -685,6 +685,23 @@ A drop, a new definition and a restore in place hide rows and delete none of the
 
 A database that was never restored, with no table that was dropped, pays one look at its lineage and its definitions for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.
 
+## Values in a computed form
+
+A search of the stored bytes for an erased value does not find a value that only a computed form holds.
+This is what an erase does with each form, and what of the row can be computed from what stays.
+
+- **One-bit codes of vectors.** They are the payload of index section entries. The pass writes each section again without the entries and retractions of the erased versions, and the result has the bytes of a section that never held them. Nothing stays. RTDB stores no trained codebook.
+- **The learned model of a vector router.** Each split stores `right - left` for two normalized training vectors, and the projection of one training vector as its boundary. A reader of the model who has one of the two vectors computes the other. This is the one form found here that gives a value of a row back.
+  An erase by unit taints the generation and erases the model if the unit is among the units of its samples.
+  Open: an erase of a SQL row by its id closes no unit and leaves the model.
+- **Column sketches.** A register cannot forget a value, so the erase drops all sketches of the table before the next root, and the pass punctures the sketch pages of older roots. A merge redacts the erased rows before it sketches. The row count stays and gives no value.
+- **Filters and page statistics.** The pass computes the Bloom filters and the least and greatest values of each page that it patches again from the rows that stay. It drops the salted zone maps of the file. The key filter of a page keeps the row id of the slot, as the slot does.
+- **Unit filter and unit set of a file.** The pass drops and punctures the unit set of a file that it reaches. The unit filter stays until a merge. It lies under a key and answers only a guess of the unit's name.
+- **Text statistics.** The erase subtracts the counts of the erased versions from each retained sample. A term whose live count falls to zero leaves the live counts. The history of a term exists only for one that 4,096 rows held.
+- **Totals.** An ordinary total is computed from the entries that stay. A total that keeps erased rows keeps their contribution by declaration: if one row was erased, the total less the sum of the rows that stay is the measure of that row. The admission of such a total allows no measure that an erased unit covers.
+- **Bit-packed and delta-coded columns.** The pass decodes a page or a block of samples, takes the erased values out and encodes the rest again, so no neighbour holds a difference to an erased value. A block of samples has no slot for the erased one.
+  A patched Arrow page keeps the slot and the exact length of the page before the erase. The padding thus gives the summed size of the erased values in the page to a holder of the key, until a merge writes the file again.
+
 ## A dropped database with an unread range
 
 A dropped database is normally destroyed only once every generation through its end is certified.

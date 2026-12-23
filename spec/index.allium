@@ -827,6 +827,7 @@ rule DescribeStages {
 -- Training uses the place prefix of each numeric flat entry as its router scope.
 -- Calibration at the activation cut reads the same place and table incarnation named by the committed generation.
 -- The model records the erasure units of the sampled SQL versions.
+-- Open: an erase of a SQL row by its id closes no unit, so it neither taints nor erases a model that the row trained. Each split of a model stores the difference of two normalized training vectors, so a reader of the model who has one of the two can compute the other. The normalized vector of the erased row can thus be computed after the erase is purged. An erase by unit of a row that carries the unit does take the model (rtdb.allium LogicalErasure).
 
 -- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.

@@ -14,7 +14,8 @@
 //!
 //! What it cannot see:
 //! - A value that is stored only in a computed form: a quantised vector, a sum, a sketch, a filter, a bit-packed or delta
-//!   coded column, a piece of a key that is shorter than the window of the search.
+//!   coded column, a piece of a key that is shorter than the window of the search. `dev/architecture/erasure.md`, "Values in
+//!   a computed form", says what an erase does with each.
 //! - A keyed digest, and a plain digest over more than the marker, except the address of a unit, which it knows.
 //! - A record in the files of a keeper, which is sealed. The log is read as far as its feed serves it.
 //! - The copies of row deadlines outside the database, which the cell crate clears, and the lease space of a real provider.
