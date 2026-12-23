@@ -4963,3 +4963,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - The two optional parts of a forwarded request, its client admission tag and its admitting evidence, share one codec, `tx/src/transact/peer/part.rs`, with the same bytes as before.
   New Verus area `forwarded_part` (3 controls) states its round trip and that a part has one encoding.
   Nothing was compiled or proved. Owed: `cargo test --locked -p rtdb-tx peer`, the area with its controls, `check_inventory.py`, the shell `authz-client-admission-commitment`, the census and the rendered index tables.
+- test(erasure): the `lost-roots` rule for `claim_evidence` reads `epoch: epoch.0`, which the source has had since claims carry a typed epoch. Matched as text only. Owes the shell with its mutants.
