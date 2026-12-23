@@ -845,12 +845,8 @@ impl DeadlineEdits {
                         return Err(reaction_edit_refused("The cursor does not name a retained receipt in this reaction lane"));
                     }
                     Ok(())
-                }, |key, successor| {
-                    let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, successor, lane.at);
-                    newest.map(|(at, posting)| {
-                        let hash = posting.coordinate(key).ok_or_else(invalid_frame)?;
-                        Ok((hash, WriterChangeCursor::event(at, posting.writer_receipt)))
-                    }).transpose()
+                }, |key, successor, observed| {
+                    lane.receipts.newest_lane_work(&lane.address.row().table, lane.place_digest, key, successor, observed, lane.at)
                 },
             ).await?;
             for timer in staged.ended {

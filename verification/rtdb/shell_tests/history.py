@@ -1669,9 +1669,9 @@ class HistoryShellTests(ShellCase):
             ("a lane page looks for the erases of its rows that another lane is told of",
              "key, lane, &receipts, budget.projection()?, time_at, order).await?;",
              ("key, lane, &[], budget.projection()?, time_at, order).await?;",)),
-            ("a keyed page looks for the erases that signed no address",
-             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {",
-             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing {",)),
+            ("a keyed page looks for the erases that signed no address or name no lane",
+             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole\n",
+             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing\n",)),
             ("a window from before the first signed version is judged from the rows",
              "signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole", ("signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Missing",)),
             ("an admission starts the signed line after the head and the inherited cut",
@@ -3657,7 +3657,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "only the exact event of an older reaction generation converts (R74)",
             "self.generation() < layout.generation", ("self.generation() <= layout.generation",))
         self.check_rejected_replacements(shell, "conversion coalesces only owed receipts in canonical successor lanes (R74)",
-            "!lane.owes_receipt(hash, receipt)", ("!lane.range().contains(hash)",))
+            "if !work.is_owed(&lane, at) {", ("if work.version() > at {",))
         self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
             "generation != layout.generation || layout.count.range(start).is_none()",
             ("generation != layout.generation", "layout.count.range(start).is_none()"))
@@ -3689,7 +3689,19 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "firing lookup uses the shared exact pending-event test (R74)",
             "slot.is_some_and(|slot| slot.is_pending_event(self.event))", ("slot.is_some()",))
         self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
-            "!lane.owes_receipt(hash, newest)", ("!lane.range().contains(hash)",))
+            "if !newest.is_owed(&lane, at) {", ("if newest.version() > at {",))
+        self.check_rejected_replacements(shell, "a lane owes an erase that names no lane until its frontier passes the commit (R74)",
+            "Self::Erase(version) => version > lane.retained_after().version(),",
+            ("Self::Erase(_) => true,", "Self::Erase(version) => version >= lane.retained_after().version(),"))
+        self.check_rejected_replacements(shell, "an erase is signed for a column only under the one value of every image that the row showed, or of the newest put that it takes alone (R74)",
+            "Some(signed) => signed.retain(|column, hash| held.get(column) == Some(hash)),", ("Some(_) => {}",))
+        self.check_rejected_replacements(shell, "an embedded erase that names no lane wakes each lane of the place (R74)",
+            "if hash.is_none() && !matches!(event.change.action, ChangeAction::Erased) { continue; }",
+            ("if hash.is_none() { continue; }",))
+        self.check_rejected_replacements(shell,
+            "a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)",
+            "return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));",
+            ("return Ok(None);",))
         self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
             "range.contains(hash) && receipt > after",
             ("receipt > self.retained_after()", "range.contains(hash)", "range.contains(hash) && receipt >= after"))
@@ -3737,6 +3749,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
         observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
         self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
+        self.check_rejected_replacements(shell, observed_lane, "if hash.is_none() && !route.erases_in(table) { continue; }",
+            ("if hash.is_none() { continue; }",))
         self.check_rejected_replacements(shell, observed_lane, "place.address.lane(layout.generation, layout.count.covering(hash).start())", ("place.address.clone()",))
         signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
         self.check_rejected_replacements(shell, signed_enrollment,

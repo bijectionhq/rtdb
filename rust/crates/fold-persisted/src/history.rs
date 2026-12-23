@@ -491,6 +491,35 @@ impl IndexHead {
             |at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))
     }
 
+    /// The newest commit in `(after, through]` with an erase of a row of `place` that names no lane of `key`.
+    ///
+    /// The row's route leaves the column out where the images that the erase took held more than one value. The record that
+    /// reflects an ancestor's erase signs nothing, so it counts for each place.
+    pub fn newest_unnamed_erase(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector, after: Version, through: Version,
+    ) -> Option<Version> {
+        let reflected = self.erasure.last_reflection().filter(|at| after < *at && *at <= through);
+        self.row_addresses.newest_unnamed_erase(table, place, key, after, through).max(reflected)
+    }
+
+    /// What a lane has to do after its frontier: the newest change it owes, or else an erase that names no lane. `observed` is
+    /// the newest commit that the lane's wake has observed. An erase wakes every lane that it can end, so none is owed above it.
+    pub fn newest_lane_work(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, through: Version,
+    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        use rtdb_typed::changes::{WriterChangeCursor, lanes::LaneWork};
+        use rtdb_value::error::{IncorrectKind, Kind};
+
+        let Some((version, posting)) = self.newest_keyed_lane_row_address(table, place, key, lane, through) else {
+            let after = lane.retained_after().version();
+            return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));
+        };
+        let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
+            "A keyed posting lacks its enrolled coordinate"))?;
+        Ok(Some(LaneWork::Change(hash, WriterChangeCursor::event(version, posting.writer_receipt))))
+    }
+
     /// The first version from which every commit of this line signed the addresses of its rows, once the schema is admitted.
     pub fn addresses_signed_from(&self) -> Option<Version> { self.row_addresses.signed_from() }
 
@@ -1082,21 +1111,15 @@ impl HostRegisters {
 pub type DbHead = Head<HostRegisters>;
 
 impl DbHead {
-    /// A signed receipt still owed by a lane in this captured, restored history.
-    pub fn newest_reaction_cursor(
+    /// The newest work of a lane in this captured, restored history.
+    pub fn newest_lane_work(
         &self, table: &rtdb_value::id::TableRef, place: rtdb_value::id::Iid,
         key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, at: Version,
-    ) -> Result<Option<(u32, rtdb_typed::changes::WriterChangeCursor)>> {
-        use rtdb_typed::changes::WriterChangeCursor;
-        use rtdb_value::error::{IncorrectKind, Kind};
-
-        self.index().newest_keyed_lane_row_address(table, place, key, lane, at).map(|(version, posting)| {
-            self.check_not_undone(version.0)?;
-            let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
-                "A keyed posting lacks its enrolled coordinate"))?;
-            Ok((hash, WriterChangeCursor::event(version, posting.writer_receipt)))
-        }).transpose()
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, at: Version,
+    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
+        let work = self.index().newest_lane_work(table, place, key, lane, observed, at)?;
+        if let Some(work) = work { self.check_not_undone(work.version().0)?; }
+        Ok(work)
     }
 }
 

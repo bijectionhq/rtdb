@@ -856,13 +856,37 @@ impl<'a> CommitPuts<'a> {
 
 type FeedPosition = (u64, u64);
 
+/// The images that the erases of one commit take, by the way in which the commit names them.
+#[derive(Clone, Copy)]
+enum Taken<'a> {
+    /// The versions that the submission's own erases name.
+    Own(&'a [Write]),
+    /// The versions under the units of ancestors' erases that this commit resolves.
+    Inherited(&'a BTreeSet<UnitDigest>),
+}
+
+impl Taken<'_> {
+    fn takes(self, table: &TableName, key: &[u8], event: &Event) -> bool {
+        match self {
+            Self::Own(writes) => writes.iter().any(|write| matches!(write, Write::Erase { table: held, key: erased, versions, .. }
+                if held == table && erased == key && versions.contains(&version_at(event.version)))),
+            Self::Inherited(units) => event.erased(units),
+        }
+    }
+}
+
 #[derive(Clone, Default)]
-struct KeyedHistory(imbl::OrdMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>);
+struct KeyedHistory {
+    postings: imbl::OrdMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>,
+    /// The marker of each erase of a row, by the row's table and place. It can leave a column out, and then no posting of the
+    /// column names the erase.
+    erases: imbl::OrdMap<(TableName, Vec<u8>), imbl::OrdSet<FeedPosition>>,
+}
 
 impl KeyedHistory {
     fn capture(
         feed: &mut [StoredChange], before: &State, after: &State, registry: &ReactionRegistry, keys: &RowIidKey,
-        erased: &BTreeSet<UnitDigest>,
+        erased: &BTreeSet<UnitDigest>, taken: Taken<'_>,
     ) -> Result<()> {
         let declared = rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
             before.reactions.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
@@ -889,18 +913,46 @@ impl KeyedHistory {
             for column in columns {
                 let name = column.column();
                 let encoded = column.encode_row(row)?;
+                // A row that was deleted and put again can have another value in the column. An erase of images with different
+                // values names no lane of it, and every lane of the place hears of the erase.
+                if matches!(change.action, ChangeAction::Erased) && !Self::takes_only(before, change, taken, column, &encoded) { continue; }
                 event.column_coordinates.insert(name.to_owned(), keys.change_column_coordinate(&table, name, &encoded));
             }
         }
         Ok(())
     }
 
+    /// Whether every image that the erase `change` takes has the value `encoded` in `column`. A delete that it takes counts
+    /// with the value of the put below it, and an image that nobody can read counts as another value.
+    fn takes_only(
+        before: &State, change: &RowChange, taken: Taken<'_>, column: &rtdb_typed::changes::DeclaredReactionKey, encoded: &[u8],
+    ) -> bool {
+        let key = rtdb_value::place::row_key(&change.place, &change.id);
+        let Some(table) = before.tables.get(&change.table) else { return false; };
+        let Some(history) = table.rows.get(&key) else { return false; };
+        let mut found = false;
+        // The value of the newest put so far. The history is read from the oldest event on.
+        let mut value = None;
+        for event in history.iter() {
+            if !matches!(event.operation, EventOperation::Delete(_)) {
+                value = event.read_row(&table.def).and_then(|row| column.encode_row(&row).ok());
+            }
+            if !taken.takes(&change.table, &key, event) { continue; }
+            found = true;
+            if value.as_deref() != Some(encoded) { return false; }
+        }
+        found
+    }
+
     fn record(&mut self, version: u64, feed: &[StoredChange], keys: &RowIidKey) {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
+            if matches!(change.action, ChangeAction::Erased) {
+                self.erases.entry((change.table.clone(), change.place.clone())).or_default().insert((version, index as u64 + 1));
+            }
             for (selector, hash) in event.coordinates(keys) {
-                self.0.entry((change.table.clone(), change.place.clone(), selector)).or_default()
+                self.postings.entry((change.table.clone(), change.place.clone(), selector)).or_default()
                     .insert(hash, (version, index as u64 + 1));
             }
         }
@@ -910,9 +962,13 @@ impl KeyedHistory {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
+            if let imbl::ordmap::Entry::Occupied(mut held) = self.erases.entry((change.table.clone(), change.place.clone())) {
+                held.get_mut().remove(&(version, index as u64 + 1));
+                if held.get().is_empty() { held.remove(); }
+            }
             for (selector, hash) in event.coordinates(keys) {
                 let namespace = (change.table.clone(), change.place.clone(), selector);
-                if let imbl::ordmap::Entry::Occupied(mut held) = self.0.entry(namespace) {
+                if let imbl::ordmap::Entry::Occupied(mut held) = self.postings.entry(namespace) {
                     held.get_mut().remove(hash, (version, index as u64 + 1));
                     if held.get().is_empty() { held.remove(); }
                 }
@@ -929,7 +985,7 @@ impl KeyedHistory {
             let lower = (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
             (range, Excluded(lower))
         });
-        self.0.get(&(selection.rows().table.clone(), selection.place().to_vec(), selection.key().clone()))
+        self.postings.get(&(selection.rows().table.clone(), selection.place().to_vec(), selection.key().clone()))
             .map(|postings| postings.read_windows(windows, (through, u64::MAX))).into_iter().flatten()
     }
 }
@@ -1529,7 +1585,7 @@ impl MemoryDatabase {
         let Some(point) = rtdb_domain::cell::KeyHashRange::new(row, u64::from(row) + 1) else { return false };
         let key = rtdb_value::place::row_key(&stored.change.place, &stored.change.id);
         let table = &stored.change.table;
-        let later = self.keyed_history.0.get(&(table.clone(), stored.change.place.clone(), KeySelector::RowId))
+        let later = self.keyed_history.postings.get(&(table.clone(), stored.change.place.clone(), KeySelector::RowId))
             .map(|postings| postings.read_windows(std::iter::once((point, Excluded((at, u64::MAX)))), (self.head, u64::MAX)));
         later.into_iter().flatten().any(|(at, ordinal)| {
             let entry = &self.history[&at];
@@ -1542,6 +1598,22 @@ impl MemoryDatabase {
                     erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
                 }
         })
+    }
+
+    /// The erases of a row of `place` in the commits of `(after, through]` that name no lane of `key`, in order.
+    fn unnamed_erases<'a>(
+        &'a self, table: &TableName, place: &[u8], key: &'a KeySelector, after: u64, through: u64,
+    ) -> impl DoubleEndedIterator<Item = (u64, &'a StoredChange)> + 'a {
+        let column = match key {
+            KeySelector::DeclaredColumn(column) if after < through => Some(column),
+            KeySelector::DeclaredColumn(_) | KeySelector::RowId => None,
+        };
+        column.and_then(|column| Some((column, self.keyed_history.erases.get(&(table.clone(), place.to_vec()))?))).into_iter()
+            .flat_map(move |(column, erases)| {
+                erases.range((Excluded((after, u64::MAX)), Included((through, u64::MAX))))
+                    .map(move |&(at, ordinal)| (at, &self.history[&at].feed[(ordinal - 1) as usize]))
+                    .filter(move |(_, event)| !event.column_coordinates.contains_key(column))
+            })
     }
 
     /// The schema events of `table` in the commits of the range, in order.
@@ -1715,6 +1787,12 @@ impl MemoryDatabase {
             bytes += charge;
         }
         let through = next.version().0;
+        if let FeedSelection::Keyed(keyed, _) = selection {
+            for (at, stored) in self.unnamed_erases(&rows.table, keyed.place(), keyed.key(), after, through) {
+                let (reads, may_read) = self.history[&at].erased.reads_row(&rows.table, stored.visibility.as_ref(), &stored.change.place, scope);
+                if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End { return ended(); }
+            }
+        }
         if next.ordinal().is_some() && let Some(partial) = groups.last_mut() {
             for event in &mut partial.events { event.transition = None; }
         }

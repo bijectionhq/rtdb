@@ -1689,8 +1689,11 @@ entity TypedFeedPage {
     -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
-    -- A row that was deleted and put again can have another value in a declared key column, and a later erase of an old image is signed under the value of the newest one.
-    -- A lane that holds a change of the row before such an erase, under the old value, ends as an expired cursor unless it starts before the first commit, because no marker of the lane names the row.
+    -- A row that was deleted and put again can have another value in a declared key column. An erase is signed for the column only if every image that it takes, and the newest put of the row, have one value there.
+    -- The hosted engine reads no whole history for this, so that a long one refuses no erase. It asks for one value in all images that the row ever showed, unless the erase takes the newest put alone. So a hosted erase can name no lane where the embedded one names the lane of the value.
+    -- An image that nobody can read counts as another value, and so does one from an earlier table of the name. A null counts as a value, and a delete counts with the value of the put below it.
+    -- An erase that is signed without the column names no lane of it. Every lane of the place that has yet to pass its commit ends as an expired cursor, unless it starts before the first commit. A lane that consumed all changes of the row ends too, because its reader can hold an image that is gone.
+    -- An earlier build signed such an erase under the value of the newest image. A lane that holds a change of the row before it, under another value, ends in the same way, because no marker of the lane names the row.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.
     -- Where every interest of a place pins row ids by a conjunct, only the routes of those rows open a row or end the page.

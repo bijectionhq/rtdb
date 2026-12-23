@@ -530,7 +530,7 @@ The code of each error stays the same, except for a commit that is cancelled or 
 A database with reservations refuses a ticket or a conflict of a fork ancestor, or of a lost database that it goes on from, with `rtdb/reservation-succeeded`.
 The refusal names the database and the last position that both share.
 It says `MAY_HAVE_APPLIED`, because the request may have been applied before that position.
-Before, the answer was `rtdb/reservation-invalid`, which said none of this.
+Before, the answer was `rtdb.tx/reservation-invalid`, which said none of this.
 
 === A snapshot before the session's own commit is not retryable
 
@@ -1286,6 +1286,18 @@ A text analyzer now carries its own tables of Unicode 17.0.0, those of the Rust 
 Before, it asked the standard library, so another compiler could split the same text into other words, and the index had another name.
 The name of a text index stays what the released builds gave it, so nothing is built again and no node has to wait for another one.
 A database that was filled by a build with Rust 1.100.0 from before this change names its text indexes otherwise: they are built again once.
+
+=== A keyed reaction on a column hears of an erase of a row that had two values
+
+A row that was deleted and put again can have another value in the column that keys a reaction.
+An erase of an old image was signed for the newest value alone, so the lane of the old value was not woken and its feed did not end.
+If the images that an erase takes, and the newest put, have more than one value in the column, each lane of the place is now woken once and its page ends (`EXPIRED`, with the head as the floor).
+Start again from the table, as after any expired cursor. A feed of a hash range of the column without a reaction ends there too.
+A lane now also keeps that wake if its handler first consumes earlier changes, or if the reaction is repartitioned.
+
+*The embedded engine: take a checkpoint with the earlier build before the upgrade.*
+A journal that an earlier build wrote after such an erase can end a firing under another name than this build gives it.
+`install_decided` then refuses the record with `rtdb.typed/embedded-format` and changes nothing: nothing is damaged, and the earlier build still opens the journal.
 
 === A lapsed cursor pin of the embedded feed is an answer
 

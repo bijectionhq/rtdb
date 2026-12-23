@@ -591,8 +591,8 @@ pub async fn convert_reaction_due(
         let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
         let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
         let at = head.cut().basis.version();
-        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane| {
-            head.newest_reaction_cursor(&named.row.table, place, key, lane)
+        let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane, observed| {
+            head.newest_lane_work(&named.row.table, place, key, lane, observed)
         }).await? else { return Ok(true); };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
         for successor in &converted.armed {

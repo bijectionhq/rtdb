@@ -7029,10 +7029,167 @@ fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_t
     };
     assert_eq!(read(&db, east, 3), None, "the delete names its row");
     apply(&mut db, 6, vec![erase_unit(b"fixture/a")]);
-    assert_eq!(read(&db, east, 3), Some(Version(6)), "the reader holds the erased row, and its marker is in the other range");
+    assert_eq!(read(&db, east, 3), Some(Version(6)), "the reader holds the erased row, and its marker is in no range");
     assert_eq!(read(&db, east, 6), None, "the feed goes on from its floor");
-    assert_eq!(read(&db, west, 3), None);
-    assert_eq!(read(&db, east, 4), None, "the reader passed the delete");
+    assert_eq!(read(&db, east, 4), Some(Version(6)), "the reader passed the delete, whose images are gone too");
+    assert_eq!(read(&db, west, 3), Some(Version(6)), "no address says which range the erase is of");
+}
+
+/// Two values of the column `body` whose coordinates lie in the lower and in the upper half of the hash range.
+fn split_bodies() -> [String; 2] {
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let key = KeySelector::DeclaredColumn("body".into());
+    let enrolled = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, key, LaneCount::ONE).unwrap();
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+    let bodies: Vec<_> = (1..=64).map(|id| format!("body {id}")).collect();
+    apply(&mut db, 3, (1..).zip(&bodies).map(|(id, body)| put(id, body, b"fixture/a")).collect());
+    [false, true].map(|upper| db.history[&3].feed.iter().find_map(|event| {
+        let ChangeAction::Put(row) = &event.change.action else { return None };
+        let Some(Value::Utf8(body)) = row.columns.get("body") else { return None };
+        ((event.column_coordinates["body"] >= 1 << 31) == upper).then(|| body.clone())
+    }).expect("a body in each half"))
+}
+
+/// A reaction over two lanes of the column `body` whose row had a value of the lower lane, was deleted and has one of the upper.
+struct TwoValues { db: MemoryDatabase, reaction: uuid::Uuid }
+
+impl TwoValues {
+    fn new() -> Self {
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+        let [lower, upper] = split_bodies();
+        let reaction = uuid::Uuid::from_u128(74);
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let key = KeySelector::DeclaredColumn("body".into());
+        let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key, LaneCount::try_from(2).unwrap()).unwrap();
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+        apply(&mut db, 3, vec![put(1, &lower, b"fixture/a")]);
+        apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() }]);
+        apply(&mut db, 5, vec![put(1, &upper, b"fixture/b")]);
+        Self { db, reaction }
+    }
+
+    /// The lanes with a pending wake, by the start of their range, and whether the page of each ends.
+    fn woken(&mut self) -> Vec<(u32, bool)> {
+        self.firings().into_iter().map(|(_, lane)| (lane.guard().start, self.ends(&lane))).collect()
+    }
+
+    fn firings(&mut self) -> Vec<(uuid::Uuid, Lane<ChangeCursor>)> {
+        use rtdb_history::row_deadline::RowRange;
+        use rtdb_typed::submit::reaction::ReactionFiring;
+
+        self.db.fire_due_deadlines(self.db.cut().system_time).unwrap();
+        let fired = self.db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 8).unwrap();
+        fired.into_iter().map(|fired| {
+            let event = fired.slot.armed.event_id;
+            let firing = ReactionFiring::new(fired.row.table, &fired.row.row_key, event).unwrap();
+            (event, self.db.reaction_lane_for_firing(&firing, [4; 32], &ReaderScope::Unrestricted).unwrap().lane)
+        }).collect()
+    }
+
+    fn ends(&self, lane: &Lane<ChangeCursor>) -> bool {
+        let key = KeySelector::DeclaredColumn("body".into());
+        let selection = KeyedSelection::new(table(), b"one".to_vec(), lane.range(), key, false).unwrap();
+        match self.db.keyed_lane_changes(lane, None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap() {
+            Changes::Page { .. } => false,
+            Changes::Expired(_) => true,
+            Changes::Restored { .. } => panic!("no restore"),
+        }
+    }
+
+    /// Consumes the firing of the lane at `start` through the commit `through`, or gives its range up.
+    fn advance(&mut self, start: u32, through: u64, gives_up: bool) {
+        use rtdb_typed::{
+            changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit},
+            submit::reaction::{ReactionLaneMutation, ReactionMutation},
+        };
+
+        let (firing, lane) = self.firings().into_iter().find(|(_, lane)| lane.guard().start == start).expect("a pending wake");
+        let through = Version(through);
+        let commit = LaneCommit::Advance {
+            lane: lane.guard(), firing, through: WriterChangeCursor::commit(through),
+            lost: gives_up.then_some(LostHistory { through, reason: LossReason::BelowFloor }),
+        };
+        let time = u8::try_from(self.db.cut().system_time.0 + 1).unwrap();
+        let edit = ReactionLaneMutation { reaction: self.reaction, place: b"one".to_vec(), commit };
+        assert!(matches!(apply(&mut self.db, time, vec![Mutation::Reaction(ReactionMutation::Lane(edit))]), Evidence::Applied { .. }));
+    }
+
+    fn erase(&mut self, unit: &[u8]) -> u64 {
+        let time = u8::try_from(self.db.cut().system_time.0 + 1).unwrap();
+        assert!(matches!(apply(&mut self.db, time, vec![erase_unit(unit)]), Evidence::Applied { .. }));
+        self.db.head
+    }
+}
+
+const UPPER: u32 = 1 << 31;
+
+#[test]
+fn an_erase_of_a_row_that_had_two_key_values_wakes_each_lane_and_ends_its_page() {
+    let mut consumed = TwoValues::new();
+    consumed.advance(0, 5, false);
+    consumed.advance(UPPER, 5, false);
+    assert!(consumed.woken().is_empty());
+    consumed.erase(b"fixture/a");
+    assert_eq!(consumed.woken(), [(0, true), (UPPER, true)]);
+
+    let mut unconsumed = TwoValues::new();
+    assert_eq!(unconsumed.woken(), [(0, false), (UPPER, false)]);
+    unconsumed.erase(b"fixture/a");
+    assert_eq!(unconsumed.woken(), [(0, true), (UPPER, true)]);
+}
+
+#[test]
+fn an_erase_of_a_row_that_kept_its_key_value_wakes_its_lane_alone() {
+    let mut rows = TwoValues::new();
+    rows.advance(0, 5, false);
+    rows.advance(UPPER, 5, false);
+    rows.erase(b"fixture/b");
+    assert_eq!(rows.woken(), [(UPPER, false)], "the erase takes the image of one value");
+}
+
+#[test]
+fn a_lane_keeps_the_wake_of_an_erase_without_a_lane_until_its_frontier_passes_it() {
+    let mut rows = TwoValues::new();
+    let erased = rows.erase(b"fixture/a");
+    rows.advance(0, 5, false);
+    assert_eq!(rows.woken(), [(0, true), (UPPER, true)], "the lane consumed its changes, and the erase is still to be told");
+    rows.advance(0, erased, false);
+    assert_eq!(rows.woken(), [(UPPER, true)], "nothing is owed past the erase");
+    rows.advance(UPPER, erased, true);
+    assert!(rows.woken().is_empty(), "a range that is given up wakes nobody again");
+}
+
+#[test]
+fn a_repartition_keeps_the_wake_of_an_erase_without_a_lane() {
+    use rtdb_typed::changes::lanes::LaneCount;
+
+    let mut rows = TwoValues::new();
+    let erased = rows.erase(b"fixture/a");
+    rows.advance(0, 5, false);
+    rows.advance(UPPER, 5, false);
+    let reaction = rows.reaction;
+    let one = commit_embedded_repartition(&mut rows.db, reaction, Version(2), LaneCount::ONE);
+    assert_eq!(rows.woken(), [(0, true)]);
+    rows.advance(0, erased, true);
+    commit_embedded_repartition(&mut rows.db, reaction, one, LaneCount::try_from(2).unwrap());
+    assert!(rows.woken().is_empty());
+}
+
+#[test]
+fn an_erase_that_a_fork_inherits_wakes_each_lane_of_a_row_that_had_two_key_values() {
+    let mut parent = TwoValues::new();
+    let db = parent.db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
+    let mut child = TwoValues { db, reaction: parent.reaction };
+    assert!(child.woken().is_empty());
+    parent.erase(b"fixture/a");
+    let observed = Timestamp(parent.db.cut().system_time.0 + 1);
+    child.db.purge(observed).unwrap();
+    assert_eq!(child.woken(), [(0, true), (UPPER, true)]);
 }
 
 #[test]
@@ -7825,7 +7982,7 @@ fn commit_embedded_repartition(
     state.time = Some(time);
     let mut effects = Effects::default();
     let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
-    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
+    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), Taken::Own(&[]), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }

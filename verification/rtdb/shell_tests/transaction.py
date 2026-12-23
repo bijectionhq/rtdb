@@ -4399,7 +4399,7 @@ class TransactionShellTests(ShellCase):
         shell = "row-deadline-head"
         self.check_rejected_replacements(shell,
             "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
-            "state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, &lost)", ("Ok(())",))
+            "state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),\n                &ErasedAddresses::default(), &lost)", ("Ok(())",))
         law = "the embedded owner selects and applies through the shared reaction decision (R73)"
         for original, mutant in (
             ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),

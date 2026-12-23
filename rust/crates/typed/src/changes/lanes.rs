@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, num::NonZeroU16};
 
-use rtdb_history::row_deadline::{Slot, Slots};
+use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
@@ -351,6 +351,35 @@ impl LaneCursor for WriterChangeCursor {
     fn is_event(self) -> bool { self.receipt().is_some() }
 }
 
+/// The newest work that a lane still has after its frontier.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LaneWork<C> {
+    /// A change of the lane, with its key hash.
+    Change(u32, C),
+    /// A commit with an erase that names no lane. Every lane of the place has to hear of it, and no change of the lane says so.
+    Erase(Version),
+}
+
+impl<C: LaneCursor> LaneWork<C> {
+    pub fn version(self) -> Version {
+        match self {
+            Self::Change(_, cursor) => cursor.version(),
+            Self::Erase(version) => version,
+        }
+    }
+
+    /// Whether `lane` still owes the work at the cut `at`. A lane that consumed the erasing commit, or gave it up, owes it no more.
+    pub fn is_owed(self, lane: &Lane<C>, at: Version) -> bool {
+        self.version() <= at && match self {
+            Self::Change(hash, cursor) => lane.owes_receipt(hash, cursor),
+            Self::Erase(version) => version > lane.retained_after().version(),
+        }
+    }
+}
+
+/// The newest commit that a lane's pending wake has observed. Past it no erase without a lane is owed.
+pub fn observed_through(pending: &Slots) -> Version { Version(pending.wake_observed_through().unwrap_or(0)) }
+
 /// The owner's retirement of the refused sources of one pending firing of a keyed lane. Only the firing gate builds
 /// one: no request decodes it, and the submitted lane edit stays the two-arm [`LaneCommit`].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -388,12 +417,12 @@ impl<C: LaneCursor> LanePublication<C> {
 
     pub fn stage(
         layout: Layout, prior: &LaneProgress<C>, commit: LaneCommit<C>, at: Version,
-        slot: Option<Slot>,
+        pending: &Slots,
         validate_cursor: impl FnOnce(&Lane<C>, C) -> Result<()>,
-        newest_unconsumed: impl FnOnce(&Lane<C>) -> Result<Option<(u32, C)>>,
+        newest_unconsumed: impl FnOnce(&Lane<C>, Version) -> Result<Option<LaneWork<C>>>,
     ) -> Result<Option<Self>> {
         let (guard, firing) = commit.firing();
-        let lane = Self::pending_lane(layout, prior, guard, firing, slot)?;
+        let lane = Self::pending_lane(layout, prior, guard, firing, pending.get(REACTION_PURPOSE))?;
         let through = commit.through();
         if matches!(commit, LaneCommit::CheckFiring { .. }) {
             LaneProgress::require_consumed_prefix(&lane, through, at)?;
@@ -405,10 +434,14 @@ impl<C: LaneCursor> LanePublication<C> {
         #[allow(clippy::expect_used, reason = "The guard was checked against a lane of the same layout above.")]
         let lane = progress.lane(layout, guard.start).expect("an advance keeps the lane");
         let mut successor = Slots::default();
-        if let Some((hash, newest)) = newest_unconsumed(&lane)? {
-            if newest.version() > at || !lane.owes_receipt(hash, newest) {
+        if let Some(newest) = newest_unconsumed(&lane, observed_through(pending))? {
+            if !newest.is_owed(&lane, at) {
                 return Err(invalid("The successor wake lies outside its unconsumed history"));
             }
+            let hash = match newest {
+                LaneWork::Change(hash, _) => hash,
+                LaneWork::Erase(_) => guard.start,
+            };
             let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/reaction-lane-successor/v1\0");
             use sha2::Digest as _;
             hasher.update(at.0.to_be_bytes());
@@ -478,7 +511,6 @@ pub fn stale_layout() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::row_deadline::REACTION_PURPOSE;
 
     #[test]
     fn each_supported_lane_count_partitions_the_entire_hash_domain() {
@@ -534,28 +566,28 @@ mod tests {
         slots.observe_reaction(3, || event).unwrap();
         let through = ChangeCursor::Commit(Version(3));
         let check = LaneCommit::CheckFiring { lane, firing: event, through };
-        assert!(LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
-            |_, _| panic!("a check never advances"), |_| panic!("a check never seeks receipts")).is_err());
+        assert!(LanePublication::stage(layout, &progress, check, Version(4), &slots,
+            |_, _| panic!("a check never advances"), |_, _| panic!("a check never seeks receipts")).is_err());
         slots.fire(REACTION_PURPOSE, event, 100).unwrap();
-        let result = LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
+        let result = LanePublication::stage(layout, &progress, check, Version(4), &slots,
             |current, cursor| {
                 assert_eq!(current.guard(), lane);
                 assert_eq!(cursor, through);
                 Ok(())
-            }, |_| panic!("a check never seeks receipts for a successor")).unwrap();
+            }, |_, _| panic!("a check never seeks receipts for a successor")).unwrap();
         assert!(result.is_none());
-        let rejected = LanePublication::stage(layout, &progress, check, Version(4), slots.get(REACTION_PURPOSE),
-            |_, _| Err(invalid("unverified cursor")), |_| panic!("a check never seeks receipts for a successor"));
+        let rejected = LanePublication::stage(layout, &progress, check, Version(4), &slots,
+            |_, _| Err(invalid("unverified cursor")), |_, _| panic!("a check never seeks receipts for a successor"));
         assert_eq!(rejected.err().unwrap().message.as_deref(), Some("unverified cursor"));
         for through in [ChangeCursor::Commit(Version(1)), ChangeCursor::Commit(Version(4))] {
             let invalid_prefix = LaneCommit::CheckFiring { lane, firing: event, through };
-            assert!(LanePublication::stage(layout, &progress, invalid_prefix, Version(4), slots.get(REACTION_PURPOSE),
+            assert!(LanePublication::stage(layout, &progress, invalid_prefix, Version(4), &slots,
                 |_, _| panic!("prefix bounds are checked before opening a cursor"),
-                |_| panic!("a check never seeks receipts for a successor")).is_err());
+                |_, _| panic!("a check never seeks receipts for a successor")).is_err());
         }
         let restored = Layout { generation: Version(5), ..layout };
-        assert!(LanePublication::stage(restored, &progress, check, Version(6), slots.get(REACTION_PURPOSE),
-            |_, _| panic!("a check never advances"), |_| panic!("a stale check never seeks receipts")).err().unwrap().is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
+        assert!(LanePublication::stage(restored, &progress, check, Version(6), &slots,
+            |_, _| panic!("a check never advances"), |_, _| panic!("a stale check never seeks receipts")).err().unwrap().is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
     }
 
     fn retiring_lane() -> (Layout, LaneProgress<WriterChangeCursor>, LaneGuard, Uuid, Slots) {

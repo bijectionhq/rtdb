@@ -1023,10 +1023,10 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
 
     let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
-    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, |_, lane| {
+    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, |_, lane, _| {
         let hash = lane.range().start();
         let receipt = if hash == 0 { [3; 32] } else { [4; 32] };
-        Ok(Some((hash, WriterChangeCursor::event(Version(1), receipt))))
+        Ok(Some(rtdb_typed::changes::lanes::LaneWork::Change(hash, WriterChangeCursor::event(Version(1), receipt))))
     }).await.unwrap().unwrap();
     assert!(converted.roots.fired.is_none());
     let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();

@@ -329,6 +329,33 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     assert!(whole(&follower) == before);
 }
 
+/// An engine whose journal an older build wrote can hold no wake where the record ends one.
+#[test]
+fn a_record_that_ends_a_firing_this_engine_never_made_is_refused_as_an_older_journal() {
+    use rtdb_history::row_deadline::Slots;
+    use rtdb_typed::{changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit}, submit::reaction::ReactionLaneMutation};
+
+    let mut rows = TwoValues::new();
+    let erased = rows.erase(b"fixture/a");
+    let (firing, lane) = rows.firings().remove(0);
+    let commit = LaneCommit::Advance {
+        lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(erased)),
+        lost: Some(LostHistory { through: Version(erased), reason: LossReason::BelowFloor }),
+    };
+    let edit = ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit };
+    let request = Submit { retry_key: perpetual_key(99), ..submission(vec![Mutation::Reaction(ReactionMutation::Lane(edit))]) };
+    let time = rows.db.cut().system_time.0 + 1;
+    let decided = decide_at(&mut rows.db.fork_snapshot(), &request, time).1.expect("a decision that takes a position");
+
+    let mut older = rows.db.fork_snapshot();
+    let wakes: Vec<_> = older.state.deadlines.keys().cloned().collect();
+    for wake in wakes { Arc::make_mut(&mut older.state).deadlines.replace(wake, Slots::default()); }
+    let Err(Refusal::Reaction(refused)) = older.install_decided(&decided) else { panic!("the record ends no firing of this engine"); };
+    assert_eq!(refused.code, rtdb_typed::errors::EMBEDDED_FORMAT);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("older build") && message.contains("checkpoint")));
+    rows.db.install_decided(&decided).unwrap();
+}
+
 /// Two engines of one database at one position and time differ in one unit of one row.
 #[test]
 fn a_record_installs_only_on_the_log_it_was_decided_on() {

@@ -766,7 +766,7 @@ impl MemoryDatabase {
         let deadline_state = if !self.state.reactions.is_empty() {
             let mut state = self.state.as_ref().clone();
             let lost = self.history.values().flat_map(|entry| entry.erased_series(&units)).collect();
-            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new(), &erased, &lost)?;
+            state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new(), super::Taken::Inherited(&units), &erased, &lost)?;
             Some(state)
         } else {
             None

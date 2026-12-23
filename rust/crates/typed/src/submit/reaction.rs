@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, Layout, stale_layout}},
+    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, LaneWork, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -449,21 +449,21 @@ impl ReactionFiring {
     /// Seek each canonical lane through its exact constituent windows, at the caller's captured head.
     pub fn conversion_wakes<'a, C: LaneCursor + 'a>(
         &'a self, layout: Layout, progress: &'a LaneProgress<C>, at: Version,
-        mut newest: impl FnMut(&Lane<C>) -> Result<Option<(u32, C)>> + 'a,
+        mut newest: impl FnMut(&Lane<C>) -> Result<Option<LaneWork<C>>> + 'a,
     ) -> impl Iterator<Item = Result<ReactionWake>> + 'a {
         layout.count.ranges().filter_map(move |range| {
             #[allow(clippy::expect_used, reason = "`ranges` gives only the starts of lanes of this layout.")]
             let lane = progress.lane(layout, range.start()).expect("canonical lane");
-            let (hash, receipt) = match newest(&lane) {
-                Ok(Some(posting)) => posting,
+            let work = match newest(&lane) {
+                Ok(Some(work)) => work,
                 Ok(None) => return None,
                 Err(error) => return Some(Err(error)),
             };
-            if receipt.version() > at || !lane.owes_receipt(hash, receipt) {
+            if !work.is_owed(&lane, at) {
                 return Some(Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                     "A converted reaction wake lies outside its unconsumed history")));
             }
-            Some(Ok(ReactionWake { row: self.address.lane(layout.generation, range.start()).0, observed_at: receipt.version() }))
+            Some(Ok(ReactionWake { row: self.address.lane(layout.generation, range.start()).0, observed_at: work.version() }))
         })
     }
 

@@ -102,7 +102,7 @@
       "require": {
         "a keyed page names the line that chose its touches": "let line = order\\.named_line\\(\\);(?s:.*?)through_event: page\\.through\\.receipt\\(\\), named_by: Some\\(line\\),",
         "a lane page looks for the erases of its rows that another lane is told of": "check_erases_of_other_lanes\\(head, storage, request, key, lane, &receipts, budget\\.projection\\(\\)\\?, time_at, order\\)\\.await\\?;\\s*let \\(touches, markers\\) = read_keyed_owner_touches\\(",
-        "a keyed page looks for the erases that signed no address": "let mut page = read_keyed_lane_owner_page\\([^;]*;\\s*if index\\.address_coverage\\(stands\\.first_version\\(\\)\\) != AddressCoverage::Whole \\{\\s*check_unsigned_erases\\(head, storage, request, place, stands, page\\.through,[^;]*\\.await\\?;"
+        "a keyed page looks for the erases that signed no address or name no lane": "let mut page = read_keyed_lane_owner_page\\([^;]*;\\s*if index\\.address_coverage\\(stands\\.first_version\\(\\)\\) != AddressCoverage::Whole\\s*\\|\\| index\\.newest_unnamed_erase\\(&request\\.table, digest, key, stands\\.version\\(\\), page\\.through\\.version\\(\\)\\)\\.is_some\\(\\)\\s*\\{\\s*check_unsigned_erases\\(head, storage, request, \\(place, key\\), stands, page\\.through,[^;]*\\.await\\?;"
       }
     },
     {

@@ -2242,6 +2242,7 @@ rule RefuseIncompatibleDefinition {
 -- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
 -- An embedded decision that is installed again names the log it was decided on, and installs only on the engine whose log that is. An equal database, position and time are not enough.
+-- A record that ends a firing which the engine does not hold comes from the journal of an earlier build, which did not wake a lane for every erase. It is refused rtdb.typed/embedded-format and changes nothing.
 -- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
 
 
@@ -2270,6 +2271,8 @@ rule RefuseIncompatibleDefinition {
 -- The gate names the commits of such a range by the edits that the head retains. A range that starts before the oldest of them has lost its start for the reason below-floor, also where no floor was raised, and the firing states it as any other loss. An erase blanks an edit down to its table, so it names its commit for every place and key range, and the committed entry says whether it was of this one. A source whose committed sample is erased is refused, and so is a commit whose entry is no longer retained and that only a blanked edit names.
 -- An erase that takes a sample wakes every non-keyed reaction of the sample's place at the version of the erase. The fold of the erase names the place alone and the head keeps only the table, so a key range narrows nothing. It is no source of a firing.
 -- The feed of the place then answers an expired cursor once, with the applied head as its floor, and the reaction goes on from there.
+-- An erase of a row whose images had more than one value in a declared key column names no lane of it (read.allium). It wakes each lane of the place once, whatever the lane has consumed and however many rows it takes, because the page of each ends there.
+-- A lane keeps such a wake until its frontier passes the commit of the erase: an Advance that ends before it arms the successor for it, and a conversion after a Repartition gives it to each lane that has yet to pass it. An Advance through that commit ends it, whether the range is consumed or given up, and nothing arms it again.
 -- An erase that a fork inherits wakes the fork's reactions too. The resolution names the rows that the fork wrote. The lineage mask wakes the place of each inherited row and sample that the erase takes a version from, at the version of the mask, and every lane of a keyed place. It is no source of a firing.
 -- A firing can consume every record that is applied before it, also one that wrote no batch.
 -- Every other change that a reaction is matched with has a signed address in its commit. The matcher and the signer read the changed row from one function, and the author refuses a record that would change a typed row without signing it. An erase that reached no version changes no row.

@@ -10445,6 +10445,123 @@ impl FollowedPlace {
     }
 }
 
+/// A keyed reaction over two lanes of the column `value`, whose row had a value of the lower lane, was deleted and has one of the
+/// upper lane.
+struct TwoValues(FollowedPlace);
+
+impl TwoValues {
+    const REACTION: Uuid = Uuid::from_u128(122);
+    const UPPER: u32 = 1 << 31;
+
+    async fn open() -> Self {
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+        let mut followed = FollowedPlace::open().await;
+        let [lower, upper] = Self::values(&followed.writer);
+        let interest = ReactionInterest::new_keyed(
+            Self::REACTION, adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::try_from(2).unwrap(),
+        ).unwrap();
+        followed.write(vec![adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]).await.unwrap();
+        followed.write(vec![put_unit(b"a", &lower, UNIT)]).await.unwrap();
+        followed.write(vec![delete(b"a")]).await.unwrap();
+        followed.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
+        Self(followed)
+    }
+
+    /// A value of the column with a coordinate in the lower half of the hash range, and one with a coordinate in the upper half.
+    fn values(writer: &WriterCore) -> [Vec<u8>; 2] {
+        use rtdb_typed::{changes::DeclaredReactionKey, model::{Row, ValidTime, Value as Cell}};
+
+        let key = DeclaredReactionKey::bind(&adapter_definition(), "value").unwrap();
+        let head = writer.head();
+        let coordinate = |value: &[u8]| {
+            let row = Row {
+                place: ADAPTER_PLACE.to_vec(), id: b"a".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+                columns: [("value".to_owned(), Cell::Binary(value.to_vec()))].into(),
+            };
+            head.snapshot().lineage_keys().change_column_coordinate(&adapter_table().table_ref(), "value", &key.encode_row(&row).unwrap())
+        };
+        [false, true].map(|upper| (0..=u8::MAX).map(|byte| vec![byte])
+            .find(|value| (coordinate(value) >= Self::UPPER) == upper).expect("a value in each half"))
+    }
+
+    /// Fires every armed wake, and gives the pending lanes by the start of their range.
+    async fn firings(&self) -> Vec<(rtdb_typed::changes::lanes::LaneGuard, Uuid)> {
+        use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+        use rtdb_log::deadline::RowDeadlineHead;
+        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_store::register::Db;
+        use rtdb_typed::submit::reaction::ReactionFiring;
+
+        let writer = &self.0.writer;
+        let database = writer.options.database;
+        let log = self.0.cell.logs.observer(database);
+        let objects = writer.options.row_deadline_store.clone().unwrap();
+        let index = RowDeadlineIndex::new(&objects, &writer.options.memory, log.db.cell.as_str(), Db(database))
+            .with_lineage(writer.head().snapshot().lineage_keys());
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(before) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
+        let (mut roots, mut pending) = (before, Vec::new());
+        for (row, slots) in index.all_slots(roots).await.unwrap() {
+            let Some(slot) = slots.get(REACTION_PURPOSE) else { continue };
+            let event = slot.schedule().event_id;
+            let Some(firing) = ReactionFiring::new(row.table.clone(), &row.row_key, event) else { continue };
+            if matches!(slot, Slot::Armed(_)) {
+                roots = index.stage_fire(roots, row, REACTION_PURPOSE, event, 1 << 40).await.unwrap().unwrap().0;
+            }
+            pending.push(firing);
+        }
+        if roots != before { log.publish_row_deadline_fire(observed, roots).await.unwrap(); }
+        let at = writer.head().cut().basis.version();
+        let mut lanes = Vec::new();
+        for firing in pending {
+            let lane = index.reaction_firing_lane(roots, &firing, PRINCIPAL, at).await.unwrap().lane;
+            lanes.push((lane.guard(), firing.event()));
+        }
+        lanes.sort_by_key(|(guard, _)| guard.start);
+        lanes
+    }
+
+    async fn woken(&self) -> Vec<u32> { self.firings().await.into_iter().map(|(guard, _)| guard.start).collect() }
+
+    async fn advance(&mut self, start: u32, through: Version) {
+        use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
+
+        let (lane, firing) = self.firings().await.into_iter().find(|(guard, _)| guard.start == start).expect("a pending wake");
+        let commit = LaneCommit::Advance { lane, firing, through: WriterChangeCursor::commit(through), lost: None };
+        self.0.write(vec![adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
+            reaction: Self::REACTION, place: ADAPTER_PLACE.to_vec(), commit,
+        }))]).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_erase_of_a_row_that_had_two_key_values_wakes_each_lane_until_its_frontier_passes_it() {
+    let mut rows = TwoValues::open().await;
+    let written = rows.0.writer.head().cut().basis.version();
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER]);
+    rows.advance(0, written).await;
+    assert_eq!(rows.woken().await, [TwoValues::UPPER]);
+
+    let erased = rows.0.write(vec![erase_unit(UNIT)]).await.unwrap();
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER], "one lane had consumed the delete and the other had not");
+    rows.advance(TwoValues::UPPER, written).await;
+    assert_eq!(rows.woken().await, [0, TwoValues::UPPER], "the lane consumed its change, and the erase is still to be told");
+    rows.advance(0, erased).await;
+    rows.advance(TwoValues::UPPER, erased).await;
+    assert!(rows.woken().await.is_empty(), "nothing is owed past the erase");
+}
+
+#[tokio::test]
+async fn an_erase_of_a_row_that_kept_its_key_value_wakes_its_lane_alone() {
+    let mut rows = TwoValues::open().await;
+    let written = rows.0.writer.head().cut().basis.version();
+    rows.advance(0, written).await;
+    rows.advance(TwoValues::UPPER, written).await;
+    rows.0.write(vec![erase_unit(OTHER_UNIT)]).await.unwrap();
+    assert_eq!(rows.woken().await, [TwoValues::UPPER]);
+}
+
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.
 #[tokio::test]
 async fn a_firing_passes_after_more_quiet_versions_than_the_gate_takes_changes() {
