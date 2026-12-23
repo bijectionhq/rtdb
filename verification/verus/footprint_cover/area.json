@@ -1,5 +1,5 @@
 {
-  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list. A stored list is taken as it is only if it is in the form that the lookup reads, and any other list is joined again. An answer that starts or pauses inside its ranges depends on exactly the part of them that it read.",
+  "summary": "The key ranges of a footprint as one ascending list. The union of the ranges that a read used holds exactly their keys. A step to fewer ranges, for a witness that is too large, may add keys and loses none. The question whether a changed key lies in the footprint is answered over the whole list by one bisection. The ranges that can share a key with a place are one run of the list. A stored list is taken as it is only if it is in the form that the lookup reads, and any other list is joined again. An answer that starts or pauses inside its ranges depends on exactly the part of them that it read. A signed entry moves a sum of the corpus by its amount and its sign where the ranges of that sum hold its key, and by nothing elsewhere.",
   "caller_sources": [
     "rust/crates/index-witness/src/spans.rs",
     "rust/crates/index-witness/src/footprint.rs",
@@ -22,7 +22,9 @@
     "proof::laws::a_stored_list_is_read_right": "verification/verus/footprint_cover/laws.rs",
     "proof::cover::clipped": "rust/crates/index-witness/src/cover.rs",
     "proof::cover::copied": "rust/crates/index-witness/src/cover.rs",
-    "proof::laws::a_paused_answer_and_its_continuation_miss_no_key": "verification/verus/footprint_cover/laws.rs"
+    "proof::laws::a_paused_answer_and_its_continuation_miss_no_key": "verification/verus/footprint_cover/laws.rs",
+    "proof::count::count": "rust/crates/index-witness/src/count.rs",
+    "proof::laws::a_sum_does_not_ask_for_the_order": "verification/verus/footprint_cover/laws.rs"
   },
   "controls": {
     "a_union_keeps_the_nearer_end": {
@@ -158,6 +160,23 @@
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "clipped",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_withdrawn_row_is_added": {
+      "defect": "The statistics of a text answer grow when a document leaves, so an answer stands whose scores have moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "find": "else { total.checked_sub(by as i128) }",
+          "replace": "else { total.checked_add(by as i128) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/count.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
         }
       ]
     }

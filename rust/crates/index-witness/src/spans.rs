@@ -3,7 +3,7 @@
 use rtdb_value::index_key::KeyRange;
 use serde::{Deserialize, Serialize};
 
-use crate::cover::{contains, is_separated, merged, paired, sharing};
+use crate::{count::count, cover::{contains, is_separated, merged, paired, sharing}};
 
 /// Open ranges in ascending order with a gap between two of them.
 ///
@@ -27,6 +27,9 @@ impl Spans {
     pub(crate) fn len(&self) -> usize { self.0.len() }
 
     pub(crate) fn contains(&self, key: &[u8]) -> bool { contains(&self.0, key) }
+
+    /// The sum `total` over these keys after an entry at `key`, or none where it does not fit.
+    pub(crate) fn count(&self, total: i128, key: &[u8], new: bool, by: i64) -> Option<i128> { count(total, &self.0, key, new, by) }
 
     /// The ranges that can share a key with `range`.
     pub(crate) fn sharing<'a>(&'a self, range: &KeyRange) -> impl Iterator<Item = &'a KeyRange> + use<'a> {

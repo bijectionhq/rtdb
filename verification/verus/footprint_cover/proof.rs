@@ -19,6 +19,9 @@ pub mod algebra { pub use crate::algebra_cut as cut; }
 #[path = "../../../rust/crates/index-witness/src/cover.rs"]
 mod cover;
 
+#[path = "../../../rust/crates/index-witness/src/count.rs"]
+mod count;
+
 mod laws;
 
 fn main() {}

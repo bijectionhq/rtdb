@@ -1,6 +1,6 @@
 //! Laws of the ranges of a footprint, over the functions that build, widen and ask it.
 
-use crate::{cover::{clipped, contains, covers, descending, is_separated, merged, paired, reversed, separated, sharing}, lex, span::{ends_above, lies_in}};
+use crate::{count::{count, counted}, cover::{clipped, contains, covers, descending, is_separated, merged, paired, reversed, separated, sharing}, lex, span::{ends_above, lies_in}};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +73,19 @@ fn a_paused_answer_and_its_continuation_miss_no_key(ranges: &[Range], next: Vec<
         if lex::before(key@, at) && end.len() > 0 { lex::transitive(key@, at, end); }
         assert(covers(first@, key@) || covers(rest@, key@));
         assert(covers(ranges@, at) ==> covers(first@, at));
+    }
+}
+
+/// READ-COVER-7: the entries of one commit give the same sum in either order, and two that undo each other leave it as it was.
+fn a_sum_does_not_ask_for_the_order(total: i128, ranges: &[Range], one: (&[u8], bool, i64), other: (&[u8], bool, i64))
+    requires separated(ranges@),
+{
+    let ghost both = counted(ranges@, one.0@, one.1, one.2) + counted(ranges@, other.0@, other.1, other.2);
+    if let (Some(left), Some(right)) = (count(total, ranges, one.0, one.1, one.2), count(total, ranges, other.0, other.1, other.2)) {
+        if let (Some(first), Some(second)) = (count(left, ranges, other.0, other.1, other.2), count(right, ranges, one.0, one.1, one.2)) {
+            assert(first == second);
+            assert(both == 0 <==> first == total);
+        }
     }
 }
 

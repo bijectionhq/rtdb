@@ -117,16 +117,20 @@ impl Matcher {
     ) -> Effect {
         let before = self.statistics.clone();
         let mut candidate = false;
+        // Sums that do not fit say nothing, so their answer is read again.
+        let mut fits = true;
         for entry in entries {
             candidate |= self.footprint.candidates.contains(&entry.key) && residual(entry);
             if let (Some(text), Some(statistics)) = (&self.footprint.text, &mut self.statistics) {
-                let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
-                if text.documents.contains(&entry.key) {
-                    statistics.documents += sign * i128::from(entry.summary.rows);
-                    statistics.length += sign * i128::from(entry.summary.length);
-                }
+                let new = entry.sign == Sign::Plus;
+                let mut add = |total: &mut i128, ranges: &Spans, by| match ranges.count(*total, &entry.key, new, by) {
+                    Some(sum) => *total = sum,
+                    None => fits = false,
+                };
+                add(&mut statistics.documents, &text.documents, entry.summary.rows);
+                add(&mut statistics.length, &text.documents, entry.summary.length);
                 for (ranges, frequency) in text.terms.iter().zip(&mut statistics.frequencies) {
-                    if ranges.contains(&entry.key) { *frequency += sign * i128::from(entry.summary.rows); }
+                    add(frequency, ranges, entry.summary.rows);
                 }
             }
         }
@@ -135,7 +139,7 @@ impl Matcher {
             Use::Live => self.footprint.text.as_ref().zip(self.statistics.as_ref())
                 .is_some_and(|(text, now)| !text.stability.contains(now)),
         };
-        if candidate || drifted { Effect::Recheck } else { Effect::Stable }
+        if candidate || drifted || !fits { Effect::Recheck } else { Effect::Stable }
     }
 }
 
@@ -197,6 +201,18 @@ mod tests {
         let after = entry(b"documents/new", Sign::Plus, 50);
         for use_as in [Use::Live, Use::Unchanged] {
             assert_eq!(footprint.matcher(use_as).commit([&before, &after], |_| false), Effect::Stable);
+        }
+    }
+
+    #[test]
+    fn statistics_that_do_not_fit_end_the_answer() {
+        let center = TextStatistics { documents: 1, length: i128::MAX, frequencies: vec![0] };
+        let footprint = Arc::new(Footprint::text(
+            vec![prefix_range(b"documents/".to_vec())], vec![Vec::new()], Vec::new(), TextStability::centered(center, &[], 0),
+        ));
+        let added = entry(b"documents/other", Sign::Plus, 1);
+        for use_as in [Use::Live, Use::Unchanged] {
+            assert_eq!(footprint.matcher(use_as).commit([&added], |_| false), Effect::Recheck);
         }
     }
 
