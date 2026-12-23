@@ -57,6 +57,7 @@
       ],
       "exclude": [
         "rust/crates/cell/src/head_access.rs",
+        "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
         "rust/crates/cell/src/lifecycle/seats/restore.rs",
         "rust/crates/cell/src/node_dues.rs"
       ],
