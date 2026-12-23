@@ -14,7 +14,7 @@ use rtdb_fold_persisted::history::require_database;
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;
@@ -128,6 +128,15 @@ pub struct ChangeRow {
 /// reader takes a new read and follows from its cut.
 pub fn cursor_expired() -> Anomaly {
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The retained history no longer covers the changes cursor")
+}
+
+/// The answer to a cursor that a drop of `table` at version `at` left behind. The code is that of [`cursor_expired`], so every
+/// follower knows what to do: it reads again, and follows from the cut of that read, which no longer meets the drop. The
+/// context tells it from a history that is no longer retained.
+pub fn table_dropped(table: &TableRef, at: u64) -> Anomaly {
+    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, format!(
+        "Table {table} was dropped at version {at}, which ends every row read before it. Read again and follow from the basis of that read"
+    )).with_context("dropped-table", table.to_string().into()).with_context("dropped-at", at.into())
 }
 
 /// The events of one batch that supersede each of its writes. A batch may write one entity several times over the same
@@ -329,6 +338,25 @@ impl ChangeSource<'_> {
         read_applied_batches(self.head, self.storage, self.memory, tables, after, upper).await
     }
 
+    /// The first drop in `(after, upper]` of a table that the reader follows. A drop writes no row, so no group of a page shows
+    /// it, and the reader's copy still holds the rows of the table. A drop and a new definition in one commit leave one
+    /// definition, which carries the stamp of the drop. A reader that starts empty holds only what the feed `gave` it before.
+    fn drop_end(
+        &self, tables: &BTreeSet<TableRef>, starts_empty: bool, after: u64, upper: u64, gave: impl Fn(&TableRef, u64) -> bool,
+    ) -> Option<(u64, TableRef)> {
+        let index = self.head.fold().meta.index();
+        index.changed_tables_after(Version(after))
+            .filter(|table| if tables.is_empty() { table.schema != time_map::SCHEMA } else { tables.contains(*table) })
+            .filter_map(|table| {
+                let at = index.definition_history(table)
+                    .filter(|(at, definition)| definition.generation == at.0 && at.0 > after && at.0 <= upper)
+                    .map(|(at, _)| at.0)
+                    .find(|&at| !starts_empty || gave(table, at))?;
+                Some((at, table.clone()))
+            })
+            .min()
+    }
+
     /// The first position of `(after, upper]` where an erase ends the feed of a reader of `scope`: it removed a row the
     /// reader may hold, and `shows` finds no change in the page that says so. An erase only the reader's other scopes
     /// could read is passed, so the page tells nothing of it. The feed's masks must hold every erase through `upper`, as
@@ -404,11 +432,20 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let descending = request.order == ChangeOrder::Descending;
     let interval = FeedHistory::interval(after, until, head, upper, descending, &bound)?;
     let applied = source.batches(&request.tables, after, upper).await?;
-    let ends = source.erase_end(&request.tables, scope, request.after.is_none_or(|after| after.position() == 0), after, upper, |at, table, iid| {
+    let starts_empty = request.after.is_none_or(|after| after.position() == 0);
+    let ends = source.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
         applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
             .any(|write| write.table == *table && write.event.iid == iid && matches!(write.event.operation, StoredOperation::Erase))
     }).await?;
     if descending && ends.is_some() { return Err(cursor_expired()); }
+    // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
+    let dropped = if descending { None } else {
+        source.drop_end(&request.tables, starts_empty, after, upper, |table, before| {
+            applied.iter().filter(|batch| batch.cut.basis.position() < before).flat_map(|batch| &batch.writes)
+                .any(|write| write.table == *table && matches!(write.event.operation, StoredOperation::Put(_)))
+        })
+    };
+    let ends = ends.into_iter().chain(dropped.as_ref().map(|(at, _)| *at)).min();
     let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = if descending {
         Box::new(applied.iter().rev())
     } else {
@@ -443,8 +480,13 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         page.push(ChangeGroup { cut: batch.cut, rows });
     }
     if let (Some(end), None) = (ends, next) {
-        // The page delivers what came before the erase, and the read that resumes there meets it first.
-        if page.is_empty() { return Err(cursor_expired()); }
+        // The page delivers what came before the erase or the drop, and the read that resumes there meets it first.
+        if page.is_empty() {
+            return Err(match &dropped {
+                Some((at, table)) if *at == end => table_dropped(table, *at),
+                _ => cursor_expired(),
+            });
+        }
         next = Some(end);
     }
     let coverage = interval.page(match (descending, page.last()) {

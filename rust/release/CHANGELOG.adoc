@@ -571,6 +571,17 @@ A build refused every record that another analyzer had named, so a database with
 A build now knows the names that builds since `db9b5d302f` gave, and it replays such a record.
 It counts nothing of it for its own index, whose ranking takes exact counts until the first write of the new build at a place counts the rows there.
 
+=== A dropped table ends the native change feed
+
+A native `Changes` follower of a table that was dropped got no word of it and kept every row of the table.
+The feed now ends before the drop, and the next read from there is refused `rtdb/cursor-expired`, at once also for a request that waits.
+The refusal names the table in `dropped-table` and the version in `dropped-at`.
+A client that already reads again on `rtdb/cursor-expired`, and follows from the basis of that read, needs no change.
+A client that starts again from the beginning of the history meets the drop again; follow from the basis of the read instead.
+Descending requests go on over a drop.
+A follower that crossed a drop under an earlier build still holds the rows of that table: read the table again.
+A feed of a label scope still passes a drop without a word: after a drop, read again in each such client.
+
 === Erases during a rolling release
 
 The records of a pass that audited an erase now name the passes that the audit came after (`869f66f709` and `bc4efd266d`).

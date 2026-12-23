@@ -298,6 +298,12 @@
 -- A foreign cut refuses IncompleteHistory even at an equal position.
 -- A change feed clips inherited writes to the file's fork cut before slicing change rows at prior image boundaries.
 -- In the SQL and native change feed, a batch that writes one entity more than once reports each valid instant once, by the last write covering it.
+-- A drop of a followed table writes no row, so no group of the native feed shows it. An ascending page ends before the drop, and the read that resumes there is refused with rtdb/cursor-expired, with the table and the version of the drop in the context.
+-- The refusal comes at the first poll after the drop applied, also for a waiting follower. The reader reads again and follows from the cut of that read, which lies at or after the drop, so it does not meet the drop again.
+-- A drop and a new definition in one commit are one drop. A reader from the start of the history meets a drop only if the page read a put of the table before it.
+-- A descending page keeps no copy, and a drop takes no group from it, so it goes on over a drop.
+-- No other change of a definition alters a row that a native follower holds: a visibility column is declared before the first row and outlives a drop, a redeclared schema only adds columns, and an expiry rule applies to later puts, whose cells hold their expiry. A restore in place has its own marker.
+-- A feed of a label scope does not learn of a drop yet, because the drop advances no number of the scope.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.

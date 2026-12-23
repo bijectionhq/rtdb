@@ -16,6 +16,7 @@ use rtdb_database::read_selector::ReadSelector;
 use rtdb_database::{AttachmentHealth, DatabaseHandle};
 use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
+use rtdb_typed::changes::Reach;
 use rtdb_session::ServingScope;
 use rtdb_value::coord::{Cut as Basis, TimedCut as Cut};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
@@ -272,7 +273,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         wait: Duration::ZERO,
     };
     let page = driver.feed().changes(changes(), &cancel).await.unwrap();
-    assert!(page.complete);
+    assert_eq!(page.coverage.reach(), Reach::Whole);
     assert_eq!(page.through, second.basis);
     assert_eq!(page.groups.len(), 1);
     let [closed, opened] = page.groups[0].rows.as_slice() else { panic!("expected a closure and an opening"); };
@@ -527,7 +528,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
         .flat_map(|group| group.rows.iter().map(|row| (group.cut.basis.position(), row.id.clone()))).collect::<Vec<_>>();
 
     let before = page(scope(1), 1).await.unwrap();
-    assert_eq!((ids(&before), before.through.position(), before.complete), (vec![(2, EntityId::Integer(3))], 2, false));
+    assert_eq!((ids(&before), before.through.position(), before.coverage.reach()), (vec![(2, EntityId::Integer(3))], 2, Reach::More));
     let ended = page(scope(1), 2).await.err().unwrap();
     assert_eq!((ended.code, ended.message), {
         let expired = rtdb_database::feeds::cursor_expired();
@@ -536,7 +537,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
     assert_eq!(page(scope(1), 3).await.unwrap().groups.len(), 0, "a cursor past the erase reads on");
 
     let other = page(scope(2), 1).await.unwrap();
-    assert_eq!((ids(&other), other.through.position(), other.complete), (vec![(2, EntityId::Integer(4))], 2, true));
+    assert_eq!((ids(&other), other.through.position(), other.coverage.reach()), (vec![(2, EntityId::Integer(4))], 2, Reach::Whole));
 
     let unscoped = |after: u64| writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel);
     assert_eq!(unscoped(erased.position() - 1).await.err().unwrap().code.name, "rtdb/cursor-expired");
@@ -1074,6 +1075,71 @@ async fn a_table_defined_again_shows_no_row_of_the_dropped_one_to_sql_or_the_nat
     let [group] = page.groups.as_slice() else { panic!("one commit") };
     let [opened] = group.rows.as_slice() else { panic!("the put replaces no row of the dropped table") };
     assert!(matches!(opened.kind, ChangeKind::Opened) && opened.before.is_none());
+}
+
+/// A drop writes no row, so no group shows it. The follower is refused once with the name of the table and the version, and
+/// goes on from the cut of its next read.
+#[tokio::test]
+async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follower() {
+    use rtdb_tx::transact::Declaration;
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    let (_cell, clock, writer, _seat) = clocked_writer().await;
+    let writer = Arc::new(writer);
+    let cancellation = CancellationToken::new();
+    let notes = TableRef::new("public", "notes");
+    let declare = |change| CatalogEffect::Declare { table: notes.clone(), change };
+    let columns = || Declaration::Schema(StructFields::from([("title".into(), LogicalType::Scalar(ScalarType::Utf8))]));
+    let transact = async |now, write: GuardedWrite| {
+        clock.advance_to(now);
+        let receipt = writer.write().transact(write.into(), &cancellation).await.unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
+        receipt.basis
+    };
+    let request = |tables: &[&TableRef], after: Option<Basis>, wait| Changes {
+        tables: tables.iter().map(|table| (*table).clone()).collect(), after, until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait,
+    };
+    let follow = async |tables: &[&TableRef], after| writer.feed().changes(request(tables, after, Duration::ZERO), &cancellation).await;
+    let refused = |answer: Result<rtdb_database::feeds::ChangePage>, at: Basis| {
+        let error = answer.err().expect("the drop ends the feed");
+        assert_eq!(error.code, rtdb_database::errors::CURSOR_EXPIRED);
+        assert_eq!(error, rtdb_database::feeds::table_dropped(&notes, at.position()));
+    };
+    let other = TableRef::new("public", "other");
+
+    let held = transact(20, note(1, 1, "old")).await;
+    let waiting = tokio::spawn({
+        let (writer, cancel, request) = (Arc::clone(&writer), cancellation.clone(), request(&[&notes], Some(held), Duration::from_secs(30)));
+        async move { writer.feed().changes(request, &cancel).await }
+    });
+    tokio::task::yield_now().await;
+    let dropped = transact(30, single(2, declare(Declaration::Drop))).await;
+    let woken = tokio::time::timeout(Duration::from_secs(10), waiting).await.expect("the drop wakes the follower").unwrap();
+    refused(woken, dropped);
+    refused(follow(&[], Some(held)).await, dropped);
+    refused(follow(&[&notes, &other], Some(held)).await, dropped);
+    assert!(follow(&[&other], Some(held)).await.unwrap().groups.is_empty(), "the drop of a table that nobody asked for says nothing");
+    assert!(follow(&[&notes], Some(dropped)).await.unwrap().groups.is_empty(), "a read at the drop has no row of the table");
+
+    let page = follow(&[&notes], None).await.unwrap();
+    assert_eq!((page.groups.len(), page.through, page.coverage.reach()), (1, held, Reach::More), "the page ends before the drop");
+    refused(follow(&[&notes], Some(page.through)).await, dropped);
+
+    transact(40, single(3, declare(columns()))).await;
+    let again = transact(50, note(4, 1, "new")).await;
+    assert_eq!(follow(&[&notes], Some(dropped)).await.unwrap().groups.len(), 1, "a new definition ends nothing");
+
+    let both = vec![declare(Declaration::Drop), declare(columns())];
+    let replaced = transact(60, single(5, both)).await;
+    refused(follow(&[&notes], Some(again)).await, replaced);
+    refused(follow(&[&notes], Some(held)).await, dropped);
+    assert!(follow(&[&notes], Some(replaced)).await.unwrap().groups.is_empty());
+
+    let listed = writer.feed().changes(Changes {
+        order: ChangeOrder::Descending, ..request(&[&notes], Some(Basis::new(held.database_id(), 0)), Duration::ZERO)
+    }, &cancellation).await.unwrap();
+    assert_eq!(listed.groups.len(), 2, "a list from the newest group on keeps no copy");
 }
 
 #[tokio::test]
