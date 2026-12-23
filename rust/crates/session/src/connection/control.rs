@@ -14,7 +14,8 @@ use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
-use crate::session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
+use crate::session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
+use crate::txn::basis::Asks;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
     pub allow_failed_inspection: bool,
@@ -343,16 +344,9 @@ impl Session {
     async fn admit_prepare(&mut self, arguments: Parameters<'_>, cancellation: &CancellationToken) -> Result<Arc<EvaluationScope>> {
         cancellation.run_until_cancelled(async {
             self.state.revalidate().await?;
-            self.check_control_transaction(false)?;
+            self.state.require_accepted(Asks::Work)?;
             self.admit_control_arguments(arguments)
         }).await.ok_or_else(cancelled)?
-    }
-
-    fn check_control_transaction(&self, allows_failed: bool) -> Result<()> {
-        if self.state.status() == TransactionStatus::Failed && !allows_failed {
-            return Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"));
-        }
-        Ok(())
     }
 
     fn admit_control_arguments(&self, arguments: Parameters<'_>) -> Result<Arc<EvaluationScope>> {
@@ -363,9 +357,11 @@ impl Session {
 
     async fn control(&mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool, cancellation: &CancellationToken, options: ControlExecutionOptions) -> Result<ControlResult> {
         self.state.revalidate().await?;
-        let failed_inspection = options.allow_failed_inspection
-            && statement.is_show() && !statement.requires_read_transaction();
-        self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
+        self.state.require_accepted(match statement {
+            ControlStatement::Rollback => Asks::Rollback,
+            show if options.allow_failed_inspection && show.is_show() && !show.requires_read_transaction() => Asks::Inspection,
+            _ => Asks::Work,
+        })?;
         match statement {
             ControlStatement::SetAwaitToken(_) => self.state.service.require_progress_authority()?,
             ControlStatement::Show { name } if matches!(name.as_str(),

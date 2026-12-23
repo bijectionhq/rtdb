@@ -1224,6 +1224,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
+-- Until then it accepts a ROLLBACK and, on Flight SQL and the C ABI, a SHOW that needs no read transaction.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
 -- A typed settings message that names a typed setting among its user settings, or carries a clock or a timeout that is no valid instant or duration, is refused whole.
 -- Changing a session's selected database requires an idle transaction and admits the new attachment before replacing the settings.

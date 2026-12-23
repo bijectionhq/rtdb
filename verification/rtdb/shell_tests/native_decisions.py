@@ -43,9 +43,9 @@ class NativeDecisions(ShellCase):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "only a definite comparison attests a taken key, and a stopped turn sends nothing"
         for original, changed in (
-            ("Err((Turn::Stop, error)) => return Err(error),", "Err((Turn::Stop, _)) => {}"),
-            ("Fated::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict))",
-             "Fated::UnknownFate { evidence: error, .. } if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict))"),
+            ("Next::Stop => return Err(error),", "Next::Stop => {}"),
+            ("Fated::UnknownFate { recourse, evidence } => (Fate::Unknown { recourse }, evidence),",
+             "Fated::UnknownFate { evidence, .. } => (Fate::Refused, evidence),"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "a client reads the error of an undecided call only through the redaction"

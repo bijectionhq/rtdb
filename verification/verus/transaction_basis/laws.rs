@@ -4,6 +4,8 @@
 // of the production functions. A basis is a number, and the environment gives every fresh one.
 use crate::basis::*;
 use crate::join::*;
+use crate::outcome::Fate;
+use crate::undecided::{Cause, follows};
 use vstd::prelude::*;
 
 verus! {
@@ -225,6 +227,42 @@ fn a_submission_never_lowers_the_floor(held: Option<u64>, position: u64) {
     assert(unknown == held);
     let settled = raised(unknown, Some(position));
     assert(mark_covers(settled, held) && mark_covers(settled, Some(position)));
+}
+
+/// A failed transaction accepts no work, so what it refuses as a read, a write and a change is never asked of it.
+proof fn a_failed_transaction_accepts_no_work(auto_commit: bool, to: Declares)
+    ensures
+        !accepts(Stands::Failed, Asks::Work),
+        reads_at(Stands::Failed, auto_commit) is Refused,
+        stages(Stands::Failed) is ReadOnly,
+        !(shapes(Stands::Failed, auto_commit, to) is Takes),
+{
+}
+
+/// The zone that staged writes were resolved in stays until the transaction ends.
+proof fn staged_writes_keep_their_zone(stands: Stands)
+    requires stages(stands) is Continues,
+    ensures (zone_moved(stands) is Fixed) == (stands is Staged),
+{
+}
+
+/// The newest rows are read only where the client gave neither a clock, a time nor a token.
+proof fn the_newest_rows_need_a_fresh_clock(token: bool, time: bool, clock: bool)
+    ensures
+        rows_of(token, time, clock) is Newest <==> !token && !time && !clock,
+        token ==> rows_of(token, time, clock) is Token,
+{
+}
+
+/// A key counts as taken only by a definite refusal that names it. A send of unknown fate is never told as a taken key,
+/// and is sent again only with the key in doubt. A definite refusal is never sent again.
+proof fn an_unknown_send_attests_no_taken_key(fate: Fate, cause: Cause)
+    ensures
+        follows(fate, cause) is TakenKey <==> fate is Refused && cause is KeyTaken,
+        fate is Unknown ==> follows(fate, cause) is Stop || follows(fate, cause) is InDoubt,
+        follows(fate, cause) is InDoubt ==> fate is Unknown,
+        follows(fate, cause) is Again ==> fate is Transient,
+{
 }
 
 }

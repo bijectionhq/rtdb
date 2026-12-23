@@ -1,12 +1,13 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key. The read floor of a session covers every commit that it was told of, and a submission never lowers it. A failed transaction accepts no work, and staged writes keep their time zone. A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under the same key.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
     "rust/crates/session/src/connection/placed_write.rs",
     "rust/crates/session/src/connection/open_write.rs",
     "rust/crates/session/src/connection/write_retry.rs",
-    "rust/crates/session/src/portable.rs"
+    "rust/crates/session/src/portable.rs",
+    "rust/crates/session/src/connection/control.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -29,7 +30,15 @@
     "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs",
     "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
     "proof::laws::a_read_past_the_floor_sees_every_told_commit": "verification/verus/transaction_basis/laws.rs",
-    "proof::laws::a_submission_never_lowers_the_floor": "verification/verus/transaction_basis/laws.rs"
+    "proof::laws::a_submission_never_lowers_the_floor": "verification/verus/transaction_basis/laws.rs",
+    "proof::basis::accept": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
+    "proof::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+    "proof::laws::a_failed_transaction_accepts_no_work": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::staged_writes_keep_their_zone": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::the_newest_rows_need_a_fresh_clock": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::an_unknown_send_attests_no_taken_key": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
     "a_second_read_takes_a_fresh_basis": {
@@ -181,6 +190,74 @@
         {
           "file": "rust/crates/value/src/algebra/join.rs",
           "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_transaction_works": {
+      "defect": "A statement runs in a transaction that already lost its writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "    !matches!((stands, asks), (Stands::Failed, Asks::Work))",
+          "replace": "    !matches!((stands, asks), (Stands::Idle, Asks::Rollback))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_zone_moves": {
+      "defect": "Staged writes are committed under another time zone than they were resolved in.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        Stands::Staged { .. } => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}\n\n/// The rows",
+          "replace": "        Stands::Failed => Zone::Fixed,\n        _ => Zone::Transaction,\n    }\n}\n\n/// The rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "moves_zone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clock_reads_the_newest_rows": {
+      "defect": "A read under a clock of the past shows rows that came after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "    } else if time || clock {\n        Rows::AsOf\n    } else {",
+          "replace": "    } else if time {\n        Rows::AsOf\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_send_attests_a_taken_key": {
+      "defect": "A write that may have applied is told as refused for its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "        (Fate::Refused, Cause::KeyTaken) => Next::TakenKey,",
+          "replace": "        (_, Cause::KeyTaken) => Next::TakenKey,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "function": "after_undecided",
           "category": "postcondition not satisfied"
         }
       ]

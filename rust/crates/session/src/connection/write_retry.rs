@@ -14,7 +14,7 @@ use {
         error::{Anomaly, BusyKind, ConflictKind, Kind, Result},
         id::Place,
         labels::DecisionVisibility,
-        outcome::{Audience, Fate, Outcome as Fated, Recourse, Turn},
+        outcome::{Audience, Fate, Outcome as Fated, Recourse},
         position::TransactionKey,
         retry_identity::RetryIdentity,
     },
@@ -22,7 +22,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::txn::Submitting;
+use crate::txn::{Submitting, undecided::{Cause, Next, after_undecided}};
 
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
@@ -89,6 +89,15 @@ pub async fn complete_write(
 /// Whether the error tells that a family legal hold stands or is being placed.
 fn tells_a_hold(error: &Anomaly) -> bool {
     matches!(error.kind, Kind::Conflict(ConflictKind::HoldGated) | Kind::Busy(BusyKind::ErasureFenced))
+}
+
+/// What the commit acts on in the error of a send that decided nothing.
+fn cause(error: &Anomaly) -> Cause {
+    match error.kind {
+        Kind::Conflict(ConflictKind::KeyConflict) => Cause::KeyTaken,
+        Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld) => Cause::EraseHeld,
+        _ => Cause::Other,
+    }
 }
 
 /// The error a client reads in place of one it may not. It is built from the fate alone.
@@ -226,23 +235,22 @@ async fn submit(
             } else {
                 Fated::UnknownFate { recourse: Recourse::Resolve, evidence: wrong_receipt() }
             });
-        match outcome {
-            // Only a definite comparison attests a taken key.
-            Fated::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
-            Fated::Transient(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
-            outcome => match outcome.retry_boundary() {
-                Ok(receipt) => return Ok(Some(receipt)),
-                Err((Turn::Stop, error)) => return Err(error),
-                Err((Turn::Again, error)) => {
-                    submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?;
+        let (fate, error) = match outcome {
+            Fated::Decided(receipt) => return Ok(Some(receipt)),
+            Fated::Refused(error) => (Fate::Refused, error),
+            Fated::UnknownFate { recourse, evidence } => (Fate::Unknown { recourse }, evidence),
+            Fated::Transient(error) => (Fate::Transient, error),
+        };
+        match after_undecided(fate, cause(&error)) {
+            Next::TakenKey => return Ok(None),
+            Next::Stop => return Err(error),
+            Next::Again => submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?,
+            Next::InDoubt => {
+                if rtdb_effects::buggify!("session::delay_uncertain_retry") {
+                    rtdb_effects::yield_now().await;
                 }
-                Err((Turn::SameKey, error)) => {
-                    if rtdb_effects::buggify!("session::delay_uncertain_retry") {
-                        rtdb_effects::yield_now().await;
-                    }
-                    submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
-                }
-            },
+                submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
+            }
         }
     }
 }

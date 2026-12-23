@@ -96,6 +96,39 @@ pub(crate) enum Shape {
     Takes,
 }
 
+/// What a statement asks of the transaction it runs in.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Asks {
+    Rollback,
+    /// A SHOW that reads no row, from a front end that answers it in a failed transaction.
+    Inspection,
+    Work,
+}
+
+/// The time zone that `SET TIME ZONE` moves.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Zone {
+    Session,
+    /// The transaction's, which its commit gives to the session.
+    Transaction,
+    /// None: staged writes were resolved in the zone that stands.
+    Fixed,
+}
+
+/// The rows that a fresh read answers from.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Rows {
+    /// Those of the cut that a snapshot token names.
+    Token,
+    /// Those of a time that the client gave.
+    AsOf,
+    /// The newest, captured under a fresh clock.
+    Newest,
+}
+
 /// What a transaction's own resolution of its writes came to.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -165,6 +198,20 @@ pub(crate) open spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) 
         Stands::Undeclared | Stands::Declared => Shape::Takes,
         Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
     }
+}
+
+pub(crate) open spec fn accepts(stands: Stands, asks: Asks) -> bool { stands is Failed ==> !(asks is Work) }
+
+pub(crate) open spec fn zone_moved(stands: Stands) -> Zone {
+    match stands {
+        Stands::Idle => Zone::Session,
+        Stands::Staged { .. } => Zone::Fixed,
+        _ => Zone::Transaction,
+    }
+}
+
+pub(crate) open spec fn rows_of(token: bool, time: bool, clock: bool) -> Rows {
+    if token { Rows::Token } else if time || clock { Rows::AsOf } else { Rows::Newest }
 }
 
 pub(crate) open spec fn judged(settled: bool, found: Found) -> JudgedAt {
@@ -239,6 +286,45 @@ pub(crate) fn shape(stands: Stands, auto_commit: bool, to: Declares) -> Shape {
             _ => Shape::Fixed,
         },
     }
+}
+
+/// Whether a transaction accepts a statement. A failed one accepts no work until it is rolled back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == accepts(stands, asks)))]
+pub(crate) fn accept(stands: Stands, asks: Asks) -> bool {
+    !matches!((stands, asks), (Stands::Failed, Asks::Work))
+}
+
+/// The time zone that `SET TIME ZONE` moves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == zone_moved(stands)))]
+pub(crate) fn moves_zone(stands: Stands) -> Zone {
+    match stands {
+        Stands::Idle => Zone::Session,
+        Stands::Staged { .. } => Zone::Fixed,
+        _ => Zone::Transaction,
+    }
+}
+
+/// The rows that a fresh read answers from, by whether the client gave a snapshot token, a snapshot time or a clock. A
+/// token names its rows alone, and a read of the newest rows never runs under a clock that the client gave.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rows_of(token, time, clock)))]
+pub(crate) fn rows(token: bool, time: bool, clock: bool) -> Rows {
+    if token {
+        Rows::Token
+    } else if time || clock {
+        Rows::AsOf
+    } else {
+        Rows::Newest
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_transaction_accepts_no_work() {
+    for stands in [Stands::Idle, Stands::Undeclared, Stands::Pinned, Stands::Staged { confirmed: true }] {
+        assert!(accept(stands, Asks::Work));
+    }
+    assert!(!accept(Stands::Failed, Asks::Work));
+    assert!(accept(Stands::Failed, Asks::Rollback) && accept(Stands::Failed, Asks::Inspection));
 }
 
 #[cfg(test)]

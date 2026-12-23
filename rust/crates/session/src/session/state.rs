@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Confirm, Declares, ReadAt, Shape, Stage, Stands, confirm, read_at, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Asks, Confirm, Declares, ReadAt, Rows, Shape, Stage, Stands, Zone, accept, confirm, moves_zone, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::statement_time::StatementTime;
@@ -207,12 +207,9 @@ impl TxnState {
             Self::Failed(_) => Stands::Failed,
         }
     }
-    /// Staged writes were resolved in the transaction's time zone, so it stays.
-    fn require_movable_timezone(&self) -> Result<()> {
-        match self.stands() {
-            Stands::Staged { .. } => Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes")),
-            _ => Ok(()),
-        }
+    /// Moves the zone of an open transaction and the one that its commit keeps.
+    fn move_zone(&mut self, timezone: RetainedText) {
+        if let Some(zones) = self.zones_mut() { *zones = Zones::of(&timezone); }
     }
     /// Fails an open transaction, releasing its reads and writes.
     fn fail(&mut self) {
@@ -317,8 +314,12 @@ impl SessionState {
     pub fn txn(&self) -> &TxnState { &self.txn }
     fn require_usable_transaction(&self) -> Result<()> {
         self.ensure_open()?;
-        if matches!(self.txn, TxnState::Failed(_)) { return Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")); }
-        Ok(())
+        self.require_accepted(Asks::Work)
+    }
+    /// Refuses what a failed transaction does not accept.
+    pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
+        if accept(self.txn.stands(), asks) { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"))
     }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl Into<String>) -> Result<()> {
@@ -418,21 +419,21 @@ impl SessionState {
     /// catalog its database resolved to.
     pub fn apply_wire_settings(&mut self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {
         self.ensure_open()?;
-        let timezone = wire.timezone.clone();
+        let named_zone = wire.timezone.is_some();
         let next = self.settings().applying_wire(wire, database)?;
         if next.clock() != self.clock() && self.txn.is_open() {
             return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }
-        if timezone.is_some() { self.txn.require_movable_timezone()?; }
-        if !self.txn.is_open() {
-            return self.replace_settings(next);
-        }
+        let zone = match (moves_zone(self.txn.stands()), named_zone) {
+            (Zone::Session, _) => return self.replace_settings(next),
+            (Zone::Fixed, true) => return Err(fixed_timezone()),
+            (Zone::Transaction, true) => Some(RetainedText::new(next.timezone().to_owned(), self.service.memory())?),
+            (Zone::Fixed | Zone::Transaction, false) => None,
+        };
         let next = next.with_timezone(self.settings().timezone())?;
         self.replace_settings(next)?;
-        match timezone {
-            Some(timezone) => self.set_timezone(timezone),
-            None => Ok(()),
-        }
+        if let Some(zone) = zone { self.txn.move_zone(zone); }
+        Ok(())
     }
     pub fn install_sql_preparation(&mut self, name: String, source: String, body: SqlPreparedBody) -> Result<()> {
         self.require_usable_transaction()?;
@@ -569,14 +570,17 @@ impl SessionState {
     pub fn set_timezone(&mut self, timezone: impl Into<String>) -> Result<()> {
         self.ensure_open()?;
         let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
-        self.txn.require_movable_timezone()?;
-        if self.txn.is_open() {
-            let timezone = RetainedText::new(timezone, self.service.memory())?;
-            if let Some(zones) = self.txn.zones_mut() { zones.timezone = timezone.clone(); zones.session = timezone; }
-            return Ok(());
+        match moves_zone(self.txn.stands()) {
+            Zone::Fixed => Err(fixed_timezone()),
+            Zone::Transaction => {
+                self.txn.move_zone(RetainedText::new(timezone, self.service.memory())?);
+                Ok(())
+            }
+            Zone::Session => {
+                let next = self.settings().clone().with_timezone(&timezone)?;
+                self.replace_settings(next)
+            }
         }
-        let next = self.settings().clone().with_timezone(&timezone)?;
-        self.replace_settings(next)
     }
     /// Keeps the session time zone a finished transaction committed.
     fn replace_timezone(&mut self, timezone: RetainedText) -> Result<()> {
@@ -646,18 +650,18 @@ impl SessionState {
             None => self.work.run_until_cancelled(self.service.fresh_query_instant()).await
                 .ok_or_else(|| Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled"))??,
         };
-        let (snapshot, capture, resume_token) = match &options.snapshot_token {
-            Some(snapshot_token) => (TimeBasis::default(), None, Some(snapshot_token.to_string())),
-            None => {
-                let default_sql_clock = (explicit_clock.is_none() && options.snapshot_time.is_none()).then_some(current_time);
-                let (basis, capture) = if prepare_only {
+        let (snapshot, capture) = match rows(options.snapshot_token.is_some(), options.snapshot_time.is_some(), explicit_clock.is_some()) {
+            Rows::Token => (TimeBasis::default(), None),
+            from @ (Rows::AsOf | Rows::Newest) => {
+                let default_sql_clock = (from == Rows::Newest).then_some(current_time);
+                if prepare_only {
                     self.service.fresh_prepare_basis(default_sql_clock, await_floor, &self.work).await?
                 } else {
                     self.service.fresh_snapshot_basis(default_sql_clock, &self.work).await?
-                };
-                (basis, capture, None)
+                }
             }
         };
+        let resume_token = options.snapshot_token.as_ref().map(|token| token.to_string());
         let current_time = match explicit_clock {
             Some(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
             None => {
@@ -1027,6 +1031,9 @@ fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory
         OptionUpdate::Unchanged => Ok(old.clone()), OptionUpdate::Clear => Ok(None),
         OptionUpdate::Set(value) => { let reservation = memory.reserve(value.len().checked_add(128).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
     }
+}
+fn fixed_timezone() -> Anomaly {
+    Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes")
 }
 fn allocation_overflow() -> Anomaly { Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize") }
 
