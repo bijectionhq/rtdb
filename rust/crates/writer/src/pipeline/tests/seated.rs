@@ -4284,6 +4284,45 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     assert!(dropped(handle.segments.read(&s1, Lsn(1), 1).await));
 }
 
+/// A drop destroys the keys of a segment's records oldest first, and stopped after the first one. The log then begins
+/// where no root is kept, below a trust batch.
+#[tokio::test]
+async fn a_log_whose_drop_stopped_between_two_records_opens_from_its_newest_root() {
+    use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
+    use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
+    use rtdb_value::schema::Schema;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "before the trust batch")).await.unwrap();
+    let authority = first.authority().unwrap();
+    let admission = rtdb_history::admission::SchemaAdmitted::from_single(
+        PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID,
+    );
+    first.writes().append_sections(authority, rtdb_history::Entry::single(&admission).unwrap()).await.unwrap();
+    let cell_name = first.db_log.seat().unwrap().log.scope().cell.to_string();
+    let principal = [9; 32];
+    let row = TerminalPrincipalRevocation::new(cell_name.clone(), principal, Uuid::from_u128(73)).unwrap();
+    let mut observation = PrincipalRevocations::empty(cell_name);
+    observation.observe(row.clone()).unwrap();
+    first.ingest_principal_revocations(authority, &observation).await.unwrap();
+    let at = first.head().meta.principal_revocations().receipt(&principal).unwrap().1;
+    first.apply_transaction(&put(2, 2, "after the trust batch")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("a root over the trust batch");
+
+    let s1 = segment(&handle).await;
+    let page = handle.segments.read(&s1, s1.genesis.base, 1).await.unwrap();
+    first.db_log.puncture_fixture(&page, s1.genesis.base, &s1).await.unwrap();
+    drop(first);
+
+    let (second, opened) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(opened.tail, vec![s1]);
+    assert_eq!(super::visible_docs(&second).await, 2);
+    assert_eq!(second.head().meta.principal_revocations().receipt(&principal), Some((&row, at)));
+}
+
 #[tokio::test]
 async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
     let cell = Cell::new();

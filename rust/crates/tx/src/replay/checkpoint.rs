@@ -414,9 +414,27 @@ pub(super) fn opening<T>(scan: Scan<T>, extent: Extent) -> Result<Opened<T>, Ref
     Ok(Opened { image, basis, interrupted })
 }
 
+/// The first position to replay in a log that begins at `floor`, over an image that holds every record through `image`.
+/// The records under the image are checked from the root at their predecessor. A drop that stopped partway can leave the
+/// log to begin where no root is kept. Replay then starts right above the image, and leaves out only what the image holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    checked ==> out == Some(floor),
+    !checked ==> out == (if image < u64::MAX { Some((image + 1) as u64) } else { None }),
+))]
+pub(super) fn first_replayed(floor: u64, image: u64, checked: bool) -> Option<u64> {
+    if checked { Some(floor) } else { replay_order::following(image) }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_that_begins_at_no_kept_root_replays_from_its_image() {
+        assert_eq!(first_replayed(4, 9, true), Some(4));
+        assert_eq!(first_replayed(4, 9, false), Some(10));
+        assert_eq!(first_replayed(4, u64::MAX, false), None);
+    }
 
     fn scan(rows: &[Result<(u64, u64, u8), u8>], target: u64) -> Result<Scan<u8>, u8> {
         select(rows, 24, target, |row| {

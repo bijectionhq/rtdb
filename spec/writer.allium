@@ -554,6 +554,9 @@ use "./read.allium" as read
 -- A failed background observation is retried while the writer owns the seat.
 -- The next writer resumes polling on reopen or takeover.
 -- Covered-root predecessor recovery (`walk_through_mode` and `walk_covered_predecessors`) walks both `Predecessor::Segment` chains and same-database `Predecessor::Checkpoint` links without scanning the key home or blocking covered-root service, persisting authentic observed tombstoned extents before keepers purge them.
+-- A drop destroys the keys of a segment's records oldest first and the segment's own key last, so a drop that stops partway leaves the log to begin at any record, where no root need be kept.
+-- Replay checks the records under its root from the root kept at their predecessor.
+-- Where the log begins at no kept root, replay leaves those records out and starts right above the newest root, which holds them.
 -- Parked segment recovery on wake, restore, and flush enforces `predecessor_drop_admitted` (tiled predecessor prefix) and refuses `rtdb/park-tail-retained` rather than dropping a successor or sealing a restore over an untiled purged barrier.
 -- The seated writer retains one cross-pool walk between pages, scoped to the exact segment, writer epoch, head version, root register, checkpoint, barrier and drop limit.
 -- Each page checks at most 64 remaining immutable live-key envelopes and starts discovery only after checking every live member.

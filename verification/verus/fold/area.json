@@ -1,5 +1,5 @@
 {
-  "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
+  "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. A log that begins where no root is kept replays from right above its image, and otherwise from its floor. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -247,7 +247,8 @@
     "proof::standing::Shown::epoch": "rust/crates/tx/src/replay/standing.rs",
     "proof::laws::reached_bounds": "verification/verus/fold/laws.rs",
     "proof::laws::shown_holds_every_decision_once": "verification/verus/fold/laws.rs",
-    "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
+    "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs",
+    "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -3436,6 +3437,40 @@
           "file": "verification/verus/fold/foldable_log.rs",
           "function": "step_homomorphism",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "replay_starts_inside_the_unchecked_prefix": {
+      "defect": "Replay records under the image that no kept root checks.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if checked { Some(floor) } else { replay_order::following(image) }",
+          "replace": "Some(floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "first_replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_skips_a_record_above_the_image": {
+      "defect": "Leave out the first record above the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "if checked { Some(floor) } else { replay_order::following(image) }",
+          "replace": "if checked { Some(floor) } else { replay_order::following(image).and_then(replay_order::following) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "first_replayed",
+          "category": "postcondition not satisfied"
         }
       ]
     }

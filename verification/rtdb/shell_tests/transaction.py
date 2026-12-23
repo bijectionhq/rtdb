@@ -48,6 +48,8 @@ class TransactionShellTests(ShellCase):
             ("covered trust opens against the checked physical predecessor",
              "publish.through.0 == predecessor.0", "publish.through.0 >= predecessor.0"),
             ("covered trust opens against the checked physical predecessor",
+             "root.root_publish.through.0, covered.is_some())", "root.root_publish.through.0, true)"),
+            ("covered trust opens against the checked physical predecessor",
              "covered.as_ref().and_then(|admitted| admitted.map.as_ref())",
              "Some(state.transactions.head().meta.admitted_schemas())"),
             ("the checked prefix only advances after candidate residency and the final fold",

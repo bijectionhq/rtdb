@@ -1415,6 +1415,12 @@ impl Committed {
             ),
             _ => None,
         };
+        let first = match &root {
+            Some(root) => checkpoint::first_replayed(floor.0, root.root_publish.through.0, covered.is_some())
+                .map(Lsn).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?,
+            None => floor,
+        };
+        decoded.retain(|frame| frame.at >= first);
         let checkpoint = root.as_ref().map(|root| (
             Lsn(root.root_publish.through.0), head.meta.admitted_schemas().clone(), root.root_publish.chain, root.at,
         ));
@@ -1423,8 +1429,9 @@ impl Committed {
         {
             admitted.confirm(expected, chain).map_err(|error| ReplayError::failed(error, None))?;
         }
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
+        let mut state = Self::over(head, catalogs, receipt_retention, first, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
+        state.log_floor = floor;
         state.opened_before_publish = before_publish;
         if let Some(cold) = imported && let Some(birth) = cold.imported() {
             state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
