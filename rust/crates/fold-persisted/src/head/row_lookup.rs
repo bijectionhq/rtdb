@@ -20,11 +20,13 @@ use super::HeadState;
 
 /// The typed decoding of a stored row version into a grouped kept total's payload-free group (SHARD-v2 R44): what the row
 /// contributes to `projection`'s ordered place, group and sums, read only from the fields its table's birth declaration
-/// leaves uncovered. A count-only projection answers `None`. The stored typed row encoding lives above this crate, so the
-/// caller that captures the evidence supplies it.
+/// leaves uncovered. A staged projection can read the columns that its stage `added`. A count-only projection answers `None`.
+/// The stored typed row encoding lives above this crate, so the caller that captures the evidence supplies it.
 pub trait StoredKeptGroups: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
     fn group(
-        &self, defined: &rtdb_typed::model::Defined, projection: &rtdb_index::projection::Projection, key: &[u8],
+        &self, defined: &rtdb_typed::model::Defined, projection: &rtdb_index::projection::Projection,
+        added: &[rtdb_typed::model::ColumnDef], key: &[u8],
         valid: rtdb_value::time::Interval, version: rtdb_index::projection::VersionId,
         cells: &rtdb_value::ordered::StructFields<Value>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>>;
@@ -55,7 +57,7 @@ impl HeadState {
         &self, storage: &Arc<BufferPool>, table: &TableRef, iid: Iid, groups: &dyn StoredKeptGroups,
     ) -> Result<Option<RowLookup>> {
         use rtdb_index::{kept_total::{AdmittedKeptTotal, ErasedColumns}, projection::{Kind, Ordered, VersionId}};
-        use rtdb_typed::{index_projection::{keeps_on_erase, section_keys}, model::{EXPIRES, TableName}};
+        use rtdb_typed::{index_projection::{keeps_on_erase, maintained_keys}, model::{EXPIRES, TableName}};
 
         use crate::typed_definition::{decode_definition, definition_id, definitions};
 
@@ -81,11 +83,11 @@ impl HeadState {
             else { return Ok(None) };
         let defined = decode_definition(definition)?;
         if defined.def.table != name { return Err(invalid()); }
-        // SHARD-v2 R44: every total kept on erase that the table's birth declaration admits, grouped ones included.
-        let kept: Vec<_> = section_keys(&defined.def, 0).filter(|(_, projection, _)| {
+        // SHARD-v2 R44: every total kept on erase that the table's birth declaration admits, grouped and staged ones included.
+        let kept: Vec<_> = maintained_keys(&defined, 0, self.cut().system_time.0).filter(|(_, projection, ..)| {
             keeps_on_erase(projection) && AdmittedKeptTotal::admit(projection, ErasedColumns::Except(&defined.uncovered_fields)).is_ok()
         }).collect();
-        let projections: Vec<[u8; 32]> = kept.iter().map(|(_, _, key)| key.identity).collect();
+        let projections: Vec<[u8; 32]> = kept.iter().map(|(.., key)| key.identity).collect();
 
         let (from, version, ordinal) = version;
         let Some((cells, valid)) = rows.point(table, iid)?.iter()
@@ -106,8 +108,8 @@ impl HeadState {
         };
         let stored = VersionId { iid: iid.0, system_from: from.0, version, ordinal };
         let mut grouped = Vec::new();
-        for (_, projection, section) in &kept {
-            if let Some(group) = groups.group(&defined, projection, key, valid, stored, cells)? {
+        for (_, projection, added, section) in &kept {
+            if let Some(group) = groups.group(&defined, projection, added, key, valid, stored, cells)? {
                 let expiry_folded = matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
                 grouped.push(MaskedGroup { projection: section.identity, expiry_folded, group });
             }

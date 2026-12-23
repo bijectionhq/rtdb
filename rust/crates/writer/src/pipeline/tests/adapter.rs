@@ -618,7 +618,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
 }
 
 #[tokio::test]
-async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
+async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_total() {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
     use rtdb_value::timestamp::Timestamp;
@@ -637,6 +637,14 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
         adapter::Mutation::Define(definition.clone()), expiring_put(ADAPTER_PLACE, b"source", 2_000),
     ]);
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let mut target = definition.clone();
+    target.indexes.push(IndexDef { name: "building".into(), kind: IndexKind::Total {
+        group_by: vec![], sums: vec![], keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Drop, bound: None,
+    } });
+    let stage = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::PrepareIndex {
+        def: target.clone(), lease: rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: 5_000 },
+    }]);
+    assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let head = writer.head();
     let table = definition.table.table_ref();
     let iid = head.snapshot().row_iid(&table, &EntityId::Binary(adapter_key(b"source")), None).unwrap();
@@ -649,8 +657,8 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
     let [ended] = evidence.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
     assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
     let generation = head.meta.table(&table).unwrap().generation;
-    let section = rtdb_typed::index_projection::section_key(&definition, "events", generation).unwrap();
-    assert_eq!(ended.projections, [section.identity]);
+    let identity = |name| rtdb_typed::index_projection::section_key(&target, name, generation).unwrap().identity;
+    assert_eq!(ended.projections, [identity("events"), identity("building")]);
 }
 
 #[tokio::test]

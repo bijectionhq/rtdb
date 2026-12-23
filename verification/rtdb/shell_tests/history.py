@@ -3682,7 +3682,10 @@ class HistoryShellTests(ShellCase):
         shell = "kept-settlement"
         for law, original, mutants in (
             ("the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)",
-             "if let Some(group) = groups.group(&defined, projection, key, valid, stored, cells)? {",
+             "maintained_keys(&defined, 0, self.cut().system_time.0)",
+             ("section_keys(&defined.def, 0)",)),
+            ("the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)",
+             "if let Some(group) = groups.group(&defined, projection, added, key, valid, stored, cells)? {",
              ("if let Some(group) = None::<rtdb_index::kept_total::KeptGroup> {",)),
             ("the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)",
              "ErasedColumns::Except(&defined.uncovered_fields)",

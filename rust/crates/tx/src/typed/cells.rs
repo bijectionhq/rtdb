@@ -256,12 +256,12 @@ pub struct StoredGroups;
 
 impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
     fn group(
-        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, key: &[u8], valid: Interval,
-        version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
+        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, added: &[rtdb_typed::model::ColumnDef],
+        key: &[u8], valid: Interval, version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>> {
         use rtdb_index::derive::ProjectableImage;
         let image = rtdb_typed::index_projection::Image { row: row(defined, key, valid, cells)?, version };
-        rtdb_typed::index_projection::kept_group(defined, projection, &image.project(&[]))
+        rtdb_typed::index_projection::kept_group(defined, projection, &image.project(added))
     }
 }
 

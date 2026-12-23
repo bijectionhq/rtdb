@@ -90,7 +90,7 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
-        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)keeps_on_erase\\(projection\\) && AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
+        "the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)": "(?s)maintained_keys\\(&defined, 0, self\\.cut\\(\\)\\.system_time\\.0\\).*?keeps_on_erase\\(projection\\) && AdmittedKeptTotal::admit\\(projection, ErasedColumns::Except\\(&defined\\.uncovered_fields\\)\\)\\.is_ok\\(\\).*?if let Some\\(group\\) = groups\\.group\\(&defined, projection, added, key, valid, stored, cells\\)\\? \\{\\s*let expiry_folded = matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\);\\s*grouped\\.push\\(MaskedGroup \\{ projection: section\\.identity, expiry_folded, group \\}\\);"
       }
     },
     {
