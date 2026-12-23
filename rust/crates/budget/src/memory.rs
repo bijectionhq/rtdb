@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, AtomicUsize, Ordering}};
+use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, AtomicUsize, Ordering}}};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -44,7 +44,9 @@ pub struct MemoryBudget {
     /// Every byte held here is held by one read ([`Self::scope_of_read`]).
     one_read: bool,
     /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
-    reserve: OnceLock<Arc<Semaphore>>,
+    /// None of our code runs under the lock of the semaphore, so a panic leaves its permits whole. tokio states this
+    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which Bijection enables.
+    reserve: OnceLock<AssertUnwindSafe<Arc<Semaphore>>>,
 }
 
 /// The bytes of an overdraft beyond its parent, and its turn to hold them.
@@ -265,7 +267,7 @@ impl MemoryBudget {
         root
     }
 
-    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.reserve.get_or_init(|| Arc::new(Semaphore::new(1)))) }
+    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.reserve.get_or_init(|| AssertUnwindSafe(Arc::new(Semaphore::new(1))))) }
 
     /// Admits bytes at the root first and at this budget last, releasing the ancestors' admission if this one refuses.
     fn admit(&self, bytes: usize) -> std::result::Result<(), Refusal> {
