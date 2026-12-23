@@ -1,0 +1,85 @@
+{
+  "summary": "A stored column of a time series block is read whole or not at all: a column that is stored reads back with the bytes after it untouched, and bytes that are read are the one stored form of a column that the block may hold (read_column, a_stored_column_reads_back, a_column_has_one_stored_form). The writer's own bytes are held by tests.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_frame::flags": "rust/crates/format/src/timeseries/column_frame.rs",
+    "proof::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
+    "proof::laws::a_stored_column_reads_back": "verification/verus/ts_column/laws.rs",
+    "proof::laws::a_column_has_one_stored_form": "verification/verus/ts_column/laws.rs"
+  },
+  "controls": {
+    "an_unknown_flag_is_read": {
+      "defect": "A flags byte that no writer stores is read as no flags.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "        _ => return Err(Misframed::Flags),\n",
+          "replace": "        _ => (false, false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "read_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_misses_its_last_word": {
+      "defect": "A mask over rows that do not fill a word is read one word short.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "{ rows / 64 + 1 };",
+          "replace": "{ rows / 64 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "read_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_oversized_payload_is_declared": {
+      "defect": "A payload may declare any length before compression.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "                if length > MAX_UNPACKED_BYTES { return Err(Misframed::UnpackedLimit); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "read_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_is_left_in_the_input": {
+      "defect": "A column that was read stays in front of the cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "    *input = rest;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "read_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

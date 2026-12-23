@@ -10,6 +10,7 @@
     "rust/crates/format/src/segment_bitmap.rs",
     "rust/crates/format/src/series_pack.rs",
     "rust/crates/format/src/timeseries.rs",
+    "rust/crates/format/src/timeseries/column_frame.rs",
     "rust/crates/format/src/trie/bloom.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/format/src/cow_page.rs",

@@ -36,6 +36,7 @@ use crate::{field, packed_cells::{Cuts, PackedCells}, time_rows::rows_within};
 use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 
+mod column_frame;
 mod decode_charge;
 mod header_rule;
 mod int_step;
@@ -46,6 +47,7 @@ mod retraction_cut;
 mod value_tag;
 
 pub use value_tag::TimeSeriesValueType;
+use column_frame::{ColumnFrame, MAX_UNPACKED_BYTES, Misframed};
 use decode_charge::DecodeCharge;
 
 const MAGIC: &[u8; 8] = b"RTDBTS03";
@@ -55,12 +57,7 @@ const HEADER_LEN: usize = 8 + 4 + 2 + 1 + 1 + 8 + 8 + 4;
 const BLOCK_FLAG_HAS_RETRACTIONS: u8 = 0x01;
 const KNOWN_BLOCK_FLAGS: u8 = BLOCK_FLAG_HAS_RETRACTIONS;
 
-const COL_FLAG_HAS_VALIDITY: u8 = 0x01;
-const COL_FLAG_PAYLOAD_ZSTD: u8 = 0x02;
-const KNOWN_COL_FLAGS: u8 = COL_FLAG_HAS_VALIDITY | COL_FLAG_PAYLOAD_ZSTD;
-
 const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
-const MAX_DECOMPRESSED_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ROARING_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RETRACT_DELTAS: usize = 1_048_576;
 /// What a decoded block takes beside its rows.
@@ -1400,18 +1397,13 @@ impl TimeSeriesBlock {
             let mut raw_payload = Vec::new();
             col.values.encode_raw(&mut raw_payload);
 
-            let mut col_flags = 0u8;
-            if col.validity.is_some() {
-                col_flags |= COL_FLAG_HAS_VALIDITY;
-            }
             let packed = (col.values.value_type() != TimeSeriesValueType::Float64)
-                .then(|| packed_payload(&raw_payload, MAX_DECOMPRESSED_PAYLOAD_BYTES)).flatten();
-            if packed.is_some() { col_flags |= COL_FLAG_PAYLOAD_ZSTD; }
+                .then(|| packed_payload(&raw_payload, MAX_UNPACKED_BYTES as usize)).flatten();
 
             out.extend_from_slice(&name_len.to_le_bytes());
             out.extend_from_slice(name_bytes);
             out.push(value_tag::tag_of(&col.values.value_type()));
-            out.push(col_flags);
+            out.push(column_frame::flags(col.validity.is_some(), packed.is_some()));
 
             if let Some(validity) = &col.validity {
                 out.extend_from_slice(&words_as_le_bytes(validity.words()));
@@ -1481,32 +1473,42 @@ impl TimeSeriesHeader {
     }
 }
 
-/// One stored column: its declared lengths and its bytes as they are stored.
+/// One stored column whose name and value type are read.
 struct ColumnExtent<'a> {
     name: &'a str,
-    name_len: u16,
     value_type: TimeSeriesValueType,
-    validity: Option<&'a [u8]>,
-    /// The length of the payload before compression.
-    raw_len: u32,
-    packed: bool,
-    payload: &'a [u8],
+    frame: ColumnFrame<'a>,
 }
 
 impl<'a> ColumnExtent<'a> {
     fn validity(&self, rows: usize) -> Result<Option<PackedBits>> {
-        self.validity
+        self.frame.validity
             .map(|bytes| bits_from_le_bytes(bytes, rows)
                 .ok_or_else(|| damaged("TimeSeriesBlock validity bitmap length differs from its rows")))
             .transpose()
     }
 
     fn payload(&self) -> Result<std::borrow::Cow<'a, [u8]>> {
-        if !self.packed { return Ok(std::borrow::Cow::Borrowed(self.payload)); }
-        zstd::bulk::decompress(self.payload, self.raw_len as usize)
+        if !self.frame.packed { return Ok(std::borrow::Cow::Borrowed(self.frame.payload)); }
+        zstd::bulk::decompress(self.frame.payload, self.frame.raw_len as usize)
             .map(std::borrow::Cow::Owned)
             .map_err(|e| damaged(format!("TimeSeriesBlock zstd decompression failed: {e}")))
     }
+}
+
+fn misframed(why: Misframed) -> Anomaly {
+    damaged(match why {
+        Misframed::NameLength => "TimeSeriesBlock column name length truncated",
+        Misframed::EmptyName => "TimeSeriesBlock column name must not be empty",
+        Misframed::Name => "TimeSeriesBlock column name truncated",
+        Misframed::Kind => "TimeSeriesBlock column header truncated",
+        Misframed::Flags => "Unknown TimeSeriesBlock column flags",
+        Misframed::Validity => "TimeSeriesBlock validity bitmap truncated",
+        Misframed::UnpackedLength => "TimeSeriesBlock uncompressed length truncated",
+        Misframed::UnpackedLimit => "TimeSeriesBlock decompressed payload exceeds limit",
+        Misframed::PayloadLength => "TimeSeriesBlock payload length truncated",
+        Misframed::Payload => "TimeSeriesBlock payload truncated",
+    })
 }
 
 /// The sections of an `RTDBTS03` block, each inside its bytes, before a timestamp is unpacked or a column decompressed.
@@ -1528,53 +1530,14 @@ impl<'a> TimeSeriesExtents<'a> {
 
         let mut columns = Vec::with_capacity(usize::from(header.column_count));
         for col_idx in 0..header.column_count {
-            let name_len = field::u16_le(&mut rest)
-                .ok_or_else(|| damaged("TimeSeriesBlock column name length truncated"))?;
-            if name_len == 0 {
-                return Err(damaged("TimeSeriesBlock column name must not be empty"));
-            }
-            let name_slice = field::take(&mut rest, usize::from(name_len))
-                .ok_or_else(|| damaged("TimeSeriesBlock column name truncated"))?;
-            let name = std::str::from_utf8(name_slice)
+            let frame = column_frame::read_column(&mut rest, header.row_count).map_err(misframed)?;
+            let name = std::str::from_utf8(frame.name)
                 .map_err(|_| damaged("TimeSeriesBlock column name is not valid UTF-8"))?;
-
-            let [vt_byte, col_flags] = field::array(&mut rest)
-                .ok_or_else(|| damaged("TimeSeriesBlock column header truncated"))?;
-            let value_type = TimeSeriesValueType::from_byte(vt_byte)?;
+            let value_type = TimeSeriesValueType::from_byte(frame.tag)?;
             if col_idx == 0 && value_type != header.value_type {
                 return Err(damaged("TimeSeriesBlock header primary value type disagrees with column 0"));
             }
-            if (col_flags & !KNOWN_COL_FLAGS) != 0 {
-                return Err(damaged("Unknown TimeSeriesBlock column flags"));
-            }
-
-            let validity = if (col_flags & COL_FLAG_HAS_VALIDITY) != 0 {
-                let byte_len = (header.row_count as usize).div_ceil(64)
-                    .checked_mul(8)
-                    .ok_or_else(|| damaged("TimeSeriesBlock validity size overflow"))?;
-                Some(field::take(&mut rest, byte_len)
-                    .ok_or_else(|| damaged("TimeSeriesBlock validity bitmap truncated"))?)
-            } else {
-                None
-            };
-
-            let packed = (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0;
-            let unpacked_len = if packed {
-                let len = field::u32_le(&mut rest)
-                    .ok_or_else(|| damaged("TimeSeriesBlock uncompressed length truncated"))?;
-                if !count_admits(0, len as usize, MAX_DECOMPRESSED_PAYLOAD_BYTES) {
-                    return Err(damaged("TimeSeriesBlock decompressed payload exceeds limit"));
-                }
-                Some(len)
-            } else {
-                None
-            };
-            let payload_len = field::u32_le(&mut rest)
-                .ok_or_else(|| damaged("TimeSeriesBlock payload length truncated"))?;
-            let payload = field::take(&mut rest, payload_len as usize)
-                .ok_or_else(|| damaged("TimeSeriesBlock payload truncated"))?;
-            let raw_len = unpacked_len.unwrap_or(payload_len);
-            columns.push(ColumnExtent { name, name_len, value_type, validity, raw_len, packed, payload });
+            columns.push(ColumnExtent { name, value_type, frame });
         }
 
         let retractions = if (header.flags & BLOCK_FLAG_HAS_RETRACTIONS) != 0 {
@@ -1597,7 +1560,7 @@ impl<'a> TimeSeriesExtents<'a> {
 
     /// The column payloads before compression, as they are declared, with any excess space declared for decompression.
     pub fn payload_bytes(&self) -> u64 {
-        self.columns.iter().fold(0, |total, column| total.saturating_add(u64::from(column.raw_len)))
+        self.columns.iter().fold(0, |total, column| total.saturating_add(u64::from(column.frame.raw_len)))
     }
 
     /// The memory that decoding takes, from the declared lengths alone ([`decode_charge`]).
@@ -1606,7 +1569,7 @@ impl<'a> TimeSeriesExtents<'a> {
         let block = DecodeCharge::of(rows)
             .plus((BLOCK_OVERHEAD_BYTES + self.retractions.map_or(0, <[u8]>::len)) as u64);
         let charge = self.columns.iter().fold(block, |charge, column| {
-            charge.column(column.name_len, rows, column.raw_len, column.validity.is_some(), column.packed)
+            charge.column(column.frame.name_len, rows, column.frame.raw_len, column.frame.validity.is_some(), column.frame.packed)
         });
         usize::try_from(charge.bytes()).unwrap_or(usize::MAX)
     }
