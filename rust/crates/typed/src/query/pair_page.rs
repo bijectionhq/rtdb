@@ -64,7 +64,7 @@ impl PairPage {
 
     pub closed spec fn limit(self) -> int { self.limit as int }
 
-    pub open spec fn open(self) -> bool { self.resume is None && self.pairs@.len() <= self.limit() }
+    pub(super) open spec fn open(self) -> bool { self.resume is None && self.pairs@.len() <= self.limit() }
 }
 
 }

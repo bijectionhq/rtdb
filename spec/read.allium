@@ -166,7 +166,7 @@
 -- An integer and a decimal are one kind there and compare as numbers, a null operand is of every kind, and a containment test over a column that is no list is refused.
 -- An id column takes an id for these tests, and bytes for a prefix.
 -- A range test over a column of lists, structs, vectors, points or geometries is refused, as their order serves equality alone.
--- An equality, a membership or a containment test is also refused where its operand has a shape that no value of the column has: a vector of another length, a struct with an undeclared field or without a required one, or a geometry in other bytes than its canonical WKB.
+-- An equality, a membership or a containment test is also refused where its operand has a shape that no value of the column has: a vector of another length, a struct with an undeclared field or without a required one, a null within a list or a struct, or a geometry in other bytes than its canonical WKB.
 -- A write refuses the same geometry and repairs none, so a caller gives one form for both.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
 -- A place family that holds a zero byte or is longer than a place has no member, so a read, a guard or a feed selection that names one is refused.

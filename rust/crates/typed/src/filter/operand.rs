@@ -24,6 +24,7 @@ impl fmt::Display for MistypedOperand {
             Fault::Length { wants, given } => write!(f, "The operand for column {column} must be a vector of {wants} components, and it has {given}"),
             Fault::UnknownField => write!(f, "The operand for column {column} has a struct field that the column does not declare"),
             Fault::MissingField => write!(f, "The operand for column {column} lacks a struct field that the column requires"),
+            Fault::NullWithin => write!(f, "The operand for column {column} has a null within a list or a struct, and no row stores one"),
             Fault::NotCanonical => write!(f, "The operand for column {column} must be a WGS84 geometry in canonical WKB, as a row stores it"),
         }
     }
@@ -96,8 +97,7 @@ fn operand(ty: &ColumnType, value: &Value) -> Option<Fault> {
     kind::compared(Kind::of_type(ty), Kind::of_value(value)).or_else(|| shape(ty, value))
 }
 
-/// The fault of what a value holds. No row stores a value with one, so equality with it says nothing. A null within a value is
-/// admitted, as a null operand is.
+/// The fault of what a value holds. No row stores a value with one, so equality with it says nothing.
 fn shape(ty: &ColumnType, value: &Value) -> Option<Fault> {
     match (ty, value) {
         (ColumnType::List(item), Value::List(values)) => values.iter()
@@ -337,7 +337,10 @@ mod tests {
             (ColumnType::Vector { dims: 2 }, vector(3), Some(Fault::Length { wants: 2, given: 3 })),
             (ColumnType::List(Box::new(ColumnType::Vector { dims: 2 })), Value::List(vec![vector(2), vector(1)]), Some(Fault::Length { wants: 2, given: 1 })),
             (struct_type.clone(), record(vec![one()]), None),
-            (struct_type.clone(), record(vec![one(), ("v", Value::Null)]), None),
+            (struct_type.clone(), record(vec![one(), ("v", Value::Null)]), Some(Fault::NullWithin)),
+            (ColumnType::List(Box::new(ColumnType::Int64)), Value::List(vec![Value::Int64(1), Value::Null]), Some(Fault::NullWithin)),
+            (ColumnType::List(Box::new(struct_type.clone())), Value::List(vec![record(vec![one(), ("v", Value::Null)])]), Some(Fault::NullWithin)),
+            (struct_type.clone(), Value::Null, None),
             (struct_type.clone(), record(vec![one(), ("v", vector(3))]), Some(Fault::Length { wants: 2, given: 3 })),
             (struct_type.clone(), record(vec![("v", vector(2))]), Some(Fault::MissingField)),
             (struct_type.clone(), record(vec![one(), ("b", Value::Null)]), Some(Fault::UnknownField)),

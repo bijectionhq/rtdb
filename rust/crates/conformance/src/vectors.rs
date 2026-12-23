@@ -2173,6 +2173,7 @@ impl Fixture {
             Filter::Prefix { column: field("n"), prefix: Value::Int64(1) },
             Filter::Not(Box::new(Filter::Prefix { column: field("body"), prefix: bytes(1) })),
             Filter::Not(Box::new(compare(field("n"), Compare::Eq, half()))),
+            compare(field("tags"), Compare::Eq, Value::List(vec![Value::Utf8("a".into()), Value::Null])),
             compare(field("tags"), Compare::Lt, tags()),
             compare(field("tags"), Compare::Ge, Value::Null),
             compare(Column::Units, Compare::Gt, Value::List(vec![])),

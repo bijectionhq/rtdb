@@ -2,7 +2,7 @@
 //!
 //! The canonical order puts values of two kinds in an order that says nothing about either, so a test over two kinds is
 //! refused where a filter is admitted. Evaluation does not ask, and the replay of a decision evaluates no filter.
-//! A null has no kind and faults no test.
+//! A null operand has no kind and faults no test. A null within a list or a struct is a fault, as no row stores one.
 
 #![allow(unexpected_cfgs)]
 
@@ -49,6 +49,8 @@ pub enum Fault {
     UnknownField,
     /// A struct without a field that its type requires.
     MissingField,
+    /// A null item of a list, or a null field of a struct. A row omits such a field.
+    NullWithin,
     /// A geometry in other bytes than the ones that a column stores.
     NotCanonical,
 }
@@ -126,12 +128,14 @@ pub(super) fn contained(wants: Kind, given: Option<Kind>) -> Option<Fault> {
 /// The fault of an item in a list operand. Two lists compare by the canonical order of their items, which orders an
 /// integer and a decimal by kind.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if given is Some && given->0 != wants { Some(Fault::Item { wants, given: given->0 }) } else { None }),
+    out is None <==> given == Some(wants),
+    given is None ==> out == Some(Fault::NullWithin),
+    given is Some && given->0 != wants ==> out == Some(Fault::Item { wants, given: given->0 }),
 ))]
 pub(super) fn listed(wants: Kind, given: Option<Kind>) -> Option<Fault> {
     match given {
         Some(given) => if wants == given { None } else { Some(Fault::Item { wants, given }) },
-        None => None,
+        None => Some(Fault::NullWithin),
     }
 }
 
@@ -150,8 +154,13 @@ pub(super) fn measured(wants: u16, given: usize) -> Option<Fault> {
         (None, None) => None,
         (None, Some(_)) => Some(Fault::UnknownField),
         (Some(field), None) => if field.1 { None } else { Some(Fault::MissingField) },
-        (Some(field), Some(given)) =>
-            if given is Some && given->0 != field.0 { Some(Fault::Item { wants: field.0, given: given->0 }) } else { None },
+        (Some(field), Some(given)) => if given is None {
+            Some(Fault::NullWithin)
+        } else if given->0 != field.0 {
+            Some(Fault::Item { wants: field.0, given: given->0 })
+        } else {
+            None
+        },
     },
 ))]
 pub(super) fn fielded(declared: Option<(Kind, bool)>, given: Option<Option<Kind>>) -> Option<Fault> {
