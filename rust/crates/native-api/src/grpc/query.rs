@@ -41,6 +41,8 @@ use crate::{
 
 mod page_cut;
 use page_cut::{PageCut, page_cut};
+mod sent_rows;
+use sent_rows::SentRows;
 
 fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueResult<ArgumentBatch> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
@@ -149,17 +151,26 @@ impl NativeService {
             let mut skip = page.offset;
             let mut remaining = limit;
             let mut sent = 0_u64;
+            // Only a page of a paged query names the rows before it.
+            let mut passed = (limit != u64::MAX).then(SentRows::default);
             let mut first = Some(first);
             loop {
                 service.check_target_attachment(&call, &target)?;
                 let encode = |batch: &FundedBatch| -> Result<_, Status> {
-                    let PageCut { discard, take, more } = page_cut(batch.num_rows() as u64, skip, remaining);
+                    let PageCut { discard, take, arrives, more } = page_cut(batch.num_rows() as u64, skip, remaining);
                     skip -= discard;
                     remaining -= take;
                     sent += take;
+                    if let Some(passed) = passed.as_mut().filter(|_| discard != 0) {
+                        let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
+                        let earlier = rtdb_columnar::conform_batch(earlier, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
+                        passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
+                        if arrives && passed.digest() != page.sent { return Err(page_order_changed()); }
+                    }
                     let data = if take == 0 { Vec::new() } else {
                         let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
                         let declared = rtdb_columnar::conform_batch(slice, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
+                        if let Some(passed) = &mut passed { passed.pass(declared.batch()).map_err(rtdb_wire::grpc::anomaly)?; }
                         encoder.declared_batch(&declared, &memory).map_err(status::map_status)?
                             .into_iter().map(|frame| query_ipc(frame, &memory)).collect::<Result<Vec<_>, Status>>()?
                     };
@@ -183,7 +194,8 @@ impl NativeService {
                     yield item;
                 }
                 if more {
-                    let next = PageToken { offset: page.offset.checked_add(sent).ok_or_else(|| status::incorrect("Page offset overflow"))?, ..page };
+                    let offset = page.offset.checked_add(sent).ok_or_else(|| status::incorrect("Page offset overflow"))?;
+                    let next = PageToken { offset, sent: passed.as_ref().map_or(page.sent, SentRows::digest), ..page };
                     let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
                     trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)?);
                     break;
@@ -389,6 +401,7 @@ impl NativeService {
             offset,
             request: request_hash,
             erasure,
+            sent: continued_rows(continuation.as_ref()),
         };
         let trailer = proto::QueryTrailer {
             basis: Some(page.basis.into()),
@@ -541,6 +554,7 @@ impl NativeService {
             offset,
             request: request_hash,
             erasure,
+            sent: continued_rows(continuation.as_ref()),
         };
         let parameters = request
             .params_ipc
@@ -608,6 +622,18 @@ fn continued_erasure(continuation: Option<&PageToken>, read: &HeldRead) -> Resul
         read.require_erasure(page.erasure).map_err(rtdb_wire::grpc::anomaly)?;
     }
     Ok(read.erasure_fingerprint())
+}
+
+/// The digest of the rows that the pages before this one sent.
+fn continued_rows(continuation: Option<&PageToken>) -> [u8; 32] {
+    continuation.map_or_else(|| SentRows::default().digest(), |page| page.sent)
+}
+
+fn page_order_changed() -> Status {
+    rtdb_wire::grpc::anomaly(Anomaly::from_code(
+        crate::errors::PAGE_ORDER_CHANGED,
+        "The query answers in another order than its earlier pages; start it again, with an ORDER BY that tells every row apart",
+    ))
 }
 
 fn applied_at(

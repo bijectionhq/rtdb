@@ -446,6 +446,8 @@ value QueryContinuation {
     params_digest: Bytes
     -- Commits to the erasure state the first page was read under: the admitted family closure and the head's own folded erases.
     erasure_digest: Bytes
+    -- Commits to the rows that the pages before it sent, in their order.
+    sent_digest: Bytes
     next_offset: Integer
     token_generation: Integer
     expires_at_micros: Integer
@@ -2256,6 +2258,9 @@ rule EvaluateReadiness {
 rule RedeemContinuation {
     -- A continuation reopens the exact same basis and statement interpretation before its expiry while its key generation is readable.
     -- It re-executes the statement and skips next_offset rows, so it answers only under the erasure state its first page was read under.
+    -- A statement without a total order may answer in another order when it runs again, since files, free memory and row counts change.
+    -- So the rows it skips must have the digest of the rows that were sent, else the page is refused PageOrderChanged before it sends a row.
+    -- The pages that were sent together are then a prefix of the answer of the last run.
     when: ContinuationRedeemed(session, cont, now_micros, query_digest, params_digest)
     requires: not cont.final_page
         and now_micros < cont.expires_at_micros
@@ -2414,7 +2419,7 @@ surface ReadSurface {
     }
 
     guarantee QueryContinuation {
-        -- Every non-final continuation preserves the original basis, query digest, parameter digest, erasure digest, statement instant and token generation across pages.
+        -- Every non-final continuation preserves the original basis, query digest, parameter digest, erasure digest, sent digest, statement instant and token generation across pages.
         for c in QueryContinuation:
             not c.final_page implies c.next_offset > 0
     }

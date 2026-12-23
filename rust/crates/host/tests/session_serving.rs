@@ -922,6 +922,7 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     let page = rtdb_value::coord::PageToken {
         basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32], erasure: opened.erasure_fingerprint(),
+        sent: [0; 32],
     };
     clock.advance_to(20);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();

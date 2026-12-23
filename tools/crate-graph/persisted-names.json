@@ -1997,6 +1997,7 @@
    "rtdb/overloaded-unpublished-bytes",
    "rtdb/overloaded-wakes-in-flight",
    "rtdb/overloaded-watch-session-bytes",
+   "rtdb/page-order-changed",
    "rtdb/page-token-expired",
    "rtdb/park-head",
    "rtdb/park-tail-moving",

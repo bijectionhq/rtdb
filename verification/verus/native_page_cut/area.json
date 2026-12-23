@@ -1,5 +1,5 @@
 {
-  "summary": "A page of a native query sends the rows from its offset up to its limit, however the answer is cut into batches. It ends with a continuation exactly when a row follows, and the next page starts at that row.",
+  "summary": "A page of a native query sends the rows from its offset up to its limit, however the answer is cut into batches. It ends with a continuation exactly when a row follows, and the next page starts at that row. A page after the first compares the rows that were sent before it sends one, and pages that agree on them are one answer.",
   "caller_sources": [
     "rust/crates/native-api/src/grpc/query/page_cut.rs",
     "rust/crates/native-api/src/grpc/query.rs"
@@ -9,7 +9,8 @@
   ],
   "required_functions": {
     "proof::page_cut::page_cut": "rust/crates/native-api/src/grpc/query/page_cut.rs",
-    "proof::laws::a_batch_continues_the_page": "verification/verus/native_page_cut/laws.rs"
+    "proof::laws::a_batch_continues_the_page": "verification/verus/native_page_cut/laws.rs",
+    "proof::laws::pages_are_one_answer": "verification/verus/native_page_cut/laws.rs"
   },
   "controls": {
     "the_last_page_names_another": {
@@ -53,6 +54,23 @@
           "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
           "find": "let discard = if rows <= skip { rows } else { skip };",
           "replace": "let discard = if rows <= skip { rows } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sent_rows_are_never_compared": {
+      "defect": "A page goes on after rows that another run gave in another order.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "arrives: 0 < skip && skip <= rows",
+          "replace": "arrives: false && skip <= rows"
         }
       ],
       "expect": [

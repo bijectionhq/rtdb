@@ -420,6 +420,16 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(page_two.basis.as_ref().unwrap().value, second.value);
     assert!(page_two.next.is_none());
 
+    // A run that answered in another order would pass over other rows than the ones that page one sent.
+    let tokens = running.token_authority("writer-db");
+    let (sealed, issuer) = tokens.resume_page_in(&next, None, rtdb_value::timestamp::Timestamp(0)).await.unwrap();
+    let reordered = rtdb_value::coord::PageToken { sent: [9; 32], ..sealed };
+    let reordered = issuer.seal_page_in(&reordered, None, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
+    let error = get::<_, v1::QueryTrailer>(
+        &mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: reordered })),
+    ).await.unwrap_err();
+    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().code.name, rtdb_native_api::errors::PAGE_ORDER_CHANGED.name);
+
     let mut wrong_sql = at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() }));
     wrong_sql.sql = "SELECT _id FROM items ORDER BY _id".into();
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, wrong_sql).await.unwrap_err().code(), tonic::Code::InvalidArgument);

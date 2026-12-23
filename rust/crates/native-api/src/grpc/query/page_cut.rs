@@ -15,6 +15,8 @@ pub(super) struct PageCut {
     pub(super) discard: u64,
     /// The rows after them that this page sends.
     pub(super) take: u64,
+    /// Whether the last of the rows that earlier pages sent is in this batch, so that they can be compared.
+    pub(super) arrives: bool,
     /// Whether the batch holds a row after those, which ends the page with a continuation.
     pub(super) more: bool,
 }
@@ -24,20 +26,22 @@ pub(super) struct PageCut {
     ensures
         out.discard == if rows <= skip { rows } else { skip },
         out.take == if rows - out.discard <= remaining { rows - out.discard } else { remaining as int },
+        out.arrives == (0 < skip && skip <= rows),
         out.more == (out.discard + out.take < rows),
 ))]
 pub(super) fn page_cut(rows: u64, skip: u64, remaining: u64) -> PageCut {
     let discard = if rows <= skip { rows } else { skip };
     let left = rows - discard;
     let take = if left <= remaining { left } else { remaining };
-    PageCut { discard, take, more: take < left }
+    PageCut { discard, take, arrives: 0 < skip && skip <= rows, more: take < left }
 }
 
 #[cfg(test)]
 #[test]
 fn a_page_ends_with_a_continuation_only_before_another_row() {
-    assert_eq!(page_cut(10, 3, 4), PageCut { discard: 3, take: 4, more: true });
-    assert_eq!(page_cut(10, 3, 7), PageCut { discard: 3, take: 7, more: false });
-    assert_eq!(page_cut(10, 12, 4), PageCut { discard: 10, take: 0, more: false });
-    assert_eq!(page_cut(1, 0, 0), PageCut { discard: 0, take: 0, more: true });
+    assert_eq!(page_cut(10, 3, 4), PageCut { discard: 3, take: 4, arrives: true, more: true });
+    assert_eq!(page_cut(10, 3, 7), PageCut { discard: 3, take: 7, arrives: true, more: false });
+    assert_eq!(page_cut(10, 12, 4), PageCut { discard: 10, take: 0, arrives: false, more: false });
+    assert_eq!(page_cut(10, 10, 4), PageCut { discard: 10, take: 0, arrives: true, more: false });
+    assert_eq!(page_cut(1, 0, 0), PageCut { discard: 0, take: 0, arrives: false, more: true });
 }

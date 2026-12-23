@@ -156,6 +156,8 @@ pub struct PageToken {
     pub offset: u64,
     pub request: [u8; 32],
     pub erasure: [u8; 32],
+    /// The digest of the `offset` rows that the earlier pages sent.
+    pub sent: [u8; 32],
 }
 
 impl Cut {

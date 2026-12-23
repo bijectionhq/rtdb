@@ -10,6 +10,11 @@ pub const BRANCHES_RETIRED: Code = Code::new(
     "rtdb/branches-retired",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+/// A page would not follow the pages before it. Asking for it again may answer or refuse alike, so the query starts again.
+pub const PAGE_ORDER_CHANGED: Code = Code::new(
+    "rtdb/page-order-changed",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const RTDB_INVALID_REQUEST: Code = Code::new(
     "rtdb/invalid-request",
     Kind::Incorrect(IncorrectKind::Invalid),

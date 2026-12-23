@@ -57,6 +57,8 @@ message CapabilitiesRequest {}
 message Page {
   uint32 limit = 1;
   // Resume with the same Source, SQL, parameters and track flag.
+  // Each page runs the SQL again. If the rows sent so far come in another order, the page is refused with
+  // rtdb/page-order-changed. An ORDER BY that tells every row apart avoids that.
   bytes after = 2;
 }
 message QueryRequest {
