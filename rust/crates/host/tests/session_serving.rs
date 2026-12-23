@@ -1715,19 +1715,25 @@ async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
     cell.past_lease();
 }
 
-/// A read of two files with one note each that has delivered the first, and the id of the note that it has yet to read.
-async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::ResultCursor, i64) {
+/// A read that has delivered the row of one table and has yet to read the notes 2 and 3, and the units of the notes. A union
+/// pulls its second input only after its first one has ended, so no read-ahead of a scan reaches the notes before that.
+async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::ResultCursor, std::collections::BTreeSet<rtdb_blob::ObjectKey>) {
     let (cell, _clock, writer, seat) = clocked_writer().await;
     let cancellation = CancellationToken::new();
-    for id in [1, 2] {
-        writer.write().transact(note(id, i64::from(id), &format!("note {id}")).into(), &cancellation).await.unwrap();
-        seat.maintenance().retained_root(None).await.unwrap();
-    }
+    let mut first = note(1, 1, "first");
+    let RowEffect::Put { table, .. } = &mut first.then.rows[0] else { unreachable!() };
+    *table = TableRef::new("public", "firsts");
+    writer.write().transact(first.into(), &cancellation).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    let before = cell.stored_units().await;
+    for id in [2, 3] { writer.write().transact(note(id, i64::from(id), &format!("note {id}")).into(), &cancellation).await.unwrap(); }
+    seat.maintenance().retained_root(None).await.unwrap();
+    let unread = cell.stored_units().await.difference(&before).cloned().collect();
     let view = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     let cut = view.cut();
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-    let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
+    let prepared = rtdb_sql::prepare_in("SELECT title FROM firsts UNION ALL SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", ReaderScope::Unrestricted,
         QueryOptions { batch_rows: 1, ..Default::default() }, &cancellation).unwrap();
     let mut cursor = rtdb_session::ResultCursor::from(
@@ -1737,7 +1743,7 @@ async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::Result
         assert_eq!(batch.num_rows(), 1);
         rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap()
     }).await.unwrap().unwrap();
-    let unread = if first == Value::Utf8("note 1".into()) { 2 } else { 1 };
+    assert_eq!(first, Value::Utf8("first".into()));
     (cell, writer, seat, cursor, unread)
 }
 
@@ -1752,8 +1758,8 @@ async fn told_after_delivery(cursor: &mut rtdb_session::ResultCursor, writer: &A
 
 #[tokio::test]
 async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_caller_to_start_again() {
-    let (cell, writer, _seat, mut cursor, unread) = half_delivered().await;
-    erase_and_puncture(&cell, &writer, unread).await;
+    let (cell, writer, _seat, mut cursor, _) = half_delivered().await;
+    erase_and_puncture(&cell, &writer, 2).await;
     let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
     assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
     assert_eq!(told.code.name, "rtdb.session/root-collected");
@@ -1761,13 +1767,16 @@ async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_calle
 
 #[tokio::test]
 async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_answer_tells_the_damage() {
-    let (cell, writer, _seat, mut cursor, _) = half_delivered().await;
-    for unit in cell.stored_units().await {
+    let (cell, writer, _seat, mut cursor, unread) = half_delivered().await;
+    for unit in unread {
+        // The header stays whole, so the key is found and what it opens is damaged.
+        let body = cell.store().header_of(&unit).await.unwrap().physical(&(0..1)).start as usize;
         let mut bytes = cell.read_unit_leaf_bytes(&unit).await.to_vec();
-        for byte in &mut bytes { *byte ^= 1; }
+        for byte in &mut bytes[body..] { *byte ^= 1; }
         cell.overwrite_unit_leaf_bytes(&unit, bytes.into()).await;
     }
-    let (_, told) = told_after_delivery(&mut cursor, &writer).await;
+    let (lost, told) = told_after_delivery(&mut cursor, &writer).await;
+    assert_eq!(lost, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
     assert_eq!(told.kind, Kind::Fault(rtdb_value::error::FaultKind::CorruptObject));
 }
 
