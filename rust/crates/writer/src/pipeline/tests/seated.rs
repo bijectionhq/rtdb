@@ -4398,10 +4398,14 @@ async fn a_drop_that_stopped_under_a_damaged_root_is_refused_until_its_object_is
     let next = log.log(&cell, [2; 32], DATABASE);
     log.silence(KEY);
     let (won, writer) = seal_hot(&next, next.head().await.unwrap().version).await;
-    let won = Won::failover(next, writer, cell.store.as_ref(), won).await.expect("the walk reaches the birth root");
+    let won = Won::failover(next.clone(), writer, cell.store.as_ref(), won).await.expect("the walk reaches the birth root");
     let refused = writer_database(&cell).await.seat_lifecycle().open_writer(won).await.expect_err("no root reaches the log");
     assert_eq!(refused.code, crate::errors::ROOT_DAMAGED);
     assert_eq!(cell.incidents.count(crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL), 1);
+
+    let head = next.head().await.unwrap();
+    let reader = cell.storage.reader_state_at_head(next, head, cell.store.as_ref()).await.unwrap();
+    assert_eq!(super::visible_docs(&reader).await, 2, "a reader starts at the root that the log names, not at the birth root");
 
     for (key, bytes) in whole { cell.plant(&key, bytes).await; }
     let (third, _) = fail_over(&cell, &log, [3; 32]).await;

@@ -782,6 +782,10 @@ Outside these states one damaged object leaves no gap.
 A drop ends at the newest root's position or below, and always at the end of a segment where the register holds a root (`drop_through`). It reads the newest root whole before the first key goes.
 So the log keeps every record above two roots, the newest one and the one at its floor, and either answers for the other.
 An older root stays in the register from the first destroyed key until the drop is done, and its own records can be gone then. The search takes it only when both of the others are damaged, and the open is then refused.
+That refusal is no loss: the log still holds the `RootPublish` of the newest root, and the catalog that it names holds every row.
+A replay whose next record is gone starts again at that publication (`Committed::read_prefix`), so a reader that opens from the older root answers with every record, and it refuses where the log joins no root.
+Only a writer needs the object itself, for the proof that it serves what it opened from.
+The register keeps the older root during a drop on purpose. Releasing it before the first key would save no refusal, and a drop that stopped there would leave one root where the whole log still gives two.
 The archive of sealed segments does not fill such a gap: it holds batch seals and frame openings, and no rows.
 
 The third state is routine, and it stays as it is.
