@@ -17,7 +17,7 @@ use rtdb_history::lineage::fork_pins::PinnedRoot;
 
 use crate::side_index_stage::SideIndexStage;
 use crate::history::{
-    Absence, Addresses, DbHead, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
+    Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
     RestoreCoverage, Retention, TableSchema, keeps_group_counts,
 };
 use crate::census::LiveRows;
@@ -218,10 +218,15 @@ impl Carried {
 }
 
 impl Defined {
-    pub(crate) fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
+    /// Where this definition stands on its table's line of definitions.
+    pub(crate) fn line(&self) -> DefinitionLine {
+        DefinitionLine {
+            position: self.basis.position(), set: self.system_time.map(|set| set.0),
+            generation: self.definition.generation, dropped: self.definition.dropped,
+        }
+    }
 
-    /// Whether no read at or after `floor` resolves to this definition, given its successor `next`.
-    pub(crate) fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set < floor) }
+    pub(crate) fn set_by(&self, time: Timestamp) -> bool { self.line().set_by(time.0) }
 
     /// The runs `next` continues from this definition, which is being evicted.
     pub(crate) fn carry_into(&self, next: &mut Self) {

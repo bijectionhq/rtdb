@@ -1778,11 +1778,6 @@ class HistoryShellTests(ShellCase):
             ("if inherited.is_some() && floor.time_micros == Some(time.0) {\n            return Ok(TerminalCut { position: floor.position, time_micros: floor.time_micros });\n        }\n        let inherited_cut = None",),
         )
         self.check_rejected_replacements(
-            shell, "a definition successor at the time floor does not evict its predecessor",
-            "next.system_time.is_some_and(|set| set < floor)",
-            ("next.system_time.is_some_and(|set| set <= floor)",),
-        )
-        self.check_rejected_replacements(
             shell, "an ordinal ending at the time floor is still retained",
             "held.ended.is_some_and(|ended| ended < floor)",
             ("held.ended.is_some_and(|ended| ended <= floor)",),

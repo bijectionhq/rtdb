@@ -1,5 +1,8 @@
 //! The table definitions a database has folded: each table's history of them, and the basis of the newest change.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod line;
+
 use std::sync::Arc;
 
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::{Cut as Basis, Version}};
@@ -60,11 +63,7 @@ impl Definitions {
     /// `horizon` the bound only rises. A dropped table that was not defined again shows no row at all. `None` where no such
     /// drop is known.
     pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<Version> {
-        let history = self.tables.get(table)?;
-        let (in_force, defined) = history.iter().enumerate().rfind(|(_, defined)| Defined::superseded_by(defined, horizon))?;
-        let definition = &defined.definition;
-        if definition.dropped && in_force + 1 == history.len() { return Some(Version(u64::MAX)); }
-        (definition.generation > 0).then_some(Version(definition.generation))
+        line::dead_below(&lines(self.tables.get(table)?), horizon.0).map(Version)
     }
 
     /// The basis of the newest definition of `table`, if any.
@@ -143,10 +142,12 @@ impl Definitions {
     }
 }
 
+fn lines(history: &[Defined]) -> Vec<line::Line> { history.iter().map(Defined::line).collect() }
+
 /// Evicts the oldest definitions of `history` that no read at or after `floor` resolves to: those whose successor was
 /// set strictly before it. The definition in force at the first retained version of a tie stays.
 fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
-    let evicted = history.iter().skip(1).take_while(|successor| Defined::superseded_by(successor, floor)).count();
+    let evicted = line::unread(&lines(history), floor.0);
     if evicted == 0 { return; }
     let mut rest = history.as_mut_slice();
     for _ in 0..evicted {

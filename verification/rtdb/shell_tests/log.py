@@ -374,8 +374,8 @@ class LogShellTests(ShellCase):
         law3 = "home's restore keeps the definitions set by the cap"
         law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
         for law, original, replacement in (
-            (law1, 'self.system_time.is_none_or(|set| set <= time)',
-             'self.system_time.is_none_or(|set| set < time)'),
+            (law1, 'self.line().set_by(time.0)',
+             'self.system_time.is_some()'),
             (law2, 'system_time: Some(head.system_time), definition,',
              'system_time: None, definition,'),
             (law2, 'basis: head.basis, system_time: Some(head.system_time), definition,',

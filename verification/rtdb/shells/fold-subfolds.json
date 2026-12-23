@@ -54,7 +54,7 @@
       ],
       "require": {
         "definition queries read only definitions set through their cut": "self\\.tables\\.get\\(table\\)\\?\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|defined\\|\\s+defined\\.set_by\\(time\\)\\)\\.map\\(\\|defined\\|\\s+\\&defined\\.definition\\)",
-        "definition changes evict only a prefix superseded by the history floor": "let\\s+evicted\\s+=\\s+history\\.iter\\(\\)\\.skip\\(1\\)\\.take_while\\(\\|successor\\|\\s+Defined::superseded_by\\(successor,\\s+floor\\)\\)\\.count\\(\\);"
+        "definition changes evict only a prefix superseded by the history floor": "let\\s+evicted\\s+=\\s+line::unread\\(&lines\\(history\\),\\s+floor\\.0\\);"
       }
     },
     {

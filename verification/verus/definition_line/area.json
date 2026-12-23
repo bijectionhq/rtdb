@@ -1,0 +1,88 @@
+{
+  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/definitions.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::line::Line::set_by": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::Line::over": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::unread": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::line::dead_below": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+    "proof::laws::a_row_left_out_is_shown_to_no_read": "verification/verus/definition_line/laws.rs",
+    "proof::laws::an_eviction_changes_no_read": "verification/verus/definition_line/laws.rs"
+  },
+  "controls": {
+    "a_definition_at_the_floor_ends_its_predecessor": {
+      "defect": "A definition set at the time of the floor counts as over, although an older version can have that time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "Some(set) => set < floor, None => false",
+          "replace": "Some(set) => set <= floor, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_drop_bounds_every_read": {
+      "defect": "The bound comes from a definition that a read at the horizon does not have to reach.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        if line.over(horizon) {\n",
+          "replace": "        if line.over(horizon) || line.dropped {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "dead_below",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_table_defined_again_shows_nothing": {
+      "defect": "A drop hides every row although a later definition follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "if line.dropped && at + 1 == lines.len() {",
+          "replace": "if line.dropped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "dead_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_eviction_takes_the_definition_in_force": {
+      "defect": "An eviction takes the definition that a read at the floor resolves to.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        kept += 1;\n    }\n    kept\n",
+          "replace": "        kept += 1;\n    }\n    if kept > 0 { kept + 1 } else { kept }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3997,6 +3997,13 @@ verification/verus/loss_evidence/laws.rs	-	verus	keep	r-w1-core	What the record 
 verification/verus/loss_evidence/laws.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/proof.rs	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/proof.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
+rust/crates/fold-persisted/src/history/definitions/line.rs	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/area.json	-	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/area.json	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/laws.rs	-	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/laws.rs	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/proof.rs	-	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
+verification/verus/definition_line/proof.rs	definition_line	verus	keep	r-w7-erase	DEFINITION-LINE-1/2: no admitted read shows a row that a rewrite leaves out for a drop, and an eviction of old definitions changes no read	design	active
 rust/crates/log/src/deadline/pending.rs	pending_deadline_roots	verus	keep	r-w1-core	Which roots a reserved deadline append leaves	design	active
 verification/verus/pending_deadline_roots/area.json	-	verus	keep	r-w1-core	Which roots a reserved deadline append leaves	design	active
 verification/verus/pending_deadline_roots/area.json	pending_deadline_roots	verus	keep	r-w1-core	Which roots a reserved deadline append leaves	design	active

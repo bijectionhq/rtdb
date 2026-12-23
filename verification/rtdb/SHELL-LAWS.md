@@ -6663,3 +6663,9 @@ These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.p
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `version-time` · an owner feed projects its age floor on the Home surviving line | MERGED into `an expired feed reports the first version at its time floor or the raised version`. | The row feed and the owner feed are admitted by one function, `open_window`, which looks the floor up on the Home line for both. |
+
+## One line of table definitions
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `version-time` · a definition successor at the time floor does not evict its predecessor | RETIRED. Verus `definition_line` proves it for every line. | `line::unread` counts what an eviction takes, and no read at or after the floor, by time or by version, resolves to a definition that it counts. The control `a_definition_at_the_floor_ends_its_predecessor` replaces the mutant. |

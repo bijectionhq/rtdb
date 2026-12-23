@@ -67,7 +67,7 @@ mod unit_scope;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod value_line;
 
-pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
+pub(crate) use {definitions::{Definitions, line::Line as DefinitionLine}, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub(crate) use retention::floor_passes;
 pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};

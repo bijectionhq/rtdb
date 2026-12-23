@@ -19,7 +19,8 @@ bound too. An erase covers older rows only, so no row that stays loses an erase 
 
 Premises: the definitions of a table are ordered newest first with generations that never fall, and the horizon is at or
 below every read that is still admitted (`RTDB.Repr.Floor`; pins, holds and the writer's restore points are in it, and a
-fork or an image names its own files). The binding to `definitions.rs` is by reading.
+fork or an image names its own files). Verus area `definition_line`
+proves the same bound over the function that production calls, for reads by time and by version.
 -/
 
 namespace RTDB.Erase.DroppedRows

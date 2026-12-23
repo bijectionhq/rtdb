@@ -188,14 +188,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
-      ],
-      "require": {
-        "a definition successor at the time floor does not evict its predecessor": "fn superseded_by\\(next: &Self, floor: Timestamp\\) -> bool \\{ next\\.system_time\\.is_some_and\\(\\|set\\| set < floor\\) \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/catalog/src/registry.rs"
       ],
       "require": {

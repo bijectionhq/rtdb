@@ -148,7 +148,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.system_time\\.is_none_or\\(\\|set\\|\\s*set\\s*<=\\s*time\\)\\s*\\}"
+        "a definition is set by a cap iff it has no time or one at or below the cap": "pub\\(crate\\)\\s*fn\\s*set_by\\(\\&self,\\s*time:\\s*Timestamp\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.line\\(\\)\\.set_by\\(time\\.0\\)\\s*\\}"
       }
     },
     {
