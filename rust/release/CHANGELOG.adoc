@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a writer of a build older than `db9b5d302f` opened a database that you want to keep.
+It is one if the cell runs a build from before `03a1ee2766`, or if a writer of a build older than `0fd24b69b9` opened a database that you want to keep.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -185,6 +185,15 @@ It names each lost region whose copies an erase waited for, with the digest of t
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
 * `CoveredCut` has two new fields, `census_micros` (5) and `witnessed_micros` (6).
 `verify_covered_cut` refuses an advertisement whose `census_micros` is not the one of the certified cut.
+
+* `0fd24b69b9`: the list of the forks of a database (historical edges), the index of its archived log (seal packs) and the record of a staged payload have format 3.
+An earlier format is refused, but not when the database opens: the first use of such a record fails, at every try.
+An erase that meets one of them never ends, whether it is under way or new.
+Where the database has or had a fork, an erase in its family stops at once with `rtdb/lineage-manifest-format`.
+Where a part of its log was archived, no collection runs, so the old roots and log segments with the erased rows stay, and the receipt waits for them.
+Where the record of a staged payload is left, no writer starts and no disposal finishes.
+No receipt is issued in these cases, and `RtdbErasureNearDeadline` fires before the deadline.
+So let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
 
 === Databases of an earlier build do not open
 
