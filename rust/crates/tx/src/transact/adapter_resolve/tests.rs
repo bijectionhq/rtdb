@@ -1106,6 +1106,19 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     assert_eq!(judge(&restored, &split, 80, 2).await?,
         ((BTreeSet::new(), vec![], Some(Version(4)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(4) })), true));
 
+    let mut chain = DbHead::clone(&restored.meta);
+    let last = 4 + rtdb_fold_persisted::history::MAX_RESTORES as u64;
+    for at in 5..=last {
+        chain = chain.restored(rtdb_fold_persisted::history::RestoreRecord {
+            position: 2, cap: Timestamp(40), at, through: at - 1, marker_commit: Some(Timestamp(66 + at as i64)),
+            root: [0; 32], kept: None, scope_change: None, previous_marker: Some(at - 1),
+        })?;
+    }
+    assert!(chain.restores().iter().all(|restore| restore.at != 4), "the head keeps the first restore as a link only");
+    let chained = restored.clone().with_meta(Arc::new(chain)).with_applied_version(Version(last));
+    assert_eq!(judge(&chained, &split, 200, 2).await?,
+        ((BTreeSet::new(), vec![], Some(Version(4)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(4) })), true));
+
     let mut staged = Vec::new();
     for reverse in [false, true] {
         let request = stage(&state, &part(1, reverse, false)).await?;

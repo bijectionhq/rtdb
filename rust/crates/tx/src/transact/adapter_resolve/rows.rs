@@ -414,7 +414,7 @@ fn place_changes_after(
         }
     }
     changes.wholesale = whole_change(
-        view.meta().restores(), |restore| restore.at, view.meta().table(&table).map(|definition| definition.generation),
+        &view.meta().restore_links().collect::<Vec<_>>(), |restore| restore.marker.0, view.meta().table(&table).map(|definition| definition.generation),
         redefined.map(|at| at.0), since.0,
     ).map(Version);
     Ok(Ok(changes))

@@ -1702,6 +1702,7 @@ rule JudgeTypedGuards {
     -- purge: before the purge the persisted host may still judge a readable image.
     -- A restore, a new generation or a new definition of the table after since fails every guard on it. An erase never
     -- changes a table as a whole.
+    -- The competitor of a restored table is the first restore after since, however many restores followed it.
     -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
     -- Before either guard reads a row, trust.allium DecisionClearance clears its predicate: places it names, keys it pins and an indexed place set's registry.
     -- A native Version condition, count condition and Unchanged claim are cleared the same way, against the rows the request puts.

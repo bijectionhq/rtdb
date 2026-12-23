@@ -44,9 +44,9 @@ fn earliest(first: Option<u64>, at: u64, since: u64) -> Option<u64> {
     }
 }
 
-/// The first position after `since` that changed the table as a whole. `restores` are the restores that the database keeps.
-/// One that it dropped is older than each of them, so a basis before that one is also before a kept one. `generation` is the
-/// position that began the table, and `redefined` the first record after the basis that defined or dropped it.
+/// The first position after `since` that changed the table as a whole. `restores` are all restores of the database, also those
+/// that its head keeps as links only, since the first one is the competitor. `generation` is the position that began the
+/// table, and `redefined` the first record after the basis that defined or dropped it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|restore: &R| #[trigger] call_requires(marker, (restore,)),
