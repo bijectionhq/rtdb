@@ -5690,6 +5690,37 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     assert_eq!(retry.basis.position(), written.basis.position());
 }
 
+/// The sealed segment ends in two Beacons, as an idle writer leaves it. The recovered root covers them, and a later writer
+/// goes on above it.
+#[tokio::test]
+async fn a_boundary_root_covers_the_records_after_the_last_decision() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let written = first.apply_transaction(&put(1, 1, "before the Beacons")).await.unwrap();
+    let epoch = first.authority().unwrap();
+    for _ in 0..2 {
+        first.writes().append_control(epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    }
+    let version = handle.observe_head().await.unwrap().head.version;
+    drop(first);
+    let (_, dead) = seal_hot(&handle, version).await;
+    drop(dead);
+
+    let observed = handle.observe_head().await.unwrap();
+    let recovered = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
+    assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
+    assert!(recovered.through.0 >= written.basis.position() + 2, "the root stands above the last decision");
+    let root = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let ColdRoot::Root(root) = root.decode().unwrap() else { panic!("a root of its own") };
+    assert_eq!((root.root_publish.frontier.0, root.root_publish.t_through), (recovered.through.0, written.system_time));
+
+    let (mut second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(super::visible_docs(&second).await, 1);
+    assert!(second.apply_transaction(&put(1, 1, "before the Beacons")).await.unwrap().replayed);
+}
+
 /// Writerless recovery (Logkeeper SPEC §4 WB1–WB4). S1 holds a flushed row and an unflushed one; S2 is installed at S1's
 /// fenced end and its writer dies before it appends a record or publishes a root. The boundary root at S1's end comes
 /// from sealed evidence alone, holds both rows, and is the durable point a declared loss of S2 continues and a

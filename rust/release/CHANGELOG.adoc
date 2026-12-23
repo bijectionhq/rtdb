@@ -1010,6 +1010,11 @@ A replacement in another region was refused with `rtdb.fold-persisted/invalid-se
 A database whose versions run ahead of its log, which is an imported one or a fork of it, could for the same reason publish no root once its floor passed its log position.
 Both now work. Nothing stored changes.
 
+=== A lost segment that ended without a write can be recovered
+
+The recovery of a database whose writer was lost refused a segment that ended in a record of RTDB's own, such as the Beacon of an idle writer, with `rtdb.multi/loss-boundary-ambiguous`, and every repeat refused again.
+It now takes such a segment, and its root covers these records.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.

@@ -25,7 +25,8 @@
     "proof::section_family::SectionFamily::needs_transaction": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::rereads_fold": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::bound": "rust/crates/history/src/section_family.rs",
-    "proof::section_family::BoundSection::after": "rust/crates/history/src/section_family.rs"
+    "proof::section_family::BoundSection::after": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::decides_nothing": "rust/crates/history/src/section_family.rs"
   },
   "controls": {
     "a_restore_masks_nothing": {
@@ -245,6 +246,23 @@
         {
           "file": "rust/crates/history/src/section_family.rs",
           "function": "stands_beside_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_is_passed_over": {
+      "defect": "A root of a lost segment leaves out that a restore undid its last rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "            | Self::CustodyEdep => true,\n            Self::Restored | Self::TxBatch",
+          "replace": "            | Self::CustodyEdep | Self::Restored => true,\n            Self::TxBatch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "decides_nothing",
           "category": "postcondition not satisfied"
         }
       ]

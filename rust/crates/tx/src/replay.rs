@@ -1601,6 +1601,28 @@ impl Committed {
         Some(self.records.get(from..end)?.iter().zip(self.entry_sections.get(from..end)?))
     }
 
+    /// The cut whose rows and batch times this state holds at its head, named at the version of the head itself. A record
+    /// that decides nothing leaves the cut of the transactions at the last decision, and a root at the head stands above it.
+    ///
+    /// `None` where a record above the last decision is not shown to decide nothing: the state has let it go, or it carries
+    /// a decision that moved no cut. The root that this state opened from answers for the records at or below its frontier.
+    pub fn undecided_through_head(&self) -> Result<Option<rtdb_value::coord::TimedCut>> {
+        let version = self.stream.version(self.head)?;
+        let cut = self.transactions.cut();
+        let known = self.rooted_through().map_or(cut.basis.version(), |rooted| rooted.max(cut.basis.version()));
+        if known > version { return Ok(None); }
+        if known < version {
+            let first = self.stream.own_lsn(Version(known.0.saturating_add(1)))?;
+            let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
+            for (record, sections) in records {
+                if !decides_nothing(record, sections)? { return Ok(None); }
+            }
+        }
+        Ok(Some(rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(cut.basis.database_id(), version.0), system_time: cut.system_time,
+        }))
+    }
+
     /// Records the digest of the log bytes of the record just applied at the head.
     pub fn read_back(&mut self, stored: [u8; 32], exact: [u8; 32]) -> Result<()> {
         self.index_frame(self.head, exact)?;
@@ -2444,6 +2466,17 @@ impl Committed {
     }
 }
 
+/// Whether a record decides no transaction and no restore. The sections say so by their families, and a name without a family
+/// is no such section. A batch that carries only an observation of the trust root writes no row and moves no cut.
+fn decides_nothing(record: &Record, sections: &rtdb_history::Entry) -> Result<bool> {
+    match record {
+        Record::Extension(_) => Ok(false),
+        Record::Beacon | Record::Reservation(_) => {
+            Ok(sections.all_in(SectionFamily::decides_nothing) || crate::transact::is_trust_only_entry(sections)?)
+        }
+    }
+}
+
 fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
         return Err(rtdb_history::frame_header::extension_unsupported());
@@ -2581,6 +2614,38 @@ mod schema_admission_tests {
         let end = u64::MAX;
         assert!(matches!(index.backfill(end - 4, end, &packet, end, end, |d| *d), Backfill::Done));
         assert_eq!(index.read(end, end), Some(vec![7; 32]));
+    }
+
+    #[tokio::test]
+    async fn a_head_above_its_last_decision_is_named_only_over_retained_records_that_decide_nothing() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{history::TrustRevocations, sections::{RootCovered, TxBatch}};
+        use rtdb_domain::principal_revocation::TerminalPrincipalRevocation;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        for at in 1..=2 {
+            state.apply(Lsn(at), Entry {
+                record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+                sections: rtdb_history::Entry::default(), fork: None, witnessed: Vec::new(),
+            }, 1).await?;
+        }
+        let decided = state.transactions.cut();
+        assert!(decided.basis.version() < Version(2));
+        let named = state.undecided_through_head()?.expect("two Beacons decide nothing");
+        assert_eq!((named.basis.version(), named.system_time), (Version(2), decided.system_time));
+        assert_eq!(named.basis.database_id(), decided.basis.database_id());
+        state.trim_to(Lsn(2));
+        assert_eq!(state.undecided_through_head()?, None, "a record that was let go shows nothing");
+
+        let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
+        let trust = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row])?.unwrap())?;
+        assert!(decides_nothing(&Record::Beacon, &trust)?);
+        assert!(decides_nothing(&Record::Beacon, &rtdb_history::Entry::single(&RootCovered { publication: 3, through: 2, root: [1; 32] })?)?);
+        let batch = rtdb_history::Entry::single(&TxBatch { payload: vec![0x0a, 0], objects: vec![] })?;
+        assert!(!decides_nothing(&Record::Beacon, &batch)?, "a batch decides, whatever cut the fold stands at");
+        Ok(())
     }
 
     #[tokio::test]

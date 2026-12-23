@@ -159,6 +159,7 @@
 -- On every schedule the writer's first append on a continuing segment is its boundary cut, whatever runs between the segment's install and that cut (Schedule.opens_with_boundary; Schedule.Control.roll_strands, dff60dfc7d).
 -- The boundary root it completes has through = E and Sealed evidence: S's header from the seat tail and the fence certificate G's genesis carries, over Logkeeper's chain at E.
 -- The boundary root is never built from Committed evidence over S's writer seal, whose commit can lie below E.
+-- S can end in records that decide nothing: a Beacon, a reservation, a publication, a pin, an inherited mask or an observation of the trust root. The root covers them too, with the time of the last decision. A record of any other kind above the last decision, or one that the reader no longer holds, refuses the recovery.
 -- A hot root with identity (through, catalog digest) has a RootPublish at p and becomes covered on RootCovered at c.
 -- Require through < p < c in physical log positions and match the last applied publication's p and exact identity.
 -- Neither writing an object nor applying RootPublish establishes coverage.

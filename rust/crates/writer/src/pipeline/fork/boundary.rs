@@ -217,10 +217,9 @@ impl WriterCore {
         let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);
         let applied = applied.with_lineage_erasures(Arc::new(masks));
         let meta = Arc::clone(&applied.meta);
-        let cut = meta.head();
-        if cut.basis.version() != version {
-            return Err(ambiguous("The reader's fold is not at the sealed segment's end"));
-        }
+        // The segment can end in records that decide nothing, such as an idle Beacon, and the root covers those too.
+        let cut = state.undecided_through_head()?.filter(|cut| cut.basis.version() == version && meta.head().basis.version() <= version)
+            .ok_or_else(|| ambiguous("A record between the last decision and the sealed segment's end is not shown to decide nothing"))?;
 
         let tag = UploadTag::writer_leased(Arc::clone(&self.store), self.options.database, WriterEpoch(epoch), upload_expires);
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
