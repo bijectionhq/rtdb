@@ -147,11 +147,27 @@ pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
     length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(crate::errors::overflow)
 }
 
+/// The length that SQL keeps. A negative count would make the array longer, so it is refused as a count past the end is.
+pub fn sql_trim_array_length(length: usize, count: &Value) -> Result<usize> {
+    if integer(count).is_some_and(|count| count < 0) {
+        return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count must not be negative"));
+    }
+    trim_array_length(length, count)
+}
+
 fn eval_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    trimmed_array(args, ctx, trim_array_length)
+}
+
+fn eval_sql_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    trimmed_array(args, ctx, sql_trim_array_length)
+}
+
+fn trimmed_array(args: &[Value], ctx: &EvalContext<'_>, kept: fn(usize, &Value) -> Result<usize>) -> Result<Value> {
     let [arr, count] = args else { return Err(col_err("TRIM_ARRAY expects 2 arguments")); };
     if is_null(arr) || is_null(count) { return Ok(Value::Null); }
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
-    let keep = trim_array_length(view.len(), count)?;
+    let keep = kept(view.len(), count)?;
     if i32::try_from(keep).is_err() {
         return Err(crate::errors::overflow());
     }
@@ -317,6 +333,19 @@ fn array_bound_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Ro
     }
 }
 
+fn trim_array_def(id: ScalarId, names: Nameable, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::List, TypePattern::Int]),
+            result: ResultRule::SameAsArg(0),
+            kernel: Kernel::Elementwise(kernel),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
@@ -355,16 +384,8 @@ pub fn defs() -> Vec<FunctionDef> {
         array_bound_def(ScalarId::SqlArrayLength, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_upper),
         array_bound_def(ScalarId::SqlArrayLower, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_lower),
         array_bound_def(ScalarId::SqlArrayUpper, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_upper),
-        FunctionDef {
-            id: ScalarId::TrimArray,
-            names: Nameable::named("trim_array"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Int]),
-                result: ResultRule::SameAsArg(0),
-                kernel: Kernel::Elementwise(eval_trim_array),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        trim_array_def(ScalarId::TrimArray, Nameable::named("trim_array"), eval_trim_array),
+        trim_array_def(ScalarId::SqlTrimArray, Nameable::SyntaxOnly, eval_sql_trim_array),
         FunctionDef {
             id: ScalarId::Coalesce,
             names: Nameable::named("coalesce"),

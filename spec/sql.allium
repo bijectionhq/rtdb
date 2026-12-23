@@ -77,6 +77,7 @@
 -- EXP and POWER also refuse a result other than zero that a DOUBLE holds only as zero. XTQL answers NaN, an infinity or zero in these cases.
 -- SQL TRIM, LTRIM, RTRIM and BTRIM without characters strip spaces and no other white space. XTQL strips all white space.
 -- SQL ARRAY_LENGTH, ARRAY_UPPER and ARRAY_LOWER of an empty array are null, and CARDINALITY is 0. XTQL gives 0, 0 and 1.
+-- SQL TRIM_ARRAY refuses a negative count, as it refuses one above the length. XTQL makes the array longer by nulls.
 -- SQL REPLACE finds an empty text nowhere, so the text stays as it is. XTQL finds it between all characters.
 -- SQL OVERLAY is the text before the start, the new text, and the old text from start plus length on, so a negative length repeats characters. A start below one is refused.
 -- SQL DATE_BIN gives the last instant at or before the source that lies a whole number of strides from the origin, before the origin too. A day of the stride is 24 hours.

@@ -198,7 +198,6 @@ These statements answer, and the answer is another one than in PostgreSQL.
 |===
 | Statement | RTDB | PostgreSQL
 
-| `TRIM_ARRAY` with a negative count | a longer array, whose added elements are NULL | refused
 | `ROUND(2.5)`. A number with a point is a `DOUBLE`, and a `DOUBLE` goes to the even number | 2 | 3, because the number is a `NUMERIC`
 | `ROUND` of a `DOUBLE` to a number of digits | a half goes away from zero, as for a `DECIMAL` | refused
 | A cast to `TIMESTAMP(n)` or `TIME(n)` | cuts the digits after `n` off | rounds to `n` digits
@@ -555,7 +554,7 @@ An empty list has no bounds, so each of the three returns NULL, and `cardinality
 Other dimensions return `rtdb.lang/array-dimension-error`.
 `trim_array` accepts a signed integer count and keeps a lazy view of the input list.
 An overtrim returns `rtdb.lang/array-element-error` with the remaining length.
-A negative count makes the array longer, and the added elements are NULL.
+A negative count is refused with the same code. The XTQL function makes the array longer, and the added elements are NULL.
 The view checks the signed 32-bit size limit when its size is observed; `array_lower` does not observe that size.
 Null arguments short-circuit later argument evaluation.
 `tests/arrays.rs` contains regression source; compilation and execution remain pending.

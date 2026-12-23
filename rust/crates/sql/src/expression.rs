@@ -1407,6 +1407,7 @@ fn sql_rule(id: B) -> B {
         B::ArrayLength => B::SqlArrayLength,
         B::ArrayLower => B::SqlArrayLower,
         B::ArrayUpper => B::SqlArrayUpper,
+        B::TrimArray => B::SqlTrimArray,
         B::Replace => B::SqlReplace,
         B::DateBin => B::SqlDateBin,
         B::Format => B::SqlFormat,
