@@ -955,6 +955,12 @@ pub struct Delegation {
     pub access: Option<Access>,
 }
 
+impl Delegation {
+    fn passed(&self) -> Passed {
+        Passed { rights: self.rights, access: self.access.map(Access::bits), expires_at: self.expires_at.0 }
+    }
+}
+
 impl Signable for Delegation {
     const DOMAIN: SigningDomain = SigningDomain::CapabilityDelegation;
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
