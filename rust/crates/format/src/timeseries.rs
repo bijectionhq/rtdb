@@ -29,7 +29,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::field;
+use crate::{field, time_rows::rows_within};
 
 use crate::zone_map::{
     FLAG_ALL_ROWS_UNIT_BOUND, FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_SINGLE_UNIT_TAG, PageZoneMap,
@@ -1181,17 +1181,7 @@ impl TimeSeriesBlock {
     }
 
     fn find_live_row_at(&self, t: i64, retractions: Option<(&VersionedRetractions, Version)>) -> Option<usize> {
-        let lo = self.timestamps.partition_point(|&ts| ts < t);
-        if lo >= self.timestamps.len() || self.timestamps[lo] != t {
-            return None;
-        }
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts == t);
-        for idx in (lo..hi).rev() {
-            if !self.row_retracted_at(idx, retractions) {
-                return Some(idx);
-            }
-        }
-        None
+        rows_within(&self.timestamps, t, t).rev().find(|&idx| !self.row_retracted_at(idx, retractions))
     }
 
     /// O(log N) binary search + O(1) retraction and validity check for timestamp `t` on column 0.
@@ -1280,12 +1270,8 @@ impl TimeSeriesBlock {
 
     /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
     pub fn range_scan(&self, t0: i64, t1: i64) -> TimeSeriesRangeIter<'_> {
-        if t0 > t1 || self.timestamps.is_empty() {
-            return TimeSeriesRangeIter { block: self, cur: 0, end: 0 };
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        TimeSeriesRangeIter { block: self, cur: lo, end: hi }
+        let rows = rows_within(&self.timestamps, t0, t1);
+        TimeSeriesRangeIter { block: self, cur: rows.start, end: rows.end }
     }
 
     /// MVCC cut-aware inclusive range scan `[t0, t1]` over column 0, skipping rows retracted at `cut`.
@@ -1296,12 +1282,8 @@ impl TimeSeriesBlock {
         retractions: &'a VersionedRetractions,
         cut: Version,
     ) -> TimeSeriesCutRangeIter<'a> {
-        if t0 > t1 || self.timestamps.is_empty() {
-            return TimeSeriesCutRangeIter { block: self, retractions, cut, cur: 0, end: 0 };
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        TimeSeriesCutRangeIter { block: self, retractions, cut, cur: lo, end: hi }
+        let rows = rows_within(&self.timestamps, t0, t1);
+        TimeSeriesCutRangeIter { block: self, retractions, cut, cur: rows.start, end: rows.end }
     }
 
     /// Vectorized typed range scan for `Int64` primary columns over inclusive `[t0, t1]`.
@@ -1309,14 +1291,10 @@ impl TimeSeriesBlock {
         let TimeSeriesColumn::Int64(vals) = &self.columns[0].values else {
             return Err(invalid("TimeSeriesBlock column is not Int64"));
         };
-        if t0 > t1 || self.timestamps.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        let mut out_ts = Vec::with_capacity(hi - lo);
-        let mut out_val = Vec::with_capacity(hi - lo);
-        for idx in lo..hi {
+        let rows = rows_within(&self.timestamps, t0, t1);
+        let mut out_ts = Vec::with_capacity(rows.len());
+        let mut out_val = Vec::with_capacity(rows.len());
+        for idx in rows {
             if !self.retractions.is_retracted(idx) && self.is_valid(idx) {
                 out_ts.push(self.timestamps[idx]);
                 out_val.push(vals[idx]);
@@ -1330,14 +1308,10 @@ impl TimeSeriesBlock {
         let TimeSeriesColumn::Float64(vals) = &self.columns[0].values else {
             return Err(invalid("TimeSeriesBlock column is not Float64"));
         };
-        if t0 > t1 || self.timestamps.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        let mut out_ts = Vec::with_capacity(hi - lo);
-        let mut out_val = Vec::with_capacity(hi - lo);
-        for idx in lo..hi {
+        let rows = rows_within(&self.timestamps, t0, t1);
+        let mut out_ts = Vec::with_capacity(rows.len());
+        let mut out_val = Vec::with_capacity(rows.len());
+        for idx in rows {
             if !self.retractions.is_retracted(idx) && self.is_valid(idx) {
                 out_ts.push(self.timestamps[idx]);
                 out_val.push(vals[idx]);
@@ -1348,22 +1322,13 @@ impl TimeSeriesBlock {
 
     /// O(log N) binary search + Roaring range insert to retract all rows at timestamp `t`.
     pub fn retract_point(&mut self, t: i64) -> usize {
-        let lo = self.timestamps.partition_point(|&ts| ts < t);
-        if lo >= self.timestamps.len() || self.timestamps[lo] != t {
-            return 0;
-        }
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts == t);
-        self.retractions.retract_index_range(lo, hi)
+        self.retract_range(t, t)
     }
 
     /// O(log N) range search + container-level Roaring fill to retract all rows in inclusive `[t0, t1]`.
     pub fn retract_range(&mut self, t0: i64, t1: i64) -> usize {
-        if t0 > t1 || self.timestamps.is_empty() {
-            return 0;
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        self.retractions.retract_index_range(lo, hi)
+        let rows = rows_within(&self.timestamps, t0, t1);
+        self.retractions.retract_index_range(rows.start, rows.end)
     }
 
     /// Builds a retraction mask for a batch of timestamps and merges it via Roaring bitwise OR.
@@ -1398,11 +1363,8 @@ impl TimeSeriesBlock {
             }
         } else {
             for &t in &sorted {
-                let lo = self.timestamps.partition_point(|&ts| ts < t);
-                if lo < n && self.timestamps[lo] == t {
-                    let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts == t);
-                    mask.retract_index_range(lo, hi);
-                }
+                let rows = rows_within(&self.timestamps, t, t);
+                mask.retract_index_range(rows.start, rows.end);
             }
         }
         mask
@@ -1411,13 +1373,9 @@ impl TimeSeriesBlock {
     /// Builds a [`RoaringBitmap`] matching all row indices whose timestamp falls in inclusive `[t0, t1]`.
     pub fn build_range_retraction_mask(&self, t0: i64, t1: i64) -> RoaringBitmap {
         let mut bm = RoaringBitmap::new();
-        if t0 > t1 || self.timestamps.is_empty() {
-            return bm;
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        if lo < hi {
-            bm.insert_range(lo as u32..hi as u32);
+        let rows = rows_within(&self.timestamps, t0, t1);
+        if !rows.is_empty() {
+            bm.insert_range(rows.start as u32..rows.end as u32);
         }
         bm
     }
@@ -1483,8 +1441,8 @@ impl TimeSeriesBlock {
 
     /// Exports live (non-retracted) rows of column 0 within inclusive `[t0, t1]` as an Arrow [`RecordBatch`].
     pub fn to_record_batch_range(&self, t0: i64, t1: i64, value_col_name: &str) -> Result<RecordBatch> {
-        let (lo, hi) = self.timestamp_bounds(t0, t1);
-        self.to_record_batch_slice_columns(lo, hi, &[(0, value_col_name)], None)
+        let rows = rows_within(&self.timestamps, t0, t1);
+        self.to_record_batch_slice_columns(rows.start, rows.end, &[(0, value_col_name)], None)
     }
 
     /// Exports live rows within inclusive `[t0, t1]` at MVCC snapshot `cut` across all columns in the bundle.
@@ -1495,14 +1453,14 @@ impl TimeSeriesBlock {
         retractions: &VersionedRetractions,
         cut: Version,
     ) -> Result<RecordBatch> {
-        let (lo, hi) = self.timestamp_bounds(t0, t1);
+        let rows = rows_within(&self.timestamps, t0, t1);
         let cols: Vec<(usize, &str)> = self
             .columns
             .iter()
             .enumerate()
             .map(|(i, c)| (i, c.name.as_str()))
             .collect();
-        self.to_record_batch_slice_columns(lo, hi, &cols, Some((retractions, cut)))
+        self.to_record_batch_slice_columns(rows.start, rows.end, &cols, Some((retractions, cut)))
     }
 
     /// Exports live rows within inclusive `[t0, t1]` at MVCC snapshot `cut` for the requested column subset.
@@ -1514,7 +1472,7 @@ impl TimeSeriesBlock {
         cut: Version,
         column_names: &[&str],
     ) -> Result<RecordBatch> {
-        let (lo, hi) = self.timestamp_bounds(t0, t1);
+        let rows = rows_within(&self.timestamps, t0, t1);
         let mut cols = Vec::with_capacity(column_names.len());
         for &name in column_names {
             let idx = self
@@ -1522,7 +1480,7 @@ impl TimeSeriesBlock {
                 .ok_or_else(|| invalid(format!("Unknown column '{name}' in TimeSeriesBlock")))?;
             cols.push((idx, name));
         }
-        self.to_record_batch_slice_columns(lo, hi, &cols, Some((retractions, cut)))
+        self.to_record_batch_slice_columns(rows.start, rows.end, &cols, Some((retractions, cut)))
     }
 
     /// Exports live rows of column 0 within inclusive `[t0, t1]` at MVCC snapshot `cut`, naming it `value_col_name`.
@@ -1534,17 +1492,8 @@ impl TimeSeriesBlock {
         retractions: &VersionedRetractions,
         cut: Version,
     ) -> Result<RecordBatch> {
-        let (lo, hi) = self.timestamp_bounds(t0, t1);
-        self.to_record_batch_slice_columns(lo, hi, &[(0, value_col_name)], Some((retractions, cut)))
-    }
-
-    fn timestamp_bounds(&self, t0: i64, t1: i64) -> (usize, usize) {
-        if t0 > t1 || self.timestamps.is_empty() {
-            return (0, 0);
-        }
-        let lo = self.timestamps.partition_point(|&ts| ts < t0);
-        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
-        (lo, hi)
+        let rows = rows_within(&self.timestamps, t0, t1);
+        self.to_record_batch_slice_columns(rows.start, rows.end, &[(0, value_col_name)], Some((retractions, cut)))
     }
 
     fn to_record_batch_slice_columns(

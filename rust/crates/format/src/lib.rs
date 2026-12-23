@@ -40,6 +40,7 @@ pub mod run_index;
 pub mod float_xor;
 pub mod segment_bitmap;
 pub mod timeline_segments;
+mod time_rows;
 pub mod timeseries;
 pub mod zone_map;
 mod statistics;

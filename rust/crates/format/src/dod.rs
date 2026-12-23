@@ -2,6 +2,7 @@
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
     series_pack::{Packed, ROWS, open, pack, read, seal, take},
+    time_rows::rows_within,
     timeseries::invalid,
 };
 use rtdb_value::error::Result;
@@ -120,18 +121,11 @@ pub(crate) fn scan(
         if page.iter().max() != Some(&max) || (order == 1 && !page.is_sorted()) {
             return Err(invalid("Timestamp page disagrees with directory"));
         }
-        let (lo, hi) = if bounds.is_some() {
-            (
-                page.partition_point(|&v| v < from),
-                page.partition_point(|&v| v <= to),
-            )
-        } else {
-            (0, n)
-        };
-        start += lo;
-        end += hi;
+        let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };
+        start += rows.start;
+        end += rows.end;
         if bounds.is_none() || outer.is_some() {
-            out.extend_from_slice(&page[lo..hi.max(lo)]);
+            out.extend_from_slice(&page[rows]);
         }
     }
     if !input.is_empty() || outer.is_some_and(|v| v != (count, initial, last.unwrap_or(0))) {
