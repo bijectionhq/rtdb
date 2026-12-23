@@ -9,6 +9,8 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::syntax_walk::{SyntaxReader, read_statement};
+
 #[derive(Clone, Debug)]
 pub(crate) struct InlineXtql {
     pub span: Span,
@@ -212,8 +214,6 @@ pub(crate) struct StatementTree<S> {
     pub(crate) source: S,
     pub(crate) statement: ast::Statement,
     pub(crate) period_columns: BTreeSet<String>,
-    /// Whether its text has a word that a query needs to name what it reads.
-    names_source: bool,
 }
 
 /// What statements do with rows, which decides the rights that their caller needs.
@@ -232,13 +232,42 @@ impl RowUse {
     }
 }
 
+/// Stops a walk at the first source of rows that a statement does not give itself.
+struct StoredRows;
+
+struct FindsStoredRows;
+
+impl SyntaxReader for FindsStoredRows {
+    type Stop = StoredRows;
+
+    /// The name of a common table expression counts as a stored table.
+    fn table(&mut self, table: &ast::TableFactor) -> std::result::Result<(), StoredRows> {
+        match table {
+            ast::TableFactor::Table { .. } => Err(StoredRows),
+            ast::TableFactor::TableFunction { name, .. } if crate::bind::ranks_stored_rows(name) => Err(StoredRows),
+            // The walk enters the parts of these, and reports XTQL by itself.
+            ast::TableFactor::TableFunction { .. }
+            | ast::TableFactor::Derived { .. }
+            | ast::TableFactor::Unnest { .. }
+            | ast::TableFactor::ExpressionDerived { .. }
+            | ast::TableFactor::NestedJoin { .. }
+            | ast::TableFactor::Xtql { .. } => Ok(()),
+        }
+    }
+
+    fn xtql(&mut self) -> std::result::Result<(), StoredRows> {
+        Err(StoredRows)
+    }
+}
+
 impl<S> StatementTree<S> {
-    /// An insert that names no source gives its rows. Its own checks of a key are not a read, because every insert has them.
+    /// An insert reads stored rows where a part of it names a table, a ranking of one or an XTQL query. Its own checks
+    /// of a key are not a read, because every insert has them.
     fn row_use(&self) -> RowUse {
         let (erases, writes, reads) = match &self.statement {
             ast::Statement::Erase(_) => (true, false, true),
             ast::Statement::Update(_) | ast::Statement::Delete(_) | ast::Statement::Patch(_) => (false, true, true),
-            ast::Statement::Insert(_) => (false, true, self.names_source),
+            ast::Statement::Insert(_) => (false, true, read_statement(&mut FindsStoredRows, &self.statement).is_err()),
             ast::Statement::Assert(_) | ast::Statement::Query(_) | ast::Statement::Explain(_) => (false, false, true),
             ast::Statement::CreateTable(_)
             | ast::Statement::CreateIndex(_)
@@ -255,8 +284,8 @@ impl<S> StatementTree<S> {
     }
 
     fn with_source<T>(self, source: T) -> StatementTree<T> {
-        let Self { statement, period_columns, names_source, .. } = self;
-        StatementTree { source, statement, period_columns, names_source }
+        let Self { statement, period_columns, .. } = self;
+        StatementTree { source, statement, period_columns }
     }
 }
 
@@ -498,13 +527,11 @@ pub(super) fn parse_statement_syntax<'input>(
             _ => None,
         })
         .collect();
-    let names_source = slice.iter().any(|token| matches!(&token.kind,
-        TokenKind::Word { raw, .. } if raw.eq_ignore_ascii_case("from") || raw.eq_ignore_ascii_case("xtql")));
     let mut budget = ParseBudget::new(Arc::clone(memory));
     let parsed = parse_tokens_statement(slice.to_vec(), &mut budget)
         .map_err(|err| parse_error_to_anomaly(err, source.input))?;
     reject_role_edits(&parsed.statement)?;
-    let tree = StatementTree { source, statement: parsed.statement, period_columns, names_source };
+    let tree = StatementTree { source, statement: parsed.statement, period_columns };
     Ok(DeferredStatementSyntax { span, tree })
 }
 

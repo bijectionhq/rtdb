@@ -14,6 +14,7 @@ mod parse;
 mod types;
 mod control;
 mod literal_admission;
+mod syntax_walk;
 mod planning_diagnostic;
 mod json_access;
 mod batch;

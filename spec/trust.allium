@@ -858,7 +858,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Those are a guard, a put only of an absent row, a condition on a unique tuple, an observation named among the effects, and a delta, which requires a live row.
 -- A put of given values, a delete or an erase of given identities, and a bounded add require no Read, although a table's own limits can refuse them.
 -- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
--- An SQL statement reads stored rows unless it is an insert that names no source, so an update, a delete, an erase, a patch, an assertion and an insert from a query require Read, and an insert of given values does not.
+-- An update, a delete, an erase, a patch and an assertion in SQL read stored rows.
+-- An SQL insert reads them exactly when a part of its parsed statement names a table, a ranking of a table or an XTQL query, its RETURNING items included.
+-- So an insert of given values, of an unnested argument or of a generated series requires no Read, and the name of a common table expression counts as a table.
 -- An insert's checks of a key, a type and a default are not counted, because every insert has them.
 -- Native Transact, a session's submission and typed Submit take the rights of a write from one table, and an effect other than an erase needs the same rights on each.
 -- Two differences remain: an erase alone needs only Erase on Native Transact and typed Submit but also Write in a session, and a native transaction without effects only validates and needs Read.

@@ -64,6 +64,12 @@ impl RankedTable {
     }
 }
 
+/// Whether a table function of this name ranks the stored rows of a table. Every other one computes its rows from its
+/// arguments.
+pub(crate) fn ranks_stored_rows(name: &ast::ObjectName) -> bool {
+    RankedTable::from_name(name).is_some()
+}
+
 #[derive(Clone)]
 enum Cte {
     Inline(Arc<Relation>),

@@ -20,6 +20,7 @@ use crate::planning_diagnostic::PlanningDiagnostic;
 mod query;
 
 use self::query::{QueryBinder, QueryBindings, TemporalDefaults};
+pub(crate) use self::query::ranks_stored_rows;
 
 /// What one statement is bound against, fixed for the whole bind.
 #[derive(Clone, Copy)]
