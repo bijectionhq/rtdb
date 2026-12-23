@@ -933,10 +933,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   `system_time` lost `prepared_order` with its two controls, and `segment_boundary` lost `BatchOrder::same` with `unrelated_preparation`; run both areas, and `native_decisions.py` and `history.py` in `verification/rtdb/shell_tests`.
   Render `verification/rtdb/census.tsv` again; it still has a row for `live/prepared_order.rs` and `table_history.rs`.
 - feat(crate-graph): deciding crates use only approved third-party crates.
-  By reading only; the check and its controls have not run, and each library was placed by its purpose without an audit of its source.
-  Run `python3 -I -B tools/crate-graph/tools/test_ideal.py` and `python3 -I -B tools/crate-graph/ideal.py --check`.
+  On 2026-12-23 the controls passed, and `ideal.py --check` had no finding about a library.
+  It still refuses `rust/crates/host/tests/sim_model.rs`, which mounts `batches.rs` of `rtdb-tx` by `#[path]`.
+  Each library was placed by its purpose without an audit of its source.
   Parquet lost its `snap` and `lz4` codecs, because every file RTDB writes is ZSTD or uncompressed, and Arrow's `ffi` is on only for `rtdb-ffi`.
-  Run `cargo metadata --locked` in the root and in `bench`, then the tests of `rtdb-format` and `rtdb-ffi`.
+  Both lockfiles resolve with `--locked`. Run the tests of `rtdb-format` and `rtdb-ffi`.
 - feat(verify): rank and drain this ledger (`debt.py`), and record each Lean module that a build reached.
   No line of `debt.py`, `debt_estate.py` or `debt_selftest.py` has run, and nothing was drained.
   Run `python3 -B verification/rtdb/debt_selftest.py`, `python3 verification/rtdb/link/run.py --selftest` (the texts and the key of an area moved into `area_texts` and `area_key`), then `python3 verification/rtdb/debt.py --limit 0` and compare its queue with this file.
@@ -949,8 +950,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `cargo test --locked -p rtdb-lineage hold_fence`, `cargo test --locked -p rtdb-writer pipeline::tests`, `python3 verification/rtdb/census.py` (`census.tsv` counts the functions of `hold_fence/gate.rs` and was not regenerated) and shell `hold-gate-store-down`, whose pattern now names `lease.held()`, with its mutants.
   No test drops a lease write in flight; the tests store the write and discard its answer.
 - refactor(deps): crates declare only the libraries that their code names.
-  Written by reading only, and the edges of `Cargo.lock` and `bench/Cargo.lock` were computed from the manifests.
-  Resolve both workspaces with `--locked`, then build and test `rtdb-auth`, `rtdb-azure`, `rtdb-budget`, `rtdb-catalog`, `rtdb-deploy`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-gcs`, `rtdb-host`, `rtdb-identity-aws`, `rtdb-native-api`, `rtdb-outbound`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-tx`, `rtdb-typed-memory` and `rtdb-unit-store`.
+  Written by reading only; both lockfiles resolve with `--locked`.
+  Build and test `rtdb-auth`, `rtdb-azure`, `rtdb-budget`, `rtdb-catalog`, `rtdb-deploy`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-gcs`, `rtdb-host`, `rtdb-identity-aws`, `rtdb-native-api`, `rtdb-outbound`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-tx`, `rtdb-typed-memory` and `rtdb-unit-store`.
   Build each of them once without its tests, because some dependencies moved to `[dev-dependencies]`.
 - fix(log, unit-store, erase-ledger, erasure, reclaim-ledger): open every stored object behind the tag of its format and version.
   Ten kinds of stored object had no version: annex control records, seal preparations, installed keepers, object admissions, the held-answer fence, erase entries and pages, erase retirements and their head, erase progress, erase metadata patches and the restore version pointer. Staged payload custody read its fields before its version. `dev/architecture/version-fence.md` holds the audit.
