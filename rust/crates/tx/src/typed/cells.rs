@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn a_vector_element_is_a_float_rounded_once_and_never_an_integer() {
         let vector = |cell: Stored| {
-            value(&ColumnType::Vector { dims: 1 }, &Stored::List(ListValue::try_from_cells([Ok(cell)]).unwrap()))
+            value(&ColumnType::Vector { dims: 1 }, &Stored::List(ListValue::try_from_cells([Ok(cell)].into_iter()).unwrap()))
         };
         let past_the_middle = 1.0 + f64::from(f32::EPSILON) / 2.0 + f64::EPSILON;
         assert_eq!(vector(Stored::F64(past_the_middle)).unwrap(), Value::Vector(vec![F32(1.0 + f32::EPSILON)]));

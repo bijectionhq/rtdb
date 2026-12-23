@@ -73,7 +73,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
     use rtdb_value::{position::TxId, time::EventPosition};
     let at = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(4) };
     let event = |position: u64, (from, to): (i64, i64), operation| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(position), ordinal: 0 }), origin: None, entity_key: None,
+        admission: None, position: Some(EventPosition { transaction: TxId(position as i64), ordinal: 0 }), origin: None, entity_key: None,
         iid: rtdb_value::id::Iid([1; 16]), system_from: Timestamp(position as i64), commit_position: 0,
         valid_time: Interval::from_micros(from, to).unwrap(), operation, recency: None,
     };

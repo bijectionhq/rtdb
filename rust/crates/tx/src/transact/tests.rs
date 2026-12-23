@@ -218,7 +218,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
     let table = TableRef::new("public", "docs");
-    let mut request = request(&[8; 16]).decode()?;
+    let mut request = native_request(&[8; 16]);
     request.then.rows = vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
         id: EntityId::String("a".into()), valid: None,
         cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8("value".into())))]),
@@ -504,14 +504,15 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 }
 
 /// What the record of an ordinary transaction under `key` keeps of its request.
-fn request(key: &[u8]) -> RecordedRequest {
-    let request = GuardedWrite {
+fn native_request(key: &[u8]) -> GuardedWrite {
+    GuardedWrite {
         key: test_key(key), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
         otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
         anchor: Place::Home,
-    };
-    RecordedRequest::refused(&request).unwrap()
+    }
 }
+
+fn request(key: &[u8]) -> RecordedRequest { RecordedRequest::refused(&native_request(key)).unwrap() }
 
 fn hex_bytes(hex: &str) -> Vec<u8> {
     (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect()
@@ -1443,7 +1444,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     assert!(staged.names_newest_root());
 
     let table = TableRef::new("public", "docs");
-    let mut erase = request(b"boundary-erase").decode()?;
+    let mut erase = native_request(b"boundary-erase");
     erase.then = Effects::rows(vec![RowEffect::Erase {
         table: table.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None,
     }]);
@@ -2508,7 +2509,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         assert!(!holds(&append, UNIT), "the frame at {position} carries content of the closed unit");
         answers.push((request, seats.adopt_and_replay_prepared(append, position).await?));
     }
-    assert!(matches!(&answers[0].1.adapter, Some(Evidence::Refused { cause: Refusal::OutsideWindow(_), .. })));
+    assert!(matches!(&answers[0].1.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(_)))));
     assert!(matches!(&answers[1].1.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
 
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
@@ -2600,7 +2601,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
         assert!(tx.receipt_units().contains(UNIT));
         let first = seats.adopt_and_replay_prepared(append, 2).await?;
         assert!(matches!(&first.adapter, Some(
-            Evidence::Refused { cause: Refusal::CapacityExceeded(_), .. } | Evidence::Applied { branch: Branch::Alternative, .. }
+            Evidence::Refused(Refusal::CapacityExceeded(_)) | Evidence::Applied { branch: Branch::Alternative, .. }
         )));
 
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
@@ -3190,7 +3191,7 @@ async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_n
     let mut state = TransactState::new(head, memory);
     let table = TableRef::new("public", "docs");
     let id = EntityId::Integer(1);
-    let mut write = request(&[7; 16]).decode()?;
+    let mut write = native_request(&[7; 16]);
     write.guards.push(Guard::Version {
         table: table.clone(), id: id.clone(), valid_at: None, expect: super::Version::Present,
     });
@@ -3262,7 +3263,7 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
     let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let state = TransactState::new(head, memory);
-    let mut write = request(&[7; 16]).decode()?;
+    let mut write = native_request(&[7; 16]);
     write.guards.push(Guard::Unchanged(Claim::from_bytes(vec![1])));
     write.then = Effects::rows(vec![RowEffect::Delete {
         table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(1)], valid: None,
@@ -3540,7 +3541,7 @@ fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
     assert_ne!(before, after);
     assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences, None, None).unwrap());
 
-    let mut session = request(&[5; 16]).decode()?;
+    let mut session = native_request(&[5; 16]);
     session.request_digest = Some([7; 32]);
     assert_eq!(session.retry_fingerprint(&session.canonical_request()?), [7; 32]);
     let tagged = session.with_client_admission_tag(Some(ClientAdmissionTag::from_versioned(1, b"intent").unwrap()));

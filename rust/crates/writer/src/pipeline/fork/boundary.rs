@@ -124,7 +124,7 @@ impl WriterCore {
 
             // The stage holds the files from here on. A claim that still has time shows that nothing took one before it.
             if !self.flush_read().has_upload_lease_margin(upload_expires).await?
-                || !self.erasure_work().masking_current(&masked_under).await? { continue; }
+                || !self.erasure_work().masking_current(read.mark()).await? { continue; }
             put_root(store.as_ref(), &staged, &root, 0).await?;
             self.cover_boundary(registered).await?;
             records.cover_boundary(database, epoch, registered, &checkpoint).await?

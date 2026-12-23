@@ -2099,7 +2099,7 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     let patch = ObjectKey::new(format!("data/test/patches/{}/{:016x}-p.pages", CHILD.simple(), 1)).unwrap();
     for key in [&at_end, &above, &replaced, &patch] { cell.publish_unit(CHILD, PARENT, key, Bytes::from_static(b"bytes")).await; }
     let named_at = async |key: &ObjectKey, position: u64| {
-        records.claim(CHILD, Claimant::LogTail { position, projected: 0 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::LogTail { position, projected: rtdb_value::coord::Version(0) }, None, key.clone()).await.unwrap();
     };
     for (key, position) in [(&at_end, 0), (&above, 1), (&replaced, 0)] { named_at(key, position).await; }
     let seal = store.seal_of(&replaced).await.unwrap();
@@ -2154,7 +2154,7 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_opens_no_wait() {
     let objects = [1, 5].map(|position| (position, ObjectKey::new(format!("~objects/{}/at-{position}", CHILD.simple())).unwrap()));
     for (position, object) in &objects {
         cell.publish_unit(CHILD, CHILD, object, Bytes::from_static(b"bytes")).await;
-        records.claim(CHILD, Claimant::LogTail { position: *position, projected: 0 }, None, object.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::LogTail { position: *position, projected: rtdb_value::coord::Version(0) }, None, object.clone()).await.unwrap();
     }
 
     let members = (1..=3).map(|id| logkeeper_contract::Member {
@@ -2220,7 +2220,7 @@ async fn a_pass_over_an_undecided_loss_keeps_its_tail_and_tells_the_operator_aft
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
     let object = ObjectKey::new(format!("~objects/{}/above", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &object, Bytes::from_static(b"bytes")).await;
-    records.claim(CHILD, Claimant::LogTail { position: 1, projected: 0 }, None, object.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) }, None, object.clone()).await.unwrap();
 
     let pass = async || cell.reclamation(CHILD).collect_db(&log).await.unwrap();
     let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
@@ -3358,7 +3358,7 @@ mod erase_retirement {
             }
             assert_eq!(records.archive_settled(8, &committed, state.clone(), async { panic!("a pending erase has no receipt") }).await.unwrap(), state);
             let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
-            assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))].into());
+            assert_eq!(replica_unavailable_regions, std::collections::BTreeMap::from([("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))]));
 
             // The issuer's follow-up stays armed for the regions, and its incident names them. A drop names them as well.
             let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
@@ -3383,7 +3383,7 @@ mod erase_retirement {
                 records.state(erased, &committed, |_| 0).await.unwrap()
             };
             let ErasureState::Pending { replica_unavailable_regions, .. } = destroyed("east", 0xe1, 900).await else { panic!("west remains") };
-            assert_eq!(replica_unavailable_regions, [("west".to_owned(), Timestamp(19))].into());
+            assert_eq!(replica_unavailable_regions, std::collections::BTreeMap::from([("west".to_owned(), Timestamp(19))]));
             let ErasureState::Purged { observed, evidence, .. } = destroyed("west", 0xe2, 901).await else { panic!("nothing remains") };
             assert_eq!(observed, Timestamp(901));
             assert_eq!(evidence.lost_regions.iter().map(|lost| (lost.cell.as_str(), lost.recorded_at)).collect::<Vec<_>>(),

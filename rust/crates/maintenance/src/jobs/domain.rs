@@ -1797,7 +1797,7 @@ mod tests {
         // A registered root whose object is missing is a fault, and never a root without work.
         let damaged = Uuid::from_u128(0xda3a6ed);
         records.write_root_register(damaged, 1, [(2, root_ref.digest)], []).await?;
-        let refused = jobs.root_catalog(damaged, root1).await.err().expect("the register still names the root");
+        let refused = disabled.root_catalog(damaged, root1).await.err().expect("the register still names the root");
         assert_eq!(refused.category(), AnomalyCategory::NotFound);
         Ok(())
     }

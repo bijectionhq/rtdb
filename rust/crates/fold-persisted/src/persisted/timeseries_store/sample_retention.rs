@@ -409,6 +409,8 @@ impl PersistedTimeSeriesBlock {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, UnitDigest, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
     use rtdb_typed::{instant::{Edit, Op}, model::TableName};

@@ -870,7 +870,7 @@ mod tests {
         assert_eq!(evidence.audits.failures(), &[[2; 16]], "the failure stays recorded");
 
         let (mut family, mut member) = (evidence.audits.clone(), Audits::default());
-        member.record_passed(Some(40), Some(mask), BTreeSet::new());
+        member.record_passed(Some(40), Some(mask), &[]);
         family.settle_with(&member);
         assert_eq!(family.passed_at(), Some(40));
         member.record_failed([4; 16]);

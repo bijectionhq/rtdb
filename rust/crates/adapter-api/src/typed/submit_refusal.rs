@@ -241,7 +241,7 @@ mod tests {
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
             Refusal::Fence(FenceRefusal::Fenced { fence, current: None }), Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }),
-            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Reaction(retired),
+            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Reaction(retired.into()),
         ] {
             let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));

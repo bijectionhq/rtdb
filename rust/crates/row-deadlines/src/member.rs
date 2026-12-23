@@ -171,8 +171,8 @@ mod tests {
         let table = TableName::new("app", "jobs").unwrap();
         let address = ReactionAddress::new(table.table_ref(), b"person@example.org", id).unwrap();
         let roots = index.write_member_progress(RowDeadlineRoots::default(), &address, MemberProgress::through(Version(5))).await.unwrap();
-        for name in objects.list_all("rtdb/").await.unwrap() {
-            let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
+        for name in objects.objects().list_all("rtdb/").await.unwrap() {
+            let (bytes, _) = objects.objects().get_tagged(&name).await.unwrap().unwrap();
             assert!(!bytes.windows(18).any(|part| part == b"person@example.org"), "{name} holds the place");
         }
         assert_eq!(index.member_progress(roots, &address).await.unwrap().map(MemberProgress::after), Some(Version(5)));

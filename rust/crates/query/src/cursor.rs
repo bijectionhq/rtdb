@@ -1305,6 +1305,9 @@ mod tests {
     /// A pull that fails, and one that its caller drops, leave rows behind.
     #[tokio::test]
     async fn a_cursor_that_lost_its_rows_never_says_that_it_gave_them_all() -> Result<()> {
+        use rtdb_columnar::{BatchCursor, ColumnBatch};
+        use rtdb_value::timestamp::Timestamp;
+
         struct Failing(Option<ColumnBatch>, bool);
         #[async_trait]
         impl BatchCursor for Failing {

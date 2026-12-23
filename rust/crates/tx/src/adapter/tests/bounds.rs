@@ -1032,7 +1032,7 @@ fn seeded(max: u64, rows: &[Row], reached: Option<&[u8]>, whole: bool) -> View {
         ..Defined::fresh(unbounded(max, "amount"))
     });
     let seed = seed_at(reached, whole);
-    held.rows.insert((bound::bound_seeds_table().table, seed.key()), vec![seed.row().unwrap()]);
+    held.rows.insert((bound::bound_seeds_table().table, seed.key()), vec![seed.row().unwrap().into_row()]);
     held
 }
 

@@ -34,6 +34,9 @@ pub struct At(u64);
 impl At {
     pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
 
+    /// The order flips one bit, so it is its own inverse.
+    pub fn micros(self) -> i64 { signed_order(self.0 as i64) as i64 }
+
     /// The digit at `depth`, below [`DEPTHS`].
     fn digit(self, depth: u8) -> u64 { self.0 >> (60 - 6 * u32::from(depth)) & if depth == 0 { 0xF } else { 0x3F } }
 }

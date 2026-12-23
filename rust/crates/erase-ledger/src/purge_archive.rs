@@ -455,7 +455,7 @@ pub(crate) mod tests {
         let other = PurgeArchive::new(registers.objects(), "domain", Some("west".into()));
         assert!(other.publish(issuer, 9, &required).await.is_err());
         assert!(local.publish(issuer, 9, &required).await.is_err());
-        assert_eq!(recovery.publish(issuer, 9, &required).await.unwrap(), complete);
+        assert_eq!(recovery.publish(issuer, 9, &required).await.unwrap(), Some(complete));
         assert!(other.read(issuer, 9).await.is_err());
         assert!(local.read(issuer, 9).await.is_err());
     }

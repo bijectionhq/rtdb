@@ -4179,7 +4179,8 @@ mod tests {
             bytes: register.encode(write).unwrap(), register: register.clone(), tag: Tag(format!("{write}")), write,
         };
         let predecessor = observe(WriteId::fresh());
-        let write = RootWrite::schedule(&register, Some(&predecessor)).unwrap();
+        let Ok(edited) = register.clone().edited(2, RootEdit::Install(&register)) else { panic!("the register is of this epoch") };
+        let write = RootWrite::schedule(&edited, Some(&predecessor)).unwrap();
         let (stored, identity) = RootRegister::decode(&write.bytes).unwrap();
         assert_ne!(identity, predecessor.write);
         assert_eq!(stored, register);
@@ -4191,7 +4192,7 @@ mod tests {
         assert_eq!(write.settle(Some(&predecessor)), TaggedSettlement::Resend);
         assert_eq!(write.settle(Some(&observe(WriteId::fresh()))), TaggedSettlement::Superseded, "an equal register from another write");
         assert_eq!(write.settle(None), TaggedSettlement::Superseded);
-        let create = RootWrite::schedule(&register, None).unwrap();
+        let create = RootWrite::schedule(&edited, None).unwrap();
         assert!(create.predecessor.is_none());
         assert_eq!(create.settle(None), TaggedSettlement::Superseded, "a deletable register's absence proves nothing");
     }

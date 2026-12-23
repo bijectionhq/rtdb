@@ -2803,7 +2803,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let (mut kept, mut entries) = (Vec::new(), Vec::new());
     let bytes = async |object: &rtdb_catalog::proto::publication::PhysicalObject| -> Result<Bytes> {
         let name: ObjectName = object.name.clone().expect("a stored object has a name").try_into()?;
-        store.read_object(&ObjectKey::new(published_object_key(name)?)?, rtdb_store::ObjectRead::Whole).await
+        Ok(store.read_object(&ObjectKey::new(published_object_key(name)?)?, rtdb_store::ObjectRead::Whole).await?)
     };
     for file in &pruned.wire().outputs {
         let data = bytes(file.data.as_ref().unwrap()).await?;

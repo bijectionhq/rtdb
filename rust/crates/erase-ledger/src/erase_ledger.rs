@@ -2983,7 +2983,7 @@ mod tests {
 
         let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
         let deadline = recorded.deadline(Timestamp(60));
-        let captured = member.mark();
+        let captured = member.reading().unwrap().mark().clone();
         marks.open(store.as_ref(), root, 6, None).await.unwrap();
         write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, recorded)
             .await.unwrap();
@@ -3182,7 +3182,7 @@ mod tests {
         let empty = reader(fork).refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
         let held = reader(fork);
         held.refresh(&[fork, root], AncestorMarks::Fresh).await.unwrap();
-        let before = held.mark();
+        let before = held.reading().unwrap().mark().clone();
         for position in [3, 5, 7] {
             write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[root, fork], None, EraseInflight::DEFAULT)
                 .await.unwrap();
@@ -3360,7 +3360,7 @@ mod tests {
         let erase = (*root.as_bytes(), 3);
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
         let row = |iid: u8| (docs.clone(), Iid([iid; 16]), EraseMark { time: Timestamp(20), version: 0, ordinal: 1 });
-        type Written<'a> = (u64, u64, &'a [(TableRef, Iid, EraseMark)], &'a [[u8; 32]], &'a [([u8; 16], u64)], bool, Option<([u8; 16], u64)>);
+        type Written<'a> = (u64, i64, &'a [(TableRef, Iid, EraseMark)], &'a [[u8; 32]], &'a [([u8; 16], u64)], bool, Option<([u8; 16], u64)>);
         let (first, second) = ([row(1)], [row(2)]);
         let entries: [Written<'_>; 3] = [
             (3, 60, &[], &[gone], &[], true, None),

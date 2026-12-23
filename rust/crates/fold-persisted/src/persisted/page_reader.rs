@@ -3645,6 +3645,8 @@ pub(in crate::persisted) mod zone_map_tests {
 
     #[tokio::test]
     async fn a_stored_arrow_file_whose_footer_does_not_decode_is_a_corrupt_object() {
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
         let (pool, memory, _) = sealed_parquet_fixture().await;
         let bytes = [b"ARROW1\0\0".as_slice(), &[0xff; 8], &8i32.to_le_bytes(), b"ARROW1"].concat();
         let name: PhysicalObjectName = "~objects/00000000000040008000000000000031/01".parse().unwrap();

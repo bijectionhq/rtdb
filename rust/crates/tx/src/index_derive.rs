@@ -559,7 +559,7 @@ mod tests {
             side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]), generation: 1, ..BranchTable::default()
         };
         let mut meta = DbHead::genesis([1; 16]).advance(cut(10, 10))?.define(table.clone(), definition.clone(), Timestamp::MIN)?;
-        let store: std::sync::Arc<rtdb_unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
         let head = rtdb_fold_persisted::head::HeadState::empty(
             SpaceId([3; 32]), meta.clone(), &store,
             rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),

@@ -2653,7 +2653,7 @@ pub(crate) mod tests {
         async fn parked_object(
             records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>, db: Uuid, epoch: u64, checkpoint: &Checkpoint,
         ) -> rtdb_reclaim_ledger::collection::ParkedObject {
-            let bytes = Bytes::from(checkpoint.root.0.to_vec());
+            let bytes = Bytes::from(checkpoint.root.to_vec());
             let object = root_object(db, checkpoint.through, epoch, [0; 32], &bytes).unwrap();
             records.store_parked(db, epoch, checkpoint, &object, bytes).await.unwrap()
         }

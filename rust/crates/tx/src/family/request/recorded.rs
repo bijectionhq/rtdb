@@ -469,10 +469,10 @@ mod tests {
 
     #[test]
     fn a_record_says_that_a_withheld_arm_names_a_binding() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef};
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
         use rtdb_typed::submit::PutRow;
 
-        let unit = rtdb_value::unit_digest::BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
+        let unit = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
         let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
         let bound = Mutation::PutBound {
             table: TableName::new("app", "notes").unwrap(),

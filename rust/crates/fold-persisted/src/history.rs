@@ -1429,6 +1429,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_history::lineage::fork_pins::PinnedRoot;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_value::coord::DatabaseId;
 

@@ -9,7 +9,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
     submit::{Mutation, PutRow, Term},
 };
-use rtdb_value::{error::OutcomeEffect, schema::Schema};
+use rtdb_value::{error::OutcomeEffect, logical::ScalarType, schema::Schema};
 
 use super::*;
 
@@ -49,9 +49,7 @@ impl Docs {
         let request = if self.typed {
             BoundedSeats::request(key, typed, DecisionVisibility::unrestricted())
         } else {
-            let mut request = super::request(&[key; 16]).decode()?;
-            request.then = sql;
-            request
+            GuardedWrite { then: sql, ..native_request(&[key; 16]) }
         };
         let state = &self.seats.author;
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
@@ -95,7 +93,7 @@ impl Docs {
     }
 
     async fn create(&mut self, indexed: bool) -> Result<()> {
-        let schema = Declaration::Schema(StructFields::from([("body".to_owned(), LogicalType::Utf8)]));
+        let schema = Declaration::Schema(StructFields::from([("body".to_owned(), LogicalType::Scalar(ScalarType::Utf8))]));
         let index = indexed.then(|| Self::index(None));
         self.declare(Mutation::Define(Self::definition(indexed)), [schema].into_iter().chain(index).collect()).await
     }

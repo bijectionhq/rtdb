@@ -628,7 +628,7 @@ mod tests {
     async fn a_row_starts_where_an_archived_newer_version_ended() {
         let table = TableRef::new("app", "products");
         let store = rtdb_unit_store::memory::writer();
-        let pool = BufferPool::new(store.clone(), 16 << 20, rtdb_effects::system::monotonic());
+        let pool = Arc::new(BufferPool::new(store.clone(), 16 << 20, rtdb_effects::system::monotonic()));
         let memory = MemoryBudget::new(32 << 20);
         let cut = Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(300) };
         let base = HeadState::empty(

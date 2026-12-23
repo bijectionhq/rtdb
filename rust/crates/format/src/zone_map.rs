@@ -1511,6 +1511,7 @@ mod tests {
         assert!(hist_vis.is_unrestricted());
 
         let hist_place = other_place
+            .clone()
             .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
             .for_history_resolution();
         assert!(hist_place.valid_range.is_none());

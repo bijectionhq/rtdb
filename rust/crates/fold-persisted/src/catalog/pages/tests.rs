@@ -1681,7 +1681,7 @@ async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
     let root = written(&first, &empty, &store).await;
     let reopened = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), cache, &crate::BaseHead).await.unwrap();
 
-    assert_eq!(reopened.fold().readable_from, None);
+    assert_eq!(reopened.fold().floor, Default::default());
     assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
     assert_eq!(reopened.top_digest(rtdb_value::coord::Lsn(0)).unwrap(), root.digest);
     assert_eq!(reopened.tries(&table()).await.unwrap().files()[0].meta, rtdb_catalog::file_meta(&l0(100)).unwrap());
