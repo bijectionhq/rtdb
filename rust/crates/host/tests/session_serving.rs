@@ -1707,6 +1707,29 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
     assert_eq!((read, attempts), (vec![Value::Utf8("kept".into())], 2));
 }
 
+#[tokio::test]
+async fn a_transaction_whose_snapshot_an_erase_destroyed_loses_every_attempt_and_a_new_one_reads_on() {
+    use rtdb_session::restart::{ReadRestarts, Snapshot};
+    let (cell, _clock, writer, seat) = clocked_writer().await;
+    let cancellation = CancellationToken::new();
+    writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
+    writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    // Two reads of one root, as two attempts of a transaction that keeps its snapshot.
+    let mut attempts = Vec::new();
+    for _ in 0..2 { attempts.push(writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap()); }
+    erase_and_puncture(&cell, &writer, 1).await;
+
+    for kept in attempts {
+        let lost = scanned_titles(kept, &cell).await.unwrap_err();
+        assert_eq!(lost.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
+        let told = ReadRestarts::default().retry(lost, Snapshot::Kept).unwrap_err();
+        assert_eq!(told.code.name, "rtdb.session/serialization-failure");
+    }
+    let renewed = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
+    assert_eq!(scanned_titles(renewed, &cell).await.unwrap(), [Value::Utf8("kept".into())]);
+}
+
 /// Erases note `id` and destroys the keys of the pages that held it, as every node sees it once its leases end.
 async fn erase_and_puncture(cell: &HostedCell, writer: &Attachment, id: i64) {
     writer.write().transact(erase_note(9, id).into(), &CancellationToken::new()).await.unwrap();
