@@ -110,6 +110,7 @@ value PurgeLine {
 -- Its stage commit identifies the generation within that scope.
 -- Staged, Active, Tainted and Retired are disjoint phases.
 -- A retirement marker carries the generation identity and retirement cut.
+-- Open: the generation identity spells the logical place, and no erase removes a lifecycle row. The name of the place outlives the last row there (rtdb.allium LogicalErasure).
 -- The place owner stages the learned model and training-unit provenance with the lifecycle row in one transaction.
 -- The registry stores one versioned typed definition encoding per table identity.
 -- The writer, maintenance planner and retained row lookup share its key and decoder.
