@@ -1414,7 +1414,7 @@ mod pool_desk {
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
                 founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
-                    stale_work_bound_micros: request.stale_work_bound_micros,
+                    stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
                 planned: request.database, class: request.class, census: request.census, custody_edep: request.custody_edep,
@@ -1465,7 +1465,7 @@ mod pool_desk {
         let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
         let request = InstallationCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), actor: actor("https://one.example"),
+            name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), id_chosen: true, actor: actor("https://one.example"),
         };
         let order = rtdb_cell_records::standing::ReceiptKey {
             issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),

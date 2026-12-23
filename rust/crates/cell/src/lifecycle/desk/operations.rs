@@ -63,6 +63,11 @@ impl LifecycleDesk {
         }
     }
 
+    /// Arms the timer that ends an unfinished birth of `db`, before the birth is reserved.
+    pub(crate) async fn arm_birth(&self, pool: &Pool, db: Db, now_millis: i64) -> Result<()> {
+        self.dispatcher.arm_birth(pool, db, now_millis).await
+    }
+
     pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         if budget.expired() { return Err(crate::lifecycle::dispatch_unavailable()); }
         match act {

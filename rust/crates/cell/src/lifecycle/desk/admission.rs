@@ -3,6 +3,7 @@
 use rtdb_cell_records::standing::ReceiptKey;
 use super::*;
 use rtdb_cell_records::records::check_receipt_admission;
+use rtdb_value::error::{ForbiddenKind, Kind};
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
@@ -436,16 +437,18 @@ impl LifecycleDesk {
             }
             // A birth that an earlier key of the same caller began. Its own head or birth root is no other database's.
             let mut continued = false;
+            // The caller chose the id, so whichever of its keys came first, a birth under the id is its own.
+            let mut held = false;
             if let LifecycleRequest::Create { founder, planned, name, class, statement, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
-                    FounderProvision::Declare { stale_work_bound_micros } => {
+                    FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
                         let provision = rtdb_cell_records::records::Provisioned {
-                            owner,
+                            owner: owner.clone(),
                             request: rtdb_value::ordered_hex::hex_bytes(&fingerprint),
                             pool: pool_ref.clone(),
                             stale_work_bound_micros: *stale_work_bound_micros,
-                            resumable: false,
+                            held_until_micros: id_chosen.then(|| rtdb_cell_records::records::Provisioned::held_from(now_millis)),
                         };
                         let birth = rtdb_cell_records::records::NamedRecord {
                             class: *class,
@@ -453,8 +456,18 @@ impl LifecycleDesk {
                             provisioned: Some(provision.clone()),
                             ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), *statement)
                         };
-                        self.records.create_named(&self.cell, *planned, &birth).await?;
-                        provision
+                        if self.records.named(&self.cell, *planned).await?.is_none() {
+                            self.dispatcher.arm_birth(pool_ref, *planned, now_millis).await?;
+                            self.records.create_named(&self.cell, *planned, &birth).await?;
+                        }
+                        // An earlier key of the same caller may have reserved the id for this very request.
+                        match self.records.named(&self.cell, *planned).await?.and_then(|birth| birth.value.provisioned) {
+                            Some(reserved) if reserved.same_birth(&provision) => {
+                                continued = reserved.owner != owner;
+                                reserved
+                            }
+                            _ => provision,
+                        }
                     }
                     FounderProvision::Reserved(provision) if provision.owned_by(&owner) && &provision.pool == pool_ref => {
                         continued = provision.owner != owner;
@@ -468,14 +481,25 @@ impl LifecycleDesk {
                 if birth.as_ref().and_then(|birth| birth.value.provisioned.as_ref()) != Some(&provision) {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
                 }
+                held = provision.held_until_micros.is_some();
+                // The birth finished under an earlier key and the database has moved since. This pool has nothing to finish.
+                if continued && let Some(route) = self.records.read_route(&self.cell, *planned).await? && route.value.pool != *pool_ref {
+                    return Err(Anomaly::moved(route.value.pool.as_str(), route.value.generation.0));
+                }
             }
 
+            let own = (held && created_fresh && !continued).then(|| act.clone().retried());
             let act = if created_fresh && !continued { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
                 return self.complete_attach(pool_ref, *child, budget).await;
             }
-            self.dispatch(pool_ref, act, budget).await
+            let claimed = self.dispatch(pool_ref, act, budget).await;
+            match (own, claimed) {
+                // A later key of the same caller bore the database before this first claim. The reservation says whose it is.
+                (Some(own), Err(taken)) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => self.dispatch(pool_ref, own, budget).await,
+                (_, claimed) => claimed,
+            }
         }).await
     }
 

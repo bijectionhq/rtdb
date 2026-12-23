@@ -139,7 +139,9 @@ impl LifecycleApi {
             rtdb_cell_records::errors::CONFIGURATION, "An installation's birth statement is exactly 32 bytes, not all zero",
         )))?;
         let (_, key) = self.fresh_receipt_key(caller);
-        let req = InstallationCreate { name, database: planned, actor: actor.clone(), statement };
+        let req = InstallationCreate {
+            name, database: planned, id_chosen: request.database_id.is_some(), actor: actor.clone(), statement,
+        };
         match self.placement.create_installation(&key, req).await {
             Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
@@ -313,8 +315,8 @@ impl LifecycleApi {
         }
     }
 
-    /// The refusal of a birth under `database`. That another birth holds the id is told only to a caller that reaches the
-    /// database of that birth. Any other hosted caller gets the same `Forbidden` as for a grant that lets it create nothing.
+    /// The refusal of a birth under `database`. That another birth holds the id, or that a database ended under it, is told
+    /// only to a caller that reaches that database. Any other hosted caller gets the same `Forbidden` as for a grant that lets it create nothing.
     async fn refused_birth(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, error: &Anomaly,
     ) -> Reason {

@@ -45,7 +45,9 @@ import "rtdb.admission.v1.proto";
 // the same request under any later key, also after the first key expired. A
 // birth that finished answers the same, or Moved once the database left the
 // pool that it was born in, or PoolClosed under a later key while that pool is
-// closed. Any other birth of the id is refused
+// closed. An unborn birth is kept for 7 days from the first request and while
+// its pool takes births. Then its id is spent, and the name becomes free.
+// Any other birth of the id, and any birth of an ended id, is refused
 // DatabaseIdTaken, or Forbidden for a caller that does not reach the database.
 
 message CreateRequest {

@@ -105,21 +105,42 @@ impl GenesisDatabase {
         records: &ControlRecords, cell: &Cell, pool: &Pool, name: &DatabaseName, db: Db, access: &TenantAccess,
         statement: BirthStatement,
     ) -> Result<Self> {
-        let key = ControlFamily::GenesisDatabase.key(cell.as_str(), &[name.as_str()])?;
-        let record = records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration()).read(&key).await?;
-        if let Some(record) = record {
-            let declaration = record.value.database;
-            if declaration.database_id == db && declaration.pool == *pool && declaration.name == *name
-                && declaration.birth_access(cell)? == *access && declaration.statement == statement
-            {
-                if record.value.created {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
-                }
-                return Ok(declaration);
+        let declared = Self::declared(records, cell, name, db, access, statement).await?;
+        if let Some(record) = declared.filter(|record| record.database.pool == *pool) {
+            if record.created {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
             }
+            return Ok(record.database);
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT,
             format!("Genesis database {name} ({db}) conflicts with a prior binding or declaration")))
+    }
+
+    /// The deployment's declaration of this birth.
+    async fn declared(
+        records: &ControlRecords, cell: &Cell, name: &DatabaseName, db: Db, access: &TenantAccess, statement: BirthStatement,
+    ) -> Result<Option<GenesisRecord>> {
+        let key = ControlFamily::GenesisDatabase.key(cell.as_str(), &[name.as_str()])?;
+        let record = records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration()).read(&key).await?;
+        let Some(record) = record.map(|record| record.value) else { return Ok(None) };
+        let declaration = &record.database;
+        let exact = declaration.database_id == db && declaration.name == *name
+            && declaration.birth_access(cell)? == *access && declaration.statement == statement;
+        Ok(exact.then_some(record))
+    }
+
+    /// The pool in which genesis still has to finish `birth`. The declaration fixes name, id and pool for good, and the control
+    /// process repeats it at every start. So an id that ended before genesis finished would refuse the deployment for good.
+    pub(crate) async fn awaited_in(records: &ControlRecords, cell: &Cell, db: Db, birth: &NamedRecord) -> Result<Option<Pool>> {
+        let (Some(name), Some(access), Some(statement)) = (birth.name.as_deref(), birth.birth_access.as_ref(), birth.statement) else {
+            return Ok(None);
+        };
+        let Ok(name) = DatabaseName::parse(name) else { return Ok(None) };
+        if !Self::matches_birth(&name, access, statement, birth) {
+            return Ok(None);
+        }
+        let declared = Self::declared(records, cell, &name, db, access, statement).await?;
+        Ok(declared.filter(|record| !record.created).map(|record| record.database.pool))
     }
 }
 

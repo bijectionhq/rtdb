@@ -535,6 +535,7 @@ mod verbs;
 mod wake;
 
 pub use birth::Created;
+pub use terminal::UnboundEnd;
 pub use wake::{Handed, WakeBasis};
 
 /// A terminal seal needs its caller's read authority before it can inspect conflicting evidence.

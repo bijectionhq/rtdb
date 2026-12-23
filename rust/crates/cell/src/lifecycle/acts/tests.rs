@@ -1742,7 +1742,7 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
         });
 
         match later {
-            None => assert!(!acts.end_unbound(successor).await.unwrap(), "an accepted successor never ends as unbound"),
+            None => assert_eq!(acts.end_unbound(successor).await.unwrap(), UnboundEnd::Settled, "an accepted successor never ends as unbound"),
             Some((asked, said)) => {
                 let refused = acts.act(loss_of(lost, asked, said)).await.unwrap_err();
                 assert_eq!(refused.code, super::verbs::ended(lost).code, "the call declared nothing itself");
@@ -1842,11 +1842,11 @@ async fn a_quarantined_unnamed_database_is_dropped_by_its_timer() {
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
     let (trace, acts, records, _) = harness((4, 10, quarantined));
     let db = Db(Uuid::from_u128(82));
-    assert!(acts.end_unbound(db).await.unwrap());
+    assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Ended);
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
     assert!(matches!(&*trace.drop_evidence.lock(), Some(DropEvidence::Unbound { .. })));
     assert!(records.dropped(&Pool::new("p1"), db).await.unwrap().is_some());
-    assert!(!acts.end_unbound(db).await.unwrap(), "it ended once");
+    assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Settled, "it ended once");
 }
 
 #[tokio::test]

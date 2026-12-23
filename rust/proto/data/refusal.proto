@@ -766,6 +766,7 @@ message Refusal {
     // exactly those. Nobody can consume them. To go on, send the firing again with this value in the Advance's lost field.
     LostHistory history_lost = 166;
     // NOT_APPLIED: another birth holds the database id of this one: a birth of another caller, or one with another request.
+    // Or a database or an unborn birth ended under the id, which is spent.
     // Told only to a caller that reaches the database of that birth. Every other caller gets forbidden, as for a grant that
     // creates nothing. Choose another id, or repeat the request that reserved this one, under any retry key.
     Empty database_id_taken = 167;

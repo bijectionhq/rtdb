@@ -33,6 +33,12 @@ pub(crate) mod wake_step;
 pub(crate) use incident::report_contradicted_fence;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 
+/// When the timer of a birth that Control reserves fires first: the dispatch and one whole attempt fit before it.
+pub(crate) const RESERVED_BIRTH_BOUND: Duration = seats::BIRTH_BOUND.saturating_mul(2);
+
+/// How often the timer of an unborn birth that is kept for its caller asks again whether it still is.
+pub(crate) const UNBORN_REVIEW: Duration = seats::BIRTH_BOUND;
+
 pub(crate) fn dispatch_unavailable() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "No serving node answered within the lifecycle deadline")
 }

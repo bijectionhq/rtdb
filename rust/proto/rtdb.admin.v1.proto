@@ -11,7 +11,8 @@ import "rtdb.v1.proto";
 service Admin {
   // Idempotent: the same installation and database id answer the same Installation, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names another
-  // installation's database or one that ended.
+  // installation's database or one that ended. An interrupted call with a database id is repeated as it was, for 7 days. One
+  // without an id is ordered again; if the name is then taken, an earlier call made the installation.
   rpc CreateInstallation(CreateInstallationRequest) returns (Installation);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
   // ErasureProof for 24 hours; after that, a deleted installation is refused NOT_FOUND. Only a principal the host's

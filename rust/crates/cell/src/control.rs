@@ -54,7 +54,7 @@ use rtdb_cell_records::records::{
     ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
 };
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_records::registers::Registers;
 use rtdb_cell_records::timing::{ACT_TIMEOUT, ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 use rtdb_cell_membership::routing::{CellRouter, RouteControl};
@@ -105,8 +105,35 @@ struct ControlDispatcher {
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
 }
 
+impl ControlDispatcher {
+    async fn head_reference(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<logkeeper_contract::DbRef> {
+        Ok(logkeeper_contract::DbRef {
+            cell: logkeeper_contract::CellId::new(cell.as_str())
+                .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "Invalid keeper cell"))?,
+            pool: self.registers.control_records().log_pool(pool).await?,
+            db: logkeeper_contract::DbId(db.0.as_u128()),
+        })
+    }
+}
+
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
+    async fn arm_birth(&self, pool: &Pool, db: Db, now_millis: i64) -> Result<()> {
+        // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
+        // somebody used it.
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        match self.heads.read(&self.head_reference(&cell, pool, db).await?).await {
+            Err(logkeeper_contract::Refusal::NotFound) => {}
+            Err(logkeeper_contract::Refusal::RetiredUnborn { .. }) => return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} ended unborn; no database is born under it"))),
+            Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        }
+        // The node that runs the attempt finds this timer armed and keeps its time, so it leaves room for the dispatch.
+        let at = now_millis.saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::RESERVED_BIRTH_BOUND));
+        self.registers.timers().arm(&DueMarker::of_db(pool.clone(), at, DueKind::Unbound, db), "control").await
+    }
+
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
@@ -147,12 +174,7 @@ impl ActDispatcher for ControlDispatcher {
                     if records.read_route(&cell, db).await?.is_some() {
                         records.open_founder_birth(&cell, db, pool).await?;
                     } else {
-                        let reference = logkeeper_contract::DbRef {
-                            cell: logkeeper_contract::CellId::new(cell.as_str())
-                                .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "Invalid keeper cell"))?,
-                            pool: records.log_pool(pool).await?,
-                            db: logkeeper_contract::DbId(db.0.as_u128()),
-                        };
+                        let reference = self.head_reference(&cell, pool, db).await?;
                         match self.heads.read(&reference).await {
                             Err(logkeeper_contract::Refusal::NotFound) => {
                                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
@@ -303,6 +325,9 @@ impl ControlPlane {
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
             rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+            // A taken name is refused here, before a birth record. One taken after this read leaves a record that the timer ends.
+            records.require_create_name(cell, &pool, request.name.as_str(), db).await?;
+            self.desk.arm_birth(&pool, db, now).await?;
             let record = NamedRecord {
                 ordering: request.ordering,
                 class: request.class,
@@ -310,7 +335,7 @@ impl ControlPlane {
                 provisioned: Some(Provisioned {
                     owner: owner.clone(), request: fingerprint.clone(), pool,
                     stale_work_bound_micros: request.stale_work_bound_micros,
-                    resumable: true,
+                    held_until_micros: Some(Provisioned::held_from(now)),
                 }),
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
                 ..NamedRecord::new(request.name.as_str(), request.statement)
@@ -790,7 +815,9 @@ impl ControlPlane {
                         &key,
                         now,
                         LifecycleRequest::Create {
-                            founder: FounderProvision::Declare { stale_work_bound_micros },
+                            // The id is new in every order, so no later order comes for it. The unbound timer ends what
+                            // an interrupted one left, and the operator orders the create again.
+                            founder: FounderProvision::Declare { stale_work_bound_micros, id_chosen: false },
                             custody_edep: None,
                             name: db_name,
                             pool,

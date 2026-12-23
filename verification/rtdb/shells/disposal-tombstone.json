@@ -163,7 +163,7 @@
         "rust/crates/cell-records/src/errors.rs"
       ],
       "require": {
-        "PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/planned\\-ended\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
+        "PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Forbidden(ForbiddenKind::IdTaken)": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/planned\\-ended\",\\s*Kind::Forbidden\\(ForbiddenKind::IdTaken\\),?\\s*\\);"
       }
     },
     {

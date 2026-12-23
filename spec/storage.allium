@@ -540,7 +540,8 @@ entity PublicationReceipt {
 -- When a successor bucket becomes current, the routed pool briefly seats the exact Cold head and re-parks it under the new tenure.
 -- An empty segment appends a beacon before it parks, so the final position lies within the keeper-authenticated tenure of the new writer.
 -- A park certificate signs the witness time that selects its bucket separately from its final cut's recorded time.
--- A database with a birth record and no route refuses the complete census because its history and writer authority cannot be established.
+-- A birth record without a route is left out only when its create-only head slot is read empty or fenced unborn. Its age proves nothing.
+-- Any other database with a birth record and no route refuses the complete census because its history and writer authority cannot be established.
 -- A node holding no seat of the database at the barrier's writer epoch refuses before writing anything, and the next barrier certifies the database under its current writer.
 -- The designated node admits a returned cut into the cell manifest only after reading its certificate back from both regions under the witness-recorded tenure.
 -- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the cell's node roles, with create-only conditional writes and no deletion.

@@ -626,17 +626,32 @@ pub struct Provisioned {
     pub pool: Pool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_work_bound_micros: Option<u64>,
-    /// The caller chose the id, so it can come again for this birth under a later retry key. False where every attempt
-    /// plans a new id, because then nobody asks for this one again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub resumable: bool,
+    /// The caller chose the id, so it can come again for this birth under a later retry key, and the unborn id is kept for it
+    /// until this instant. Absent where every attempt plans a new id, because then nobody asks for this one again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_until_micros: Option<i64>,
 }
+
+/// How long an unborn id that its caller chose is kept, from the first request on.
+const UNBORN_HELD: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 impl Provisioned {
     /// Whether an order of `owner` goes on with this birth. A retry key lives for a day and a birth may take longer, so the
     /// caller that reserved the birth continues it under every later key. The caller of this compares the request.
     pub fn owned_by(&self, owner: &RetryId) -> bool {
-        self.owner == *owner || (self.resumable && self.owner.principal == owner.principal)
+        self.owner == *owner || (self.held_until_micros.is_some() && self.owner.principal == owner.principal)
+    }
+
+    /// Until when an id that its caller chose is kept, where the first request came at `now_millis`.
+    pub fn held_from(now_millis: i64) -> i64 {
+        now_millis.saturating_mul(1_000).saturating_add(i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX))
+    }
+
+    /// Whether `self` reserves the same birth as `asked`, whoever of the same caller's keys came first.
+    pub fn same_birth(&self, asked: &Self) -> bool {
+        self.owned_by(&asked.owner) && self.request == asked.request && self.pool == asked.pool
+            && self.stale_work_bound_micros == asked.stale_work_bound_micros
+            && self.held_until_micros.is_some() == asked.held_until_micros.is_some()
     }
 }
 
@@ -1089,7 +1104,7 @@ impl ControlRecords {
         Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
-    /// Records the birth of `db`, create-only. A disposed id takes no second record: its birth would be refused, and until
+    /// Records the birth of `db`, create-only. An id with a recorded end takes no second record: its birth would be refused, and until
     /// then the record would give the old database another audience and hide its recorded end.
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
         if let Some(name) = &record.name {

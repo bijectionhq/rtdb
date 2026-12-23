@@ -1584,6 +1584,7 @@ rule CommissionGenesisDatabase {
     -- While a pool has no serving node, the control process waits to report ready and retries the same declaration.
     -- An already bound matching id and name is a no-op, including after a move.
     -- After completion, a restart never dispatches that create again, even if drop or disposal removed its name and route.
+    -- The unbound timer names a born database of a pending declaration, and leaves an unborn one while its pool takes births, for as long as the declaration is pending.
     -- If a pending create finds the database ended or disposed, it cannot recreate it.
     -- A mismatched declaration, a name bound to another id, or an id claimed by another database is a typed refusal and fails genesis.
     when: GenesisCreateSettled(declaration)
@@ -2200,9 +2201,13 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A retry reopens the head after the create-only write reports occupation.
     -- The caller that reserved a birth continues it with the same request under every later retry key. It is dispatched as a retry and never as a first claim.
     -- A finished birth answers its outcome again, or Moved once the database left the pool of its birth. Under a later key it is refused PoolClosed while that pool is closed. An ended id is never born again.
-    -- The unbound timer ends no birth that its caller can continue. It binds the reserved name to a born database, and leaves an unborn one with its id, name and pool.
+    -- The unbound timer ends no birth that its caller can continue. It binds the reserved name to a born database.
+    -- An unborn one keeps its id, name and pool for 7 days from the first request, and the timer stays armed. Then, or once its pool drains, the id is fenced for good and disposal frees the name.
+    -- The timer is armed before the birth record is written. A taken name, and an id whose head slot is used or fenced, are refused before the record.
+    -- A first claim that meets a birth of its own reservation is dispatched again as a retry.
     -- It ends a born database whose name is taken, and any unnamed birth whose pool is closed or whose caller did not choose the id.
-    -- A Create of an id that another birth holds is refused DatabaseIdTaken to a caller that reaches the database of that birth, and Forbidden to every other hosted caller.
+    -- CreateInstallation with a chosen id is continued in the same way. Without one, and for the operator's create, each order plans a new id and is given again.
+    -- A Create of an id that another birth holds or that ended is refused DatabaseIdTaken to a caller that reaches the database of that birth, and Forbidden to every other hosted caller.
     -- A fork retry uses the immutable admitted birth image and verifies its parent cut before settling that same create-only head.
     -- A replay reads that reservation and settles the same pool receipt.
     when: PlacedDatabaseBorn(db, chosen_pool, class_matches, admission_held)
@@ -3109,7 +3114,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
     -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.
     -- The record keeps no audience. A grant that names the id and the birth key is told the end from then on, also when the birth did not admit its holder.
-    -- No second birth record is written under a disposed id.
+    -- No second birth record is written under an id with a recorded end.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed
         and request.claim_node = request.node

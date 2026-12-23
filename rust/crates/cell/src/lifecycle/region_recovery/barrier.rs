@@ -2,12 +2,13 @@
 //!
 //! The census includes every routed live database with a birth record, including the Cell catalog root.
 //! Hot databases enter at their durable committed cut. Cold databases enter with the certified image selected by their
-//! exact parked checkpoint. A database with no route has no writer authority and refuses the pass by name.
+//! exact parked checkpoint. A born database with no route has no writer authority and refuses the pass by name. A birth record
+//! without a database, whose head slot is proved empty, does not.
 
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{CheckpointEvidence, Head};
+use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_keys::family_head::recovery::{
     cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut},
@@ -18,7 +19,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use super::shipping::{BarrierReservation, ImageHolders};
-use crate::{PoolLogs, databases::WriterDatabases};
+use crate::{PoolLogs, databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
 
 /// The fixed region pair and history root every barrier of this Cell names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,8 +58,12 @@ impl CellDatabaseLogs {
     pub(crate) async fn routed_pool(&self, db: Db) -> Result<Option<(Pool, DatabaseLog)>> {
         let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(None) };
         let pool = route.value.pool;
-        let log = self.pools.of(&pool).await?.database(db.0);
+        let log = self.in_pool(&pool, db).await?;
         Ok(Some((pool, log)))
+    }
+
+    async fn in_pool(&self, pool: &Pool, db: Db) -> Result<DatabaseLog> {
+        Ok(self.pools.of(pool).await?.database(db.0))
     }
 }
 
@@ -89,7 +94,10 @@ impl WitnessBarriers {
         let mut census = Vec::new();
         let mut parked = BTreeMap::new();
         for db in self.records.named_databases(&self.cell).await? {
-            let Some(log) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
+            let Some(log) = self.logs.routed(db).await? else {
+                if self.unborn(db).await? { continue; }
+                return Err(uncertifiable(db, Uncertifiable::Unrouted));
+            };
             let head = observe(&log).await?;
             match &head.head.value {
                 Head::End { .. } => {}
@@ -111,6 +119,23 @@ impl WitnessBarriers {
             }
         }
         Ok((census, parked))
+    }
+
+    /// Whether the birth record of `db`, which no route names, has no database behind it. The head slot in the pool of the birth
+    /// is create-only, so an empty or a fenced one proves that nothing was born under the id by this read. A birth that
+    /// follows it is as new to this pass as a record that follows the listing. A pool that no record names proves nothing.
+    async fn unborn(&self, db: Db) -> Result<bool> {
+        let Some(birth) = self.records.named(&self.cell, db).await?.map(|record| record.value) else { return Ok(false) };
+        let pool = match birth.provisioned.as_ref().map(|reserved| &reserved.pool).or(birth.fork_reservation_pool.as_ref()) {
+            Some(pool) => Some(pool.clone()),
+            None => GenesisDatabase::awaited_in(&self.records, &self.cell, db, &birth).await?,
+        };
+        let Some(pool) = pool else { return Ok(false) };
+        match self.logs.in_pool(&pool, db).await?.observe_head().await {
+            Ok(_) => Ok(false),
+            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(true),
+            Err(error) => Err(rtdb_log::log_error(error)),
+        }
     }
 
     async fn certified_park(

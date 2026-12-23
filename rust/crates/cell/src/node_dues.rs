@@ -29,7 +29,7 @@ use rtdb_row_deadlines::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use crate::lifecycle::acts::{LifecycleActs, WakeBasis};
+use crate::lifecycle::acts::{LifecycleActs, UnboundEnd, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
@@ -1091,11 +1091,14 @@ impl DueExecutor for NodeDueExecutor {
                 }
                 // The attempt that armed this has given up by now, and may have written after the id was disposed.
                 self.work.withdraw_late_birth(db).await?;
-                if self.acts.end_unbound(db).await? {
-                    Ok(FireOutcome::Done)
-                } else {
-                    Ok(FireOutcome::Superseded)
-                }
+                Ok(match self.acts.end_unbound(db).await? {
+                    UnboundEnd::Ended => FireOutcome::Done,
+                    UnboundEnd::Settled => FireOutcome::Superseded,
+                    // The timer stays armed. So the pool cannot close over the birth, and a drain ends it at the next review.
+                    UnboundEnd::Awaited => FireOutcome::Later {
+                        at: rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::UNBORN_REVIEW)),
+                    },
+                })
             }
             DuePurpose::Fork { at_micros } => {
                 let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();

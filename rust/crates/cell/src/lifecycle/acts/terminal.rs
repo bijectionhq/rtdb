@@ -10,7 +10,7 @@ use rtdb_value::timestamp::Timestamp;
 use super::*;
 use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
-use crate::lifecycle::desk::{DropScope, IdClaim};
+use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
 use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
@@ -19,6 +19,17 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::verbs::{ended, quarantined_during};
+
+/// What the end of an unnamed database came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnboundEnd {
+    /// This call ended the database or fenced its unborn id.
+    Ended,
+    /// Nothing remains to end.
+    Settled,
+    /// The unborn id is still kept for its caller, so the timer has to ask again.
+    Awaited,
+}
 
 fn terminal_unsettled(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: no terminal seal is recorded; retry"))
@@ -499,16 +510,16 @@ impl LifecycleActs {
     /// Never ends a database whose pool name binds it, a fork reservation whose disposition has selected
     /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`. It finishes
     /// the records of that loss instead ([`Self::finish_loss_into`]). A create whose caller chose the id is not ended while
-    /// that caller can continue it: a born one gets its name here, and an unborn one keeps its id.
-    /// Returns `Ok(true)` when this call ended or fenced the database, and `Ok(false)` when nothing remained to end.
-    pub async fn end_unbound(&self, db: Db) -> Result<bool> {
+    /// that caller can continue it: a born one gets its name here, and an unborn one keeps its id for a bounded time, while
+    /// its pool takes births.
+    pub async fn end_unbound(&self, db: Db) -> Result<UnboundEnd> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
             self.end_unbound_locked(db, &tenancy).await
         }?;
         // Only after the successor's turn is given back: the loss is finished under the lost database's own.
-        if !ended { self.finish_loss_into(db).await?; }
+        if ended == UnboundEnd::Settled { self.finish_loss_into(db).await?; }
         Ok(ended)
     }
 
@@ -542,7 +553,7 @@ impl LifecycleActs {
                 }
             }
         }
-        self.end_unbound(db).await
+        Ok(self.end_unbound(db).await? == UnboundEnd::Ended)
     }
 
     /// Ends a quarantined fork whose attach chose another pool before the fork left this one, and answers whether it has
@@ -576,37 +587,37 @@ impl LifecycleActs {
         Ok(true)
     }
 
-    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
+    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<UnboundEnd> {
         for _ in 0..2 {
             let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
             if let Some(named) = &named {
                 if let Some(name) = named.name.as_deref()
                     && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
                 {
-                    return Ok(false);
+                    return Ok(UnboundEnd::Settled);
                 }
                 if let Some(reservation) = &named.fork_reservation_pool {
-                    if reservation != &self.pool { return Ok(false); }
+                    if reservation != &self.pool { return Ok(UnboundEnd::Settled); }
                     if let Some(state) = self.records.fork_disposition(reservation, db).await? {
                         match state.value {
                             ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }
-                            | ForkDisposition::Ended { .. } => return Ok(false),
+                            | ForkDisposition::Ended { .. } => return Ok(UnboundEnd::Settled),
                             ForkDisposition::Discarded { fence, .. } => {
                                 if matches!(fence, rtdb_cell_records::records::ForkDiscardFence::Unborn(_)) {
                                     self.heads.arm_unborn_disposal(db).await?;
                                 }
-                                return Ok(false);
+                                return Ok(UnboundEnd::Settled);
                             }
                             ForkDisposition::Expired => {}
                             ForkDisposition::Discarding { order, target } => {
                                 // A generic Unbound seal would strand the exact discard retry.
                                 self.discard_under_turn(db, order, &target).await?;
-                                return Ok(true);
+                                return Ok(UnboundEnd::Ended);
                             }
                         }
                     } else {
                         // Only the witnessed Fork timer may claim expiry.
-                        return Ok(false);
+                        return Ok(UnboundEnd::Settled);
                     }
                 }
             }
@@ -617,7 +628,7 @@ impl LifecycleActs {
             let seal_pending = if let Some(lost) = loss_predecessor {
                 let seals_at = named.as_ref().and_then(|record| record.succeeds_at);
                 match self.heads.loss_successor_status(lost, db, seals_at).await? {
-                    super::LossSuccessorStatus::Accepted => return Ok(false),
+                    super::LossSuccessorStatus::Accepted => return Ok(UnboundEnd::Settled),
                     super::LossSuccessorStatus::SealPending => true,
                     super::LossSuccessorStatus::Superseded => false,
                 }
@@ -627,14 +638,23 @@ impl LifecycleActs {
             if seal_pending && let Some(lost) = loss_predecessor {
                 tracing::warn!(%db, %lost, "The successor of a declared loss waits, because the loss of the first database can still be sealed");
             }
-            // The name of a create whose caller chose the id. That caller can still come for it under any later retry key, and
-            // an id that ends is spent for good. So this timer ends such a birth only when no retry could finish it.
-            let resumable = named.as_ref()
-                .filter(|named| named.provisioned.as_ref().is_some_and(|birth| birth.resumable && birth.pool == self.pool))
-                .and_then(|named| named.name.as_deref());
+            // A create that comes again for this id, because its caller chose the id or genesis declared it: its name, and until
+            // when the unborn id is kept for it. An id that ends is spent for good. The deployment has no other id to begin
+            // again with, so its declared one is kept as long as its pool takes a birth.
+            let awaited = match &named {
+                Some(named) => match &named.provisioned {
+                    Some(birth) if birth.pool == self.pool => birth.held_until_micros,
+                    Some(_) => None,
+                    None => GenesisDatabase::awaited_in(&self.records, &self.cell, db, named).await?
+                        .filter(|pool| *pool == self.pool).map(|_| i64::MAX),
+                }.and_then(|until| Some((named.name.as_deref()?, until))),
+                None => None,
+            };
             let head = self.heads.head_view(db).await;
-            if resumable.is_some() && matches!(head, Ok(None)) && self.births_open().await? {
-                return Ok(false);
+            if let Some((_, until)) = awaited && matches!(head, Ok(None)) && self.births_open().await?
+                && self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros() < until
+            {
+                return Ok(UnboundEnd::Awaited);
             }
             let view = match head {
                 Ok(Some(view)) => view,
@@ -643,14 +663,14 @@ impl LifecycleActs {
                 Ok(None) => match self.heads.retire_abandoned_unborn(db).await? {
                     super::AbandonedUnborn::Retired => {
                         self.heads.arm_unborn_disposal(db).await?;
-                        return Ok(true);
+                        return Ok(UnboundEnd::Ended);
                     }
                     super::AbandonedUnborn::Occupied => continue,
                 },
                 Err(error) if error.is_gone() => match self.heads.retire_abandoned_unborn(db).await? {
                     super::AbandonedUnborn::Retired => {
                         self.heads.arm_unborn_disposal(db).await?;
-                        return Ok(true);
+                        return Ok(UnboundEnd::Ended);
                     }
                     super::AbandonedUnborn::Occupied => return Err(error),
                 },
@@ -658,18 +678,18 @@ impl LifecycleActs {
             };
             if let Standing::Ended(decision) = &view.standing {
                 self.finish_unbound_drop_locked(db, &view, decision).await?;
-                return Ok(false);
+                return Ok(UnboundEnd::Settled);
             }
             if seal_pending {
                 // A delayed `End{Lost{db}}` could still land on the lost head, from this node or another. The due item
                 // stays armed until that head either accepts `db` or moves past the version the seal replaces.
                 return Err(loss_seal_pending(db));
             }
-            if let Some(name) = resumable && self.finish_birth_locked(db, name, &view).await? {
-                return Ok(false);
+            if let Some((name, _)) = awaited && self.finish_birth_locked(db, name, &view).await? {
+                return Ok(UnboundEnd::Settled);
             }
             self.drop_unbound_locked(db, tenancy, view).await?;
-            return Ok(true);
+            return Ok(UnboundEnd::Ended);
         }
         Err(Anomaly::from_code(
             rtdb_log::errors::LOG_BUSY,

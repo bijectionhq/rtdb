@@ -113,7 +113,7 @@ pub const PEER_SCOPE: Code = Code::new("rtdb.multi/peer-scope", Kind::Forbidden(
 pub const PENDING_ROW_DUES: Code = Code::new("rtdb.cell/pending-row-dues", Kind::Incorrect(IncorrectKind::Invalid));
 /// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that
 /// attempt made nothing, so the caller may plan another database.
-pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Conflict(ConflictKind::Conflict));
+pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Forbidden(ForbiddenKind::IdTaken));
 pub const POOL: Code = Code::new("rtdb.multi/pool", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN: Code = Code::new("rtdb.directory/pool-domain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const POOL_DOMAIN_UNKNOWN: Code = Code::new("rtdb.multi/pool-domain-unknown", Kind::Unavailable(UnavailableKind::Unavailable));

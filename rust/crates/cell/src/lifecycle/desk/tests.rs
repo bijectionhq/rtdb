@@ -362,8 +362,13 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
         birth_access: Some(database.birth_access(&cell).unwrap()),
         ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
+    let birth = records.named(&cell, db).await.unwrap().unwrap().value;
+    assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &birth).await.unwrap(), Some(pool.clone()), "the timer leaves it to genesis");
+    assert_eq!(GenesisDatabase::awaited_in(&records, &cell, Db(Uuid::from_u128(13)), &birth).await.unwrap(), None);
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     desk.genesis_database(&database).await.unwrap();
+    let birth = records.named(&cell, db).await.unwrap().unwrap().value;
+    assert_eq!(GenesisDatabase::awaited_in(&records, &cell, db, &birth).await.unwrap(), None, "genesis finished");
     let route = records.read_named_route(&cell, name.as_str()).await.unwrap().unwrap();
     records.drop_name(&pool, name.as_str(), db).await.unwrap();
     let dropped = records.name(&pool, name.as_str()).await.unwrap().unwrap();
@@ -465,7 +470,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
     let request = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: Some(30) },
+        founder: FounderProvision::Declare { stale_work_bound_micros: Some(30), id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
@@ -478,7 +483,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
     let mut changed = request.clone();
     let LifecycleRequest::Create { founder, .. } = &mut changed else { unreachable!() };
-    *founder = FounderProvision::Declare { stale_work_bound_micros: Some(40) };
+    *founder = FounderProvision::Declare { stale_work_bound_micros: Some(40), id_chosen: false };
     assert_eq!(desk.admit(&caller, &key, 1_001, changed).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
     let mut restated = request.clone();
     let LifecycleRequest::Create { statement, .. } = &mut restated else { unreachable!() };
@@ -499,7 +504,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let db = Db(Uuid::from_u128(13));
     let provision = Provisioned {
-        owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p1"), stale_work_bound_micros: None, resumable: true,
+        owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p1"), stale_work_bound_micros: None, held_until_micros: Some(1),
     };
     records.create_named(&Cell::new("c1"), db, &NamedRecord {
         provisioned: Some(provision.clone()),
@@ -527,9 +532,61 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
     desk.admit(&alice, &key("alice", "wednesday"), 1_000, request(&provision)).await.unwrap();
     assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again], "a fresh key of the same birth claims nothing anew");
 
-    let planned = Provisioned { resumable: false, ..provision };
+    let planned = Provisioned { held_until_micros: None, ..provision };
     assert!(planned.owned_by(&RetryId::new("alice", b"monday")));
     assert!(!planned.owned_by(&RetryId::new("alice", b"wednesday")), "nobody asks again for an id that the attempt planned");
+}
+
+/// Every first claim is refused, as where a later key already bore the database.
+struct BornElsewhere(parking_lot::Mutex<Vec<IdClaim>>);
+#[async_trait]
+impl ActDispatcher for BornElsewhere {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+        let LifecycleAct::Create { db, claim, .. } = act else { panic!("unexpected act {act:?}") };
+        self.0.lock().push(claim);
+        if claim == IdClaim::First {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "a birth root stands"));
+        }
+        Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
+    }
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+        panic!("unexpected read {read:?}")
+    }
+}
+
+#[tokio::test]
+async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    let dispatcher = Arc::new(BornElsewhere(parking_lot::Mutex::new(Vec::new())));
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let request = |name: &str, planned: u128, id_chosen: bool| LifecycleRequest::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen },
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
+        custody_edep: None,
+        name: DatabaseName::parse(name).unwrap(),
+        pool: Pool::new("p1"),
+        history_window: None,
+        planned: Db(Uuid::from_u128(planned)),
+        class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), ceilings: Default::default(),
+    };
+    let key = |key: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() };
+    let alice = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+
+    desk.admit(&alice, &key("monday"), 1_000, request("orders", 21, true)).await.unwrap();
+    assert_eq!(std::mem::take(&mut *dispatcher.0.lock()), vec![IdClaim::First, IdClaim::Again], "the birth under the id is the caller's own");
+    desk.admit(&alice, &key("wednesday"), 2_000, request("orders", 21, true)).await.unwrap();
+    assert_eq!(std::mem::take(&mut *dispatcher.0.lock()), vec![IdClaim::Again]);
+    let held = records.named(&Cell::new("c1"), Db(Uuid::from_u128(21))).await.unwrap().unwrap().value.provisioned.unwrap();
+    assert_eq!(held.held_until_micros, Some(1_000_000 + 7 * 86_400 * 1_000_000), "counted from the first request");
+    let other = desk.admit(&alice, &key("friday"), 1_000, request("billing", 21, true)).await.unwrap_err();
+    assert_eq!(other.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "another request continues nothing");
+
+    let planned = desk.admit(&alice, &key("sunday"), 1_000, request("planned", 22, false)).await.unwrap_err();
+    assert_eq!(planned.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
+    assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First]);
 }
 
 #[tokio::test]
@@ -553,7 +610,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let db = Db(Uuid::from_u128(10));
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
@@ -576,7 +633,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     // Different request under the same key conflicts.
     let conflict = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("billing").unwrap(),
@@ -595,7 +652,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     }]).unwrap();
     let outside_ceiling = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("erasable").unwrap(),
@@ -613,7 +670,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     // Window exceeding policy is refused before dispatch.
     let bad_window = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("big").unwrap(),
@@ -639,7 +696,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     );
     let req3 = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("secret").unwrap(),
@@ -704,7 +761,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
     let db = Db(Uuid::from_u128(42));
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
@@ -762,7 +819,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let req = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
@@ -1057,7 +1114,7 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
 fn a_create_fingerprint_binds_its_database_class() {
     let data = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
@@ -1072,7 +1129,7 @@ fn a_create_fingerprint_binds_its_database_class() {
     };
     let ledger = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None },
+        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
         audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: name.clone(),

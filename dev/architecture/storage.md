@@ -528,7 +528,8 @@ A bucket whose fixed expiry the pass's keeper round lies wholly at or past has i
 The lifecycle runs more often than once per width, and its construction refuses a shipper period that breaks the cadence rule.
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
 Its census is every database with a birth record in the Cell (`ControlRecords::named_databases`), whatever pool serves it, so the Cell catalog's root database in the Cell pool is certified beside the installation databases; a database whose head has ended leaves the census.
-A database with a birth record and no route refuses the census by name with `rtdb/uncertified-coverage`, since the birth record alone proves neither an empty committed history nor a keeper-authenticated writer tenure.
+A birth record without a route stays out of the census only when a read of its create-only head slot, in the pool of the birth, finds it empty or fenced. Then nothing was born under it.
+Any other database with a birth record and no route refuses the census by name with `rtdb/uncertified-coverage`, since the birth record alone proves neither an empty committed history nor a keeper-authenticated writer tenure.
 An enrolled routed database parks by stopping admission, settling and flushing its writer, and cutting the exact final root while the writer still holds its tenure.
 The park exports that root's durable catalog closure as a complete base with an empty suffix.
 It records the keeper's tenure evidence and signs, seals and publishes that base in both regions before fencing.

@@ -2,6 +2,62 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "the timer of an unborn birth stays armed while the id is kept": "UnboundEnd::Ended => FireOutcome::Done,\\s+UnboundEnd::Settled => FireOutcome::Superseded,[\\s\\S]{0,200}?UnboundEnd::Awaited => FireOutcome::Later \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+self\\.desk\\.arm_birth\\(&pool, db, now\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.heads\\.read\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\}\\s+Err\\(logkeeper_contract::Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "a declared create arms its timer before its birth record": "if self\\.records\\.named\\(&self\\.cell, \\*planned\\)\\.await\\?\\.is_none\\(\\) \\{\\s+self\\.dispatcher\\.arm_birth\\(pool_ref, \\*planned, now_millis\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell, \\*planned, &birth\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "a first claim that meets the birth of the same reservation is answered as its retry": "let own = \\(held && created_fresh && !continued\\)\\.then\\([\\s\\S]*?\\(Some\\(own\\), Err\\(taken\\)\\) if taken\\.is\\(&Kind::Forbidden\\(ForbiddenKind::IdTaken\\)\\) => self\\.dispatch\\(pool_ref, own, budget\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/genesis.rs"
+      ],
+      "require": {
+        "only an unfinished declaration of the same birth keeps an id for genesis": "if !Self::matches_birth\\(&name, access, statement, birth\\) \\{\\s+return Ok\\(None\\);\\s+\\}\\s+let declared = Self::declared\\(records, cell, &name, db, access, statement\\)\\.await\\?;\\s+Ok\\(declared\\.filter\\(\\|record\\| !record\\.created\\)\\.map\\(\\|record\\| record\\.database\\.pool\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs"
+      ],
+      "require": {
+        "a recovery barrier passes over a birth record without a route only when its head slot holds no database": "if self\\.unborn\\(db\\)\\.await\\? \\{ continue; \\}\\s+return Err\\(uncertifiable\\(db, Uncertifiable::Unrouted\\)\\);[\\s\\S]*?async fn unborn\\([\\s\\S]*?let Some\\(pool\\) = pool else \\{ return Ok\\(false\\) \\};\\s+match self\\.logs\\.in_pool\\(&pool, db\\)\\.await\\?\\.observe_head\\(\\)\\.await \\{\\s+Ok\\(_\\) => Ok\\(false\\),\\s+Err\\(Refusal::NotFound \\| Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => Ok\\(true\\),\\s+Err\\(error\\) => Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records/fork.rs"
       ],
       "require": {
@@ -372,7 +428,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+self\\.owner == \\*owner \\|\\| \\(self\\.resumable && self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
+        "only the caller that reserved a birth continues it under a later key": "pub fn owned_by\\(&self, owner: &RetryId\\) -> bool \\{\\s+self\\.owner == \\*owner \\|\\| \\(self\\.held_until_micros\\.is_some\\(\\) && self\\.owner\\.principal == owner\\.principal\\)\\s+\\}"
       }
     },
     {
@@ -388,7 +444,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the unbound timer ends no birth that its caller can still continue": "birth\\.resumable && birth\\.pool == self\\.pool\\)[\\s\\S]*?if resumable\\.is_some\\(\\) && matches!\\(head, Ok\\(None\\)\\) && self\\.births_open\\(\\)\\.await\\? \\{\\s+return Ok\\(false\\);\\s+\\}[\\s\\S]*?if let Some\\(name\\) = resumable && self\\.finish_birth_locked\\(db, name, &view\\)\\.await\\? \\{\\s+return Ok\\(false\\);\\s+\\}\\s+self\\.drop_unbound_locked\\(db, tenancy, view\\)\\.await\\?;"
+        "the unbound timer ends no birth that its caller can still continue": "Some\\(birth\\) if birth\\.pool == self\\.pool => birth\\.held_until_micros,\\s+Some\\(_\\) => None,\\s+None => GenesisDatabase::awaited_in\\(&self\\.records, &self\\.cell, db, named\\)\\.await\\?\\s+\\.filter\\(\\|pool\\| \\*pool == self\\.pool\\)[\\s\\S]*?if let Some\\(\\(_, until\\)\\) = awaited && matches!\\(head, Ok\\(None\\)\\) && self\\.births_open\\(\\)\\.await\\?\\s+&& self\\.heads\\.fork_time\\([^;{]*?\\.lo_micros\\(\\) < until\\s+\\{\\s+return Ok\\(UnboundEnd::Awaited\\);\\s+\\}[\\s\\S]*?if let Some\\(\\(name, _\\)\\) = awaited && self\\.finish_birth_locked\\(db, name, &view\\)\\.await\\? \\{\\s+return Ok\\(UnboundEnd::Settled\\);\\s+\\}\\s+self\\.drop_unbound_locked\\(db, tenancy, view\\)\\.await\\?;"
       }
     },
     {

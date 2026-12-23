@@ -135,7 +135,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare {
-                stale_work_bound_micros: request.stale_work_bound_micros,
+                stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
             },
             custody_edep: None,
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,

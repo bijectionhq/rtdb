@@ -1770,9 +1770,9 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
 
     let (records, heads, _acts, _work, _executor, runner) = due_harness();
     let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
-    let reserved = |name: &str, pool: &str, resumable: bool| NamedRecord {
+    let reserved = |name: &str, pool: &str, held_until_micros: Option<i64>| NamedRecord {
         provisioned: Some(Provisioned {
-            owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new(pool), stale_work_bound_micros: None, resumable,
+            owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new(pool), stale_work_bound_micros: None, held_until_micros,
         }),
         ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     };
@@ -1781,7 +1781,7 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
 
     // Born, but the attempt stopped before the name.
     let born = Db(Uuid::from_u128(901));
-    records.create_named(&cell, born, &reserved("orders", "p1", true)).await.unwrap();
+    records.create_named(&cell, born, &reserved("orders", "p1", Some(9_000))).await.unwrap();
     heads.insert_live(born, 1, 0, 1);
     assert_eq!(runner.fire_purpose(born, &timer).await.unwrap(), FireOutcome::Superseded);
     assert!(!ended(born));
@@ -1790,26 +1790,38 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
 
     // Unborn: the id stays open for its caller.
     let unborn = Db(Uuid::from_u128(902));
-    records.create_named(&cell, unborn, &reserved("billing", "p1", true)).await.unwrap();
-    assert_eq!(runner.fire_purpose(unborn, &timer).await.unwrap(), FireOutcome::Superseded);
+    records.create_named(&cell, unborn, &reserved("billing", "p1", Some(9_000))).await.unwrap();
+    assert!(matches!(runner.fire_purpose(unborn, &timer).await.unwrap(), FireOutcome::Later { .. }), "the timer stays armed");
     assert!(!heads.retired_unborn.lock().contains(&unborn));
     assert!(heads.unborn_disposals.lock().is_empty());
+    *heads.fork_time_lo.lock() = 9_000;
+    assert_eq!(runner.fire_purpose(unborn, &timer).await.unwrap(), FireOutcome::Done, "but not for ever");
+    assert!(heads.retired_unborn.lock().contains(&unborn));
+    *heads.fork_time_lo.lock() = 0;
 
     // Nobody can finish these: the name went to another database, and nobody asks again for a planned id.
     let nameless = Db(Uuid::from_u128(903));
     records.bind_name(&cell, &pool, "taken", Db(Uuid::from_u128(904)), RouteClaim::Claim).await.unwrap();
-    records.create_named(&cell, nameless, &reserved("taken", "p1", true)).await.unwrap();
+    records.create_named(&cell, nameless, &reserved("taken", "p1", Some(9_000))).await.unwrap();
     let planned = Db(Uuid::from_u128(905));
-    records.create_named(&cell, planned, &reserved("planned", "p1", false)).await.unwrap();
+    records.create_named(&cell, planned, &reserved("planned", "p1", None)).await.unwrap();
     for db in [nameless, planned] {
         heads.insert_live(db, 1, 0, 1);
         assert_eq!(runner.fire_purpose(db, &timer).await.unwrap(), FireOutcome::Done);
         assert!(ended(db));
     }
     let forgotten = Db(Uuid::from_u128(906));
-    records.create_named(&cell, forgotten, &reserved("forgotten", "p1", false)).await.unwrap();
+    records.create_named(&cell, forgotten, &reserved("forgotten", "p1", None)).await.unwrap();
     assert_eq!(runner.fire_purpose(forgotten, &timer).await.unwrap(), FireOutcome::Done);
     assert!(heads.retired_unborn.lock().contains(&forgotten));
+
+    // A draining pool bears nothing more, so the id does not wait for its time.
+    let stranded = Db(Uuid::from_u128(907));
+    records.create_named(&cell, stranded, &reserved("stranded", "p1", Some(9_000))).await.unwrap();
+    assert!(matches!(runner.fire_purpose(stranded, &timer).await.unwrap(), FireOutcome::Later { .. }));
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    assert_eq!(runner.fire_purpose(stranded, &timer).await.unwrap(), FireOutcome::Done);
+    assert!(heads.retired_unborn.lock().contains(&stranded));
 }
 
 #[tokio::test]

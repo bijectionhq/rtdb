@@ -208,7 +208,7 @@ While the birth record still stands, the end is read from the head, and every gr
 Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`). A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
 The recorded end keeps no audience. After disposal a grant that names the id and the birth key is told the end even if the birth never admitted its holder, who got `Unauthorized` until then.
 A grant has to carry the feed key that the database was born with. A database created without one was born with its own id as the key, so there the id alone is enough.
-A disposed id takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
+An id with a recorded end takes no second birth record (`ControlRecords::create_named` refuses `rtdb.multi/planned-ended`), so a refused birth under it changes neither whom it admits nor its recorded end.
 A declared loss ends the lost log for good. The successor starts at once.
 The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.
 A call without the answer is refused, and "unknown" is never a default. RTDB records the answer with the principal and the time. It is only that statement, and it releases nothing.
@@ -474,10 +474,18 @@ The same caller continues that birth with the same request under every later ret
 A continued birth is dispatched as a retry, because its own birth root and head are no other database's. Both are create-only under the id, so two attempts make one database.
 A birth that finished answers the same outcome again, or `Moved` once its database left the pool it was born in. While that pool drains or is closed, a later key is refused `rtdb.cell/pool-closed`. An id that ended stays spent (`rtdb.multi/planned-ended`).
 The unbound timer fires 420 s after an attempt stopped. It ends no birth that its caller can continue.
-It gives a born database the name that the Create reserved, and the first writer signs the birth. It leaves an unborn one alone, which keeps its id, its name and its pool until the caller returns.
-It still ends a born database whose name another one holds, and both kinds when their pool is closed.
-A Create whose caller did not choose the id (`cell_admin` and `CreateInstallation`) cannot be continued, so the timer ends it as before.
-Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`. A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
+It gives a born database the name that the Create reserved, and the first writer signs the birth.
+An unborn one keeps its id, its name and its pool for 7 days from the first request (`Provisioned::held_until_micros`). The timer stays armed and asks again every 420 s, so the pool cannot retire over the birth.
+After the 7 days, or at the next review once the pool drains, the timer fences the unborn id for good, and disposal frees the name. The caller then begins again under a new id.
+It still ends a born database whose name another one holds, or whose pool is closed.
+Control arms that timer before it writes the birth record, so no record is left without an end. It refuses a taken name before the record. A name that is taken after that read leaves a record with the same end.
+It also refuses an id whose head slot is used or fenced before it writes a record (`ActDispatcher::arm_birth`).
+`CreateInstallation` with a `database_id` follows the same rule. The same administrator repeats the call and gets the installation.
+Without a `database_id`, and for the operator's `create`, every order plans a new id, so no later order can ask for the first one. The caller orders the create again. If the name is then taken, an earlier attempt has finished.
+A genesis declaration fixes its name, id and pool for good, so the timer names a born genesis database and leaves an unborn one to the control process, which repeats the declaration at every start.
+An unborn genesis id has no 7-day limit, because the deployment could not begin again under the same name. It ends when its pool drains.
+A first claim that meets a birth of its own reservation is dispatched again as a retry, so the caller gets the database that its later key bore.
+Any other Create of a reserved id is refused `rtdb.multi/claimed-id-taken`, and one of an ended id `rtdb.multi/planned-ended`. A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
 
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.

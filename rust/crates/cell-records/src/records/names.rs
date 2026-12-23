@@ -223,50 +223,64 @@ impl ControlRecords {
         let key = self.route_name_key(cell, name)?;
         for _ in 0..NAME_BIND_BUDGET {
             let current = self.route_names().read(&key).await?;
-            let pending = match current.as_ref().map(|current| &current.value) {
-                None => RouteNameBinding::Claiming { database, pool: pool.clone(), generation: first_name_generation() },
-                Some(RouteNameBinding::Vacant { generation }) => RouteNameBinding::Claiming {
-                    database, pool: pool.clone(), generation: next_name_generation(*generation)?,
-                },
-                Some(RouteNameBinding::Claiming { database: chosen, pool: chosen_pool, .. })
-                    if *chosen == database && chosen_pool == pool => return Ok(()),
-                Some(RouteNameBinding::Replacing { successor, pool: chosen_pool, .. })
-                    if *successor == database && chosen_pool == pool => return Ok(()),
-                // The pool that this birth named first closed before it was reserved, and the route holds another one now.
-                Some(RouteNameBinding::Claiming { database: chosen, generation, .. })
-                    if *chosen == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
-                {
-                    RouteNameBinding::Claiming { database, pool: pool.clone(), generation: *generation }
-                }
-                Some(RouteNameBinding::Replacing { previous, successor, predecessor, previous_generation, generation, .. })
-                    if *successor == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
-                {
-                    RouteNameBinding::Replacing {
-                        previous: *previous, successor: database, pool: pool.clone(), predecessor: *predecessor,
-                        previous_generation: *previous_generation, generation: *generation,
-                    }
-                }
-                Some(RouteNameBinding::Bound { database: chosen, .. }) if *chosen == database => return Ok(()),
-                Some(RouteNameBinding::Bound { database: previous, generation }) => {
-                    if let Some(route) = self.read_route(cell, *previous).await?
-                        && !self.name(&route.value.pool, name).await?.is_some_and(|held| {
-                            matches!(held.value, NameRecord::Dropped { db } if db == *previous)
-                        })
-                    {
-                        return Err(name_taken(name));
-                    }
-                    RouteNameBinding::Replacing {
-                        previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
-                        previous_generation: *generation, generation: next_name_generation(*generation)?,
-                    }
-                }
-                Some(_) => return Err(name_taken(name)),
-            };
+            let held = current.as_ref().map(|current| &current.value);
+            let Some(pending) = self.next_create_name(cell, pool, name, database, held).await? else { return Ok(()) };
             if self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &pending).await?.applied().is_some() {
                 return Ok(());
             }
         }
         Err(move_conflict(database))
+    }
+
+    /// Refuses a name that another database holds, and writes nothing.
+    pub async fn require_create_name(&self, cell: &Cell, pool: &Pool, name: &str, database: Db) -> Result<()> {
+        let current = self.route_names().read(&self.route_name_key(cell, name)?).await?;
+        self.next_create_name(cell, pool, name, database, current.as_ref().map(|current| &current.value)).await.map(drop)
+    }
+
+    /// The binding that reserves `name` for the birth of `database`. `None` when `current` already does.
+    async fn next_create_name(
+        &self, cell: &Cell, pool: &Pool, name: &str, database: Db, current: Option<&RouteNameBinding>,
+    ) -> Result<Option<RouteNameBinding>> {
+        Ok(Some(match current {
+            None => RouteNameBinding::Claiming { database, pool: pool.clone(), generation: first_name_generation() },
+            Some(RouteNameBinding::Vacant { generation }) => RouteNameBinding::Claiming {
+                database, pool: pool.clone(), generation: next_name_generation(*generation)?,
+            },
+            Some(RouteNameBinding::Claiming { database: chosen, pool: chosen_pool, .. })
+                if *chosen == database && chosen_pool == pool => return Ok(None),
+            Some(RouteNameBinding::Replacing { successor, pool: chosen_pool, .. })
+                if *successor == database && chosen_pool == pool => return Ok(None),
+            // The pool that this birth named first closed before it was reserved, and the route holds another one now.
+            Some(RouteNameBinding::Claiming { database: chosen, generation, .. })
+                if *chosen == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
+            {
+                RouteNameBinding::Claiming { database, pool: pool.clone(), generation: *generation }
+            }
+            Some(RouteNameBinding::Replacing { previous, successor, predecessor, previous_generation, generation, .. })
+                if *successor == database && self.birth_pool(cell, database).await?.as_ref() == Some(pool) =>
+            {
+                RouteNameBinding::Replacing {
+                    previous: *previous, successor: database, pool: pool.clone(), predecessor: *predecessor,
+                    previous_generation: *previous_generation, generation: *generation,
+                }
+            }
+            Some(RouteNameBinding::Bound { database: chosen, .. }) if *chosen == database => return Ok(None),
+            Some(RouteNameBinding::Bound { database: previous, generation }) => {
+                if let Some(route) = self.read_route(cell, *previous).await?
+                    && !self.name(&route.value.pool, name).await?.is_some_and(|held| {
+                        matches!(held.value, NameRecord::Dropped { db } if db == *previous)
+                    })
+                {
+                    return Err(name_taken(name));
+                }
+                RouteNameBinding::Replacing {
+                    previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained,
+                    previous_generation: *generation, generation: next_name_generation(*generation)?,
+                }
+            }
+            Some(_) => return Err(name_taken(name)),
+        }))
     }
 
     /// Resolves an optional name binding and then the identified database's route.

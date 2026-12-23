@@ -423,8 +423,8 @@ impl LifecycleRequest {
                     json(&mut h, ceilings)?;
                 }
                 match founder {
-                    FounderProvision::Declare { stale_work_bound_micros } => {
-                        h.update([0]);
+                    FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
+                        h.update([if *id_chosen { 2 } else { 0 }]);
                         json(&mut h, stale_work_bound_micros)?;
                     }
                     FounderProvision::Reserved(provision) => {
@@ -569,7 +569,11 @@ impl LifecycleRequest {
 /// The ordinary Create either declares its founder bound at receipt admission or presents its exact existing reservation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FounderProvision {
-    Declare { stale_work_bound_micros: Option<u64> },
+    Declare {
+        stale_work_bound_micros: Option<u64>,
+        /// The caller chose the planned id, so a later order can come again for the same birth.
+        id_chosen: bool,
+    },
     Reserved(rtdb_cell_records::records::Provisioned),
 }
 
@@ -906,6 +910,10 @@ pub trait ActDispatcher: Send + Sync {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome>;
     /// Answers `read` on the node holding `pool`.
     async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer>;
+    /// Arms the timer in `pool` that ends the birth of `db` if no attempt finishes it, and refuses an id that a database was
+    /// born under or that ended unborn. Before the birth is reserved, so that no reservation is left without an end. Only the
+    /// control process reserves births.
+    async fn arm_birth(&self, _pool: &Pool, _db: Db, _now_millis: i64) -> Result<()> { Ok(()) }
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).

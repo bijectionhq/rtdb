@@ -58,6 +58,8 @@ pub trait BirthPlacement: Send + Sync {
 pub struct InstallationCreate {
     pub name: DatabaseName,
     pub database: Db,
+    /// The caller named `database`. Otherwise the pool planned it for this call alone.
+    pub id_chosen: bool,
     pub actor: TenantSelector,
     pub statement: BirthStatement,
 }
@@ -78,7 +80,7 @@ impl InstallationCreate {
         let audience = TenantSelectors::provision(self.actor.clone(), None)?;
         let caller = CallerScope::Pool { principal, pool: pool.clone() };
         let request = LifecycleRequest::Create {
-            founder: FounderProvision::Declare { stale_work_bound_micros: None },
+            founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: self.id_chosen },
             name: self.name,
             pool,
             history_window: None,
