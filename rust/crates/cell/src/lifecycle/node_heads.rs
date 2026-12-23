@@ -70,7 +70,7 @@ impl NodeHeads {
     /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
-            Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version.0),
+            Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.head.version.0),
             Some((_, Place::Writer(_))) => Err(written_elsewhere(db)),
             _ => Ok(expected_version),
         }
@@ -126,19 +126,11 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
-                Ok(SealOutcome::Sealed {
-                    version: parked.version.0,
-                    lsn: parked.value.recorded().0,
-                    writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
-                })
+                Ok(parked.sealed())
             }
             SealOp::Suspend { expected_version, identity } => {
                 let parked = self.seats.park_suspended(db, expected_version, identity).await?;
-                Ok(SealOutcome::Sealed {
-                    version: parked.version.0,
-                    lsn: parked.value.recorded().0,
-                    writer_epoch: self.heads.read(db).await?.map_or(0, |committed| committed.writer_epoch),
-                })
+                Ok(parked.sealed())
             }
             SealOp::Drop { expected_version, standing, evidence } => {
                 let ledgers = LedgerReads::of(self.seats.opener());
@@ -159,7 +151,7 @@ impl HeadAuthority for NodeHeads {
                 } else {
                     let parked = if matches!(place, Some(Place::Here)) {
                         self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await
-                            .map(|parked| parked.version.0)
+                            .map(|parked| parked.head.version.0)
                     } else {
                         self.parked_version(db, expected_version).await
                     };
@@ -215,7 +207,7 @@ impl HeadAuthority for NodeHeads {
                     if found != expected_version {
                         return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")));
                     }
-                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.version.0
+                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.head.version.0
                 } else {
                     self.parked_version(db, expected_version).await?
                 };

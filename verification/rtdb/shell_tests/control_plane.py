@@ -4375,11 +4375,11 @@ class ControlPlaneShellTests(ShellCase):
              " if forks_at(at, as_of, version.0, evidence.cut_time_micros) => Ok(()),",
              (" => Ok(()),",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
-             "if version == expected_version => Ok(self.seats.park(db).await?.version.0),",
+             "if version == expected_version => Ok(self.seats.park(db).await?.head.version.0),",
              ("if version == expected_version => Ok(version),",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
              "self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await\n"
-             "                            .map(|parked| parked.version.0)",
+             "                            .map(|parked| parked.head.version.0)",
              ("Ok(expected_version)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
              "let held = self.seats.held(db).is_some();", ("let held = false;",)),

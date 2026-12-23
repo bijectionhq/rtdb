@@ -13,6 +13,18 @@ const LAST_SEAL_ATTEMPTS: u32 = 5;
 /// The pause after the first of those attempts. Each later pause grows by as much again.
 const LAST_SEAL_PAUSE: Duration = Duration::from_millis(200);
 
+/// The head a park sealed, and the epoch of the writer that parked it.
+pub(in crate::lifecycle) struct ParkedHead {
+    pub(in crate::lifecycle) head: Versioned<Head>,
+    pub(in crate::lifecycle) writer_epoch: u64,
+}
+
+impl ParkedHead {
+    pub(in crate::lifecycle) fn sealed(&self) -> SealOutcome {
+        SealOutcome::Sealed { version: self.head.version.0, lsn: self.head.value.recorded().0, writer_epoch: self.writer_epoch }
+    }
+}
+
 impl Seats {
     /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
     /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
@@ -23,12 +35,12 @@ impl Seats {
     /// on only when no fence was sent.
     /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward. At the terminal reserve no wake
     /// fits, so there a seal that failed for a moment is retried with the root already cut before the writer is released.
-    pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
+    pub(in crate::lifecycle) async fn park(&self, db: Db) -> Result<ParkedHead> {
         self.park_for(db, ParkPurpose::Idle).await
     }
 
     /// A park may advance past annex edits that preserve the selected writer and Standing.
-    pub(in crate::lifecycle) async fn park_selected(&self, db: Db, expected: HeadVersion, standing: &Standing) -> Result<Versioned<Head>> {
+    pub(in crate::lifecycle) async fn park_selected(&self, db: Db, expected: HeadVersion, standing: &Standing) -> Result<ParkedHead> {
         let log = self.log(db);
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
@@ -44,7 +56,7 @@ impl Seats {
     /// Suspends the head as it is now under `identity`, whichever writer sealed it last. The identity names the epoch the
     /// caller knew ([`suspend_writer_step`]). A serving head parks under the suspension. A parked one keeps its cut and takes
     /// the suspension by one compare, so a wake either loses to it or moves the head, and then this is refused.
-    pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<Versioned<Head>> {
+    pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<ParkedHead> {
         let log = self.log(db);
         let before = self.observe(db).await?.ok_or_else(no_head)?;
         if before.head.version.0 != expected_version || before.head.pool != log.db.pool || identity.database_id != db.0 {
@@ -66,7 +78,8 @@ impl Seats {
             )),
         }
         if matches!(&before.head.value, Head::Cold(_)) {
-            return self.suspend_parked(db, &log, &before, identity, standing).await;
+            let writer_epoch = before.writer_epoch.0;
+            return Ok(ParkedHead { head: self.suspend_parked(db, &log, &before, identity, standing).await?, writer_epoch });
         }
         self.park_for(db, ParkPurpose::Suspend { identity, writer_epoch: before.writer_epoch.0, standing }).await
     }
@@ -95,7 +108,7 @@ impl Seats {
         }))
     }
 
-    pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
+    pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<ParkedHead> {
         if self.held(db).is_none() { return Err(not_held(db)) }
         let reseated = match self.roll(db, no_reopening()).await {
             Ok(Rolled::Released) => return Err(not_held(db)),
@@ -207,7 +220,7 @@ impl Seats {
     async fn seal_park(
         &self, db: Db, serving: &Seat, seated_epoch: u64, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
         purpose: ParkPurpose, last: bool,
-    ) -> Result<Versioned<Head>> {
+    ) -> Result<ParkedHead> {
         let mut attempt = 1;
         let sealed = loop {
             match self.seal_cut_root(db, serving, seated_epoch, parked.clone(), segment.as_ref(), purpose.clone()).await {
@@ -237,7 +250,7 @@ impl Seats {
             }
             self.drop_parked_segment(segment, &head).await?;
         }
-        Ok(head)
+        Ok(ParkedHead { head, writer_epoch: seated_epoch })
     }
 
     /// Whether `serving` still holds the `Hot` head it fenced and no later writer could cut this root again. A head that

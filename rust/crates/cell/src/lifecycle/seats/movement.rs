@@ -246,7 +246,7 @@ impl Seats {
                 let purpose = ParkPurpose::Move {
                     destination: to.clone(), authority, writer_epoch: observed.writer_epoch.0, standing,
                 };
-                self.park_for(db, purpose).await?
+                self.park_for(db, purpose).await?.head
             }
             Head::Cold(_) => {
                 let observed = if log.read_annex(&observed.head).await.map_err(log_error)?.row_deadline_append.is_some() {
