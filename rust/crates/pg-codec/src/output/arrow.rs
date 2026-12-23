@@ -451,10 +451,7 @@ pub fn encode_arrow(
 }
 
 fn structured_bound(cell: ArrowCell<'_>) -> Result<usize> {
-    cell.payload_bytes()?
-        .checked_mul(32)
-        .and_then(|bytes| bytes.checked_add(8192))
-        .ok_or_else(size_error)
+    rtdb_value::byte_sum::ByteSum::of(cell.payload_bytes()?).times(32).plus(8192).bytes_or(size_error)
 }
 
 fn array_bound(ty: PgType, cell: ArrowCell<'_>, len: usize) -> Result<usize> {

@@ -96,7 +96,7 @@ impl ScanTaskPlan {
         Ok(None)
     }
 }
-fn index_bytes(count: usize) -> Result<usize> { count.checked_mul(std::mem::size_of::<usize>()).and_then(|bytes|bytes.checked_add(256)).ok_or_else(size) }
+fn index_bytes(count: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(count).times(std::mem::size_of::<usize>()).plus(256).bytes_or(size) }
 fn size() -> rtdb_value::error::Anomaly { invalid(crate::errors::SCAN_TASK_SIZE,"Scan task allocation exceeds addressable memory") }
 
 #[cfg(test)]

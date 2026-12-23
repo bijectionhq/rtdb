@@ -289,13 +289,13 @@ fn catalog_arrow(error: arrow_schema::ArrowError) -> Anomaly {
     invalid(crate::errors::CATALOG_LAYOUT, error)
 }
 pub fn checked(left: usize, right: usize) -> Result<usize> {
-    left.checked_add(right).ok_or_else(size_error)
+    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(size_error)
 }
 pub fn scale(bytes: usize, factor: usize) -> Result<usize> {
-    bytes.checked_mul(factor).ok_or_else(size_error)
+    rtdb_value::byte_sum::ByteSum::of(bytes).times(factor).bytes_or(size_error)
 }
 pub fn size_error() -> Anomaly {
-    invalid(crate::errors::CATALOG_SIZE, "Catalog allocation size exceeds usize")
+    Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog allocation size exceeds usize")
 }
 pub fn type_scratch_bound(ty: &LogicalType) -> Result<usize> {
     checked(512, scale(ty.retained_bytes()?, 32)?)

@@ -126,9 +126,7 @@ impl<'a> ArrowCell<'a> {
     /// Bounds the metadata allocated by `observed_type` without charging the selected payload bytes.
     pub fn observed_type_bytes(self) -> Result<usize> {
         fn add_child(bytes: usize, child: ArrowCell<'_>) -> Result<usize> {
-            bytes
-                .checked_add(child.observed_type_bytes()?)
-                .ok_or_else(layout)
+            rtdb_value::byte_sum::ByteSum::of(bytes).plus(child.observed_type_bytes()?).bytes_or(layout)
         }
 
         let cell = self.physical()?;

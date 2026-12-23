@@ -1,6 +1,6 @@
 use arrow_array::{Array, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, ListArray, MapArray, RunArray, StringArray, StructArray, UnionArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, value::Value};
+use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
 use crate::interleave::Padding;
 
@@ -194,9 +194,9 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     Ok((bytes, depth))
 }
 fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout) }
-fn map_node() -> Result<usize> { add(mul(add(std::mem::size_of::<Value>(), std::mem::size_of::<String>())?, 16)?, 512) }
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
-fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
+fn map_node() -> Result<usize> { ByteSum::of(std::mem::size_of::<Value>()).plus(std::mem::size_of::<String>()).times(16).plus(512).bytes_or(overflow) }
+fn add(left: usize, right: usize) -> Result<usize> { ByteSum::of(left).plus(right).bytes_or(overflow) }
+fn mul(left: usize, right: usize) -> Result<usize> { ByteSum::of(left).times(right).bytes_or(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ALLOCATION_BOUND, "Arrow cell allocation bound exceeds address space") }
 fn offsets(offsets: &[i32], row: usize) -> Result<(usize, usize)> {
     let [start, end] = crate::layout::offset_pair(offsets, row).ok_or_else(layout)?;

@@ -5247,3 +5247,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Six shell rule files and two shell tests follow the new text.
   Nothing was compiled or run.
   Owes `cargo clippy --locked -p rtdb-adapter-server --all-targets`, `cargo test --locked -p rtdb-adapter-server`, the Verus area of `chain_page`, and the shells `authz-deny-by-default`, `scoped-feed-frontier`, `placed-typed-reads`, `derived-read-footprint`, `answer-guard` and `change-feed` with their mutants.
+- **The size helpers of ten crates use `ByteSum` (2026-12-23).** `ByteSum::bytes_or` answers the sum or the refusal that the caller names. The add and multiply helpers of `value`, `budget`, `columnar`, `plan`, `query`, `query-scan`, `session`, `sql`, `pg-codec` and `host` go through it. Sums, refusals and their order are unchanged. Owed: Verus area `byte_sum` with one new control, and `cargo test --locked -p` for each of these crates.

@@ -77,6 +77,21 @@ impl ByteSum {
         forall|total: nat| #[trigger] self.stands_for(total) ==> out == addressable(total),
     ))]
     pub fn get(self) -> Option<usize> { self.bytes }
+
+    /// The bytes to reserve, or what `refuse` says of a sum that exceeds addressable memory.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires call_requires(refuse, ()),
+        ensures forall|total: nat| #[trigger] self.stands_for(total) ==> match out {
+            Ok(bytes) => addressable(total) == Some(bytes),
+            Err(refusal) => addressable(total) is None && call_ensures(refuse, (), refusal),
+        },
+    ))]
+    pub fn bytes_or<E, F: FnOnce() -> E>(self, refuse: F) -> Result<usize, E> {
+        match self.bytes {
+            Some(bytes) => Ok(bytes),
+            None => Err(refuse()),
+        }
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -89,6 +104,7 @@ mod tests {
         let last = ByteSum::of(usize::MAX - 1).plus(1);
         assert_eq!(last.get(), Some(usize::MAX));
         assert_eq!(last.plus(1).get(), None);
+        assert_eq!((last.bytes_or(|| "over"), last.plus(1).bytes_or(|| "over")), (Ok(usize::MAX), Err("over")));
         assert_eq!(last.times(2).plus(0).get(), None);
         assert_eq!(ByteSum::of(1).with(last.plus(1)).with(ByteSum::of(0)).get(), None);
     }

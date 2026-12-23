@@ -174,7 +174,7 @@ struct SqlPrepareSource {
 
 impl SqlPrepareSource {
     fn copy_in(input: &str, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let allocation = memory.reserve(input.len().checked_add(256).ok_or_else(batch_size)?)?;
+        let allocation = memory.reserve(command_size(input.len())?)?;
         Ok(Arc::new(Self { text: input.to_owned(), _allocation: allocation }))
     }
 }
@@ -255,11 +255,11 @@ impl SqlPrepareSyntax {
 }
 
 fn command_size(len: usize) -> Result<usize> {
-    len.checked_add(256).ok_or_else(batch_size)
+    rtdb_value::byte_sum::ByteSum::of(len).plus(256).bytes_or(batch_size)
 }
 
 fn boundary_lexical_bytes(source: &str) -> Option<usize> {
-    source.len().checked_mul(4)?.checked_add(256)
+    rtdb_value::byte_sum::ByteSum::of(source.len()).times(4).plus(256).get()
 }
 
 /// Lexes the complete input and classifies its nonempty ranges.

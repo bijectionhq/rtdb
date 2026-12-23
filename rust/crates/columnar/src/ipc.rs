@@ -295,11 +295,15 @@ fn invalid_schema(message: &str) -> Anomaly {
 }
 
 fn bound_add(left: usize, right: usize) -> Result<usize> {
-    left.checked_add(right).ok_or_else(|| invalid_schema("Arrow allocation exceeds addressable memory"))
+    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized)
 }
 
 fn bound_mul(left: usize, right: usize) -> Result<usize> {
-    left.checked_mul(right).ok_or_else(|| invalid_schema("Arrow allocation exceeds addressable memory"))
+    rtdb_value::byte_sum::ByteSum::of(left).times(right).bytes_or(oversized)
+}
+
+fn oversized() -> Anomaly {
+    invalid_schema("Arrow allocation exceeds addressable memory")
 }
 
 /// The deepest data type of a schema that an Arrow message can carry. The FlatBuffers verifier of every reader refuses a table

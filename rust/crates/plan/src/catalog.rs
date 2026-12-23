@@ -138,14 +138,13 @@ impl SystemRelationSpec {
     }
 
     pub fn allocation_bound(&self, database: &str) -> Result<usize> {
-        database
-            .len()
-            .checked_add(self.schema.len())
-            .and_then(|n| n.checked_add(self.table.len()))
-            .and_then(|n| n.checked_add(self.fields.len()))
-            .and_then(|n| n.checked_mul(256))
-            .and_then(|n| n.checked_add(4096))
-            .ok_or_else(system_catalog_size)
+        rtdb_value::byte_sum::ByteSum::of(database.len())
+            .plus(self.schema.len())
+            .plus(self.table.len())
+            .plus(self.fields.len())
+            .times(256)
+            .plus(4096)
+            .bytes_or(system_catalog_size)
     }
 
     #[allow(clippy::expect_used, clippy::unreachable, reason = "The field list is a literal of this file, never input. A wrong one is a fault of the build that no caller can handle.")]

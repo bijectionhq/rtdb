@@ -1,4 +1,5 @@
 use rtdb_value::ordered::StructFields;
+use rtdb_value::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
@@ -51,7 +52,7 @@ impl ExplainPlan {
             rows.publish(schema, retained_bytes)
         })
     }
-    pub fn copy_bound(&self) -> Result<usize> { self.retained_bytes.checked_mul(2).and_then(|n| n.checked_add(self.rows.len().checked_mul(512)?)).ok_or_else(size_error) }
+    pub fn copy_bound(&self) -> Result<usize> { ByteSum::of(self.retained_bytes).times(2).with(ByteSum::of(self.rows.len()).times(512)).bytes_or(size_error) }
     pub fn rows(&self) -> &[Vec<Value>] { &self.rows }
     pub fn recharged(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let reservation = memory.reserve(self._reservation.bytes())?;
@@ -65,9 +66,9 @@ fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wordi
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds addressable memory") }
 fn region_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::EXPLAIN_REGION, "Plan description belongs to a different construction region") }
 fn allocation_error() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(rtdb_budget::errors::RTDB_ALLOCATION_OVERFLOW, "Execution vector allocation bound exceeds usize") }
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(size_error) }
+fn add(left: usize, right: usize) -> Result<usize> { ByteSum::of(left).plus(right).bytes_or(size_error) }
 fn array_bytes<T>(capacity: usize) -> Result<usize> { Ok(Layout::array::<T>(capacity).map_err(|_| size_error())?.size()) }
-fn map_node_bytes<K, V>() -> Result<usize> { add(size_of::<(K, V)>().checked_mul(16).ok_or_else(size_error)?, 256) }
+fn map_node_bytes<K, V>() -> Result<usize> { ByteSum::of(size_of::<(K, V)>()).times(16).plus(256).bytes_or(size_error) }
 
 enum WorkState {
     Building { reservation: Arc<MemoryReservation>, base_bytes: usize, cumulative_buffers: usize },

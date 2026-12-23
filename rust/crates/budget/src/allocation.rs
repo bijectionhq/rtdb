@@ -104,9 +104,9 @@ pub fn allocation_overflow() -> Anomaly {
 }
 
 pub fn checked_add(left: usize, right: usize) -> Result<usize> {
-    left.checked_add(right).ok_or_else(allocation_size_overflow)
+    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(allocation_size_overflow)
 }
 
 pub fn checked_mul(value: usize, factor: usize) -> Result<usize> {
-    value.checked_mul(factor).ok_or_else(allocation_size_overflow)
+    rtdb_value::byte_sum::ByteSum::of(value).times(factor).bytes_or(allocation_size_overflow)
 }

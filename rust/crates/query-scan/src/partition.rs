@@ -268,8 +268,8 @@ impl MetadataStack {
 }
 
 fn summary_bytes(count: usize) -> Result<usize> {
-    count.checked_mul(std::mem::size_of::<PageSummary>()).and_then(|bytes| bytes.checked_add(256))
-        .ok_or_else(|| invalid(crate::errors::SCAN_SUMMARY_SIZE, "Scan summary capacity exceeds addressable memory"))
+    rtdb_value::byte_sum::ByteSum::of(count).times(std::mem::size_of::<PageSummary>()).plus(256)
+        .bytes_or(|| invalid(crate::errors::SCAN_SUMMARY_SIZE, "Scan summary capacity exceeds addressable memory"))
 }
 
 /// A loaded page's rows.

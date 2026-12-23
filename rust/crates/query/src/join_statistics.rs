@@ -86,12 +86,13 @@ impl TableStatistics for RecordStatistics<'_> {
 
 impl RecordStatistics<'_> {
     fn reserve(&mut self, table: &QualifiedTable, column: &str) -> Result<()> {
-        let bytes = self.reservation.bytes().checked_add(1024)
-            .and_then(|bytes| bytes.checked_add(table.database.len()))
-            .and_then(|bytes| bytes.checked_add(table.table.schema.len()))
-            .and_then(|bytes| bytes.checked_add(table.table.table.len()))
-            .and_then(|bytes| bytes.checked_add(column.len()))
-            .ok_or_else(|| crate::invalid(crate::errors::PLAN_SIZE, "Join statistics size exceeds addressable memory"))?;
+        let bytes = rtdb_value::byte_sum::ByteSum::of(self.reservation.bytes())
+            .plus(1024)
+            .plus(table.database.len())
+            .plus(table.table.schema.len())
+            .plus(table.table.table.len())
+            .plus(column.len())
+            .bytes_or(|| crate::invalid(crate::errors::PLAN_SIZE, "Join statistics size exceeds addressable memory"))?;
         self.reservation.grow_to(bytes)
     }
 }

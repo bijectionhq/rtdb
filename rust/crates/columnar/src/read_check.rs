@@ -301,7 +301,7 @@ fn ambiguous_union(field: &Field, logical: &LogicalType) -> Result<bool> {
 }
 
 fn reserve_plan(field: &Field, memory: &Arc<MemoryBudget>) -> Result<Arc<rtdb_budget::memory::MemoryReservation>> {
-    let bytes = field.size().checked_mul(8).ok_or_else(layout)?;
+    let bytes = rtdb_value::byte_sum::ByteSum::of(field.size()).times(8).bytes_or(layout)?;
     memory.reserve(bytes)
 }
 

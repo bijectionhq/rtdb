@@ -117,7 +117,7 @@ impl Value {
     /// Charges owned payload capacities plus a conservative allowance for each B-tree node.
     /// The result excludes allocator bookkeeping and includes this value's inline storage.
     pub fn retained_bytes(&self) -> Result<usize> {
-        self.heap_bytes()?.checked_add(std::mem::size_of::<Self>()).ok_or_else(size_overflow)
+        crate::byte_sum::ByteSum::of(self.heap_bytes()?).plus(std::mem::size_of::<Self>()).bytes_or(size_overflow)
     }
 
     /// Bounds scratch and output for text rendering.

@@ -8,7 +8,27 @@
     "rust/crates/fold-persisted/src/live/rows.rs",
     "rust/crates/fold-persisted/src/head/sketches.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
+    "rust/crates/budget/src/allocation.rs",
+    "rust/crates/columnar/src/cell.rs",
+    "rust/crates/columnar/src/conform.rs",
+    "rust/crates/columnar/src/ipc.rs",
+    "rust/crates/columnar/src/kernel.rs",
+    "rust/crates/columnar/src/read_allocation.rs",
+    "rust/crates/columnar/src/read_check.rs",
+    "rust/crates/host/src/config/bounded.rs",
+    "rust/crates/host/src/metrics/trace.rs",
+    "rust/crates/pg-codec/src/output/arrow.rs",
+    "rust/crates/plan/src/allocation.rs",
+    "rust/crates/plan/src/catalog.rs",
+    "rust/crates/plan/src/explain.rs",
+    "rust/crates/query-scan/src/partition.rs",
+    "rust/crates/query-scan/src/scan_tasks.rs",
+    "rust/crates/query/src/catalog_relation.rs",
+    "rust/crates/query/src/join_statistics.rs",
+    "rust/crates/session/src/connection/control.rs",
+    "rust/crates/sql/src/batch.rs",
+    "rust/crates/value/src/value.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,7 +39,9 @@
     "proof::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
     "proof::byte_sum::ByteSum::times": "rust/crates/value/src/byte_sum.rs",
     "proof::byte_sum::ByteSum::get": "rust/crates/value/src/byte_sum.rs",
-    "proof::laws::a_reservation_is_the_whole_sum": "verification/verus/byte_sum/laws.rs"
+    "proof::byte_sum::ByteSum::bytes_or": "rust/crates/value/src/byte_sum.rs",
+    "proof::laws::a_reservation_is_the_whole_sum": "verification/verus/byte_sum/laws.rs",
+    "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
   "controls": {
     "a_part_over_memory_counts_as_nothing": {
@@ -52,6 +74,23 @@
         {
           "file": "rust/crates/value/src/byte_sum.rs",
           "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unaddressable_sum_is_granted": {
+      "defect": "A sum over addressable memory answers a reservation of nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "find": "            None => Err(refuse()),",
+          "replace": "            None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_sum.rs",
+          "function": "bytes_or",
           "category": "postcondition not satisfied"
         }
       ]

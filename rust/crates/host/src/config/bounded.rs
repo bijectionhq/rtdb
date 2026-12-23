@@ -172,5 +172,6 @@ impl<'de> Visitor<'de> for TextSeed<'_> {
     fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<String, E> { self.0.charge(mul(value.capacity(), 32).and_then(|bytes| add(bytes, 4096)))?; Ok(value) }
 }
 
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Configuration allocation size overflow")) }
-fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Configuration allocation size overflow")) }
+fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
+fn mul(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).times(right).bytes_or(oversized) }
+fn oversized() -> Anomaly { invalid("Configuration allocation size overflow") }

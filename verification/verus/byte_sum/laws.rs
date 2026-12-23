@@ -13,4 +13,17 @@ fn a_reservation_is_the_whole_sum(rows: usize, width: usize, extra: usize) -> (o
     rows_bytes.plus(extra).get()
 }
 
+/// A size is the product where it can be addressed, and otherwise the refusal that the caller names.
+fn a_refusal_is_the_callers<E, F: FnOnce() -> E>(bytes: usize, factor: usize, refuse: F) -> (out: Result<usize, E>)
+    requires factor > 0, call_requires(refuse, ()),
+    ensures match out {
+        Ok(size) => size as nat == bytes as nat * factor as nat,
+        Err(refusal) => bytes as nat * factor as nat > usize::MAX && call_ensures(refuse, (), refusal),
+    },
+{
+    let product = ByteSum::of(bytes).times(factor);
+    assert(product.stands_for(bytes as nat * factor as nat));
+    product.bytes_or(refuse)
+}
+
 }

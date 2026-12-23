@@ -221,5 +221,6 @@ fn layout(target: &L, source: &L) -> Result<L> {
 }
 
 fn fault(code: rtdb_value::error::Code, message: &str) -> Anomaly { Anomaly::from_code(code, message) }
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory")) }
-fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory")) }
+fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
+fn multiply(value: usize, factor: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(value).times(factor).bytes_or(oversized) }
+fn oversized() -> Anomaly { fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory") }
