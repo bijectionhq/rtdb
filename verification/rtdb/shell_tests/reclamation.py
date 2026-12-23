@@ -477,9 +477,9 @@ class ReclamationShellTests(ShellCase):
              "self.register_transfer(key, history.bucket_name()).await?;", ""),
             ("transfer registers its original bucket before send and refuses a different mount at retirement",
              "history.bucket_name() == bucket", "true"),
-            ("a settled retry erases only a sealed name again and answers for its fresh absence",
-             "if family.sealed() { self.erase(key, family).await?; }", "self.erase(key, family).await?;"),
-            ("a settled retry erases only a sealed name again and answers for its fresh absence",
+            ("a settled retry erases what arrived at the name again and answers for its fresh absence",
+             "self.erase(key, family).await?;\n                return require_absence", "return require_absence"),
+            ("a settled retry erases what arrived at the name again and answers for its fresh absence",
              "return require_absence(store, key).await;", "return self.erase(key, family).await;"),
             ("root resumption uses the selecting target and tag",
              "family != KeyFamily::RootOfPositions", "false"),
@@ -487,9 +487,9 @@ class ReclamationShellTests(ShellCase):
              "Payment::Skip => return Ok(()),", ""),
             ("payment follows fresh absence on the same closed name",
              "require_absence(store, key).await?;", ""),
-            ("a close compares the observed revision and passes over a send only where its bytes stay unreadable",
+            ("a close compares the observed revision and passes over a send only where no reader takes its bytes",
              "KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey", "KeyFamily::WrappedTokenKey"),
-            ("a close compares the observed revision and passes over a send only where its bytes stay unreadable",
+            ("a close compares the observed revision and passes over a send only where no reader takes its bytes",
              "mount.replace(&self.register, &tag, stored(bytes))", "mount.create(&self.register, stored(bytes))"),
             ("physical admission validates the family before creating or reading any register",
              "match permanent::gated(object) {", "match Some(true) {"),
@@ -507,7 +507,7 @@ class ReclamationShellTests(ShellCase):
              "let written = self.inner.immutable.publish(key, bytes).await;"),
             ("admissions and exact provider sends invalidate the sampled revision",
              "Admission::edit(sample, change).ok_or_else(conflict)?", "Admission::edit(None, change).ok_or_else(conflict)?"),
-            ("a close compares the observed revision and passes over a send only where its bytes stay unreadable",
+            ("a close compares the observed revision and passes over a send only where no reader takes its bytes",
              "Closing::Pending => Ok(false)", "Closing::Pending => Ok(true)"),
             (rooted, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(_, at, digest) in family.root_set.live.iter().rev() {"),
             (rooted, "if candidates.remove(&key) { rooted.push(Rooted(key)); }", "rooted.push(Rooted(key));"),
@@ -799,8 +799,8 @@ class ReclamationShellTests(ShellCase):
              ""),
             ("archive retirement applies to birth packs", retired,
              "manifest.packs[..manifest.seek(floor)].iter().filter(|pack| !pack.birth).map(|pack| self.key(pack.range))"),
-            ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "if outstanding.values().flatten().any(leased_swap_claim)",
-             "if false"),
+            ("disposal sweeps the archive under the tombstone, after every leased swap claim of it is closed", "claims.iter().any(leased_swap_claim).then_some(key)",
+             "false.then_some(key)"),
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || family.disposed ||",
              "family.disposed ||"),
             ("orphan collection uses the committed archive floor or disposal",
@@ -816,10 +816,10 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
     def test_absence_cannot_ignore_existing_roots_or_a_loss_release(self):
-        guard = "rooted || records.has_final_retirement(db_id).await?"
+        guard = "lineage::has_root(store, db_id).await? || records.has_final_retirement(db_id).await?"
         self.check_rejected_replacements(
-            "disposal-tombstone", "absence checks the tombstone root listing and loss release",
-            guard, ("rooted", "records.has_final_retirement(db_id).await?"),
+            "disposal-tombstone", "absence checks the tombstone, the open root names and the loss release",
+            guard, ("lineage::has_root(store, db_id).await?", "records.has_final_retirement(db_id).await?"),
         )
 
     def test_erasure_rejects_stale_or_misdirected_page_edits(self):
@@ -1390,10 +1390,18 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),",
              "Err(rtdb_blob::error::Error::MissingObject(_)) => continue,"),
-            ("Ok(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
-             "Ok(bytes) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
+            ("            Ok(None) => Err(rtdb_blob::error::Error::MissingObject(key.to_string()).into()),\n", "            Ok(None) => continue,\n"),
+            ("Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),",
+             "Ok(Some(bytes)) => match RootObject::stored(db, &key, &bytes) { Ok(image) => Ok(image), Err(_) => continue },"),
         ):
             self.check_rejected_replacements("reverse-birth", placed_law, original, (replacement,))
+        for original, replacement in (
+            ("    if store.name_is_closed(key).await? {\n        tracing::debug!", "    if false {\n        tracing::debug!"),
+            ("    let bytes = store.read_object(key, read).await?;\n    if store.name_is_closed(key).await? {",
+             "    let closed = store.name_is_closed(key).await?;\n    let bytes = store.read_object(key, read).await?;\n    if closed {"),
+        ):
+            self.check_rejected_replacements(
+                "reverse-birth", "a reader of a listed root asks for its name after it read the object", original, (replacement,))
         ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and claimed roots"
         for original in (
             "coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest)))",

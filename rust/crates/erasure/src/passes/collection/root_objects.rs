@@ -9,6 +9,8 @@
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //!   An explicit raise can replace the old recovery and restore bases once the pruned root is the checked recovery
 //!   basis, the floor's seal is archived, and the old roots have no remaining references.
+//! - An object under a closed name is no root and is never ranked ([`durable_roots::read_open_root`]). It goes at the start of
+//!   the pass.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
 //!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.

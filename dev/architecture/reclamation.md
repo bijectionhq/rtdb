@@ -108,8 +108,16 @@ A claim, admission or send that observes a validated closed or settled register 
 Conflicting immutable bytes, malformed records and exhausted open counters cannot authorize a writer to select another name.
 At r = 2^64 − 2 with no outstanding sends, accepting another create would leave no revision for its answer.
 The store refuses it before contacting the provider.
-An unanswered send of a root object still blocks its retirement for ever, because a late root opens without a key.
-The same holds for a unit of the erase ledger or of an erase's progress while its database lives.
+An unanswered send of a unit of the erase ledger or of an erase's progress still blocks its retirement for ever while its database lives.
+
+The name of a root object closes over an unanswered send, although a late root opens without a key.
+Every reader that finds a root in a list goes through `durable_roots::read_open_root`: it reads the object and then asks the register of the name (`UnitStore::name_is_closed`).
+A late object arrives after the close, so it is always read after the close and never taken (`RTDB.Reclaim.Admission.late_untaken`).
+The register of the name is not the root register of the database. Where the root register is lost, it still says which listed roots are late. Where both are lost, a listed root counts as open.
+A late root is no birth (`lineage::has_root`), takes part in no ranking (`RootInventory`) and never reaches the recovery region, whose copy of a closed name is withdrawn for good.
+`delete_late_roots` deletes it at the start of the next collection. The files that it names wait for that and no longer.
+A slow writer is refused at its answer, so it publishes no such root. The log still holds every record that it acknowledged.
+A root that arrives after the receipt of its database's disposal stays, because no pass lists that database again. No reader takes it. It shows ids, log positions, times, chain digests and, in a root born with them, the digests of the audience and of owed erases. It shows no row, table name, range or statistic.
 
 The name of a data object, a catalog page, an erasure patch or adapter evidence closes over an unanswered send.
 Each upload of these families has a claim that names its keyring before it is sent.
@@ -251,12 +259,12 @@ A deletion of an object rests on lists that do not name it: no root, no birth, n
 `rtdb_blob::Listing` is such a list, and only a reader that took the last page makes one. A refused, cut or repeated page makes none, and a directory of no known family is refused.
 Each reading carries its place in one order of the process, drawn before its first request. `RetirementProbe` draws its place once it saw the admission of the candidate.
 `decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries `rtdb_reclaim::Unneeded`, which names the database, the object and the earliest place of all that the decision read. It cannot be copied.
-`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. `close_ended` does the same for a name of a database whose tombstone was read after the probe, and it closes every sealed name over an unanswered send. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
+`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. `close_ended` does the same for a name of a database whose tombstone was read after the probe, and it closes every name over an unanswered send. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
 A protection can pass from one list to another without a new admission: a root takes over from a claim, and a birth from a root. The list that gives is therefore read first. The decision keeps an object whose roots were read before its claims, and the walk refuses births that were read before the roots (`RTDB.Reclaim.ProbedReading.handed_is_seen`).
 
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
-The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. `decide_late_birth` does the same for a birth root that was stored after the disposal of its database, from the completed disposal. No call in production closes a name without such evidence.
+The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. `decide_late_birth` does the same for a root object that was stored after the disposal of its database, from the completed disposal. No call in production closes a name without such evidence.
 Families that close no admission, such as registers and leases, have no probe and make no comparison, so nothing stops a later creation. `ObjectRetirement::retire_ungated` therefore takes `rtdb_reclaim::Abandoned`, which `decide_abandoned` forms only where the tombstone of the database was found. No reader opens an ended database, so what is written there late serves nobody, and its next inventory finds it. `retire` refuses such a name. A claimed name of this kind stays while its database lives.
 One reading of a family serves many names. `settle_retired_objects` and `sweep_disposed` probe up to 1,024 names first, a larger record alone, then read the claims, the family and the withdrawn roots once, and then decide over each name. An older reading fails `close_after`, so a batch cannot delete by an old answer. What changes after the reading either moves the admission of the name, which refuses the close, or lets go of a protection, which only keeps the name for one more pass.
 Two retirement records that name one object are settled apart, because the close for the first refuses the probe of the second.

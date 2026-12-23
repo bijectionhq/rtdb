@@ -5586,6 +5586,133 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
     drop(writer);
 }
 
+/// Sends a root object at position 1 of `database` that no register knows, and gets no answer. It has the claim that the
+/// writer of `epoch` makes for a root.
+async fn unanswered_root(cell: &Cell, database: Uuid, epoch: u64, cause: Unanswered) -> rtdb_blob::key::ObjectKey {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let lost = rtdb_fold_persisted::durable_roots::root_key(database, logkeeper_contract::Lsn(1), epoch, [7; 32], b"lost").unwrap();
+    let claimant = Claimant::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(0), expires: 50_000 };
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+        .claim(database, claimant, None, lost.clone()).await.unwrap();
+    cause.arm(cell, &lost);
+    assert!(cell.store.put(&lost, bytes::Bytes::from_static(b"lost")).await.is_err());
+    assert_eq!(cell.stored(&lost).await, cause != Unanswered::DiedBefore);
+    lost
+}
+
+/// Unrun. A root that nobody can read may name every file, so its send must not hold the collection for ever.
+#[tokio::test]
+async fn a_database_collects_again_after_an_unanswered_root() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::UploadTag;
+
+    for cause in Unanswered::ALL {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(put_many(1, 1..=2)).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        let records = CollectionRecords::new(cell.store.as_ref());
+        let epoch = records.registered_epoch(DATABASE).await.unwrap();
+        let lost = unanswered_root(&cell, DATABASE, epoch, cause).await;
+        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 50_000);
+        let (keys, uploads) = cell.storage.units().clone()
+            .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
+        let litter = unit_named(DATABASE, "litter");
+        uploads.put_unit(&litter, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"litter")).await.unwrap();
+        keys.publish().await.unwrap();
+
+        cell.at(5_000_000);
+        let log = cell.logs.observer(DATABASE);
+        let collect = async || {
+            Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap()
+        };
+        collect().await;
+        assert!(!cell.stored(&lost).await && !records.claims(DATABASE).await.unwrap().contains_key(&lost));
+        collect().await;
+        assert!(!cell.stored(litter.key()).await, "the send of the root holds no file back");
+
+        // The provider stores the bytes only now.
+        cell.plant(&lost, bytes::Bytes::from_static(b"lost")).await;
+        collect().await;
+        assert!(!cell.stored(&lost).await);
+        assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
+        drop(writer);
+    }
+}
+
+/// Unrun.
+#[tokio::test]
+async fn an_unanswered_root_does_not_keep_a_disposal_open() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    for cause in Unanswered::ALL {
+        let cell = Cell::new();
+        cell.set_keeper_interval(10, 10);
+        cell.create(CHILD).await;
+        let mut writer = cell.writer(CHILD, 1).await;
+        writer.transact(put_many(1, 1..=2)).await.unwrap();
+        let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
+        let lost = unanswered_root(&cell, CHILD, epoch.0, cause).await;
+        drop(writer);
+
+        let ended = cell.end(CHILD).await;
+        let log = cell.logs.observer(CHILD);
+        Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &log, ended).await.unwrap();
+        for _ in 0..4 {
+            cell.advance_by(60_000_000);
+            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
+        }
+        assert!(!cell.stored(&lost).await);
+        assert!(CollectionRecords::new(cell.store.as_ref()).disposal_settled(CHILD).await.unwrap().is_some());
+    }
+}
+
+/// Unrun. The writer is slow, not dead. A later writer takes over and collection closes the name of the root while it is being
+/// sent. The slow writer publishes no such root, and every row that it had acknowledged is still read.
+#[tokio::test]
+async fn a_root_that_outlives_the_close_of_its_name_is_not_published_and_loses_no_row() {
+    use rtdb_fold_persisted::durable_roots;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut slow = cell.writer(DATABASE, 1).await;
+    slow.transact(put_many(1, 1..=2)).await.unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let directory = durable_roots::roots_prefix_key(DATABASE).unwrap();
+
+    let (sending, sent) = tokio::sync::oneshot::channel();
+    let (resume, resumed) = tokio::sync::oneshot::channel();
+    cell.before_next_create(directory.as_str(), async move {
+        sending.send(()).unwrap();
+        resumed.await.unwrap();
+    });
+    let taken_over = async {
+        sent.await.unwrap();
+        let claimed: Vec<_> = records.claims(DATABASE).await.unwrap().into_keys().filter(|key| key.is_under(&directory)).collect();
+        let [late] = claimed.as_slice() else { panic!("one root is being sent: {claimed:?}") };
+        let later = cell.writer(DATABASE, 2).await;
+        cell.advance_by(3_600_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)
+            .collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+        assert!(cell.store.name_is_closed(late).await.unwrap());
+        resume.send(()).unwrap();
+        (late.clone(), later)
+    };
+    let (published, (late, later)) = tokio::join!(slow.retained_root(None), taken_over);
+    assert!(published.is_err());
+    let root = durable_roots::root_key_identity(DATABASE, &late).unwrap();
+    assert!(!records.read_root_register(DATABASE).await.unwrap().is_some_and(|register| register.supplies(root)));
+    assert!(durable_roots::root_images(cell.store.as_ref(), DATABASE).await.unwrap().iter().all(|(key, image)| key != &late || image.is_err()));
+    drop(slow);
+    drop(later);
+    assert_eq!(visible_docs(&cell.writer(DATABASE, 3).await).await, 2, "the log still holds what was acknowledged");
+}
+
 /// C14-2 (lane 14, unrun): (a) a census snapshot committed in a live writer epoch hands off to a projected `LogTail`
 /// claim that does not block post-erase `review_images` and is reclaimed once a root covers its log position;
 /// (b) a late-completed ciphertext catalog page whose upload keyring is already `Retired` does not deadlock

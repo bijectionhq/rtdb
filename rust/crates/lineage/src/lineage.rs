@@ -1038,13 +1038,16 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
 
 /// Whether a root object of `database` is stored: the one it was born with, or one it cut. The first is written only after
 /// the manifest records the birth, and collection takes it only once the database has published another. So where this
-/// answers no and the manifest, read later, records no birth, no attempt has borne the database yet.
-async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
+/// answers no and the manifest, read later, records no birth, no attempt has borne the database yet. An object whose name is
+/// closed does not count: a send that outlived the close may have stored it.
+pub async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
     let directory = Passthrough::roots(database)?;
     let mut next = None;
     loop {
         let page = store.list_page(&directory, next.as_ref(), 1).await?;
-        if !page.entries.is_empty() { return Ok(true); }
+        for entry in &page.entries {
+            if !store.name_is_closed(&entry.key).await? { return Ok(true); }
+        }
         next = page.next;
         if next.is_none() { return Ok(false); }
     }

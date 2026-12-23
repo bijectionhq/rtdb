@@ -33,9 +33,10 @@ pub(super) enum Payment<T> {
 /// What a send without an answer can still do once the name is closed. The provider may store its bytes at any later time.
 #[derive(Clone, Copy)]
 pub(super) enum LateSend {
-    /// The bytes would open, so only an answer to the send permits the close.
+    /// A reader would take the bytes, so only an answer to the send permits the close.
     Readable,
-    /// The caller destroys every key that the bytes are sealed under before it gives up the claims that name the sends.
+    /// No reader takes the bytes. Either the caller destroys every key that they are sealed under before it gives up the
+    /// claims that name the sends, or each reader of the family asks for the name after it read the object.
     Unreadable,
 }
 

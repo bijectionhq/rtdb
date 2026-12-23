@@ -1036,7 +1036,14 @@ Collection now closes such a name and destroys the key of the upload first, so b
 A process that was only slow is refused when it tries to publish the file.
 A database that is stuck today gets through at its next collection, without a step of the operator. This is by reading and was not run.
 
-An unanswered upload of a root object still keeps the disposal of its database open, because a root opens without a key.
+The same holds for a root object. A root opens without a key, so every reader of a listed root now asks whether its name is closed and takes none that arrived after that.
+Before, one crash while a root was uploaded could keep a living database from ever deleting a file again.
+
+After such a crash an erase settles up to about 15 minutes later than before, because the lease of the upload has to end first.
+A database that is being dropped stays at `DROPPING` for as long.
+`rtdb_erasure_disposal_waits_total` now also counts each pass of a drop that waits for uploads. An ordinary drop can count a few within these 15 minutes, so let an alert look for a reason that lasts longer.
+
+Builds before this one gave up the claims of some abandoned uploads without a record of their key. Bytes of such an upload that arrive late can still be opened while that key lives.
 
 === A Resume whose caller left is finished
 

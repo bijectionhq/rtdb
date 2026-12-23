@@ -138,7 +138,7 @@ pub fn decide_retired_erase(issuer: Uuid, object: &ObjectKey, retired: &Dated<bo
     ).ok()
 }
 
-/// Decides whether a birth root of `database`, or a copy of one, that was stored after its disposal can go. `completed` says
+/// Decides whether a root object of `database` that was stored after its disposal can go. `completed` says
 /// that completion was prepared and that no tombstone was left. Neither is ever undone, and the sweep before them found no
 /// reader of the database, so it is the whole evidence. That `object` is such a name is for the caller.
 pub fn decide_late_birth(database: Uuid, object: &ObjectKey, completed: &Dated<bool>) -> Option<Unneeded> {

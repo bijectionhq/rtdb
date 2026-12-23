@@ -2571,17 +2571,17 @@ impl<'a> CollectionRecords<'a> {
         Ok(true)
     }
 
-    /// Removes the birth record, the birth root and the copies of it that were written after `database` was swept, and answers
+    /// Removes the birth record and the root objects that were written after `database` was swept, and answers
     /// whether its disposal is far enough for that ([`Self::disposal_completed`]). The attempt can have stopped through the
     /// whole life of the database, and what it writes would hold the receipt, and every erase of the family with it, for ever.
     /// The name of the birth root is closed in any case, so an attempt that is later still stores none.
     pub async fn withdraw_late_birth(&self, database: Uuid, retirement: &ObjectRetirement) -> Result<bool> {
         if !self.disposal_completed(database).await? { return Ok(false); }
         let birth = Passthrough::birth_root(database)?;
-        // A holder of the last head can have stopped before it stored a copy of a damaged birth root.
+        // A holder of the last head can have stopped before it stored a copy of a damaged birth root, and a writer after it
+        // sent a root. The sweep deleted every root that came before it, so each one listed here is late.
         let mut late: BTreeSet<ObjectKey> = self.store.list(Some(&Passthrough::roots(database)?)).await?
-            .into_iter().map(|object| object.key)
-            .filter(|object| object == birth.key() || Passthrough::is_birth_copy(object)).collect();
+            .into_iter().map(|object| object.key).collect();
         let listed = !late.insert(birth.key().clone());
         for object in &late {
             let probe = RetirementProbe::begin(self.store, object).await?;
@@ -2590,7 +2590,7 @@ impl<'a> CollectionRecords<'a> {
             if probe.close_after(self.store, unneeded).await? {
                 retirement.retire(self.store, object).await?;
             } else if listed || object != birth.key() {
-                return Err(Anomaly::from_code(OBJECT_HELD, format!("The late birth root {object} still has a pending write")));
+                return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed")));
             }
         }
         lineage_secrets::forget_birth(self.store, database).await?;
@@ -3422,6 +3422,7 @@ mod tests {
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
             Passthrough::birth_copy(db, 7).unwrap().write(&store, Bytes::from_static(b"late copy")).await.unwrap();
+            Passthrough::root_object(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
             lineage_secrets::write_birth(&store, db, db).await.unwrap();
         };
         let born = async || (

@@ -1231,6 +1231,42 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     assert!(!claims.contains_key(&page) && !claims.contains_key(&root));
 }
 
+/// The object opens and no register speaks against it. Only its closed name says that it arrived too late.
+#[tokio::test]
+async fn a_root_that_arrives_after_its_name_closed_is_taken_by_no_reader_and_goes_at_the_next_pass() {
+    use rtdb_fold_persisted::durable_roots;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let root = withdrawn_root(&cell, &store).await;
+    let bytes = store.read_fresh(&root).await.unwrap();
+    assert!(durable_roots::newest_readable(&store, CHILD).await.unwrap().is_some());
+    assert!(lineage::has_root(&store, CHILD).await.unwrap());
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &root).await.unwrap().close(&store).await.unwrap());
+    cell.erasure.object_retirement().retire(store.as_ref(), &root).await.unwrap();
+    cell.raw.plant(&root, bytes).await;
+
+    assert_eq!(durable_roots::root_keys(&store, CHILD).await.unwrap(), vec![root.clone()]);
+    assert!(durable_roots::newest_readable(&store, CHILD).await.unwrap().is_none());
+    assert!(durable_roots::newest_object(&store, CHILD).await.unwrap().is_none());
+    assert!(durable_roots::newest_replay_base(&store, CHILD, None).await.unwrap().undamaged().unwrap().is_none());
+    assert!(durable_roots::root_images(&store, CHILD).await.unwrap().iter().all(|(_, image)| image.is_err()));
+    assert!(!lineage::has_root(&store, CHILD).await.unwrap());
+
+    let records = CollectionRecords::new(store.as_ref());
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    let register = records.read_root_register(CHILD).await.unwrap().unwrap();
+    let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
+    assert!(inventory.objects.is_empty() && inventory.missing.is_empty() && inventory.damaged.is_empty(), "it takes part in no ranking");
+
+    let file = ObjectKey::new(format!("~objects/{}/file", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &file, Bytes::from_static(b"file")).await;
+    records.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [file.clone()], []).unwrap()).await.unwrap();
+    let pass = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!((pass.deleted, pass.pending), (2, 0));
+    assert!(!cell.raw.holds(&root).await && !cell.raw.holds(&file).await, "the late root holds no file back");
+}
+
 /// The name of a root object says which root it holds, so damage to the object of a released root stops neither the pass
 /// nor its own deletion. One of a root that the register still holds is set apart: it is neither read as a root nor taken as
 /// absent.

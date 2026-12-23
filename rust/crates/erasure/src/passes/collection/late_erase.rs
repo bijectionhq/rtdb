@@ -118,6 +118,7 @@ impl Reclamation<'_> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let replication = log.verifier.replication();
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
+        self.delete_late_roots(db).await?;
         root_objects::retire_root_objects(
             self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(), self.storage.object_names(db).await?,
             crate::storage::page_cache(self.storage.options()), db, self.witnessed_lower(db).await, head, self.storage.frame_facts(),

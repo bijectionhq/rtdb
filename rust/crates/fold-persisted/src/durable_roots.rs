@@ -1246,6 +1246,20 @@ pub async fn root_keys_listing(store: &UnitStore, db: Uuid) -> Result<rtdb_blob:
     Ok(listing.map(|objects| objects.into_iter().map(|object| object.key).collect()))
 }
 
+/// The stored bytes of the listed root `key`, or `None` where collection closed its name. Such an object is on its way out, or
+/// a send that outlived the close stored it, and files that it names can be gone. Every reader of a listed root comes
+/// through here, so none takes a late root. The name has a register of its own, apart from the root register of the
+/// database, so the answer stands where that one is lost. The name is asked after the read: an object that arrived late is
+/// read after the close.
+pub async fn read_open_root(store: &UnitStore, key: &ObjectKey, read: ObjectRead) -> rtdb_blob::error::Result<Option<Bytes>> {
+    let bytes = store.read_object(key, read).await?;
+    if store.name_is_closed(key).await? {
+        tracing::debug!(object = %key, "Passing over a root object whose name is closed");
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
 /// The root a publication's name records, as the register names it; `None` for a birth root or its copy and for a key
 /// that names no root object of `db`. It needs no read, so it also answers for an object that cannot be read or decoded.
 /// [`RootObject::stored`] admits an object only under the name its content gives, so an object that opens is this root.
@@ -1415,7 +1429,7 @@ pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<
 /// The newest root object of `db` at or below `through` that recovery may replay from: a root the register still
 /// supplies ([`RootRegister::supplies`]), or a birth root. An upload the register released can lack files collection
 /// already deleted while its own object is still listed, and a root below it holds the log tail it needs. Without a
-/// register nothing was staged or released, and every object qualifies.
+/// register nothing was staged or released, and every object whose name is open qualifies ([`read_open_root`]).
 ///
 /// The listing precedes the register read. A writer registers a root before it writes the object, so a listed root
 /// the register lacks was released.
@@ -1489,8 +1503,9 @@ async fn select_listed(
         if !search.opens(standing) {
             continue;
         }
-        let opened = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::stored(db, &key, &bytes),
+        let opened = match read_open_root(store, &key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes),
+            Ok(None) => continue,
             Err(rtdb_blob::error::Error::MissingObject(_)) if named.is_some() => continue,
             Err(error) => return Err(error.into()),
         };
@@ -1550,24 +1565,24 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
 /// [`birth_object`], with the damage of an object that is stored and does not open apart from a read that failed.
 pub async fn open_birth(store: &UnitStore, db: Uuid) -> Result<Option<Result<ColdImage>>> {
     let path = birth_object_path(db)?;
-    let damaged = match store.read_object(path.key(), ObjectRead::Whole).await {
-        Ok(bytes) => match RootObject::stored(db, path.key(), &bytes) {
+    let damaged = match read_open_root(store, path.key(), ObjectRead::Whole).await {
+        Ok(Some(bytes)) => match RootObject::stored(db, path.key(), &bytes) {
             Ok(image) => return Ok(Some(Ok(image))),
             Err(error) => error,
         },
-        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
+        Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     warn_damaged(db, path.key(), &damaged);
     let mut copies: Vec<_> = root_keys(store, db).await?.into_iter().filter(|key| names_birth(db, key) && key != path.key()).collect();
     copies.sort();
     for key in copies.iter().rev() {
-        match store.read_object(key, ObjectRead::Whole).await {
-            Ok(bytes) => match RootObject::stored(db, key, &bytes) {
+        match read_open_root(store, key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => match RootObject::stored(db, key, &bytes) {
                 Ok(image) => return Ok(Some(Ok(image))),
                 Err(error) => warn_damaged(db, key, &error),
             },
-            Err(rtdb_blob::error::Error::MissingObject(_)) => {}
+            Ok(None) | Err(rtdb_blob::error::Error::MissingObject(_)) => {}
             Err(error) => return Err(error.into()),
         }
     }
@@ -1648,13 +1663,14 @@ pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Che
 }
 
 /// Every listed root object of `db`, oldest first, with its basis. An object that is gone or does not open keeps its place
-/// with the reason, so a caller sees that it knows nothing of that root.
+/// with the reason, so a caller sees that it knows nothing of that root. One whose name is closed counts as gone.
 pub async fn root_images(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey, Result<ColdImage>)>> {
     let keys = root_keys(store, db).await?;
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = match store.read_object(&key, ObjectRead::Whole).await {
-            Ok(bytes) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+        let image = match read_open_root(store, &key, ObjectRead::Whole).await {
+            Ok(Some(bytes)) => RootObject::stored(db, &key, &bytes).inspect_err(|error| warn_damaged(db, &key, error)),
+            Ok(None) => Err(rtdb_blob::error::Error::MissingObject(key.to_string()).into()),
             Err(error @ rtdb_blob::error::Error::MissingObject(_)) => Err(error.into()),
             Err(error) => return Err(error.into()),
         };

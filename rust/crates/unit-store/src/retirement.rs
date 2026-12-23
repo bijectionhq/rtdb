@@ -100,8 +100,9 @@ impl ObjectRetirement {
             Payment::Erase(target, tag) => (target, tag),
             Payment::Verify => {
                 store.forget(key).await?;
-                // A send that outlived the close can store its bytes at a free name. No key opens them.
-                if family.sealed() { self.erase(key, family).await?; }
+                // A send that outlived the close can store its bytes at a free name. No reader takes them.
+                if matches!(store.head_fresh(key).await, Err(Error::MissingObject(_))) { return Ok(()); }
+                self.erase(key, family).await?;
                 return require_absence(store, key).await;
             }
             Payment::Skip => return Ok(()),
@@ -223,13 +224,16 @@ impl Admission {
 }
 
 /// What an unanswered send to a name of `family` can still do after the close. A writer claims each upload of the four
-/// families under the keyring that seals it before it sends, and collection gives up a claim only once that keyring opens
-/// the object no more. The bytes of every other family open, or have no claim that names their keyring.
+/// sealed families under the keyring that seals it before it sends, and collection gives up a claim only once that keyring
+/// opens the object no more. A root opens without a key, but no reader of a listed root takes one whose name is closed
+/// ([`UnitStore::name_is_closed`]), and the writer publishes a root only after its answer. The bytes of every other family
+/// open, or have no claim that names their keyring.
 fn late_send(family: KeyFamily) -> LateSend {
     match family {
-        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => LateSend::Unreadable,
-        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions
-            | KeyFamily::HeldAnswer | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => LateSend::Readable,
+        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence
+            | KeyFamily::RootOfPositions => LateSend::Unreadable,
+        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer
+            | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => LateSend::Readable,
     }
 }
 
@@ -273,12 +277,11 @@ impl RetirementProbe {
     }
 
     /// [`Self::close_after`] for a name of a database that `ended` shows to be disposed. Nothing reads what an unanswered
-    /// send stores there later, so it holds only a name whose bytes are stored in the clear.
+    /// send stores there later, so it holds no name.
     pub async fn close_ended(self, store: &UnitStore, unneeded: Unneeded, ended: &Dated<bool>) -> StorageResult<bool> {
         if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
         if !unneeded.follows(self.at) || decide_abandoned(unneeded, ended).is_none() { return Ok(false); }
-        let late = if KeyFamily::of(&self.object)?.sealed() { LateSend::Unreadable } else { LateSend::Readable };
-        self.close_name(store, late).await
+        self.close_name(store, LateSend::Unreadable).await
     }
 
     /// Closes the name with no evidence, for a test that needs a closed name and decides nothing. Production has no such
@@ -340,6 +343,13 @@ impl UnitStore {
             Admission::Closed { .. } => RetirementState::Owed,
             Admission::Settled => RetirementState::Settled,
         })
+    }
+
+    /// Whether `object` was given up for good. What lies under such a name is on its way out, or a send that outlived the
+    /// close stored it. A reader that found the object in a list asks after it read the bytes, and then a late object is
+    /// always seen as one. A name without a register was never closed.
+    pub async fn name_is_closed(&self, object: &ObjectKey) -> StorageResult<bool> {
+        Ok(Admission::retired(&Admission::read(self, &admission_key(object)?).await?))
     }
 
     /// Return the fold only after explicit exhaustion of the inventory.
@@ -532,7 +542,7 @@ mod tests {
     async fn the_last_revision_stays_available_for_the_pending_reply() {
         let leaf = MemoryBlobStore::content_tagged("last-reply");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let object = ObjectKey::new("db/d/roots/9").unwrap();
+        let object = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
         let key = admission_key(&object).unwrap();
         let before = Admission::Open { revision: u64::MAX - 2, sends: 0, target: RecoveryTarget::Local };
         let bytes = before.encode(&key).unwrap();

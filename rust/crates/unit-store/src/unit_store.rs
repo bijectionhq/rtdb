@@ -2142,10 +2142,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lost_root_reply_cannot_be_discharged_by_another_send() {
+    async fn a_lost_reply_cannot_be_discharged_by_another_send() {
         use crate::retirement::RetirementProbe;
         let (_, store, _, _) = provider_store().await;
-        let key = ObjectKey::new("db/d/roots/9").unwrap();
+        let key = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         let unknown = store.begin_create(&key).await.unwrap();
         assert!(!old.close(&store).await.unwrap());
@@ -2359,14 +2359,15 @@ mod tests {
         assert!(reopened.create(&key, body.clone()).await.is_err());
         assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
 
-        // A provider contradicting the permanent fence cannot turn replay into authority.
+        // A provider that stores a late create cannot turn it into authority, and the next retirement deletes it.
         reopened.inner.immutable.create(&key, body.clone()).await.unwrap();
-        assert_eq!(retirement.retire(&reopened, &key).await.unwrap_err().code, crate::retirement::OBJECT_HELD);
-        assert_eq!(reopened.read_fresh(&key).await.unwrap(), body);
+        assert!(reopened.name_is_closed(&key).await.unwrap());
+        retirement.retire(&reopened, &key).await.unwrap();
+        assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]
-    async fn an_unanswered_root_create_survives_an_identical_retry() {
+    async fn an_unanswered_root_create_holds_no_name_and_its_late_object_goes_again() {
         use crate::retirement::ObjectRetirement;
         let (_, store, _, handle) = provider_store().await;
         let key = ObjectKey::new("db/d/roots/3").unwrap();
@@ -2375,10 +2376,15 @@ mod tests {
         store.inner.immutable.create(&key, body.clone()).await.unwrap();
         let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
         pending.answer(Some(&lost)).await.unwrap();
-        store.put(&key, body).await.unwrap();
-        assert!(!crate::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
-        assert!(ObjectRetirement::new(Arc::new(handle)).retire(&store, &key).await.is_err());
-        assert!(store.head_fresh(&key).await.is_ok());
+        store.put(&key, body.clone()).await.unwrap();
+        assert!(!store.name_is_closed(&key).await.unwrap());
+        let retirement = ObjectRetirement::new(Arc::new(handle));
+        assert!(crate::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
+        retirement.retire(&store, &key).await.unwrap();
+        store.inner.immutable.create(&key, body).await.unwrap();
+        assert!(store.name_is_closed(&key).await.unwrap(), "no reader takes the late object");
+        retirement.retire(&store, &key).await.unwrap();
+        assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
 
     #[tokio::test]

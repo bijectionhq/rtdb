@@ -953,6 +953,8 @@ A keeper that restarted on another volume runs another store, so its answer leav
 A silent keeper keeps the disposal waiting, because it can come back with the frames.
 
 `rtdb_erasure_disposal_waits_total` counts each pass that waits.
+A pass also waits while uploads of the database are not settled (`UnreadWait::Uploads`). That ends with the lease of the upload and the leases of its keys, normally within about 15 minutes of the drop, so an alert on this reason alone has to look for one that lasts longer.
+The purge receipt of an erase waits in the same way for each upload that began before it and did not end, so a crash of the writer can delay it by up to about 15 minutes.
 Its incident names the segment, the silent keepers with their stores, and what ends the wait.
 It also says when nothing in RTDB can end the wait: the database lost its mark, which also leaves a standing fence instance unsettled, or it lost its birth record, so nobody knows its family and lineage key.
 Only if that exact store no longer exists, an operator records it with `rtdb destroyed-keeper-store`.

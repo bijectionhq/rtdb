@@ -770,9 +770,10 @@ rule EraseImageRetirement {
     -- Release a disposing-child marker only on the exact child's settled disposal.
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
-    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. Once completion is prepared and no tombstone is left, completion removes all of them, so they hold neither the receipt nor an erase of the family.
+    -- A birth attempt that outlived the sweep can write the birth record and the birth root again. A holder of the last head can write a copy of a damaged birth root as late. A root that a dead writer sent can land as late. Once completion is prepared and no tombstone is left, completion removes every root object that is listed, so they hold neither the receipt nor an erase of the family.
     -- Completion closes the name of the birth root even where none is stored, so an attempt that is later still stores none. The two root objects go through the provider's retirement like every other, on the completion read after the probe of each name.
-    -- A late birth root whose create still has no definite answer cannot be closed. It holds the receipt, and each pass reports it.
+    -- A create without an answer holds no such name. A late root whose name is written again while it closes holds the receipt until the next pass.
+    -- A root that lands after the receipt stays, because nothing lists a settled database again. No reader takes it. It shows ids, log positions, times and digests in the clear, and no row, name or range.
     -- A disposing child whose receipt fails stops neither the collection nor the disposal of its parent. The parent's disposal is told as the end only after every such child has its receipt.
     -- Every attempt that writes one of the two arms a timer first and ends before it fires. A fork's edge timer, a create's unbound timer and an import's late-birth timer each take both back for a disposed id. The late-birth timer waits while the disposal is under way and ends no database.
     -- A disposal that clears an unbound timer arms a late-birth timer first, for the attempt that may still run.
@@ -882,8 +883,11 @@ rule CollectUnreachableObjects {
     -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.
     -- This observation requires exactly 127 fixed bits for the pair, excluding the recovery target and lifecycle tag.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
-    -- Such a debt holds the name of a root object, and of a unit of the erase ledger or of an erase's progress in a live database, until terminal provider evidence.
-    -- It holds no name of a data object, a catalog page, an erasure patch or adapter evidence, whose uploads each have a claim that names their keyring, and no sealed name of a disposed database.
+    -- Such a debt holds the name of a unit of the erase ledger or of an erase's progress in a live database, until terminal provider evidence.
+    -- It holds no name of a data object, a catalog page, an erasure patch or adapter evidence, whose uploads each have a claim that names their keyring, and no name of a disposed database.
+    -- It holds no name of a root object either. A late root opens without a key, so every reader of a listed root asks the register of the name after it read the object, and takes no root whose name is closed. That register is not the root register of the database, so the answer stands where the root register is lost.
+    -- A late root takes part in no ranking, is no birth, no recovery point and no base of a replay. The next collection deletes it, and the files that it names wait for that.
+    -- A writer publishes a root only after its answer, so a slow sender that is refused loses no acknowledged record: the log still holds them.
     -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision.
     -- A sender whose name closed before its answer is refused, so its upload has no receipt and no publication names it.
     -- A sender that was answered before the close is refused when it publishes its keyring, which is retired or has the ordinal punctured by then.
@@ -899,7 +903,7 @@ rule CollectUnreachableObjects {
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
     -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
     -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
-    -- Interrupted or unknown sends of a root block its close through reopen and independent retries.
+    -- Interrupted or unknown sends of a ledger or progress unit block its close through reopen and independent retries.
     -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
     -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
     -- A root is withdrawn while its object is listed, or an upload of it can still land, and the register neither holds nor supersedes it. No file of a live database that a withdrawn root names is deleted.
@@ -1159,6 +1163,7 @@ rule DestroyDisposedGenerationSeries {
     -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The alert is raised before the flags, and the incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
     -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.
     -- A disposal that waits raises rtdb_erasure_disposal_waits_total and says what it waits for: the segment, each silent keeper with its store, and the record that would end the wait. It says so when nothing can: a lost mark, also where only a standing fence instance keeps the database.
+    -- Uploads that are not settled are such a wait too. It normally ends within about 15 minutes of the drop, once the lease of the upload and the leases of its keys have ended.
     -- A dropped database that lost its birth record waits the same way after its mark closed, because its family, its fence instances and its lineage key are unknown. A disposal that was admitted goes on.
     -- So does a fork that ended before its first record, if its register says that it was born. The birth record is written before the register names the parent.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.

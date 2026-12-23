@@ -68,6 +68,8 @@ pub enum UnreadWait {
     /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
     /// record of the loss is kept.
     LossStart { code: Option<String> },
+    /// `claims` uploads of the ended database are not settled, `object` among them.
+    Uploads { object: ObjectKey, claims: usize },
     Unavailable { code: String },
 }
 
@@ -138,6 +140,10 @@ impl std::fmt::Display for UnreadWait {
                     that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
                     can be read again. If they are lost, nothing in RTDB ends this wait, and a person must decide about the database.")
             }
+            Self::Uploads { object, claims } => write!(f, "{claims} uploads of the ended database are not settled, {object} among them. \
+                        An upload settles once the lease of its writer and the leases of its keys have ended, which takes up to about \
+                        15 minutes after a drop, with an answer from the provider or without one. If this message repeats for longer, \
+                        a person must find out why the pass keeps this upload."),
             Self::Unavailable { code } => write!(f, "The uncertified range could not be judged ({code}). The next pass tries again."),
         }
     }

@@ -290,8 +290,7 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
     if records.is_disposed(db_id).await? {
         return Ok(Disposal::Disposing);
     }
-    let rooted = !store.list(Some(&rtdb_fold_persisted::durable_roots::roots_prefix_key(db_id)?)).await?.is_empty();
-    Ok(if rooted || records.has_final_retirement(db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
+    Ok(if lineage::has_root(store, db_id).await? || records.has_final_retirement(db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
 }
 
 /// The capability a disposal needs. Without it the tombstone would go and leave the keys of the series behind it, which
@@ -1265,7 +1264,7 @@ struct WithdrawnRoots {
 impl WithdrawnRoots {
     /// Whether `key` must wait for the object of one of these roots. A root whose catalog cannot be read could name any
     /// file, so every file waits for it. The wait ends with the upload claim of its object: the collector takes the
-    /// object by its name and needs no catalog for it.
+    /// object by its name and needs no catalog for it. An object that arrives after that goes at the start of the next pass.
     async fn hold(&mut self, probes: &BranchProbes<'_>, key: &ObjectKey) -> bool {
         for &root in &self.roots {
             if self.unreadable.contains(&root) { return true; }
@@ -1421,6 +1420,7 @@ struct RootInventory {
     objects: Vec<(ObjectKey, durable_roots::ColdRoot)>,
     /// The one of `objects` that holds the target's registered image.
     selected: Option<(ObjectKey, durable_roots::RootRef)>,
+    /// The names without a usable object: absent, of a released root, or closed with their deletion still owed.
     missing: Vec<ObjectKey>,
     /// The objects that do not open, of birth roots and of roots the register still supplies. Nothing is known of what one
     /// held. Its name says which root it is, and that decides alone when it goes ([`rtdb_reclaim::superseded_damaged`]).
@@ -1463,8 +1463,13 @@ impl RootInventory {
         // A duplicated name could be both the adjacent fallback and an earlier
         // deletion candidate. Reconcile once per key before ranking by position.
         for key in listed.union(&admitted).cloned() {
-            let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
-                Ok(bytes) => bytes,
+            let bytes = match durable_roots::read_open_root(store, &key, ObjectRead::Fresh).await {
+                Ok(Some(bytes)) => bytes,
+                // An object under a closed name is no root any more, whatever its position. It takes no part in a ranking.
+                Ok(None) => {
+                    if store.retirement_state(&key).await? == RetirementState::Owed { inventory.missing.push(key); }
+                    continue;
+                }
                 Err(error @ StorageError::MissingObject(_)) => {
                     // A listing may predate erase. Only the permanent row can
                     // distinguish completed cleanup from a missing live image.
@@ -2020,6 +2025,7 @@ impl Reclamation<'_> {
         if self.fork_uploads_in_flight(db).await? {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
+        let late = self.delete_late_roots(db).await?;
         // A superseded root object goes before the files only it reaches.
         let mut superseded = 0;
         if let Some(head) = head {
@@ -2033,7 +2039,7 @@ impl Reclamation<'_> {
         let records = collection.retirements(db).await?;
         let mut family = Reachability::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db, records).await?;
-        collected.deleted += superseded;
+        collected.deleted += superseded + late;
         let mut ended = family.disposed;
         if let Some(final_record) = collection.final_retirement(db).await? {
             ended = true;
@@ -2056,6 +2062,25 @@ impl Reclamation<'_> {
         collected.revisit = orphans.revisit;
         collected.deleted += self.sweep_retired_catalog_pages(&mut family, db, ended).await?;
         Ok(collected)
+    }
+
+    /// Deletes the root objects that a send stored after their names had closed, and answers how many went. No reader takes
+    /// one ([`durable_roots::read_open_root`]), but the files of its root wait until it is gone ([`Self::withdrawn_roots`]).
+    /// One that cannot go now is reported and holds nothing else back.
+    async fn delete_late_roots(&self, db: Uuid) -> Result<usize> {
+        let store = self.storage.store().as_ref();
+        let mut deleted = 0;
+        for key in durable_roots::root_keys(store, db).await? {
+            if !store.name_is_closed(&key).await? { continue; }
+            match self.storage.object_retirement().retire(store, &key).await {
+                Ok(_) => deleted += 1,
+                Err(error) => {
+                    tracing::warn!(database = %db, object = %key, code = %error.code.name, "A late root object could not be deleted");
+                    self.report_unsettled(db, [&key]);
+                }
+            }
+        }
+        Ok(deleted)
     }
 
     pub(in crate::passes) async fn fork_uploads_in_flight(&self, db: Uuid) -> Result<bool> {
@@ -3251,7 +3276,7 @@ impl Reclamation<'_> {
         let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims).await?;
         if !names_all(db_id, &walked) { return Ok(false); }
         for key in walked.seen().objects.iter().cloned() {
-            // The claim of a sealed upload answers for its late bytes. A root has none and opens without a key.
+            // The claim of a sealed upload answers for its late bytes. A late root would open while its name is open.
             if !rtdb_unit_store::unit_name::is_unit(&key) && RetirementProbe::begin(store, &key).await?.has_pending_send() {
                 return Ok(false);
             }
@@ -3486,8 +3511,10 @@ impl Reclamation<'_> {
         // Read after inventory. Only collect_orphans may release a leased swap claim.
         // Keep progress until it can no longer be needed to close an orphan's targets.
         let outstanding = collection.claims(db_id).await?;
-        if outstanding.values().flatten().any(leased_swap_claim)
-            || !crate::progress::EraseProgressRecords::new(store, self.storage.domain_name())
+        if let Some(object) = outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key)) {
+            return Ok(self.waits_for_uploads(db_id, object, outstanding.len()));
+        }
+        if !crate::progress::EraseProgressRecords::new(store, self.storage.domain_name())
                 .close_issuer_swaps(db_id).await?
         {
             return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
@@ -3496,7 +3523,7 @@ impl Reclamation<'_> {
         // Leave its authority with orphan settlement until the send resolves.
         for key in outstanding.keys() {
             if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
-                return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
+                return Ok(self.waits_for_uploads(db_id, key, outstanding.len()));
             }
         }
         let mut listed = inventory.objects_and_claims;
@@ -3630,6 +3657,15 @@ impl Reclamation<'_> {
         let gone = !kept && collection.read_root_register(db_id).await?.is_none();
         let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })
+    }
+
+    /// The sweep of a disposal that deletes nothing yet, because `claims` uploads are not settled, `object` among them. An
+    /// operator sees each such pass.
+    fn waits_for_uploads(&self, database: Uuid, object: &ObjectKey, claims: usize) -> Swept {
+        super::erasure::ErasureIncident::DisposalWaits {
+            database, wait: disposal_evidence::UnreadWait::Uploads { object: object.clone(), claims },
+        }.raise(self.storage.incidents());
+        Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() }
     }
 
     /// Of `keys`, which the disposed `db_id` keeps for the live databases that reach them, the earliest `erase_by` of an
