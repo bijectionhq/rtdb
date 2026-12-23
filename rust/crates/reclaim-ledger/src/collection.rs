@@ -4836,7 +4836,7 @@ mod tests {
         assert_eq!(receipt.lease_deadline, until(300));
         assert_eq!(cold.finish_disposal(child, &retirement).await.unwrap(), Some(receipt));
         assert!(cold.retired_key_leases(child).await.unwrap().holds_unbounded(w250));
-        assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(witness_at(301).await));
+        assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(after_extension));
     }
 
     #[tokio::test]
@@ -5060,6 +5060,8 @@ mod tests {
             state,
         });
 
+        // Keeper time only rises, so the earlier instant is read first.
+        let at_99 = witness_at(99).await;
         let w100 = witness_at(100).await;
         // Settled row at base=1 with begins_log=false MUST NOT fabricate a log start!
         assert_eq!(
@@ -5073,7 +5075,6 @@ mod tests {
             Lsn(1),
         );
         // Authentic begins_log=true S1 + S2 advances ONLY once now.lower() reaches deadline (exact boundary).
-        let at_99 = witness_at(99).await;
         let tiled = vec![
             row(1, 9, true, SegmentRetirementState::Settled(until(100))),
             row(10, 15, false, SegmentRetirementState::Settled(until(50))),
