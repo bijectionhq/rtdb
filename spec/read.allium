@@ -869,6 +869,8 @@ entity TypedRead {
     -- Two histories that differ only in rows hidden from a reader end its answer at the same commit, or both leave it.
     -- A commit ends an answer over places where it puts an image that the reader may see, or ends one that stood before it, and an older image that the row no longer shows counts for nothing.
     -- An erase ends an answer only at the places that it read, and only for a reader who may hold the erased row.
+    -- A membership read took rows only from the places that its registry granted at its cut, so an erase in another place of the same family ends no answer of it.
+    -- Where the witness holds a range that names no place, an erase in any place ends the answer.
     -- An erase leaves no label on its row, so its reader is judged by the labels that the commit of the erase recorded, and by the row's place where the place is the label.
     -- Where no label of the erase is known, as for an erase of another database, any reader of labels may hold the row.
     -- Every host judges that member, and every definition, erase, restore and row-history change, before folding the commit's signed entries; the first commit one fires on is the witness's first change.

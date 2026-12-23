@@ -1105,6 +1105,79 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
     });
 }
 
+/// An erase in a place that no grant of a membership read named ends no watched answer, although the place is of the family
+/// that the read selects from. An erase in a granted place does.
+pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
+    use rtdb_typed::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind}, submit::EraseUnits};
+
+    const GRANTED: &[u8] = b"tenant\0one";
+    const WITHHELD: &[u8] = b"tenant\0two";
+    const REGISTRY: &[u8] = b"registry";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let grants = TableName::new("app", "grants").unwrap();
+        let ordered = |name: &str, columns: &[&str]| IndexDef {
+            name: name.into(), kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.into()).collect() },
+        };
+        let Mutation::Define(mut data) = define(false) else { unreachable!() };
+        data.indexes = vec![ordered("by_seq", &["seq"])];
+        let registry = TableDef {
+            table: grants.clone(),
+            columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
+                name: name.into(), ty, nullable: false, backfill: None,
+            }).into(),
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        };
+        let row = |id, place: &[u8], unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
+            row.place = place.to_vec();
+            row.units = [unit.to_vec()].into();
+            Mutation::Put { table, row }
+        };
+        let grant = |member: &[u8]| {
+            let Mutation::Put { mut row, .. } = put(1, 0, None) else { unreachable!() };
+            row.place = REGISTRY.to_vec();
+            row.columns.insert("member".into(), Term::Value(Value::Binary(member.to_vec())));
+            Mutation::Put { table: grants.clone(), row }
+        };
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        pair.apply(vec![Mutation::Define(data), Mutation::Define(registry)]).await;
+        pair.apply(vec![
+            row(1, GRANTED, b"unit/kept"), row(2, GRANTED, b"unit/shown"), row(3, WITHHELD, b"unit/hidden"), grant(GRANTED),
+        ]).await;
+
+        let mut count = scan(10, None, false);
+        count.predicate.places.clear();
+        count.predicate.families = BTreeSet::from([b"tenant".to_vec()]);
+        count.predicate.filter = Some(Filter::PlaceSet {
+            membership: IndexedMembership {
+                registry: MembershipRegistry {
+                    table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
+                },
+                selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
+            },
+            residual: None,
+        });
+        count.shape = Shape::Count;
+        let mut ordered = count.clone();
+        ordered.shape = Shape::Rows {
+            project: Projection::All, order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }], limit: 10, after: None,
+        };
+        let all = ReaderScope::Unrestricted;
+        let (answer, counted) = pair.watched(&all, &count).await;
+        assert_eq!(answer, Answer::Count(2));
+        let (_, listed) = pair.watched(&all, &ordered).await;
+        pair.apply(vec![erase(b"unit/hidden")]).await;
+        for watched in [&counted, &listed] {
+            assert_eq!(pair.ended(&all, watched).await, None, "no grant named the place");
+        }
+        let shown = pair.apply(vec![erase(b"unit/shown")]).await;
+        for watched in [&counted, &listed] {
+            assert_eq!(pair.ended(&all, watched).await, Some(shown));
+        }
+        assert_eq!(pair.watched(&all, &count).await.0, Answer::Count(1));
+    });
+}
+
 /// An erase of a row under a label that the reader does not read ends no answer of it, also in a place that it reads. A flush
 /// moves the labels of the erase to a file.
 pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {

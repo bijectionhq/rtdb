@@ -48,7 +48,7 @@ use rtdb_typed::{
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
-use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
+use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{KeptCount, ReadPlaces, SummaryClock, WitnessEvidence}};
 
 #[macro_use]
 mod snapshot;
@@ -791,18 +791,23 @@ impl ErasedAddresses {
     }
 
     /// Whether an erase hid a row that the witness read and that its reader may have seen. It leaves no signed entry. It
-    /// touches a witness at the places that the witness reads, and a membership at the place of its registry.
+    /// touches a witness at the places that the witness took rows from, and a membership at the place of its registry.
     fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, state: &State, scope: &ReaderScope) -> bool {
         if self.by_table.is_empty() { return false; }
         let selection = witness.selection();
         let predicate = selection.predicate();
-        let row_scope = witness.footprint().row_scope();
+        let places = witness.footprint().read_places(&selection.table.table_ref());
         let held = |table: &TableName, reads: &dyn Fn(&[u8]) -> bool| {
             let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
             self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
                 .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
         };
-        held(&selection.table, &|place| row_scope.map_or_else(|| predicate.admits_place(place), |(places, _)| places.contains(place)))
+        let took = |place: &[u8]| match &places {
+            ReadPlaces::Selected => predicate.admits_place(place),
+            ReadPlaces::Captured(places) => places.contains(place),
+            ReadPlaces::Unknown => true,
+        };
+        held(&selection.table, &took)
             || witness.footprint().memberships().any(|membership| {
                 let table = &membership.section.table;
                 TableName::new(&table.schema, &table.table).is_none_or(|table| held(&table, &|place| place == membership.place.as_slice()))

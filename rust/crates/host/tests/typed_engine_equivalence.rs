@@ -172,3 +172,8 @@ fn a_text_read_past_an_expiry_leaves_the_published_epochs() {
 fn primary_rows_empty_window_and_system_from_parity() {
     engine_equivalence::primary_rows_empty_window_and_system_from_parity::<Embedded>();
 }
+
+#[test]
+fn an_erase_tells_nothing_of_a_place_without_a_grant() {
+    engine_equivalence::an_erase_tells_nothing_of_a_place_without_a_grant::<Embedded>();
+}

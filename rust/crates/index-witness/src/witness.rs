@@ -7,7 +7,7 @@ use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::Result, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_index::total::{Overflow, TotalFrame};
@@ -118,6 +118,17 @@ pub fn witness_encoding() -> impl Options {
 
 fn compact_witness_encoding() -> impl Options {
     bincode::DefaultOptions::new().with_varint_encoding().reject_trailing_bytes()
+}
+
+/// The places of one table that a read took rows from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadPlaces {
+    /// Those that its predicate selects.
+    Selected,
+    /// These alone, whatever its predicate selects: a membership read takes only the places granted at its cut.
+    Captured(BTreeSet<Vec<u8>>),
+    /// A range of the witness names no place, so any place may be one of them.
+    Unknown,
 }
 
 /// The signed-section dependencies of one read.
@@ -336,7 +347,7 @@ impl SummaryMatch for TotalWitness {
 }
 
 impl<A: Clone> DerivedFootprint<A> {
-    pub fn place_census(table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32]) -> Self {
+    pub fn place_census(table: TableRef, generation: u64, erasure: [u8; 32]) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure })),
             keys: Arc::new(Footprint::keys(vec![rtdb_index::occupancy::after(None)])),
@@ -353,7 +364,7 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn place_census_range(
-        table: rtdb_value::id::TableRef, generation: u64, erasure: [u8; 32], range: KeyRange, hold: PlaceCensusHold,
+        table: TableRef, generation: u64, erasure: [u8; 32], range: KeyRange, hold: PlaceCensusHold,
     ) -> Self {
         let census = PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure };
         Self { projections: vec![ProjectionFootprint {
@@ -391,6 +402,23 @@ impl<A: Clone> DerivedFootprint<A> {
             Sections::Rows { places, expiry } => Some((places, *expiry)),
             _ => None,
         })
+    }
+
+    /// The places of `table`, the table of the read's own predicate, that the read took rows from. The ranges of a
+    /// registry select grants and not rows of `table`.
+    pub fn read_places(&self, table: &TableRef) -> ReadPlaces {
+        if let Some((places, _)) = self.row_scope() { return ReadPlaces::Captured(places.clone()); }
+        if self.memberships().next().is_none() { return ReadPlaces::Selected; }
+        let mut places = BTreeSet::new();
+        let mut unknown = false;
+        self.visit_ranges(|section, (lo, _)| {
+            if section.table != *table { return; }
+            match split_ordered_place(lo) {
+                Some((place, _)) => { places.insert(place); }
+                None => unknown = true,
+            }
+        });
+        if unknown { ReadPlaces::Unknown } else { ReadPlaces::Captured(places) }
     }
 
     /// The captured destinations of a membership read. Registry ranges select grants, not data rows.
@@ -951,7 +979,6 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
 mod tests {
     use super::*;
     use rtdb_index::{projection::VersionId, section::Summary};
-    use rtdb_value::id::TableRef;
 
     #[test]
     fn answer_dependency_keeps_the_summary_ranges_without_the_summary_values() {
@@ -993,6 +1020,30 @@ mod tests {
         assert_eq!(held.membership_destinations().unwrap(), BTreeSet::from([b"exact".to_vec(), b"scope\0one".to_vec()]));
         assert_eq!(DerivedFootprint::<()>::rows(BTreeSet::new(), None)
             .with_membership(membership).membership_destinations(), Some(BTreeSet::new()));
+    }
+
+    #[test]
+    fn a_membership_read_took_rows_only_from_the_places_that_it_captured() {
+        let table = TableRef::new("app", "data");
+        let data = SectionKey { table: table.clone(), identity: [8; 32], generation: 3 };
+        let membership = MembershipRange {
+            section: SectionKey { table: TableRef::new("app", "registry"), ..data.clone() },
+            range: prefix_range(ordered_place(b"registry")),
+            place: b"registry".to_vec(),
+            family: b"scope".to_vec(),
+            arity: 1,
+            member_column: 0,
+            valid: None,
+        };
+        let granted = BTreeSet::from([b"scope\0one".to_vec()]);
+        let ranges = |range| DerivedFootprint::<()>::ranges(data.clone(), vec![range]);
+        let range = prefix_range(ordered_place(b"scope\0one"));
+
+        assert_eq!(ranges(range.clone()).read_places(&table), ReadPlaces::Selected);
+        assert_eq!(ranges(range).with_membership(membership.clone()).read_places(&table), ReadPlaces::Captured(granted.clone()));
+        assert_eq!(DerivedFootprint::<()>::rows(granted.clone(), None).with_membership(membership.clone()).read_places(&table),
+            ReadPlaces::Captured(granted));
+        assert_eq!(ranges((Vec::new(), Vec::new())).with_membership(membership).read_places(&table), ReadPlaces::Unknown);
     }
 
     #[test]

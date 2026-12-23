@@ -2,7 +2,7 @@
 
 use super::*;
 use super::live_verdict::{self, Observed, Verdict};
-use rtdb_index_witness::{touch::{Asked, touches}, witness::KeptCount as KeptSummaryCount};
+use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
 use crate::transact::ended_labels::slice;
 
@@ -406,7 +406,6 @@ fn witness_part_at(
     let part = owns.is_some();
     let head = view.cut;
     let at = witness.cut();
-    let indexed = witness.footprint().memberships().next().is_some();
     let since = at.basis.position();
     let meta = view.meta();
     let latest = head.frontier(view.head.applied_version()).0;
@@ -511,22 +510,10 @@ fn witness_part_at(
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
     let row_scope = witness.footprint().row_scope();
-    let selected = if let Some((places, _)) = row_scope {
-        Some(Predicate { places: places.clone(), families: BTreeSet::new(), ..predicate.clone() })
-    } else if indexed {
-        let mut places = BTreeSet::new();
-        let mut unreadable = false;
-        witness.footprint().visit_ranges(|section, (lo, _)| {
-            if section.table != table { return; }
-            match split_ordered_place(lo) {
-                Some((place, _)) => { places.insert(place); }
-                None => unreadable = true,
-            }
-        });
-        if unreadable { return Ok(None); }
-        Some(Predicate { places, families: BTreeSet::new(), ..predicate.clone() })
-    } else {
-        None
+    let selected = match witness.footprint().read_places(&table) {
+        ReadPlaces::Selected => None,
+        ReadPlaces::Captured(places) => Some(Predicate { places, families: BTreeSet::new(), ..predicate.clone() }),
+        ReadPlaces::Unknown => return Ok(None),
     };
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
