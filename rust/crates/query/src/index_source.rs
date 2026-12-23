@@ -243,7 +243,8 @@ async fn decode_point_page(
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
     let bound = opened.layout.page_decode_bound(page, &wire, true).map_err(|error| file.told(error))?;
     let charged = memory.reserve(bound)?;
-    let batch = reader.decode_event_page(page, page_buffer(wire), put_columns).map_err(|error| file.told(error))?;
+    let batch = page_buffer(reader, page, wire).and_then(|wire| reader.decode_event_page(page, wire, put_columns))
+        .map_err(|error| file.told(error))?;
     Ok((file.events(batch)?, charged))
 }
 

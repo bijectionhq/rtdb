@@ -740,11 +740,11 @@ impl PageReader {
         // Copy wire bytes into a standalone buffer before decoding so the cached RecordBatch owns
         // no CacheLease or caller-fallback reservation and its memory is strictly accounted by DecodedBatchCache.
         let owned = if reusable && lease.is_some() {
-            let copy = Buffer::from(bytes.as_slice().to_vec());
+            let copy = reader.own_page(page, bytes.as_slice())?;
             drop(bytes);
             copy
         } else {
-            page_buffer(bytes)
+            page_buffer(reader, page, bytes)?
         };
         let batch = match projection {
             DataProjection::Full => reader.decode_page(page, owned)?,
@@ -844,7 +844,7 @@ impl PageReader {
         let bytes = self.read_page(page, memory).await?;
         let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
         let charged = memory.reserve(bound)?;
-        let bytes = page_buffer(bytes);
+        let bytes = page_buffer(reader, page, bytes)?;
         let batch = match projection {
             DataProjection::Full => reader.decode_page(page, bytes)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
@@ -897,7 +897,7 @@ impl PageReader {
             projected
         } else {
             let charged = memory.reserve(bound)?;
-            let batch = reader.decode_page(page, page_buffer(wire))?;
+            let batch = reader.decode_page(page, page_buffer(reader, page, wire)?)?;
             self.storage.record_page_decode();
             (batch, charged)
         };
@@ -956,7 +956,9 @@ impl PageReader {
             let bytes = self.read_range(decoder.dictionary_range(index)?, memory).await?;
             let bound = decoder.dictionary_bound(index, bytes.as_slice())?;
             dictionaries.push(memory.reserve(bound)?);
-            decoder.load_dictionary(index, page_buffer(bytes))?;
+            // The layout outlives this read, so a dictionary does not keep the rest of a whole object.
+            let owned = if bytes.is_partial_allocation() { decoder.own_dictionary(index, bytes.as_slice())? } else { Buffer::from(Bytes::from_owner(bytes)) };
+            decoder.load_dictionary(index, owned)?;
         }
         let layout = Arc::new(CachedLayout {
             decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
@@ -1234,7 +1236,7 @@ async fn load_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<
         let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?)?;
         let file = if cache_owned {
-            rtdb_format::ipc::ArrowFile::from_inspected_buffer(page_buffer(cursor.into_inner()), None, layout)?
+            rtdb_format::ipc::ArrowFile::from_inspected_buffer(Buffer::from(Bytes::from_owner(cursor.into_inner())), None, layout)?
         } else {
             rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
         };
@@ -2439,10 +2441,11 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
         .fold(metadata_bytes, usize::saturating_add)
 }
 
-pub fn page_buffer(bytes: CacheLease) -> Buffer {
+/// The bytes of `page` as its decoder takes them. [`PageDecoder::page_bound`] covers a copy.
+pub fn page_buffer(decoder: &PageDecoder, page: usize, bytes: CacheLease) -> Result<Buffer> {
     // A cached page must release the rest of a whole object when the query is done reading it.
-    if bytes.is_partial_allocation() { Buffer::from(bytes.as_slice().to_vec()) }
-    else { Buffer::from(Bytes::from_owner(bytes)) }
+    if bytes.is_partial_allocation() { decoder.own_page(page, bytes.as_slice()) }
+    else { Ok(Buffer::from(Bytes::from_owner(bytes))) }
 }
 
 pub struct CachedLayout {

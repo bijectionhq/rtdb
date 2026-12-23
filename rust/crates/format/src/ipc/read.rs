@@ -17,8 +17,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     admission::{
-        FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
-        arrow_descriptors, framed_message_bound, inspect_file, stream_message,
+        BLOCK_ALIGNMENT, FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
+        block_message_bound, compressed_buffer_length, inspect_file, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
     block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
@@ -328,9 +328,9 @@ impl ArrowFile {
                 buffer
             }
             None => {
-                let charge = memory.reserve(end - start)?;
+                let charge = memory.reserve(allocation_add(end - start, 2 * BLOCK_ALIGNMENT)?)?;
                 // arrow-flow: rtdb.event.projected/wire-read stored-page retained-ipc read event-page required read_block_copy | Read the range when the reader cannot lend it.
-                let buffer = read_block_copy(self.reader.as_mut(), range)?;
+                let buffer = read_block_copy(self.reader.as_mut(), self.pages.block(page)?, range)?;
                 FundedAllocation::adopt_buffer(&buffer, charge, None).0
             }
         };
@@ -476,6 +476,13 @@ impl PageDecoder {
         block_range(self.dictionary(index)?)
     }
 
+    /// A copy of the bytes of `page` that decoding slices without copying them again. [`Self::page_bound`] covers it.
+    pub fn own_page(&self, page: usize, bytes: &[u8]) -> Result<Buffer> { copy_block(self.block(page)?, bytes) }
+
+    /// [`Self::own_page`] for a dictionary, which [`Self::dictionary_bound`] covers.
+    pub fn own_dictionary(&self, index: usize, bytes: &[u8]) -> Result<Buffer> { copy_block(self.dictionary(index)?, bytes) }
+
+    /// Bounds the decoding of `page`, with a copy of its bytes by [`Self::own_page`].
     pub fn page_bound(&self, page: usize, bytes: &[u8]) -> Result<usize> {
         self.account_for_repeated_columns(block_bound(self.block(page)?, bytes, false)?)
     }
@@ -731,14 +738,29 @@ fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record:
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;
     if let Some(buffer) = reader.block_slice(start..end, record, FILE_BLOCK_ALIGNMENT)? { return Ok(buffer); }
-    read_block_copy(reader, range)
+    read_block_copy(reader, block, range)
 }
 
-fn read_block_copy(reader: &mut dyn RetainedReader, range: Range<u64>) -> Result<Buffer> {
+fn read_block_copy(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, range: Range<u64>) -> Result<Buffer> {
     reader.seek(SeekFrom::Start(range.start)).map_err(read_error)?;
-    let mut bytes = vec![0; usize::try_from(range.end - range.start).map_err(invalid)?];
-    reader.read_exact(&mut bytes).map_err(read_error)?;
-    Ok(Buffer::from(bytes))
+    let body_start = usize::try_from(block.metaDataLength()).map_err(invalid)?;
+    own_block(usize::try_from(range.end - range.start).map_err(invalid)?, body_start, |bytes| reader.read_exact(bytes).map_err(read_error))
+}
+
+/// A block of `length` bytes that `fill` writes, in an allocation of its own whose body starts aligned `body_start` bytes in.
+/// Decoding copies no such block again.
+fn own_block(length: usize, body_start: usize, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<Buffer> {
+    let padding = (BLOCK_ALIGNMENT - body_start % BLOCK_ALIGNMENT) % BLOCK_ALIGNMENT;
+    let mut owned = MutableBuffer::from_len_zeroed(allocation_add(padding, length)?);
+    fill(owned.as_slice_mut().get_mut(padding..).ok_or_else(|| invalid("Arrow place passes the end of its bytes"))?)?;
+    Ok(Buffer::from(owned).slice(padding))
+}
+
+fn copy_block(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<Buffer> {
+    own_block(bytes.len(), usize::try_from(block.metaDataLength()).map_err(invalid)?, |owned| {
+        owned.copy_from_slice(bytes);
+        Ok(())
+    })
 }
 
 pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(std::ops::Range<usize>, usize)> {
@@ -761,9 +783,10 @@ pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
 
 pub(super) fn block_bound(block: &arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
     let (header, metadata_end) = block_message(block, bytes)?;
-    let message = arrow_ipc::root_as_message(within(bytes, header.clone())?).map_err(invalid)?;
+    let message = arrow_ipc::root_as_message(within(bytes, header)?).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
-    framed_message_bound(within(bytes, header)?, within(bytes, metadata_end..bytes.len())?, metadata_end, arrow_descriptors)
+    let body = within(bytes, metadata_end..bytes.len())?;
+    block_message_bound(&message, metadata_end, body.len(), |start| compressed_buffer_length(body, start))
 }
 
 fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dictionary: bool) -> Result<()> {
@@ -1113,8 +1136,7 @@ pub(super) fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
     if block.get(body_start..).is_none_or(ipc_body_aligned) {
         return block;
     }
-    let alignment = std::mem::align_of::<i32>();
-    let padding = (alignment - body_start % alignment) % alignment;
+    let padding = (BLOCK_ALIGNMENT - body_start % BLOCK_ALIGNMENT) % BLOCK_ALIGNMENT;
     let mut aligned = MutableBuffer::new(padding + block.len());
     aligned.extend_zeros(padding);
     aligned.extend_from_slice(block.as_slice());

@@ -917,7 +917,7 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let (state, table, mut events) = live_table_with_values(values.clone());
     for event in &mut events {
         let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
-        document.insert("unselected".into(), Value::Utf8("x".repeat(128 << 10)));
+        document.insert("unselected".into(), Value::Utf8("x".repeat(192 << 10)));
     }
     let captured = state.value();
     let trie = fixture_l0(captured.live());
@@ -930,7 +930,7 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let data = write_file(page.schema().as_ref(), &[page]).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
-    assert!(file.page_decoding_bounds[0] > memory.limit_bytes());
+    assert!(file.page_encoded_bytes[0] + file.page_decoding_bounds[0] > memory.limit_bytes());
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(statistics);
     let store = rtdb_unit_store::memory::writer();

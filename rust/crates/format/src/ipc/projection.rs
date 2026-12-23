@@ -11,9 +11,9 @@ use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
-    PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, invalid,
-    ipc_body_aligned, nulls, validate_lz4_frame, within,
+    BLOCK_ALIGNMENT, PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
+    compressed_buffer_length, decoded_buffer_span, invalid,
+    ipc_body_aligned, kept_buffer_bound, nulls, validate_lz4_frame, within,
 };
 use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
@@ -188,7 +188,7 @@ pub(super) fn prepare<'a, 'selection, G>(
     }
     let inventory = layout.retained;
     let alignment_copy = if measure && inventory.dense_union && !ipc_body_aligned(body) {
-        round_upto_multiple_of_64(body.len())
+        round_upto_multiple_of_64(body.len()) + BLOCK_ALIGNMENT
     } else {
         0
     };
@@ -484,7 +484,7 @@ impl<'a, 'b> Layout<'a, 'b> {
             if keep {
                 self.decompresses |= decompresses;
                 if self.measure {
-                    self.retained.bound = allocation_add(self.retained.bound, decoded_buffer_bound(decoded)?)?;
+                    self.retained.bound = allocation_add(self.retained.bound, kept_buffer_bound(decoded, decompresses)?)?;
                 }
                 if self.lz4 && decompresses {
                     self.retained.frames.push(

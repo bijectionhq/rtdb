@@ -387,7 +387,7 @@ fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_nu
     for offset in offsets { bytes[offset..offset + 8].copy_from_slice(&(-1_i64).to_le_bytes()); }
     let mut reader = ArrowFile::from_reader(Cursor::new(bytes), None).unwrap();
     let memory = MemoryBudget::new(512 << 10);
-    assert!(reader.page_allocation_bound(0).unwrap() > memory.limit_bytes());
+    assert!(reader.encoded_page_size(0).unwrap() + reader.page_allocation_bound(0).unwrap() > memory.limit_bytes(), "the whole page does not fit");
     let (page, charge) = reader.read_event_page_reserved(0, &["selected".into()], &memory).unwrap();
     assert!(memory.used_bytes() >= reader.encoded_page_size(0).unwrap() + charge.bytes());
     let page = EventBatch::new(page).unwrap();
@@ -560,6 +560,68 @@ fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
         let lent = block.start.align_offset(8) == 0;
         assert_eq!(block.contains(&values.as_ptr().cast()), lent, "block start {} past a 64-byte boundary", block.start as usize % 64);
         assert_eq!(decoded, expected);
+    }
+}
+
+/// The allocations that the buffers of `batch` hold beside the lent `block`.
+fn allocated_beside(batch: &RecordBatch, block: Range<*const u8>) -> usize {
+    let mut held = std::collections::BTreeMap::new();
+    let mut pending: Vec<_> = batch.columns().iter().map(|column| column.to_data()).collect();
+    while let Some(data) = pending.pop() {
+        for buffer in data.buffers().iter().chain(data.nulls().map(|nulls| nulls.buffer())) {
+            if buffer.capacity() != 0 && !block.contains(&buffer.data_ptr().as_ptr().cast_const()) {
+                held.insert(buffer.data_ptr().as_ptr() as usize, buffer.capacity());
+            }
+        }
+        pending.extend(data.child_data().iter().cloned());
+    }
+    held.into_values().sum()
+}
+
+#[test]
+fn the_bound_of_a_page_covers_its_decoding_wherever_its_bytes_lie_and_stays_near_their_size() {
+    use arrow_array::{Decimal128Array, Int64Array, StringArray};
+    use arrow_ipc::{MetadataVersion, writer::FileWriter};
+
+    struct Aligned(Buffer);
+    impl AsRef<[u8]> for Aligned {
+        fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+    }
+
+    let expected = RecordBatch::try_from_iter([
+        ("n", Arc::new(Int64Array::from(vec![Some(3), None, Some(7)])) as ArrayRef),
+        ("text", Arc::new(StringArray::from(vec!["x".repeat(1 << 20), "y".to_owned(), String::new()])) as ArrayRef),
+        ("d", Arc::new(Decimal128Array::from(vec![3, -5, 7])) as ArrayRef),
+    ]).unwrap();
+    for alignment in [8, 64] {
+        let options = IpcWriteOptions::try_new(alignment, false, MetadataVersion::V5).unwrap();
+        let mut writer = FileWriter::try_new_with_options(Vec::new(), expected.schema_ref(), options).unwrap();
+        writer.write(&expected).unwrap();
+        let file = writer.into_inner().unwrap();
+        let tail = file.len() - 10;
+        let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+        let pages = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
+        let range = pages.page_range(0).unwrap();
+        let block = &file[range.start as usize..range.end as usize];
+        let bound = pages.page_bound(0, block).unwrap();
+        assert!(bound < block.len() + block.len() / 8, "{bound} for {} bytes", block.len());
+        assert!(inspect_file(&mut Cursor::new(&file)).unwrap().page_decoding_bounds[0] == bound);
+        for shift in 0..64 {
+            let mut envelope = vec![0; shift];
+            envelope.extend_from_slice(block);
+            let lent = Bytes::from_owner(Aligned(Buffer::from_slice_ref(&envelope))).slice(shift..);
+            let place = lent.as_ptr_range();
+            let decoded = pages.decode_page(0, Buffer::from(lent.clone())).unwrap();
+            assert_eq!(decoded, expected);
+            assert!(allocated_beside(&decoded, place) <= bound, "lent {shift} bytes past an aligned place");
+        }
+        let owned = pages.own_page(0, block).unwrap();
+        let place = owned.as_ptr_range();
+        let decoded = pages.decode_page(0, owned).unwrap();
+        assert_eq!(decoded, expected);
+        assert!(place.contains(&decoded.column(0).to_data().buffers()[0].as_ptr()), "the copy is not copied again");
+        let nothing = std::ptr::null();
+        assert!(allocated_beside(&decoded, nothing..nothing) <= bound);
     }
 }
 

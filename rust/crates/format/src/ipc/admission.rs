@@ -39,9 +39,12 @@ impl FileLayout {
         allocation_add(allocation_add(allocation_mul(self.footer_encoded_bytes, 16)?, 65_536)?, self.dictionary_decoding_bound)
     }
 
-    /// Reserve this bound while retaining every decoded batch, dictionary and schema from the file.
+    /// Reserve this bound while retaining every decoded batch, dictionary and schema from a file of metadata. The nodes that
+    /// its reader builds from the pages are counted as eight times their encoded bytes.
     pub fn full_allocation_bound(&self) -> Result<usize> {
-        self.page_decoding_bounds.iter().try_fold(self.opening_allocation_bound()?, |bytes, page| allocation_add(bytes, *page))
+        self.page_decoding_bounds.iter().zip(&self.page_encoded_bytes).try_fold(self.opening_allocation_bound()?, |bytes, (page, encoded)| {
+            allocation_add(allocation_add(bytes, *page)?, allocation_mul(*encoded, 8)?)
+        })
     }
 }
 
@@ -101,7 +104,7 @@ impl FileLayout {
         if dictionary != message.header_as_dictionary_batch().is_some() { return Err(invalid("Arrow block type differs from its footer inventory")); }
         if usize::try_from(message.bodyLength()).map_err(invalid)? != body_length { return Err(invalid("Arrow block and message body lengths differ")); }
         let body_start = extent.metadata().end;
-        let bound = message_bound(message, metadata_length, body_length, arrow_descriptors, |start| {
+        let bound = block_message_bound(message, metadata_length, body_length, |start| {
             reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(read_error)?;
             let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(read_error)?;
             Ok(i64::from_le_bytes(bytes))
@@ -392,14 +395,47 @@ pub(super) fn arrow_descriptors(rows: usize) -> Result<usize> {
 }
 
 fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: usize) -> Result<usize> {
-    framed_message_bound(header, body, metadata_length, row_descriptors)
-}
-
-pub(super) fn framed_message_bound(header: &[u8], body: &[u8], metadata_length: usize, field_bound: fn(usize) -> Result<usize>) -> Result<usize> {
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
     if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema)?; }
-    message_bound(&message, metadata_length, body.len(), field_bound, |start| compressed_buffer_length(body, start))
+    message_bound(&message, metadata_length, body.len(), row_descriptors, |start| compressed_buffer_length(body, start))
 }
+
+/// Bounds what decoding a block of a file allocates. The bytes of the block are either lent, and then paid for elsewhere, or
+/// copied once by the reader (`own_block`), and this bound covers that copy.
+///
+/// The decoder slices the buffers of an uncompressed block out of its bytes. It copies the block at most once, to where its
+/// body is aligned, and then only the buffers whose own offset is not. A block it does not copy lies as it was lent, so
+/// there each buffer may need a copy. The metadata is counted sixteen times, which covers its place in each copy.
+pub(super) fn block_message_bound(
+    message: &arrow_ipc::Message<'_>, metadata_length: usize, body_length: usize, compressed_length: impl FnMut(usize) -> Result<i64>,
+) -> Result<usize> {
+    let Some(batch) = stream_batch_header(message).filter(|batch| batch.compression().is_none()) else {
+        return message_bound(message, metadata_length, body_length, arrow_descriptors, compressed_length);
+    };
+    if usize::try_from(message.bodyLength()).map_err(invalid)? > body_length { return Err(invalid("Arrow message body is truncated")); }
+    let described = record_field_bound(allocation_add(8192, allocation_mul(metadata_length, 16)?)?, batch, arrow_descriptors)?;
+    let block = allocation_add(buffer_allocation(body_length)?, 2 * BLOCK_ALIGNMENT)?;
+    let (mut misplaced, mut lent) = (0, 0);
+    for buffer in batch.buffers().into_iter().flatten() {
+        let (span, length, _) = decoded_buffer_span(buffer, body_length, false, |_| Err(invalid("An uncompressed Arrow buffer has no length prefix")))?;
+        let copy = buffer_allocation(length)?;
+        lent = allocation_add(lent, copy)?;
+        if span.start % WIDEST_VALUE != 0 { misplaced = allocation_add(misplaced, copy)?; }
+    }
+    let copied = allocation_add(block, misplaced)?.max(lent);
+    // Unknown null counts are written into a copy of the whole block where the file has dictionaries.
+    let unknown = batch.nodes().is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
+    allocation_add(allocation_add(described, copied)?, if unknown { block } else { 0 })
+}
+
+/// What an Arrow buffer of `length` bytes allocates.
+fn buffer_allocation(length: usize) -> Result<usize> { Ok(allocation_add(length, 63)? & !63) }
+
+/// Where the body of a copied block starts.
+pub(super) const BLOCK_ALIGNMENT: usize = 64;
+
+/// The widest alignment of a value that Arrow reads in place.
+const WIDEST_VALUE: usize = std::mem::align_of::<u128>();
 
 fn message_bound(message: &arrow_ipc::Message<'_>, header_length: usize, body_length: usize, field_bound: fn(usize) -> Result<usize>, compressed_length: impl FnMut(usize) -> Result<i64>) -> Result<usize> {
     let mut bound = allocation_add(8192, allocation_add(allocation_mul(header_length, 16)?, allocation_mul(body_length, 4)?)?)?;
@@ -510,7 +546,12 @@ pub(super) fn checked_buffer_layout<E>(
     }
 }
 
-pub(super) fn decoded_buffer_bound(length: usize) -> Result<usize> { allocation_add(allocation_mul(length, 4)?, 512) }
+/// Bounds one buffer that a projection keeps. One that is not decompressed is lent by the body or copied once to an aligned place.
+pub(super) fn kept_buffer_bound(length: usize, decompresses: bool) -> Result<usize> {
+    allocation_add(if decompresses { allocation_mul(length, 4)? } else { buffer_allocation(length)? }, 512)
+}
+
+fn decoded_buffer_bound(length: usize) -> Result<usize> { allocation_add(allocation_mul(length, 4)?, 512) }
 
 pub(super) fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
     let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|batch| batch.data())) else { return Ok(()); };
