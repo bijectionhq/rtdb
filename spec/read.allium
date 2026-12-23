@@ -1821,6 +1821,7 @@ entity TypedChangeFeed {
     -- Witness invalidation withdraws judgment postings once and leaves selected rows live until delivery drains.
     -- A row page alone cannot attest the absence of a separately delivered witness invalidation.
     -- Applied wakes and witness candidates include every retained series edit in (after, through], even without an ordinary row slot.
+    -- A range that starts before the oldest retained series edit wakes every watch, and the feed of an instant series refuses a cursor there as expired.
     -- A point removal, span or label replacement selects its table and place before scoped delivery judges disclosure.
     -- A page visits each touched table’s whole-table witness posting at most once and a table touch covers every place posting on that table.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.

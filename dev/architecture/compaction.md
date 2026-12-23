@@ -27,7 +27,9 @@ Packing targets 16,384 rows and 8 MiB of estimated input per run, passing larger
 This bounds run inputs independently of the full replacement manifest, retained masks and per-block decode scratch.
 The source and replacement coexist until installation.
 Flush and floor advancement use the same whole-manifest fold, preserving a cursor partway through the floor commit.
-On reopen, the retention register supplies the floor and lineage supplies the open intervals removed by restores.
+The read floor settles a series as well, at the newest edit commit before it (`InstantSeriesManifest::compact_below`), when a head takes a root with a higher floor and when a root records its head.
+A series that the new floor reaches nothing of keeps its blocks, and none of them is decoded.
+On reopen, the manifest supplies its floor, which lies at the raised floor or above it and never above the head, and lineage supplies the open intervals removed by restores.
 The anchored head bounds every surviving registration, edit, creation and delta even without a restore.
 A repeated physical identity within one series refuses the checkpoint before replay can combine unrelated bitmap histories.
 A missing self-consistent root cannot be discovered by checking its surviving descriptors.

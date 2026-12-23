@@ -59,6 +59,12 @@ message InstantSeriesManifest {
   // The tables an erase at or above the feed floor removed a sample of, each with the newest such erase.
   // A place can name a person, so no mark holds one.
   repeated ErasedTable erased = 11;
+  message EditTime {
+    uint64 version = 1;
+    sint64 time = 2;
+  }
+  // The system time of each retained commit that edited a series, by which the read floor settles the history.
+  repeated EditTime edit_times = 12;
 }
 
 // Durable WAL / log-fold delta for MVCC instant-series catalog mutations.

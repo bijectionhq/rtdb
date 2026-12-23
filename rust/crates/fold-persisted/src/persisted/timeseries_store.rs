@@ -24,10 +24,11 @@ use rtdb_format::{
 use rtdb_history::basis::UndoneSpan;
 use rtdb_unit_store::{cache::BufferPool, damaged::StoredKind};
 use rtdb_value::{
-    coord::Version,
+    coord::{TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     schema::{Schema, SchemaId},
+    timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
 
@@ -990,6 +991,9 @@ pub struct InstantSeriesManifest {
     /// a reader who may hold the sample ends there. The mark names no place, because a place can name a person. So the feed of
     /// another place of the table ends as well.
     pub erased: BTreeMap<TableRef, Version>,
+    /// The system time of each commit in `events` that a head folded. The read floor is a time, and this says which of the
+    /// commits it has passed.
+    edit_times: BTreeMap<Version, Timestamp>,
 }
 
 fn reduce_ops<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Reduction {
@@ -1116,14 +1120,15 @@ impl InstantSeriesManifest {
     /// Rewind physically discards undone starts and masks. A valid block
     /// descriptor alone cannot establish that its origins survived a restore.
     pub(crate) fn require_history(&self, head: Version, floor: u64, spans: impl Iterator<Item = UndoneSpan>) -> Result<()> {
-        if self.retained_floor != floor {
-            return Err(invalid("Instant series floor differs from the raised history floor"));
+        // The read floor can have settled the series above the last raise, and never above the head.
+        if self.retained_floor < floor || self.retained_floor > head.0 {
+            return Err(invalid("Instant series floor outside the raised history floor and the head"));
         }
         if self.is_empty() { return Ok(()); }
         let mut undone = UndoneVersions::new();
         for span in spans { undone.enter(span); }
         let outside = |v: Version| v > head || undone.undid(v.0);
-        if self.events.keys().chain(self.registered_tables.values()).any(|&v| outside(v)) {
+        if self.events.keys().chain(self.edit_times.keys()).chain(self.registered_tables.values()).any(|&v| outside(v)) {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
         // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
@@ -1141,7 +1146,7 @@ impl InstantSeriesManifest {
         }
         for (key, store) in &self.series {
             let history = edits.remove(key).unwrap_or_default();
-            store.require_creations(Version(floor), history, &outside, &undone)?;
+            store.require_creations(self.retained_floor(), history, &outside, &undone)?;
         }
         for history in edits.into_values() {
             if history.into_values().any(|ops| !reduce_ops(ops).append.is_empty()) {
@@ -1150,6 +1155,9 @@ impl InstantSeriesManifest {
         }
         Ok(())
     }
+
+    /// The oldest cut that the series answer. It lies at the raised history floor or above it.
+    pub fn retained_floor(&self) -> Version { Version(self.retained_floor) }
 
     /// A replay needs the original basis as well as today's selection.
     pub fn check_retained_version(&self, cut: Version) -> Result<()> {
@@ -1162,7 +1170,7 @@ impl InstantSeriesManifest {
     }
 
     pub fn select_samples(
-        &self, query: &rtdb_typed::query::Query, at: Version, time: rtdb_value::timestamp::Timestamp,
+        &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
         access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
@@ -1187,7 +1195,7 @@ impl InstantSeriesManifest {
 
     pub fn is_empty(&self) -> bool {
         self.retained_floor == 0 && self.events.is_empty() && self.registered_tables.is_empty() && self.series.is_empty()
-            && self.erased.is_empty()
+            && self.erased.is_empty() && self.edit_times.is_empty()
     }
 
     /// The newest erase at or above the feed floor that took a sample of `table`.
@@ -1222,6 +1230,14 @@ impl InstantSeriesManifest {
         if version.0 <= self.retained_floor {
             return Err(invalid("Transaction does not follow the retained series floor"));
         }
+        Ok(())
+    }
+
+    /// Folds the series section of the commit at `cut`.
+    pub(crate) fn fold_commit(&mut self, delta: &InstantSeriesDelta, cut: TimedCut) -> Result<()> {
+        self.apply_delta(delta)?;
+        let at = cut.basis.version();
+        if self.events.contains_key(&at) { self.edit_times.insert(at, cut.system_time); }
         Ok(())
     }
 
@@ -1328,11 +1344,24 @@ impl InstantSeriesManifest {
         let registered = &self.registered_tables;
         self.erased.retain(|table, _| registered.contains_key(table));
         self.events.retain(|at, _| *at <= cut);
+        self.edit_times.retain(|at, _| *at <= cut);
         self.series.retain(|_, store| {
             store.rewind(cut);
             !store.is_empty()
         });
         Ok(())
+    }
+
+    /// The history without what no cut at or above the read floor needs, or none where it holds nothing of that. The newest
+    /// commit before the floor that edited a series becomes the floor of the series: a read as of the floor shows the series
+    /// as that commit left them, and every cut below it is retired. So each older edit goes without an ordered raise, and so
+    /// does each older mark. The commit itself stays until a later one passes the floor.
+    pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Option<Self>> {
+        let settled = self.edit_times.iter().rev().find(|(_, time)| **time < floor).map(|(at, _)| *at);
+        let Some(settled) = settled.filter(|at| at.0 > self.retained_floor) else { return Ok(None) };
+        let mut next = self.clone();
+        next.compact_through(settled)?;
+        Ok(Some(next))
     }
 
     /// Stage every replacement before dropping any feed history or installing a base mask.
@@ -1347,6 +1376,7 @@ impl InstantSeriesManifest {
         // anchor still selects the rest of that commit after a restart.
         self.events.retain(|at, _| *at >= floor);
         self.erased.retain(|_, at| *at >= floor);
+        self.edit_times.retain(|at, _| *at >= floor);
         Ok(())
     }
 
@@ -1525,7 +1555,11 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
     let erased = manifest.erased.iter().map(|(table, at)| manifest_wire::ErasedTable {
         schema: table.schema.clone(), table: table.table.clone(), erased_at: at.0,
     }).collect();
-    Ok(proto::InstantSeriesManifest { retained_floor: manifest.retained_floor, registered_tables, series, events, erased })
+    let edit_times = manifest.edit_times.iter()
+        .map(|(at, time)| manifest_wire::EditTime { version: at.0, time: time.0 }).collect();
+    Ok(proto::InstantSeriesManifest {
+        retained_floor: manifest.retained_floor, registered_tables, series, events, erased, edit_times,
+    })
 }
 
 fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSeriesManifest> {
@@ -1556,7 +1590,10 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
             return Err(invalid("InstantSeriesManifest repeats a series key"));
         }
     }
-    let mut manifest = InstantSeriesManifest { retained_floor: msg.retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new() };
+    let mut manifest = InstantSeriesManifest {
+        retained_floor: msg.retained_floor, registered_tables, series, events: BTreeMap::new(), erased: BTreeMap::new(),
+        edit_times: BTreeMap::new(),
+    };
     for mark in msg.erased {
         let table = decode_table_ref(mark.schema, mark.table)?;
         let at = Version(mark.erased_at);
@@ -1581,6 +1618,15 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         }
         previous = Some(position);
         manifest.events.entry(at).or_default().push((event.ordinal, edit));
+    }
+    for edited in msg.edit_times {
+        let (at, time) = (Version(edited.version), Timestamp(edited.time));
+        if edited.version == 0 || edited.version < msg.retained_floor
+            || manifest.edit_times.last_key_value().is_some_and(|(last, held)| *last >= at || *held > time)
+        {
+            return Err(invalid("Invalid time of an instant series edit"));
+        }
+        manifest.edit_times.insert(at, time);
     }
     Ok(manifest)
 }
@@ -2269,7 +2315,7 @@ impl PersistedTimeSeriesBlock {
 }
 
 impl InstantSeriesDelta {
-    pub fn require_cut(&self, cut: rtdb_value::coord::TimedCut) -> Result<()> {
+    pub fn require_cut(&self, cut: TimedCut) -> Result<()> {
         let Self::Transaction { version, edits, .. } = self else {
             return Err(invalid("Only transaction series sections may enter history"));
         };

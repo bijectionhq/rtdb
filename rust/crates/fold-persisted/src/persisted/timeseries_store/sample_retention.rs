@@ -1014,7 +1014,7 @@ mod tests {
         let purge = [UnitDigest::of(&[7; 8])].into();
         reference = reference.rewrite_excluding(&purge)?;
         assert!(corrected.instant_series().close_at(Version(3), &purge).is_err());
-        let clean = corrected.advance(cut(8))?.with_instant_series(corrected.instant_series().close_at(Version(8), &purge)?);
+        let clean = corrected.advance(cut(8))?.with_instant_series(corrected.instant_series().close_at(Version(8), &purge)?.0);
         let restored = reopen(&clean)?;
         assert!(restored.check_not_undone(4).is_err());
         assert!(restored.check_not_undone(3).is_ok());
@@ -1114,6 +1114,56 @@ mod tests {
         assert!(reopen(wrong_last).is_err());
         let purged = good.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
         assert_eq!(reopen(purged)?.instant_series().series[&key].blocks().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn the_read_floor_settles_the_edits_before_it_without_a_raise() -> Result<()> {
+        let first = put(10, 1);
+        let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
+        let point = |at| Edit { op: Op::Point(at), ..first.clone() };
+        let cut = |v: u64| TimedCut { basis: Cut::new([1; 16], v), system_time: Timestamp(v as i64 * 10) };
+        let reopen = |head: &DbHead| DbHead::restore(&head.snapshots()?, &crate::catalog::roots::base_inventory());
+        let mut head = DbHead::genesis([1; 16]);
+        for (version, edits) in [(1, vec![put(10, 1), put(20, 2)]), (3, vec![point(10)]), (5, vec![put(30, 3)]), (8, vec![point(20)])] {
+            head = head.advance(cut(version))?.apply_instant_series_delta(&InstantSeriesDelta::Transaction {
+                version: Version(version), registrations: vec![key.table.clone()], edits,
+            })?;
+        }
+        let whole = head.instant_series().clone();
+        let left = |head: &DbHead| head.instant_series().events.keys().map(|at| at.0).collect::<Vec<_>>();
+        // (the floor, the oldest cut that is still answered, the commits whose edits stay)
+        for (floor, oldest, edits) in [
+            (10, 0, vec![1, 3, 5, 8]), (30, 1, vec![1, 3, 5, 8]), (31, 3, vec![3, 5, 8]), (50, 3, vec![3, 5, 8]),
+            (75, 5, vec![5, 8]), (81, 8, vec![8]), (900, 8, vec![8]),
+        ] {
+            let settled = reopen(&head.compact_below(Timestamp(floor))?)?;
+            let series = settled.instant_series();
+            assert_eq!((series.retained_floor(), left(&settled)), (Version(oldest), edits), "{floor}");
+            for at in oldest.max(1)..=8 {
+                assert_eq!(series.live_samples(&key, Version(at), |_| false)?, whole.live_samples(&key, Version(at), |_| false)?);
+            }
+            assert_eq!(settled.compact_below(Timestamp(floor))?.instant_series(), series, "the same floor settles nothing more");
+        }
+
+        let settled = head.compact_below(Timestamp(75))?;
+        // A raise below the settled edits changes no series, and one above them settles more.
+        let raise = |v: u64| crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(v), time: v as i64 * 10 });
+        assert_eq!(settled.fold_control(&raise(2), 9)?.instant_series(), settled.instant_series());
+        assert_eq!(reopen(&settled.fold_control(&raise(7), 9)?)?.instant_series().retained_floor(), Version(7));
+        // The line of the series starts at its edits, and that of the rows does not.
+        use rtdb_typed::changes::{LossReason, LostHistory, WriterChangeCursor};
+        let after = WriterChangeCursor::commit(Version(1));
+        let below = Some(LostHistory { through: Version(4), reason: LossReason::BelowFloor });
+        assert_eq!(settled.series_line().lost(after, Version(4)), below);
+        assert_ne!(settled.named_line().lost(after, Version(4)), below);
+
+        // The mark of an erase goes with the edits before it.
+        let (series, _) = head.advance(cut(9))?.instant_series().close_at(Version(9), &[UnitDigest::of(&[1; 8])].into())?;
+        let erased = head.advance(cut(9))?.with_instant_series(series).advance(cut(11))?
+            .apply_instant_series_delta(&InstantSeriesDelta::Transaction { version: Version(11), registrations: vec![], edits: vec![point(30)] })?;
+        assert_eq!(erased.compact_below(Timestamp(110))?.instant_series().erased_at(&key.table), Some(Version(9)));
+        assert_eq!(erased.compact_below(Timestamp(111))?.instant_series().erased_at(&key.table), None);
         Ok(())
     }
 
@@ -1305,7 +1355,10 @@ impl super::PersistedTimeSeriesStore {
     /// begins another run so retained holds keep both incarnations.
     pub fn merge_settled(&self, floor: Version) -> Result<Self> {
         super::admit_cut(self.retained_floor, floor)?;
-        if self.blocks.first().is_none_or(|b| matches!(b.source, super::BlockSource::Object(_))) {
+        // The read floor rises with each root. A series that it reaches nothing new of keeps its blocks, and none is decoded.
+        let reached = |block: &PersistedTimeSeriesBlock| (block.created_at.0 > self.retained_floor && block.created_at <= floor)
+            || block.retractions.deltas().first().is_some_and(|(at, _)| *at <= floor);
+        if self.blocks.first().is_none_or(|b| matches!(b.source, super::BlockSource::Object(_))) || !self.blocks.iter().any(reached) {
             let mut store = self.clone();
             store.compact_through(floor);
             return Ok(store);

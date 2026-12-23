@@ -115,7 +115,7 @@ A purge receipt that an earlier build issued for an erase by unit proves nothing
 * rows of a table that was dropped, or of an earlier table of the same name,
 * versions that a restore in place had undone,
 * rows of a table outside `app` and `sys`,
-* the place, the key payload, the series id, the instant and the label of an erased sample of an instant series, which the head kept in its retained edits. An erase after the upgrade takes them. Of a sample that an earlier build erased they leave with an ordered raise of the history floor alone, and a repeated erase does not find them. The place of such a sample also stood in the mark of the erase,
+* the place, the key payload, the series id, the instant and the label of an erased sample of an instant series, which the head kept in its retained edits. An erase after the upgrade takes them. Of a sample that an earlier build erased they leave once the history window has passed them and a later commit that edits a series, or with an ordered raise of the history floor, and a repeated erase does not find them. The place of such a sample also stood in the mark of the erase, which leaves with them,
 * the index entry with which a row ended, where a restore had undone the row or its table was dropped. Its key holds the indexed values, and it could stay after the row itself was gone.
 
 No old receipt can be made good.
@@ -238,6 +238,7 @@ Only a database that recorded one since `4f567cbba8` is refused.
 * `5c77eed5c3`: new: the decided bound. An existing database still opens.
 * `35daecd105`: new: the index rows. An existing database still opens.
 * `db9b5d302f`: the transaction batch and the owner counters.
+* `bd573bc459`: the instant series.
 
 === `PATCH` with records of different fields, or two records of one row
 

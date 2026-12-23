@@ -153,7 +153,7 @@ impl WriterCore {
                         return Err(unbound());
                     }
                     let (guard, firing) = mutation.commit.firing();
-                    let judged = judged_after(&head.meta, gated.lane.retained_after(), through.version(), mutation.commit.lost())?;
+                    let judged = judged_after(&head.meta, head.meta.named_line(), gated.lane.retained_after(), through.version(), mutation.commit.lost())?;
                     let all_lost = mutation.commit.lost().is_some_and(|lost| lost.through == through.version());
                     let windows = gated.lane.windows().filter(|(_, after)| *after < through)
                         .map(|(range, after)| (range, after.max(judged).unconsumed())).collect::<Vec<_>>();
@@ -188,15 +188,17 @@ impl WriterCore {
                     head.meta.check_not_undone(through.0)?;
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
                     let table = entry.interest.table.table_ref();
-                    let after = judged_after(&head.meta, WriterChangeCursor::commit(after), through, *lost)?.version();
+                    let series = head.meta.instant_series();
+                    let of_series = series.is_instant_series_table(&table);
+                    let line = if of_series { head.meta.series_line() } else { head.meta.named_line() };
+                    let after = judged_after(&head.meta, line, WriterChangeCursor::commit(after), through, *lost)?.version();
                     if after == through { continue; }
                     // Every commit that the matcher selects changed a row of the place and signed its address, or edited a
                     // series of the place and left the edit in the head.
                     require_signed(&head.meta, WriterChangeCursor::commit(after))?;
                     let digest = keys.change_place(&table, place);
                     let left = limit.saturating_sub(prefix.len().saturating_add(unnamed.len()));
-                    let series = head.meta.instant_series();
-                    let commits = if series.is_instant_series_table(&table) {
+                    let commits = if of_series {
                         changed_series(series, keys, &table, place, entry.interest.range, after, through, left)?
                     } else {
                         changed_commits(&receipts, &table, digest, entry.interest.range, after, through, left)?
@@ -403,9 +405,9 @@ fn changed_series(
 /// past it: a loss that nobody states, one stated short, long or for another reason, and one stated where nothing is lost
 /// are refused. The refusal names the loss, so the caller can state it.
 fn judged_after(
-    head: &DbHead, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
+    head: &DbHead, line: NamedLine, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
 ) -> Result<WriterChangeCursor> {
-    let lost = head.named_line().lost(after, through);
+    let lost = line.lost(after, through);
     if lost == stated { return Ok(lost.map_or(after, |lost| WriterChangeCursor::commit(lost.through))); }
     let Some(lost) = lost else {
         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing gives up history that is not lost"));
@@ -581,7 +583,7 @@ mod tests {
     #[test]
     fn only_the_exact_statement_passes_a_loss_and_the_refusal_names_it() {
         let head = signed(4, [(7, PLACE)], 9);
-        let judged = |after, stated| judged_after(&head, at(after), Version(9), stated);
+        let judged = |after, stated| judged_after(&head, head.named_line(), at(after), Version(9), stated);
         let owed = lost(4, LossReason::Unsigned);
         for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited)] {
             let refused = judged(1, stated).unwrap_err();

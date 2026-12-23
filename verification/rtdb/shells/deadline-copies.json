@@ -196,7 +196,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*next"
+        "what compacts below a floor forgets declarations too": "let mut next = self\\.compact_expiry_carries\\(floor\\);\\s*next\\.census_mut\\(\\)\\.forget_below\\(floor\\);\\s*if let Some\\(series\\) = next\\.instant_series\\(\\)\\.compact_below\\(floor\\)\\? \\{ next\\.index_mut\\(\\)\\.instant_series = series; \\}\\s*Ok\\(next\\)"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a head whose floor rises compacts below it": "let floor = catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*let meta = if crate::history::floor_passes\\(self\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\), floor\\) \\{\\s*Arc::new\\(self\\.meta\\.compact_below\\(floor\\)\\)"
+        "a head whose floor rises compacts below it": "let floor = catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*let meta = if crate::history::floor_passes\\(self\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\), floor\\) \\{\\s*(?://[^\\n]*\\n\\s*)*self\\.meta\\.compact_below\\(floor\\)\\.map_or_else\\(\\|_\\| Arc::clone\\(&self\\.meta\\), Arc::new\\)"
       }
     },
     {

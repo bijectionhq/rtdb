@@ -717,7 +717,8 @@ impl IndexHead {
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
                 self.erasure.held_copies.compact(record.position);
-                self.instant_series.compact_through(record.position)?;
+                // The read floor can have settled the series above this position already.
+                if record.position > self.instant_series.retained_floor() { self.instant_series.compact_through(record.position)?; }
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {

@@ -14,7 +14,7 @@ use named_step::{Line, Unnamed};
 /// Where a line can name every change from, and why it cannot below that.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NamedLine {
-    /// The raised history floor, zero while none is raised.
+    /// The raised history floor, zero while none is raised. For an instant series, the floor of its retained edits.
     floor: Version,
     /// The last version taken from a parent, zero for none.
     inherited: Version,
@@ -29,6 +29,12 @@ impl DbHead {
             inherited: self.inherited_through(),
             signed_from: self.index().addresses_signed_from(),
         }
+    }
+
+    /// The line of an instant series. Its changes are named by the edits that the head retains, and the read floor takes
+    /// those without an ordered raise.
+    pub fn series_line(&self) -> NamedLine {
+        NamedLine { floor: self.floor_version().max(self.instant_series().retained_floor()), ..self.named_line() }
     }
 }
 

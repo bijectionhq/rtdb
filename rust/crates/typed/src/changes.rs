@@ -107,7 +107,7 @@ pub struct LostHistory {
 /// Why a writer cannot name the changes of a version. A version has one reason, the first of these that holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum LossReason {
-    /// It is below the raised history floor.
+    /// It is below the raised history floor, or below the oldest edits that the head retains of the instant series.
     BelowFloor,
     /// The database inherits it from the parent it was forked from, whose line signed it.
     Inherited,

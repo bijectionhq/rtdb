@@ -1582,6 +1582,12 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let settled = home.fold().meta.held_copies_settled();
     let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
+    // The head has settled the edits and erase marks of a series below this version, so no page can tell of them.
+    let min_floor = min_floor.max(match follows {
+        Follows::Rows(request) if home.fold().meta.instant_series().is_instant_series_table(&request.table) =>
+            home.fold().meta.instant_series().retained_floor().0,
+        _ => 0,
+    });
     // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it.
     let named = owner.fold().erases_named_from().max(home.fold().erases_named_from());
     let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0).max(named.map_or(0, |at| at.0));

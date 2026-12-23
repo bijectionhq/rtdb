@@ -935,7 +935,8 @@ A line that records no start names no version: the page says that the loss is un
 Below the raised floor there is no page at all, but an expired cursor with the floor. A page of rows read in full leaves nothing out and says so. A client refuses a page that says neither.
 The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
 An instant series table signs no row address for its edits.
-A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains from the raised history floor on (`firing_sources::changed_series`).
+A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains (`firing_sources::changed_series`).
+Those leave as the read floor rises, also without an ordered raise. A range that starts before them is lost up to the oldest of them, for the reason `below-floor`, and the firing states that as any other loss.
 An erase blanks a retained edit down to its table, so its commit is named for every place, and the gate reads the committed entry to say whether it was of this one. A source whose committed entry holds an erased sample is retired, as an erased row is.
 Where that entry is no longer retained, the commit counts as an erased source of the place, so no effect rests on it.
 An erase that takes a sample wakes every reaction of the sample's place, at the version of the erase (`InterestIndex::observe_places`).

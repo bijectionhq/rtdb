@@ -266,7 +266,8 @@ impl HeadState {
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
         let floor = catalog.fold().read_floor();
         let meta = if crate::history::floor_passes(self.catalog().fold().read_floor(), floor) {
-            Arc::new(self.meta.compact_below(floor))
+            // The next root refuses a head that does not compact, so nothing is lost by keeping it whole until then.
+            self.meta.compact_below(floor).map_or_else(|_| Arc::clone(&self.meta), Arc::new)
         } else {
             Arc::clone(&self.meta)
         };

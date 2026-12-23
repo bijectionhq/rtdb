@@ -1833,8 +1833,12 @@ class ControlPlaneShellTests(ShellCase):
             "next.census_mut().forget_below(floor);", ("",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "what compacts below a floor forgets declarations too",
+            "if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }", ("",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a head whose floor rises compacts below it",
-            "Arc::new(self.meta.compact_below(floor))", ("Arc::clone(&self.meta)",),
+            "self.meta.compact_below(floor).map_or_else(|_| Arc::clone(&self.meta), Arc::new)", ("Arc::clone(&self.meta)",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a counter is judged by every entry that names a row the erase ended",

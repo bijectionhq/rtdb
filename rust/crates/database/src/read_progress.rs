@@ -283,7 +283,8 @@ fn gaps(head: &HeadState, after: u64) -> Gaps {
     Gaps {
         erased: head.has_erase_above(after),
         restored: head.meta.restored_after(after),
-        floor: head.meta.floor_version().0,
+        // The read floor takes the edits of a series without an ordered raise.
+        floor: head.meta.floor_version().max(head.meta.instant_series().retained_floor()).0,
         signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole,
     }
 }

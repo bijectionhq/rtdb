@@ -396,11 +396,13 @@ impl DbHead {
         self
     }
 
-    /// This head without what no read at or above `floor` needs: carries of folded expiries and replaced census declarations.
-    pub(crate) fn compact_below(&self, floor: Timestamp) -> Self {
+    /// This head without what no read at or above `floor` needs: carries of folded expiries, replaced census declarations, and
+    /// the edits and erase marks of the instant series.
+    pub(crate) fn compact_below(&self, floor: Timestamp) -> Result<Self> {
         let mut next = self.compact_expiry_carries(floor);
         next.census_mut().forget_below(floor);
-        next
+        if let Some(series) = next.instant_series().compact_below(floor)? { next.index_mut().instant_series = series; }
+        Ok(next)
     }
 
     pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
@@ -742,7 +744,8 @@ impl DbHead {
     /// Applies one durable [`crate::history::InstantSeriesDelta`] onto this head's manifest.
     pub fn apply_instant_series_delta(&self, delta: &crate::history::InstantSeriesDelta) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().instant_series.apply_delta(delta)?;
+        let cut = next.head();
+        next.index_mut().instant_series.fold_commit(delta, cut)?;
         Ok(next)
     }
 
@@ -1284,8 +1287,8 @@ mod tests {
         assert_eq!(decoded.census_register_at(2), &r1);
         assert_eq!(decoded.census_register_at(3), &r2);
 
-        assert_eq!(meta.compact_below(Timestamp(100)).census().history, meta.census().history);
-        let evicted = meta.compact_below(Timestamp(150));
+        assert_eq!(meta.compact_below(Timestamp(100))?.census().history, meta.census().history);
+        let evicted = meta.compact_below(Timestamp(150))?;
         assert_eq!((evicted.census().history.replacing().len(), evicted.census_register_at(3)), (0, &r2));
         let evicted = evicted.with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))?;
         assert_eq!(evicted.census().history.replacing().len(), 1);

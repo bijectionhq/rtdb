@@ -467,7 +467,7 @@
 -- The entry of a series block is taken only with known flags that agree with its fields, with bounds in order, and called empty exactly where it has no rows.
 -- The bytes of a block, inline or in the object store, are read only where they are the ones that name it and have the rows and the first and last instants that its entry states.
 -- An entry or a block that breaks this is refused as a corrupt object that names the block, and its key where it is in the object store, because a read that passes over blocks by their entries would miss samples.
--- An instant checkpoint agrees with the raised history floor and excludes registrations, events, creations, origins and mask deltas strictly inside own and inherited undone spans.
+-- The floor of an instant checkpoint lies at the raised history floor or above it, and never above the head. The checkpoint excludes registrations, events, creations, origins and mask deltas strictly inside own and inherited undone spans.
 -- Reconstruct the feed in strictly increasing (version, ordinal) order after registration, permitting gaps left by projection.
 -- A later physical creation cannot legitimize an undone logical origin.
 -- A hosted series registration or edit belongs to one transaction batch at its ordered version and time.
@@ -1693,6 +1693,9 @@ invariant AlignedBirth {
 -- A series floor seals precisely the retractions at or below it and retains every later delta.
 -- Retain the floor commit's series edits with their original ordinals for a feed resuming within that commit.
 -- A fully consumed floor commit is excluded by an exclusive version cursor.
+-- As the read floor rises, by a published root or by RaiseFloor, the newest commit before it that edited a series becomes the floor of the series. The retained edits, the erase marks and the masks before it settle there without an ordered raise.
+-- A read as of the read floor shows each series as that commit left it, and every cut before the commit is retired. An edit with the time of the read floor does not settle the series.
+-- The head keeps the time of each retained edit commit for this, so writer, followers and roots settle a series at the same commit.
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.
 -- Filtered births use the series identifier as the row id for the table and place selector.

@@ -1171,7 +1171,10 @@ A read taken at the newest erase or after it goes on from there. If erases of th
 A page that reads such an edit gives an `erased_address` in its place, which has the table and the receipt and no key (`names_series`).
 An edit without a place can be of any place. So each unrestricted reader of the table is told of it, whatever part they follow, and the feed of a reader of labels ends there.
 A removal with its key names its series beside an erase only while the history holds a sample that it removed.
-Only an ordered `RaiseFloor` past a mark removes it, or the end of its table. The automatic floor never does. The mark holds a table and a version, so nothing in it waits for a deadline.
+A mark and the retained edits leave as the read floor rises, with an ordered `RaiseFloor` or without one (`InstantSeriesManifest::compact_below`).
+The newest commit before the floor that edited a series becomes the floor of the series, and every edit and mark before it goes. That commit keeps its edits until a later one passes the floor.
+So the edits of a sample that no erase reached also stay no longer than the history window and that one commit.
+Every cut and cursor before it is retired already, because its time lies below the read floor. The feed also refuses a cursor below the floor of the series itself, and the firing gate names such a range as lost (`DbHead::series_line`).
 The places that lost a sample go to the reactions in the fold of the erase itself (`LostSamples`) and are not stored.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
