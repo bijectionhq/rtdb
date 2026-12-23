@@ -186,7 +186,7 @@ rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_f
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
 rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
-rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs), fence_incarnation (fold-persisted/src/history/fence_floors.rs)
+rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	follower	shell	require_follows decides
@@ -479,6 +479,72 @@ rust/crates/keys/src/pool_lineage.rs	open	shell	builds the wrapping and hands it
 rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
+rust/crates/log/src/append_capacity.rs	has_room	shell	allows decides over the counts that both locks give; open callees: allows (this file)
+rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
+rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
+rust/crates/log/src/database_scope/dead_keys.rs	delete_segment_key	shell	one delete of the key; its error is translated
+rust/crates/log/src/database_scope/head_acts.rs	birth	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
+rust/crates/log/src/deadline.rs	lost_deadline_slots	shell	check_head and roots_at_durable_point decide; open callees: check_head (log/src/database_scope.rs), read_annex (log/src/database_scope.rs), roots_at_durable_point (this file)
+rust/crates/log/src/deadline.rs	read_row_deadline_head	shell	check_head and decided_row_deadline_roots decide; open callees: check_head (log/src/database_scope.rs), read_annex (log/src/database_scope.rs), decided_row_deadline_roots (this file), at_head (this file)
+rust/crates/log/src/deadline.rs	settle_acknowledged_row_deadline_append	shell	passes the append to settle_row_deadline_reservation; open callees: settle_row_deadline_reservation (this file)
+rust/crates/log/src/deadline.rs	settle_row_deadline_append	shell	passes the call to settle_row_deadline_reservation without an append; open callees: settle_row_deadline_reservation (this file)
+rust/crates/log/src/given_up.rs	by_loss	shell	the certificate's verify decides
+rust/crates/log/src/held_votes.rs	keep_votes	shell	passes the store of the votes to before_fence; open callees: before_fence (this file), store_votes (this file)
+rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
+rust/crates/log/src/keeper/read_only.rs	get_if_changed	shell	passes the call to the inner port
+rust/crates/log/src/keeper/read_only.rs	sign	shell	passes the call to the inner port
+rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the end is named; open callees: admits_end (log/src/segment_log/consumed.rs)
+rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)
+rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
+rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
+rust/crates/log/src/scoped_head/annex_records.rs	create_annex_record	shell	one immutable put under the digest of the bytes; open callees: put_immutable (this file)
+rust/crates/log/src/scoped_head/annex_records.rs	prepare_resume_seal	shell	open_control decides; then prepare_seal_record writes the record; open callees: open_control (this file), prepare_seal_record (this file)
+rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
+rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
+rust/crates/log/src/sealed_frame.rs	branch	shell	takes the branch of the fork, if there is one
+rust/crates/log/src/sealed_frame.rs	created	shell	takes the creation of the birth, if the header has one
+rust/crates/log/src/sealed_frame.rs	forked	shell	takes the fork of the birth that opened_birth gives; open callees: opened_birth (this file)
+rust/crates/log/src/sealed_frame.rs	from_frame	shell	verify decides
+rust/crates/log/src/sealed_frame.rs	open	shell	packs the batch and passes it to from_validated; open callees: from_validated (this file)
+rust/crates/log/src/segment_log.rs	append	shell	append_witnessed appends and require_settlement decides whether the append settled; open callees: append_witnessed (this file), require_settlement (this file)
+rust/crates/log/src/segment_log.rs	frame	shell	seated_on decides the stand; then seal_plain seals the prepared text; open callees: prepare_plain (this file), seal_plain (this file)
+rust/crates/log/src/segment_log.rs	leased_head	shell	has_head_lease decides; judged_head records its answer; open callees: has_head_lease (this file)
+rust/crates/log/src/segment_log.rs	names_active	shell	matches_observed_head decides
+rust/crates/log/src/segment_log.rs	names_owned	shell	owns_observed_head decides
+rust/crates/log/src/segment_log.rs	owned_head	shell	head_epoch decides; judged_head records its answer; open callees: head_epoch (this file)
+rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (log/src/append_capacity.rs)
+rust/crates/log/src/segment_log.rs	seal	shell	prepares the plain text and passes it to seal_plain; open callees: seal_plain (this file)
+rust/crates/log/src/segment_log.rs	send_group	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
+rust/crates/log/src/segment_log.rs	send_group_on	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
+rust/crates/log/src/segment_log.rs	send_shared	shell	takes the ceiling of bounded_append and passes it to send_shared_with_ceiling; open callees: bounded_append (log/src/database_scope.rs), send_shared_with_ceiling (this file)
+rust/crates/log/src/segment_log/commitment.rs	frame_batch	shell	passes the call to open_frame_batch and translates its error; open callees: open_frame_batch (this file)
+rust/crates/log/src/segment_log/commitment.rs	frame_digest	shell	StoredFrame::opening decides what the bytes hold; open callees: opening (this file)
+rust/crates/log/src/served.rs	drop	shell	wakes the waiting task once
+rust/crates/log/src/served.rs	open	shell	waits for the turn of the log and names the open databases of the ledger; open callees: log (this file)
+rust/crates/log/src/served.rs	owed	shell	waits for the wake
+rust/crates/log/src/served.rs	raised	shell	copies the incidents of the ledger
+rust/crates/log/src/signed_time.rs	latest_safe_lower	shell	takes the safe lower bound of the latest witness; open callees: latest (this file)
+rust/crates/log/src/signed_time.rs	unfolded_under	shell	folded_under decides; open callees: carry_unfolded (this file), folded_under (this file)
+rust/crates/log/src/terminal_register.rs	cas	shell	passes the call to cas_at with the format of the register
+rust/crates/log/src/terminal_register.rs	cas_at	shell	one compare-and-set of the encoded value
+rust/crates/log/src/terminal_register.rs	forget_decision	shell	one delete of the key
+rust/crates/log/src/terminal_register.rs	forget_seal	shell	one delete of the key
+rust/crates/log/src/terminal_register.rs	read	shell	passes the call to read_at with the format of the register; open callees: read_at (this file)
+rust/crates/log/src/terminal_register.rs	read_at	shell	one tagged read; decode_envelope decides what the bytes hold
+rust/crates/log/src/terminal_register.rs	terminal	shell	reads the record; check_retention decides; open callees: read_at (this file), check_retention (this file)
+rust/crates/log/src/terminal_register.rs	terminal_dropped	shell	takes the drop of the record that terminal gives; open callees: terminal (this file), dropped (this file)
+rust/crates/log/src/terminal_register.rs	terminal_seal	shell	reads the seal under its key; open callees: read_at (this file)
+rust/crates/log/src/time.rs	advance_online	shell	advance_retained decides the interval; open callees: advance_retained (this file), from_verified_with_policy_and_origin (this file)
+rust/crates/log/src/time.rs	judge	shell	passes the interval to judge_interval, which decides; open callees: lower (this file)
+rust/crates/log/src/time.rs	prepare_witness	shell	collects one round of stamps from the members; open callees: stamp_round (this file)
+rust/crates/log/src/time.rs	stamp_rounds	shell	one atomic load
+rust/crates/log/src/time.rs	witness_scope	shell	passes the policy floor of the log to witness_scope_for_policy
+rust/crates/log/src/time.rs	witness_scope_for_policy	shell	takes one round and passes it to advance_online; open callees: scope_round (this file)
+rust/crates/log/src/trim_basis.rs	confirm_trim	shell	name_checkpoint decides; its name goes with the cut
+rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)
 rust/crates/native-api/src/grpc/client.rs	capabilities	shell	one unary call of the client
 rust/crates/native-api/src/grpc/client.rs	changes	shell	one streaming call of the client
 rust/crates/native-api/src/grpc/client.rs	max_decoding_message_size	shell	passes the limit to the tonic client
