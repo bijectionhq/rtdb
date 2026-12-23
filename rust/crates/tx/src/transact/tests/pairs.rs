@@ -66,6 +66,8 @@ struct Pairs {
     /// The follower of the other build's log, and whether that log goes on.
     other: TransactState,
     other_build: bool,
+    /// What the last request that wrote nothing was answered.
+    answered: String,
 }
 
 /// `record` as a build with another analyzer wrote it. `names` gives its identity of each text index.
@@ -122,7 +124,12 @@ impl Pairs {
         let at = self.position + 1;
         let append = match resolve_typed(&self.seats.author, &self.seats.buffers, request, at, None).await? {
             Resolved::Decided(append) => append,
-            Resolved::Answered(_) => return Ok(None),
+            Resolved::Answered(receipt) => {
+                self.answered = format!("{:?}", receipt.adapter);
+                // The test holds all that the judge can ask for. Evidence that is missing was not read by the engine.
+                assert!(!self.answered.contains("EvidenceUnavailable"), "the judge lacks a read at {at}: {}", self.answered);
+                return Ok(None);
+            }
             Resolved::NeedReads(_) | Resolved::NotYet { .. } => panic!("the request has its reads and no lower time bound"),
         };
         self.follow_other_build(&append, at).await?;
@@ -130,7 +137,10 @@ impl Pairs {
         let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().expect("a typed record has its frame"))?;
         let receipt = self.seats.adopt_and_replay_prepared(append, at).await?;
         self.position = at;
-        let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { return Ok(None) };
+        let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
+            self.answered = format!("{:?}", receipt.adapter);
+            return Ok(None);
+        };
         assert_eq!(receipt.outcome, Outcome::Then);
         assert_eq!(self.other.cut(), self.seats.author.cut());
         self.ledger.extend(writes.iter().filter_map(|write| match write {
@@ -204,7 +214,7 @@ impl Pairs {
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {
             seats, batches: Batches::over(run, on, Self::QUARTER), position: 1, requests: 1, ledger: Default::default(),
-            other, other_build: true,
+            other, other_build: true, answered: String::new(),
         };
         let request = pairs.submission(Batches::define_shared());
         assert!(pairs.decide(&request).await?.is_some(), "the bindings and the series have their tables");
@@ -296,7 +306,7 @@ async fn what_the_judge_writes_over_two_features_the_check_admits_and_a_replay_r
             let mut pairs = Pairs::opened("one batch".into(), on.clone()).await?;
             if !pairs.batches.applies(batch) { continue; }
             for &batch in std::iter::once(&batch).chain(followers(batch)) {
-                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}");
+                assert!(pairs.run(batch).await?, "{batch:?} applies over {on:?}: {}", pairs.answered);
             }
         }
     }

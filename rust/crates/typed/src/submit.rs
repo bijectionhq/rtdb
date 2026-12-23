@@ -528,6 +528,31 @@ impl Mutation {
         }
     }
 
+    /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key. The judge
+    /// reads their row deadlines at the head to cancel them with the row, so it cannot decide where one is missing here.
+    ///
+    /// The rows of an erase are known once the versions of its units are read. The judge also ends accounts of bounds, after it
+    /// has cancelled the deadlines, and asks for none on them.
+    fn ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
+        use crate::erase::binding::{BindingIntent, attachment_table};
+        match self {
+            Self::Delete { table, place, id, .. } | Self::Retract { table, place, id, .. } =>
+                vec![(table.clone(), Some(row_key(place, id)))],
+            Self::DropTable { table, .. } => vec![(table.clone(), None)],
+            Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
+            Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
+            Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings.iter().filter_map(|binding| match binding.intent {
+                // The live binding takes the place of an attachment of the unit.
+                BindingIntent::Adopt { .. } => Some((attachment_table(), Some(binding.attachment_key()))),
+                BindingIntent::Propose(_) | BindingIntent::Existing(_) | BindingIntent::Attach { .. } => None,
+            }).collect(),
+            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
+            | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::Delta(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Reaction(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Observe(_) => Vec::new(),
+        }
+    }
+
     pub fn bound_debits(&self) -> Option<&BoundDebits> {
         match self {
             Self::Put { row, .. } | Self::PutBound { row, .. } => Some(&row.bound_debits),
@@ -1394,21 +1419,8 @@ impl Submit {
         new_units(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
-    /// Every row either branch deletes (by storage key) and every table it drops (no key): the removals whose row
-    /// deadlines the judge reads at the head, to report those a removal cancels. An erase's rows are known once its
-    /// units' versions are read.
-    pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> {
-        self.all_ops().filter_map(|op| match op {
-            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } =>
-                Some((table.clone(), Some(row_key(place, id)))),
-            Mutation::InstantSeries(_) => None,
-            Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delta(_) | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
-        }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
-            .collect()
-    }
+    /// Every row that the judge may end for either branch ([`Mutation::ends`]).
+    pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> { self.all_ops().flat_map(Mutation::ends).collect() }
 
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
