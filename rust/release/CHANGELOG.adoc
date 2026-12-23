@@ -936,6 +936,13 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== A root that is too large to open is not published
+
+Two parts of the state of a database lie on one page of its root and grow with its use: the addresses of the changed rows of each commit since the history floor, and the samples and edits of instant series.
+Azure and Google Cloud give back at most 512 MiB in one read. A database whose page was larger published its root, and after that nothing could open it.
+A root with a page above 480 MiB is now refused before it is stored, and the database stays open from its last root and its log.
+A page above 60 MiB is counted by `rtdb_root_page_large_total`, and the new alert `RtdbRootPageLarge` tells an operator. `monitoring/README.adoc` says what to do.
+
 === The fence of a suspension stays readable
 
 An erase that a suspended database inherited moved its history floor. More than a history window after the suspension the floor passed the fence, and every read there was refused `CutRetired`.

@@ -171,6 +171,10 @@ groups:
         expr: increase(rtdb_text_counts_outgrown_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: The text indexes of a table count more than the first write of a fork or a restored database may be able to record. Nothing is wrong in this database. In a fork or after a restore, every write to the table can be refused until its text indexes are dropped. The log line names the database and the table
+      - alert: RtdbRootPageLarge
+        expr: increase(rtdb_root_page_large_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A page of the root of a database is large and grows with its commits. Above 480 MiB the database stores no root any more, and in the end it takes no write. The log line names the database and the bytes. monitoring/README.adoc says what makes the page grow and what to do
       - alert: RtdbOwedEraseRefused
         expr: increase(rtdb_owed_erase_refused_total{job="rtdb"}[1h]) > 0
         annotations:

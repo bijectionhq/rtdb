@@ -30,6 +30,19 @@ The [transaction owner](transaction.md) supplies the direct outcome opening used
 The [history rules](../../spec/history.allium) still require the authenticated stream and legal packet endpoints.
 The six-member example uses an untrimmed delivery from birth and gives no right to reopen a trimmed prefix.
 
+## A change of what a fold keeps needs a record
+
+A replay derives the state of the database from the log and compares it with each root that the log publishes (`Committed::admit_image`).
+A root that names other bytes is refused: "The publication names a catalog root other than the applied one".
+So whatever changes the bytes of the derived state changes what the log means: a trim, a bound on a section, another order, a field that is left out.
+Such a rule cannot simply go into the fold.
+In a rolling release the writer runs one build and a follower another. The follower would refuse the next root of the writer, and a new writer would refuse a root in the log of the old one.
+
+The state changes only where a record says so.
+The writer decides, for instance that addresses below a version go, and it orders a record with that version. Each build that reads the record does the same thing at the same place.
+A new kind of record is admitted first (`SchemaInventory::add_lazy`). An older build then refuses the database by name, `rtdb.history/behind-schema`, and does not call it corrupt.
+An existing record may carry the rule if every build already treats it so: `HistoryFloorRaised` trims the signed addresses, a `RootPublish` does not.
+
 ## Scope and invariants
 
 The whole-packet recovery model in [CheckpointCuts](../../verification/rtdb/RTDB/System/Multi/CheckpointCuts.lean) separates the writer partition from page boundaries.

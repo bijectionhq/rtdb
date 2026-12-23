@@ -121,6 +121,9 @@ pub const ROOT_COLLECTED: Code =
 pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_FETCH_UNAVAILABLE: Code =
     Code::new("rtdb/root-fetch-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A page of a new root is larger than a reader is sure to get back. The database would not open from that root.
+pub const ROOT_PAGE_UNREADABLE: Code =
+    Code::new("rtdb.catalog/root-page-unreadable", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const ROOT_STORE_BOUND: Code = Code::new("rtdb/root-store-bound", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_FORMAT: Code = Code::new("rtdb/root-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(FaultKind::Internal));

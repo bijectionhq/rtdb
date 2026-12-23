@@ -87,8 +87,12 @@ pub const KEPT_COUNT_LOST_TOTAL: &str = "rtdb_kept_count_lost_total";
 /// to the table would be refused there: one for each table and each writer that writes to it. The database itself goes on.
 pub const TEXT_COUNTS_OUTGROWN_TOTAL: &str = "rtdb_text_counts_outgrown_total";
 
+/// Roots with a page above an eighth of what a database opens with: one for each such root, and one for each root that was
+/// refused because a page of it is too large. Of a refused one nothing is stored, and the database keeps its last root.
+pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 23] = [
+pub const METRICS: [(&str, Code); 24] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
@@ -112,6 +116,7 @@ pub const METRICS: [(&str, Code); 23] = [
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
+    (ROOT_PAGE_LARGE_TOTAL, rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a

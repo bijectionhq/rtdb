@@ -24,6 +24,10 @@ pub mod scoped;
 pub mod spaces;
 pub mod store;
 
+/// The largest object that a whole read is sure to get back from every provider. A provider may take more, and none takes less.
+/// An object that a database needs to open stays below it.
+pub const WHOLE_OBJECT_BYTES: usize = 512 << 20;
+
 pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use io_lane::{IoClass, IoLane};
 pub use io_region::{

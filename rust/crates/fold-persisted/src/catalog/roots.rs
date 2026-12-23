@@ -472,6 +472,18 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
     Ok(None)
 }
 
+/// The largest page of a new root. An opener reads each page whole, and a sixteenth is left for what sealing adds.
+pub const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15;
+
+/// Refuses a root of which one page is larger than `limit`. The older root stays, and the database opens from it and its log.
+fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> Result<()> {
+    match pages.into_iter().max().filter(|&largest| largest > limit) {
+        None => Ok(()),
+        Some(largest) => Err(Anomaly::from_code(crate::errors::ROOT_PAGE_UNREADABLE,
+            format!("A page of the new root holds {largest} bytes, and a database opens only with pages of up to {limit}"))),
+    }
+}
+
 /// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
 /// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
@@ -549,7 +561,10 @@ async fn write_candidate(
     let delta = sealed.write_delta(since, through)?;
     let root = delta.root().ok_or_else(rootless)?;
     if published.is_some_and(|published| published != root.digest) { return Ok(None); }
-    for (key, bytes) in delta.objects()? {
+    let pages = delta.objects()?;
+    // The pages of a published root are written again as they are.
+    if published.is_none() { require_whole_reads(pages.iter().map(|(_, bytes)| bytes.len()), ROOT_PAGE_BYTES)?; }
+    for (key, bytes) in pages {
         store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
     }
     Ok(Some((root, sealed)))
@@ -1132,6 +1147,16 @@ mod tests {
         let open = Catalogs { head_extension: &crate::BaseHead, ..catalogs };
         let image = open.checkpoint(&before, &parent_meta()).unwrap();
         write_root(&image, &before, Lsn(7), &open.store).await.unwrap();
+    }
+
+    #[test]
+    fn a_root_holds_no_page_that_a_provider_does_not_give_back_whole() {
+        const { assert!(ROOT_PAGE_BYTES < rtdb_blob::WHOLE_OBJECT_BYTES) };
+        assert!(require_whole_reads([], 8).is_ok());
+        assert!(require_whole_reads([3, 8, 1], 8).is_ok());
+        for pages in [[9, 1], [1, 9]] {
+            assert_eq!(require_whole_reads(pages, 8).unwrap_err().code, crate::errors::ROOT_PAGE_UNREADABLE);
+        }
     }
 
     /// The salt of a stored page makes no second root: only the root that the log names is written again.

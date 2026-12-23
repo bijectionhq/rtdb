@@ -707,6 +707,9 @@ impl BoundedCatalog {
         }
     }
 
+    /// The larger of the two pages that hold what grows with the state of the database and are not split.
+    pub fn largest_state_page(&self) -> usize { self.root.schema_page.bytes.len().max(self.root.stats_page.bytes.len()) }
+
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page

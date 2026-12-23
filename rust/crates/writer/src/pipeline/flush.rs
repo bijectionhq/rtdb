@@ -55,6 +55,7 @@ mod derived_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
+mod root_size;
 mod root_step;
 pub use cut_root::CutRoot;
 
@@ -174,9 +175,11 @@ struct RootImage {
 }
 
 impl RootImage {
-    async fn write(catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication) -> Result<Self> {
+    async fn write(
+        catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication, size: &root_size::RootSize,
+    ) -> Result<Self> {
         let through = rtdb_value::coord::Lsn(through.0);
-        let written = write_root(catalog, since, through, &publication.store).await?;
+        let written = size.told(write_root(catalog, since, through, &publication.store).await)?;
         Self::written(written, through, publication).await
     }
 
@@ -297,6 +300,7 @@ pub(super) struct Checkpoint {
     publication: Publication,
     upload_expires: u64,
     store: Arc<UnitStore>,
+    size: root_size::RootSize,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Barrier>>,
 }
@@ -583,7 +587,7 @@ impl Checkpoint {
         let chain = self.scan.read().await?;
         let image = match &basis.existing {
             Some(published) => RootImage::rewrite(&catalog, &since, published, &self.publication).await?,
-            None => RootImage::write(&catalog, &since, basis.through, &self.publication).await?,
+            None => RootImage::write(&catalog, &since, basis.through, &self.publication, &self.size).await?,
         };
         #[cfg(test)]
         if let Some(gate) = self.gate {
@@ -1486,6 +1490,7 @@ impl FlushWriter<'_> {
             publication: self.database.flush_read().publications_leased(upload_expires)?.publication(),
             upload_expires,
             store: Arc::clone(&self.database.store),
+            size: root_size::RootSize::of(self.database),
             #[cfg(test)]
             gate: self.database.flush_cut.checkpoint_gate.clone(),
         })
