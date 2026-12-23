@@ -365,6 +365,8 @@ enum Replaced {
   // left open.
   REPLACED_UNSPECIFIED = 0;
   // The put replaced no image. The row was not there over the put's valid time.
+  // This says nothing of the cursor of the page: the row can have stood there and
+  // ended since, or its table can have been dropped and defined again.
   REPLACED_NOTHING = 1;
   // Before holds every image that the put replaced.
   REPLACED_SHOWN = 2;

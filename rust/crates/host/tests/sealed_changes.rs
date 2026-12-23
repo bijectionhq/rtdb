@@ -157,7 +157,7 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 /// Each event of the page as (position, id, kind).
 fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
-        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_))) { &[][..] } else { PLACE });
+        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { PLACE });
         let kind = match event.event {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",
@@ -348,6 +348,208 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     assert!(verify_owner_change_page(&tampered, database, after, &selection, 0, &mut state).is_err());
 }
 
+
+/// A database whose log is read by the owner feed while it is parked.
+struct ParkedOwner {
+    cell: HostedCell,
+    db: Db,
+    heads: BoundHeads,
+}
+
+impl ParkedOwner {
+    async fn new(id: u128) -> Self {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
+        let registers = DueStore::in_memory();
+        let db = Db(Uuid::from_u128(id));
+        register_database(&registers, "orders", db).await;
+        cell.create(db.0).await;
+        let logs = Arc::new(CellLogs(cell.logs().clone()));
+        let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), rtdb_host::database_runtime::install().frame_facts(), rtdb_adapter_server::cell::heads::collaborators::CellHeadsCollaborators {
+            sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
+        });
+        let heads = route.bind(reader(&["orders"]).await, None);
+        Self { cell, db, heads }
+    }
+
+    fn log(&self) -> rtdb_log::DatabaseLog { self.cell.logs().observer(self.db.0) }
+
+    /// Commits `ops` and answers the version of the commit.
+    async fn commit(&self, writer: &rtdb_writer::WriterHandle, retry: u8, ops: Vec<adapter::Mutation>) -> u64 {
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+            fence_lineage: None, blinding: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, within: None,
+        }, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position()
+    }
+
+    /// Parks as a cell does: seals the head cold, then drops the segment that the parked root covers.
+    async fn park(&self, writer: rtdb_writer::WriterHandle) {
+        let log = self.log();
+        let Head::Hot { genesis, .. } = log.head().await.unwrap().value else { panic!("a serving writer's head is hot") };
+        let segment = logkeeper_contract::SegmentRef::new(genesis);
+        let parked = writer.park_cold().await.unwrap();
+        let cold = writer.seal_parked(parked).await.unwrap();
+        writer.drop_parked_history(&log, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
+    }
+
+    /// Suspends the parked database and answers the log position of its fence.
+    async fn suspend(&self) -> u64 {
+        use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+
+        let log = self.log();
+        let observed = log.observe_head().await.unwrap();
+        let fence = observed.head.value.recorded().0;
+        let standing = Standing::default().suspend_at(
+            SuspensionId {
+                database_id: self.db.0, writer_epoch: observed.writer_epoch.0, retry_key: b"restore".to_vec(),
+                began_by: SuspensionParty::caller("owner"),
+            },
+            SuspensionCut { head_position: fence, head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
+            None,
+        ).unwrap();
+        log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
+        fence
+    }
+
+    /// Ends the suspension as a completed resume leaves it, and answers the epoch that it retired.
+    async fn resume(&self) -> u64 {
+        use rtdb_cell_records::standing::{Service, Standing};
+
+        let log = self.log();
+        let observed = log.observe_head().await.unwrap();
+        let retired_through = observed.writer_epoch.0;
+        let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None };
+        log.compare_control_annex(observed.head, serving.encode().unwrap()).await.unwrap();
+        retired_through
+    }
+
+    /// One page of every place of `table` after `after`, through the head.
+    async fn page(&self, table: &str, after: u64, limit_groups: u32) -> std::result::Result<proto::RowChangePage, Reason> {
+        let table = proto::Table { schema: "app".into(), name: table.into() };
+        let mut request = sealed_request(self.db, after, None, limit_groups);
+        request.interests = vec![proto::Interest {
+            id: 1,
+            target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })),
+        }];
+        request.owner_scope = Some(proto::OwnerScope {
+            table: Some(table), cells: Some(proto::CellWindow { start: 0, end: None }), owner_hint: Some(0),
+        });
+        sealed_changes(&self.heads, request).await
+    }
+
+    /// Every event of `table` in `(after, through]`, read in pages of two commits. The last page ends at `through`.
+    async fn list(&self, table: &str, mut after: u64, through: u64) -> Vec<(u64, Vec<u8>, &'static str)> {
+        let mut listed = Vec::new();
+        while after < through {
+            let page = self.page(table, after, 2).await.unwrap();
+            let end = page.through.as_ref().unwrap().position;
+            assert!(after < end && end <= through, "{after} {end} {through}");
+            listed.extend(events(&page));
+            after = end;
+        }
+        listed
+    }
+}
+
+fn in_files(mutation: adapter::Mutation) -> adapter::Mutation {
+    let table = TableName::new("app", "files").unwrap();
+    match mutation {
+        adapter::Mutation::Define(def) => adapter::Mutation::Define(TableDef { table, ..def }),
+        adapter::Mutation::Put { row, .. } => adapter::Mutation::Put { table, row },
+        other => panic!("not a definition or a put: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_wakes_nothing() {
+    let owner = ParkedOwner::new(0x5e01).await;
+    let writer = owner.cell.writer(owner.db.0, 1).await;
+    let floor = owner.commit(&writer, 1, vec![define(), in_files(define())]).await;
+    let cut = owner.commit(&writer, 2, vec![put(b"old", b"o0", b"unit-old"), in_files(put(b"old", b"f0", b"unit-old-file"))]).await;
+    let first = owner.commit(&writer, 3, vec![in_files(put(b"new", b"f1", b"unit-new-file"))]).await;
+    let ended = owner.commit(&writer, 4, vec![delete(b"old")]).await;
+    let again = owner.commit(&writer, 5, vec![put(b"old", b"o1", b"unit-old")]).await;
+    let last = owner.commit(&writer, 6, vec![put(b"gone", b"private", b"unit-gone")]).await;
+    owner.park(writer).await;
+
+    let log = owner.log();
+    let observed = log.observe_head().await.unwrap();
+    log.raise_restorable_floor(observed, RestorableFloor { position: floor, time_micros: Some(100) }, Lsn(floor)).await.unwrap();
+    let fence = owner.suspend().await;
+    let suspended = log.head().await.unwrap();
+
+    assert_eq!(owner.list("files", cut, last).await, [(first, b"new".to_vec(), "put")]);
+    let rows = owner.list("rows", cut, last).await;
+    assert_eq!(rows, [(ended, b"old".to_vec(), "delete"), (again, b"old".to_vec(), "put"), (last, b"gone".to_vec(), "put")]);
+
+    // The row stood at the cut. Its put after the cut replaces nothing all the same, because the commit before it ended the row.
+    let page = owner.page("rows", ended, 1).await.unwrap();
+    assert_eq!(page.groups[0].events[0].replaced, i32::from(proto::Replaced::Nothing));
+
+    let below = owner.page("rows", floor - 1, 2).await.unwrap_err();
+    let Reason::CursorExpired(expired) = below else { panic!("expected a cursor below the floor: {below:?}") };
+    assert_eq!(expired.floor.unwrap().position, floor);
+    assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
+        "without an owner scope only an ended database is read");
+    assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
+
+    // An erase is the one commit that a suspended database takes.
+    let writer = fixtures::suspension::suspended(&owner.cell, owner.db.0, 2, fence).await;
+    owner.cell.pass_writes();
+    let erased = owner.commit(&writer, 7, vec![erase(b"unit-gone")]).await;
+    owner.park(writer).await;
+    assert!(erased > last);
+    let rows = owner.list("rows", cut, erased).await;
+    assert!(rows.iter().all(|(_, id, kind)| id != b"gone" || *kind != "put"), "no page shows an erased row: {rows:?}");
+    assert!(rows.iter().any(|(at, _, kind)| *at == erased && kind.starts_with("erased")), "the erase is told at its own version: {rows:?}");
+    for kept in [(ended, b"old".to_vec(), "delete"), (again, b"old".to_vec(), "put")] { assert!(rows.contains(&kept), "{rows:?}"); }
+    let files = owner.list("files", cut, erased).await;
+    assert!(files.contains(&(first, b"new".to_vec(), "put")), "{files:?}");
+
+    // After a resume the same call goes on past the fence, and the end of its page says so.
+    let retired = owner.resume().await;
+    let writer = fixtures::suspension::successor(&owner.cell, owner.db.0, 3, retired).await;
+    let later = owner.commit(&writer, 8, vec![put(b"later", b"l0", b"unit-later")]).await;
+    owner.park(writer).await;
+    let page = owner.page("rows", erased, 2).await.unwrap();
+    assert_eq!(page.through.as_ref().unwrap().position, later);
+    assert_eq!(events(&page), [(later, b"later".to_vec(), "put")]);
+}
+
+/// `RTDB.Read.FeedSum`: the rows that the events of a commit give, less the images that they replaced, are its change.
+#[tokio::test]
+async fn a_commit_that_writes_a_row_twice_or_ends_it_again_lists_each_write_with_what_it_replaced() {
+    use rtdb_adapter_api::typed::changes::decode_images_untyped;
+
+    let owner = ParkedOwner::new(0x5e02).await;
+    let writer = owner.cell.writer(owner.db.0, 1).await;
+    owner.commit(&writer, 1, vec![define()]).await;
+    let cut = owner.commit(&writer, 2, vec![put(b"kept", b"k0", b"unit-kept")]).await;
+    let brief = owner.commit(&writer, 3, vec![put(b"brief", b"b0", b"unit-brief"), delete(b"brief")]).await;
+    let twice = owner.commit(&writer, 4, vec![put(b"kept", b"k1", b"unit-kept"), put(b"kept", b"k2", b"unit-kept")]).await;
+    owner.park(writer).await;
+    owner.suspend().await;
+
+    let page = owner.page("rows", cut, 0).await.unwrap();
+    let images = decode_images_untyped(&page.rows).unwrap();
+    let value = |index: &u32| match &images[&table()][*index as usize].row.columns["value"] {
+        Value::Binary(value) => value.clone(),
+        other => panic!("not a binary value: {other:?}"),
+    };
+    let told = page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
+        let put = match &event.event { Some(Event::Put(index)) => Some(value(index)), Some(Event::Delete(_)) => None, other => panic!("{other:?}") };
+        (group.at, event.id.to_vec(), put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
+    })).collect::<Vec<_>>();
+    let (nothing, shown, unsaid) = (i32::from(proto::Replaced::Nothing), i32::from(proto::Replaced::Shown), i32::from(proto::Replaced::Unspecified));
+    assert_eq!(told, [
+        (brief, b"brief".to_vec(), Some(b"b0".to_vec()), vec![], nothing),
+        (brief, b"brief".to_vec(), None, vec![b"b0".to_vec()], unsaid),
+        (twice, b"kept".to_vec(), Some(b"k1".to_vec()), vec![b"k0".to_vec()], shown),
+        (twice, b"kept".to_vec(), Some(b"k2".to_vec()), vec![b"k1".to_vec()], shown),
+    ]);
+}
 
 #[tokio::test]
 async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor() {
