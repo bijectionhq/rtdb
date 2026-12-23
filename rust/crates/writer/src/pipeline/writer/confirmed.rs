@@ -4,6 +4,9 @@ use super::*;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_log::FreshCut;
 
+mod prefix_step;
+use prefix_step::{Answers, Asked};
+
 pub(super) struct CommittedPrefix {
     stand: Arc<rtdb_log::seat::Stand>,
     through: Lsn,
@@ -19,33 +22,33 @@ impl CommittedPrefix {
         Some(Self { stand, through: state.head, head })
     }
 
-    fn confirms(&self, cut: FreshCut, snapshot: &PublishedSnapshot) -> bool {
-        let FreshCut::Hot { segment, target, last_masking } = cut else { return false };
+    /// Whether this prefix answers `cut` under the seat of `snapshot`. A parked database has no published prefix to ask.
+    fn answers(&self, cut: FreshCut, snapshot: &PublishedSnapshot) -> Answers {
+        let FreshCut::Hot { segment, target, last_masking } = cut else { return Answers::Never };
         let current = snapshot.seat.stand();
-        self.through >= target && last_masking <= self.through && current.owns_segment(segment)
-            && !self.stand.fence_seen() && !self.stand.unknown_seen()
-            && !current.fence_seen() && !current.unknown_seen() && snapshot.decision.is_live()
+        Asked {
+            through: self.through.0,
+            target: target.0,
+            last_masking: last_masking.0,
+            owns_segment: current.owns_segment(segment),
+            doubted: self.stand.fence_seen() || self.stand.unknown_seen() || current.fence_seen() || current.unknown_seen(),
+            live: snapshot.decision.is_live(),
+            in_flight: snapshot.decision.mark.position > self.head.cut().basis.position(),
+        }.answers()
     }
 }
 
 impl WriterHandle {
     pub(super) async fn confirmed_prefix(&self, cut: FreshCut) -> Result<Option<(HeadState, LedgerMark)>> {
-        let FreshCut::Hot { segment, target, .. } = cut else { return Ok(None) };
         let mut snapshots = self.snapshot.clone();
         let snapshot = loop {
             let current = snapshots.borrow_and_update().clone();
             let Some(snapshot) = current else { return Ok(None) };
             let Some(prefix) = &snapshot.committed else { return Ok(None) };
-            if prefix.confirms(cut, &snapshot) {
-                break snapshot;
-            }
-            let stand = snapshot.seat.stand();
-            let in_flight = snapshot.decision.mark.position > prefix.head.cut().basis.position();
-            if !in_flight || prefix.through >= target || !stand.owns_segment(segment)
-                || stand.fence_seen() || stand.unknown_seen()
-                || prefix.stand.fence_seen() || prefix.stand.unknown_seen() || !snapshot.decision.is_live()
-            {
-                return Ok(None);
+            match prefix.answers(cut, &snapshot) {
+                Answers::Now => break snapshot,
+                Answers::Later => {}
+                Answers::Never => return Ok(None),
             }
             // A scheduling wait (kind (c)): it bounds how long this caller watches, and decides nothing.
             tokio::select! {
@@ -65,7 +68,7 @@ impl WriterHandle {
         let Some((masks, mark)) = snapshot.erasures.confirmed_masks(&chain).await? else { return Ok(None) };
         let still_live = self.snapshot.borrow().as_ref().is_some_and(|current| {
             current.decision.mark.generation == snapshot.decision.mark.generation
-                && prefix.confirms(cut, current)
+                && prefix.answers(cut, current) == Answers::Now
         });
         if !still_live || self.input.is_closed() {
             return Ok(None);

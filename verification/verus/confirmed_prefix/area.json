@@ -1,0 +1,68 @@
+{
+  "summary": "When a published prefix answers a fresh read without the writer: only while nothing speaks against its seat and it holds every record up to the target and every erase of the cut. A read waits only for a write under way that can reach the target. That the facts are those of the seat and the snapshot is read from the source.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/confirmed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::prefix_step::Asked::answers": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "proof::laws::an_answered_read_misses_no_record_and_no_erase": "verification/verus/confirmed_prefix/laws.rs",
+    "proof::laws::a_doubted_seat_answers_nothing": "verification/verus/confirmed_prefix/laws.rs",
+    "proof::laws::a_longer_prefix_still_answers": "verification/verus/confirmed_prefix/laws.rs"
+  },
+  "controls": {
+    "an_unseen_erase_is_passed": {
+      "defect": "A read is answered although the prefix does not hold the last erase of the cut, so it shows an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "        if self.last_masking <= self.through { Answers::Now } else { Answers::Never }",
+          "replace": "        Answers::Now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubted_seat_serves": {
+      "defect": "A seat that saw a fence answers a read, although another writer may have committed since.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "if !self.owns_segment || self.doubted || !self.live {",
+          "replace": "if !self.owns_segment || !self.live {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_prefix_serves": {
+      "defect": "A read is answered below its target and misses an acknowledged write.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "        if self.through < self.target { return if self.in_flight { Answers::Later } else { Answers::Never }; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

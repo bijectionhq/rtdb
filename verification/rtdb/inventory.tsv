@@ -4046,6 +4046,13 @@ verification/verus/line_versions/laws.rs	-	verus	keep	r-w1-core	a version number
 verification/verus/line_versions/laws.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active
 verification/verus/line_versions/proof.rs	-	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active
 verification/verus/line_versions/proof.rs	line_versions	verus	keep	r-w1-core	a version number means one commit on two lines exactly where both read it from one ancestor [spec/erasure.allium; rtdb-erasure passes::erasure::line_step]	design	active
+rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/area.json	-	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/area.json	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/laws.rs	-	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/laws.rs	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/proof.rs	-	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+verification/verus/confirmed_prefix/proof.rs	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
 rust/crates/maintenance/src/compact/offload_step.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 rust/crates/maintenance/src/jobs/domain.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 verification/verus/cold_offload/area.json	-	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
