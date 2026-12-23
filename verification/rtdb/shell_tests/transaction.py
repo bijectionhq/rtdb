@@ -916,8 +916,9 @@ class TransactionShellTests(ShellCase):
             (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
             (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
-            (ordered, "!owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)",
-             ("!owned(place)", "!rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)")),
+            (ordered, "owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place))",
+             ("owned(place)", "total.as_ref().is_some_and(|total| total.carries_at(place))")),
+            (ordered, "if !carries_at(place) { return None; }", ("",)),
             (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
             (ordered, "kept_commits.insert(position, kept);", ("drop(kept);",)),
         ):
@@ -1070,7 +1071,7 @@ class TransactionShellTests(ShellCase):
             (seed, ".summary_places().filter(|place| owned(place))", (".summary_places()",)),
             (seed, "!event_after(event, at)", ("true", "event.system_from <= at.system_time")),
             (seed, "&& owned_row(&rtdb_value::place::row_key(&row.place, &row.id))", ("",)),
-            (seed, "places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))",
+            (seed, "places.iter().filter(|place| carries_at(place))",
              ("places.iter()",)),
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
             (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
@@ -5233,8 +5234,7 @@ class TransactionShellTests(ShellCase):
              "meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))",
              "meta.kept_event_admitted_at(&identity).is_some_and(|(time, _)| time == Timestamp(entry.time))"),
             ("live matching cancels an expiry retraction only at its authenticated transfer cut",
-             "if !owned(&place) || !rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), &place) { return None; }",
-             "if !owned(&place) { return None; }"),
+             "if !carries_at(&place) { return None; }", ""),
         ):
             self.check_rejected_replacements("expiry-folded-total", law, original, (replacement,))
 

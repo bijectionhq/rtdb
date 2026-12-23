@@ -483,6 +483,8 @@ fn witness_part_at(
     let histories = points(view, &table, keys)?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at)?);
     if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
+    let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
+    let carries_at = |place: &[u8]| owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place));
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
     let reached = |key: &[u8], events: &[StoredEvent]| {
         rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place))
@@ -524,7 +526,7 @@ fn witness_part_at(
                     if entry.sign != rtdb_index::section::Sign::Minus { return None; }
                     let deadline = *deadlines.get(&entry.version)?;
                     let (place, _) = split_ordered_place(&entry.key)?;
-                    if !owned(&place) || !rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), &place) { return None; }
+                    if !carries_at(&place) { return None; }
                     let identity = rtdb_index::kept_total::KeptEvent {
                         database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
                         table: section.table.clone(), generation, projection: section.identity, place,
@@ -545,7 +547,7 @@ fn witness_part_at(
     if use_as == Use::Live {
         for (&position, writes) in &commits {
             let kept = witness.footprint().kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
-                if !owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place) { return None; }
+                if !carries_at(place) { return None; }
                 meta.kept_count_at(section, place, (time, version))
             });
             if !kept.is_empty() { kept_commits.insert(position, kept); }
@@ -659,7 +661,7 @@ fn witness_part_at(
             }
             if moving {
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
-                for place in places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place)) {
+                for place in places.iter().filter(|place| carries_at(place)) {
                     for (time, count) in meta.kept_count_timeline(section, place, (at.system_time, at.basis.position())) {
                         summary_kept.push(KeptSummaryCount::new(place, time, count));
                     }

@@ -44,6 +44,7 @@ use rtdb_typed::{
         reaction::{ReactionRegistry, require_read_scope},
     },
     recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
+    total_basis::TotalBasis,
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
@@ -1747,6 +1748,10 @@ impl MemoryDatabase {
         let row_scope = witness.footprint().row_scope();
         let valid = if aggregate_page || time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
+        let total = basis.tables.get(&selection.table).and_then(|table| {
+            let label = table.visibility.as_ref().map(|label| label.column.as_str());
+            TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, scope.for_table(label.is_some()), label)
+        });
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
@@ -1798,7 +1803,7 @@ impl MemoryDatabase {
                     entries.retain(|entry| admitted(section, entry));
                 }
                 let kept = witness.footprint().kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
-                    if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == rtdb_typed::model::PLACE), place) { return None; }
+                    if !total.as_ref().is_some_and(|total| total.carries_at(place)) { return None; }
                     entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 });
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, &mut matcher)
@@ -1864,9 +1869,10 @@ impl MemoryDatabase {
             }
         }
         let mut kept = Vec::new();
-        if moving {
+        let predicate = selection.predicate();
+        if moving && let Some(total) = TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, access, label) {
             let places: BTreeSet<_> = footprint.summary_places().collect();
-            for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)) {
+            for place in places.into_iter().filter(|place| total.carries_at(place)) {
                 let lo = (section.clone(), place.clone(), Timestamp::MIN);
                 let hi = (section.clone(), place.clone(), cut.system_time);
                 for ((_, _, time), count) in basis.carries.kept_counts.range(lo..=hi) {

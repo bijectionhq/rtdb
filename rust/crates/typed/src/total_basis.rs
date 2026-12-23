@@ -1,19 +1,23 @@
-//! What a signed total is taken over: its places, its rows, its carries and its clocks. The read that answers a total and the
-//! replay that judges the answer at a commit each make one basis and ask it, so neither selects for itself.
+//! What a signed total is taken over: its places, its rows, its carries and its clocks. The read that answers a total, the
+//! replay that judges the answer at a commit and the judge that follows it live each make one basis and ask it, so none selects
+//! for itself.
 
 use std::collections::BTreeSet;
 
 use rtdb_index::{section::ValidSlice, total};
+use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
 
 use crate::{
-    filter::{Predicate, ValidSelect},
-    model::{IndexKind, OnExpire, PLACE, Row},
+    filter::{Predicate, ValidSelect, WitnessSelection},
+    index_projection::section_keys,
+    model::{IndexKind, OnExpire, PLACE, Row, TableDef},
     query::TotalFrame,
+    summary_witness::SummaryWitness,
     total_rule::{self, Carry},
 };
 
-pub(crate) struct TotalBasis<'a> {
+pub struct TotalBasis<'a> {
     predicate: &'a Predicate,
     /// The places that the memberships of the predicate resolve to, where it has one.
     members: Option<&'a BTreeSet<Vec<u8>>>,
@@ -46,6 +50,20 @@ impl<'a> TotalBasis<'a> {
         })
     }
 
+    /// The basis of the total that `witness` follows, at the clock of its read. `predicate` is the witness's own selection. None
+    /// where the witness follows no total of `def`.
+    pub fn of_witness(
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, predicate: &'a Predicate, def: &TableDef, generation: u64,
+        access: RowAccess<'a>, visibility: Option<&str>,
+    ) -> Option<Self> {
+        let footprint = witness.footprint();
+        let followed = footprint.summary_section()?;
+        let (name, ..) = section_keys(def, generation).find(|(.., section)| section == followed)?;
+        let frame = footprint.total_time().map(|time| time.frame);
+        let live_at = frame.map_or(witness.cut().system_time, |frame| frame.live_at);
+        Self::new(&def.index(name)?.kind, predicate, None, frame, live_at, access, visibility)
+    }
+
     pub(crate) fn folds_expiry(&self) -> bool { self.folds }
 
     pub(crate) fn window(&self) -> ValidSlice { self.valid.section_window() }
@@ -53,7 +71,7 @@ impl<'a> TotalBasis<'a> {
     fn admits_carry(&self, place: &[u8]) -> bool { total::admits_carry(self.access, self.place_is_label, place) }
 
     /// Whether the total counts what left `place`.
-    pub(crate) fn carries_at(&self, place: &[u8]) -> bool {
+    pub fn carries_at(&self, place: &[u8]) -> bool {
         self.predicate.admits_place(place) && self.members.is_none_or(|members| members.contains(place)) && self.admits_carry(place)
     }
 
