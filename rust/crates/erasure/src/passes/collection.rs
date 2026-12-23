@@ -41,7 +41,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_
 use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Gathering, Listing, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::KeyringRegions;
+use rtdb_unit_store::keyrings::{KeyringRegions, Unnamed};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
@@ -142,6 +142,23 @@ enum Release<'a> {
     /// The object was not stored once its name was closed. [`Reclamation::puncture_retired`] deletes it again before it
     /// releases the claims.
     Missing(&'a [Claim]),
+    /// The object that is stored and rooted was sealed under another keyring than these claims name. The uploads that
+    /// they name were beaten to the name, or never answered.
+    Beaten(Vec<Claim>),
+}
+
+impl Release<'_> {
+    fn claims(&self) -> &[Claim] {
+        match self {
+            Release::Deleted(_, claims) | Release::Missing(claims) => claims,
+            Release::Beaten(claims) => claims,
+        }
+    }
+}
+
+/// The claims of `claims` that the stored object's `seal` answers for, and those of uploads under other keyrings.
+fn by_seal(seal: Option<UnitSeal>, claims: &[Claim]) -> (Vec<Claim>, Vec<Claim>) {
+    claims.iter().cloned().partition(|claim| claim.ring.is_none_or(|ring| seal.is_some_and(|seal| seal.ring() == ring)))
 }
 
 /// Refuses claims on another object than the one whose end or holder was shown.
@@ -170,11 +187,19 @@ impl<'a> RetirementBatch<'a> {
     }
 
     fn orphan(&mut self, release: Release<'a>, scopes: &[LeaseScope]) {
-        let claims = match &release { Release::Deleted(_, c) | Release::Missing(c) => *c };
-        for ring in claims.iter().filter_map(|claim| claim.ring) {
+        for ring in release.claims().iter().filter_map(|claim| claim.ring) {
             self.ring(ring, scopes);
         }
         self.releases.push(release);
+    }
+
+    /// Hands over the claims that [`Reclamation::release_rooted`] keeps for the object stored under `seal`.
+    fn beaten(&mut self, seal: Option<UnitSeal>, claims: &[Claim]) {
+        let (_, beaten) = by_seal(seal, claims);
+        if !beaten.is_empty() {
+            let scopes = claim_lease_scopes(&beaten);
+            self.orphan(Release::Beaten(beaten), &scopes);
+        }
     }
 }
 
@@ -2376,7 +2401,7 @@ impl Reclamation<'_> {
                     }
                     let gone = self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope], None).await?;
                     if let Some(claims_of_key) = claims.get(&key) {
-                        batch.releases.push(Release::Deleted(gone, claims_of_key));
+                        batch.orphan(Release::Deleted(gone, claims_of_key), &[lease_scope]);
                     }
                     deleted.insert(key);
                 }
@@ -2402,7 +2427,7 @@ impl Reclamation<'_> {
 
     /// A failed swap owns only the exact attempt's unshared uploads.
     /// Sample before reading claim ownership and successor reach, then close
-    /// before touching any ring. Unknown sends retain their claims.
+    /// before touching any ring. An unanswered upload keeps its claim until its keyring opens it no more.
     pub(super) async fn reserve_swap_discard(
         &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
     ) -> Result<()> {
@@ -2473,6 +2498,8 @@ impl Reclamation<'_> {
 
     /// Reassert the stored seal's ownership before releasing any rooted claim.
     /// This also covers original uploads whose publisher died before naming them.
+    /// A claim that names another keyring than the seal stays: its upload may still arrive once the name is free again.
+    /// [`Self::puncture_retired`] releases it as [`Release::Beaten`] once its upload lease lapsed or its writer ended.
     async fn release_rooted(
         &self, collection: &CollectionRecords<'_>, db: Uuid, rooted: &[(&Rooted, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
@@ -2489,9 +2516,10 @@ impl Reclamation<'_> {
         if !sealed.is_empty() {
             self.storage.units().keys().cover(&sealed).await?;
         }
-        for (_, _, claims) in rooted {
-            if !claims.is_empty() {
-                collection.release_claims(db, claims).await?;
+        for (_, seal, claims) in rooted {
+            let (answered, _) = by_seal(*seal, claims);
+            if !answered.is_empty() {
+                collection.release_claims(db, &answered).await?;
             }
         }
         Ok(())
@@ -2535,10 +2563,15 @@ impl Reclamation<'_> {
         let RetirementBatch { mut leases, rings, releases } = batch;
         let db = leases.db;
         let keys = self.storage.units().keys();
-        let releasing_claims: BTreeSet<_> = releases.iter().flat_map(|release| match release {
-            Release::Deleted(_, c) | Release::Missing(c) => c.iter().map(|claim| claim.key().clone()),
-        }).collect();
+        let releasing_claims: BTreeSet<_> = releases.iter()
+            .flat_map(|release| release.claims().iter().map(|claim| claim.key().clone())).collect();
+        let mut late: BTreeMap<KeyringId, BTreeSet<ObjectKey>> = BTreeMap::new();
+        for claim in releases.iter().flat_map(Release::claims) {
+            if let Some(ring) = claim.ring { late.entry(ring).or_default().insert(claim.object.clone()); }
+        }
         let mut retired = BTreeSet::new();
+        // The objects that a keyring opens no more, though it opens others.
+        let mut unopened: BTreeSet<(KeyringId, ObjectKey)> = BTreeSet::new();
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // Read claims before names: a rooted uploader covers its units before releasing
@@ -2554,17 +2587,18 @@ impl Reclamation<'_> {
             let has_other_claims = other_rings.contains(&ring);
             let scopes: Vec<_> = scopes.into_iter().collect();
             let recorded = !objects.is_empty();
-            if !recorded && has_other_claims {
-                continue;
-            }
             for (key, puncture) in objects {
-                let Puncture::Recorded(seal) = puncture else { continue };
-                leases.prepare(self, &scopes).await?;
-                match self.storage.units().puncture_object(&key, seal).await {
-                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
-                    Err(error) => return Err(error.into()),
+                if let Puncture::Recorded(seal) = puncture {
+                    leases.prepare(self, &scopes).await?;
+                    match self.storage.units().puncture_object(&key, seal).await {
+                        Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
+                        Err(error) => return Err(error.into()),
+                    }
                 }
+                unopened.insert((ring, key));
             }
+            let mut late = late.remove(&ring).unwrap_or_default();
+            late.retain(|object| !unopened.contains(&(ring, object.clone())));
             // Sample after our own punctures. A concurrent adoption must either
             // appear here or invalidate this exact revision before retirement.
             let Some(inventory) = keys.inventory(ring).await? else {
@@ -2578,6 +2612,12 @@ impl Reclamation<'_> {
                 }.into());
             }
             if has_other_claims {
+                // Another upload under this keyring is undecided. Only an object that the keyring names can go alone.
+                if inventory.names().is_some() && !late.is_empty() {
+                    leases.prepare(self, &scopes).await?;
+                    let gone = keys.withdraw(ring, &late, Unnamed::Kept).await?;
+                    unopened.extend(gone.into_iter().map(|object| (ring, object)));
+                }
                 continue;
             }
             let mut stored = false;
@@ -2594,26 +2634,33 @@ impl Reclamation<'_> {
                 inventory.retire().await?;
                 require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
                 retired.insert(ring);
+            } else if !late.is_empty() {
+                // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
+                // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
+                leases.prepare(self, &scopes).await?;
+                let gone = keys.withdraw(ring, &late, Unnamed::Withdrawn).await?;
+                unopened.extend(gone.into_iter().map(|object| (ring, object)));
             }
         }
         leases.finish(self).await?;
         for release in releases {
-            let (gone, claims) = match release {
-                Release::Deleted(gone, claims) => (gone, claims),
+            // X08-3: a late upload can still store its bytes, so a claim goes only once its keyring opens them no more.
+            let settled: Vec<Claim> = release.claims().iter()
+                .filter(|claim| claim.ring.is_none_or(|ring| {
+                    retired.contains(&ring) || unopened.contains(&(ring, claim.object.clone()))
+                }))
+                .cloned().collect();
+            match &release {
+                Release::Deleted(gone, claims) => require_claims_of(gone.object(), claims)?,
                 Release::Missing(claims) => {
-                    // X08-3: without positive evidence for every ring a late upload may still land.
-                    {
-                        let mut tagged = claims.iter().filter_map(|claim| claim.ring).peekable();
-                        if tagged.peek().is_none() || !tagged.all(|ring| retired.contains(&ring)) {
-                            continue;
-                        }
-                    }
+                    if settled.len() != claims.len() || claims.iter().all(|claim| claim.ring.is_none()) { continue; }
                     let Some(first) = claims.first() else { continue };
-                    (self.storage.object_retirement().retire(store, &first.object).await?, claims)
+                    let gone = self.storage.object_retirement().retire(store, &first.object).await?;
+                    require_claims_of(gone.object(), claims)?;
                 }
-            };
-            require_claims_of(gone.object(), claims)?;
-            collection.release_claims(db, claims).await?;
+                Release::Beaten(_) => {}
+            }
+            collection.release_claims(db, &settled).await?;
         }
         Ok(retired)
     }
@@ -2743,6 +2790,7 @@ impl Reclamation<'_> {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                     if let Some(held) = family.takes_custody(reader, key).await? {
                         self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
+                        batch.beaten(seal, claims_of_key);
                     }
                     continue;
                 }
@@ -2752,6 +2800,7 @@ impl Reclamation<'_> {
             match self.root_custody(family, db, key).await? {
                 RootCustody::Covered(held) => {
                     self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
+                    batch.beaten(seal, claims_of_key);
                     continue;
                 }
                 RootCustody::Held => continue,
@@ -2775,6 +2824,7 @@ impl Reclamation<'_> {
             if let Some(reader) = erase_reader {
                 if let Some(held) = family.takes_custody(reader, key).await? {
                     self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
+                    batch.beaten(seal, claims_of_key);
                 }
                 continue;
             }
@@ -2801,8 +2851,8 @@ impl Reclamation<'_> {
                 continue;
             }
             if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
-            // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
-            // either its keyring is retired (blocking late arrival) or the object lands and is punctured.
+            // X08-3: an unanswered upload of a missing sealed object can still store its bytes. The closed name refuses to
+            // publish them, and the claim stays until its keyring opens them no more.
             let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
                 && seal.is_none()
                 && claims_of_key.iter().any(|claim| claim.ring.is_some());
@@ -3201,7 +3251,10 @@ impl Reclamation<'_> {
         let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys, &claims).await?;
         if !names_all(db_id, &walked) { return Ok(false); }
         for key in walked.seen().objects.iter().cloned() {
-            if RetirementProbe::begin(store, &key).await?.has_pending_send() { return Ok(false); }
+            // The claim of a sealed upload answers for its late bytes. A root has none and opens without a key.
+            if !rtdb_unit_store::unit_name::is_unit(&key) && RetirementProbe::begin(store, &key).await?.has_pending_send() {
+                return Ok(false);
+            }
             match store.head_fresh(&key).await {
                 Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => kept.push(key),
                 Err(StorageError::MissingObject(_)) => {
@@ -3554,7 +3607,7 @@ impl Reclamation<'_> {
                 }
                 let ungated = match probe {
                     Some(probe) => {
-                        if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seals.get(key).copied() {
+                        if !probe.close_ended(store, unneeded, &ended).await? || self.seal_of(key).await? != seals.get(key).copied() {
                             kept = true;
                             root_remains |= is_root;
                             continue;

@@ -143,6 +143,19 @@ theorem reachable : Issued limit a ↔ Valid limit a := by
       constructor <;> omega)
     exact .install issued .close (by simp [propose])
 
+/-- A register with unanswered sends may also close where no key opens
+what they store. That close stays within the limit, like every other. -/
+theorem abandoned (issued : Issued limit (.available revision debt, target)) :
+    Issued limit (.closed, target) := by
+  have ok := issued.valid
+  apply reachable.mpr
+  simp only [Valid] at ok ⊢
+  omega
+
+/-- The answer to a send that outlived the close is refused, so its
+upload is never published. -/
+theorem late_answer : propose limit .answer (.closed, target) = none := rfl
+
 /-- Attempt a repeated edit until the first refusal. The empty
 sequence returns its starting state. -/
 def batch (limit : Nat) (edit : Edit) : Nat → State → Option State

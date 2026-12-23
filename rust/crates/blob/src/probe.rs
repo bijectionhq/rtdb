@@ -1,6 +1,5 @@
-//! Passive test decorator over any [`BlobStore`]: one armed write fault, a stop of all later writes, one act of another party that a create
-//! waits for, and counts of the reads and listings that
-//! reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
+//! Passive test decorator over any [`BlobStore`]: one armed write fault, one lost reply, a stop of all later writes, one act of
+//! another party that a create waits for, and counts of the reads and listings that reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
 use logkeeper_proto::ForkCancellation;
@@ -32,6 +31,7 @@ type Interposed = Pin<Box<dyn Future<Output = ()> + Send>>;
 #[derive(Default)]
 pub struct Probe {
     armed: Mutex<Option<String>>,
+    unanswered: Mutex<Option<String>>,
     /// How many writes still pass, where a test stops the store.
     left: Mutex<Option<u64>>,
     before: Mutex<Option<(String, Interposed)>>,
@@ -60,6 +60,10 @@ impl Probe {
     pub fn fail_next_write(&self, key_contains: &str) {
         *self.armed.lock() = Some(key_contains.to_owned());
     }
+
+    /// Stores the next create of an object whose stored key contains `key_contains`, once, and answers it with the error of an
+    /// unreachable provider.
+    pub fn lose_next_reply(&self, key_contains: &str) { *self.unanswered.lock() = Some(key_contains.to_owned()); }
 
     /// Disarms the fault, if it was not used.
     pub fn disarm(&self) { *self.armed.lock() = None; }
@@ -156,7 +160,10 @@ impl BlobStore for Probed {
         let due = self.probe.before.lock().take_if(|(needle, _)| key.as_str().contains(needle.as_str()));
         if let Some((_, act)) = due { act.await; }
         self.probe.write(key)?;
-        self.inner.create(key, bytes).await
+        let lost = self.probe.unanswered.lock().take_if(|needle| key.as_str().contains(needle.as_str())).is_some();
+        let created = self.inner.create(key, bytes).await?;
+        if lost { return Err(Error::Remote { key: key.to_string(), message: "The reply to this write was lost".into() }); }
+        Ok(created)
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
@@ -278,6 +285,16 @@ mod tests {
         assert_eq!(store_probe.failures(), 2);
         store_probe.resume_writes();
         assert!(matches!(store.create(&key("b"), Bytes::from_static(b"b")).await, Ok(CreateOutcome::Created(_))));
+    }
+
+    #[tokio::test]
+    async fn a_lost_reply_leaves_the_object_stored() {
+        let probe = Probe::new();
+        let store = probe.decorate(MemoryBlobStore::new("probe-reply"));
+        let key = ObjectKey::new("a").unwrap();
+        probe.lose_next_reply("a");
+        assert!(store.create(&key, Bytes::from_static(b"a")).await.unwrap_err().is_unknown_write());
+        assert!(matches!(store.create(&key, Bytes::from_static(b"a")).await, Ok(CreateOutcome::Occupied)));
     }
 
     #[tokio::test]

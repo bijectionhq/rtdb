@@ -2142,10 +2142,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lost_create_reply_cannot_be_discharged_by_another_send() {
+    async fn a_lost_root_reply_cannot_be_discharged_by_another_send() {
         use crate::retirement::RetirementProbe;
         let (_, store, _, _) = provider_store().await;
-        let key = ObjectKey::new("~objects/db/pending").unwrap();
+        let key = ObjectKey::new("db/d/roots/9").unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         let unknown = store.begin_create(&key).await.unwrap();
         assert!(!old.close(&store).await.unwrap());

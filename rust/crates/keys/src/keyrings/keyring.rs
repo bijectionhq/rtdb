@@ -232,6 +232,19 @@ impl Keyring {
         Ok(())
     }
 
+    /// An object that is punctured as a whole takes no name, so no publication names a unit that opens nowhere.
+    pub(super) fn require_not_gone(&self, ordinal: u16) -> Result<()> {
+        let object = Subtree::object(u32::from(ordinal))?;
+        if self.punctures.iter().any(|gone| gone.contains(object)) { Err(Error::Punctured) } else { Ok(()) }
+    }
+
+    /// Punctures every ordinal without a name. A unit sealed under one opens no more, wherever its bytes arrive, and the
+    /// ordinal takes no name.
+    pub(super) fn puncture_unnamed(&mut self) -> Result<()> {
+        let named: Vec<u32> = self.names.keys().copied().collect();
+        Subtree::without(&named).into_iter().try_for_each(|gone| rotation::puncture(self, gone))
+    }
+
     pub fn object_name(&self, object: u32) -> Option<&str> {
         self.names.get(&object).map(String::as_str)
     }

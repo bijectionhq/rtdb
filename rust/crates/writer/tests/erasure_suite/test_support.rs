@@ -291,6 +291,16 @@ impl Cell {
     /// Whether no such create has come yet.
     pub fn awaits_create(&self) -> bool { self.reads.awaits_create() }
 
+    /// Fails the next upload of the unit `object` before a byte is stored, with no answer from the provider.
+    pub fn lose_upload(&self, object: &rtdb_blob::key::ObjectKey) {
+        self.reads.fail_next_write(rtdb_unit_store::unit_name::stored_key(object).unwrap().as_str());
+    }
+
+    /// Stores the next upload of the unit `object` and loses the provider's answer.
+    pub fn lose_reply(&self, object: &rtdb_blob::key::ObjectKey) {
+        self.reads.lose_next_reply(rtdb_unit_store::unit_name::stored_key(object).unwrap().as_str());
+    }
+
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
             let [entries, revocations, ..] = rtdb_erase_ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer).unwrap();

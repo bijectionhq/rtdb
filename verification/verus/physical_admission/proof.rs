@@ -12,7 +12,7 @@ mod codec;
 #[path = "../../../rust/crates/unit-store/src/retirement/admission.rs"]
 mod admission;
 mod transitions;
-use admission::{Admission, Change, Closing, RecoveryTarget};
+use admission::{Admission, Change, Closing, LateSend, RecoveryTarget};
 use codec::{Record, complete, parse};
 use vstd::{prelude::*, utf8};
 
@@ -67,10 +67,25 @@ fn capacity(state: Admission) {
         assert(consumed(sent) == consumed(state) + 2);
         let cleared = drain(sent);
         assert(consumed(cleared) == consumed(state) + 2);
-        let close = cleared.closing(()).unwrap();
+        let close = cleared.closing((), LateSend::Readable).unwrap();
         assert(close matches Closing::Compare(_, raw) &&
             raw@ == Record::Closed(target(state).raw()).wire());
     }
+}
+
+// A close over unanswered sends keeps the recovery target. The slow
+// sender is refused at its answer, so its upload has no receipt and no
+// publication can name it.
+fn slow_sender(state: Admission)
+    requires state.valid(), sends(state) > 0,
+{
+    let ghost before = state;
+    let decision = state.closing((), LateSend::Unreadable).unwrap();
+    assert(decision matches Closing::Compare(_, raw) &&
+        raw@ == Record::Closed(target(before).raw()).wire());
+    let closed = Admission::Closed { target: RecoveryTarget::Local };
+    let answered = closed.changed(Change::Answer);
+    assert(answered.is_none());
 }
 
 // Any number of fully answered retries preserves the earlier debt. The
@@ -95,7 +110,7 @@ fn retries(initial: Admission, count: u64)
         state = sent.changed(Change::Answer).unwrap();
         i += 1;
     }
-    let stopped = state.closing(()).unwrap();
+    let stopped = state.closing((), LateSend::Readable).unwrap();
     assert(stopped == Closing::Pending);
 }
 
@@ -112,7 +127,7 @@ fn last_reply(change: Change<'_>) {
         assert(admitted == (Admission::Open {
             revision: u64::MAX, sends: 0, target: RecoveryTarget::Local,
         }));
-        let close = admitted.closing(()).unwrap();
+        let close = admitted.closing((), LateSend::Readable).unwrap();
         assert(close matches Closing::Compare(_, raw) &&
             raw@ == Record::Closed(Seq::empty()).wire());
     }
@@ -124,7 +139,7 @@ fn selected_bucket(bucket: &str, second: &str, change: Change<'_>) {
     let retry = first.changed(Change::Ship(second));
     assert(retry.is_some() == (bucket@ == second@));
     if let Some(again) = retry {
-        let attempt = again.closing(()).unwrap();
+        let attempt = again.closing((), LateSend::Readable).unwrap();
         if let Closing::Compare(_, bytes) = attempt {
             assert(bytes@ == Record::Closed(utf8::encode_utf8(bucket@)).wire());
             let final_state = Admission::Closed { target: RecoveryTarget::Bucket(bucket.to_owned()) };

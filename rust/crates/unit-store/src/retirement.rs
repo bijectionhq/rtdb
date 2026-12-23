@@ -11,13 +11,13 @@ mod admission;
 mod codec;
 mod permanent;
 pub(crate) use permanent::FLOOR;
-use admission::{Admission, Change, Closing, Payment, RecoveryTarget, Request};
+use admission::{Admission, Change, Closing, LateSend, Payment, RecoveryTarget, Request};
 
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
-use rtdb_reclaim::{Abandoned, Unneeded};
+use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
@@ -100,6 +100,8 @@ impl ObjectRetirement {
             Payment::Erase(target, tag) => (target, tag),
             Payment::Verify => {
                 store.forget(key).await?;
+                // A send that outlived the close can store its bytes at a free name. No key opens them.
+                if family.sealed() { self.erase(key, family).await?; }
                 return require_absence(store, key).await;
             }
             Payment::Skip => return Ok(()),
@@ -220,6 +222,17 @@ impl Admission {
     }
 }
 
+/// What an unanswered send to a name of `family` can still do after the close. A writer claims each upload of the four
+/// families under the keyring that seals it before it sends, and collection gives up a claim only once that keyring opens
+/// the object no more. The bytes of every other family open, or have no claim that names their keyring.
+fn late_send(family: KeyFamily) -> LateSend {
+    match family {
+        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => LateSend::Unreadable,
+        KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions
+            | KeyFamily::HeldAnswer | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => LateSend::Readable,
+    }
+}
+
 /// The observation must precede the reach and claim probes. Closing a newer
 /// revision would silently authorize deletion against obsolete evidence.
 pub struct RetirementProbe {
@@ -255,21 +268,34 @@ impl RetirementProbe {
     pub async fn close_after(self, store: &UnitStore, unneeded: Unneeded) -> StorageResult<bool> {
         if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
         if !unneeded.follows(self.at) { return Ok(false); }
-        self.close_name(store).await
+        let late = late_send(KeyFamily::of(&self.object)?);
+        self.close_name(store, late).await
+    }
+
+    /// [`Self::close_after`] for a name of a database that `ended` shows to be disposed. Nothing reads what an unanswered
+    /// send stores there later, so it holds only a name whose bytes are stored in the clear.
+    pub async fn close_ended(self, store: &UnitStore, unneeded: Unneeded, ended: &Dated<bool>) -> StorageResult<bool> {
+        if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
+        if !unneeded.follows(self.at) || decide_abandoned(unneeded, ended).is_none() { return Ok(false); }
+        let late = if KeyFamily::of(&self.object)?.sealed() { LateSend::Unreadable } else { LateSend::Readable };
+        self.close_name(store, late).await
     }
 
     /// Closes the name with no evidence, for a test that needs a closed name and decides nothing. Production has no such
     /// call.
     #[cfg(any(test, feature = "test-support"))]
-    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> { self.close_name(store).await }
+    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
+        let late = late_send(KeyFamily::of(&self.object)?);
+        self.close_name(store, late).await
+    }
 
-    async fn close_name(self, store: &UnitStore) -> StorageResult<bool> {
+    async fn close_name(self, store: &UnitStore, late: LateSend) -> StorageResult<bool> {
         let mount = store.admission_mount();
         if !store.shares_admission_mount(&self.mount) {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         let (state, tag) = self.observed;
-        match state.closing(tag).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
+        match state.closing(tag, late).ok_or_else(|| Error::ConflictingObject(self.register.to_string()))? {
             Closing::AlreadyClosed => Ok(true),
             Closing::Pending => Ok(false),
             Closing::Compare(tag, bytes) =>
@@ -411,7 +437,8 @@ impl UnitStore {
         loop {
             backoff.wait().await;
             let sample = Admission::read(self, &key).await?;
-            if matches!(change, Change::Admit | Change::Send) {
+            // An answer to a closed name refuses the upload, so nothing publishes it.
+            if matches!(change, Change::Admit | Change::Send | Change::Answer) {
                 Admission::require_open(object, &sample)?;
             }
             let (tag, bytes) = Admission::edit(sample, change).ok_or_else(conflict)?;
@@ -505,7 +532,7 @@ mod tests {
     async fn the_last_revision_stays_available_for_the_pending_reply() {
         let leaf = MemoryBlobStore::content_tagged("last-reply");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let object = ObjectKey::new("catalog/last").unwrap();
+        let object = ObjectKey::new("db/d/roots/9").unwrap();
         let key = admission_key(&object).unwrap();
         let before = Admission::Open { revision: u64::MAX - 2, sends: 0, target: RecoveryTarget::Local };
         let bytes = before.encode(&key).unwrap();

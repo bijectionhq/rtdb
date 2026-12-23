@@ -755,7 +755,7 @@ rule AdoptSealedUnit {
     -- Equal plaintext with different page boundaries, empty chunks or column assignments conflicts before adoption.
     -- The attempted layout comes from sealing and survives the provider call without rereading the file.
     -- `UnitStore::existing_stream` only reads that original keyring past every lease and refuses once it is retired; adoption writes no keyring name.
-    -- The unit's keyring coverage has one owner and one decision point: the upload claim that sealed it covers it until collection releases a claim on it because a root reaches it, and collection first names it on the keyring its seal names (`UnitKeyrings::cover` in `Reclamation::release_rooted`), so the original keyring stays live while the adopter goes on to reference the unit.
+    -- The unit's keyring coverage has one owner and one decision point: the upload claim that sealed it covers it until collection releases that claim because a root reaches it, and collection first names it on the keyring its seal names (`UnitKeyrings::cover` in `Reclamation::release_rooted`), so the original keyring stays live while the adopter goes on to reference the unit.
     -- The adopter's publication keyring withdraws the name it reserved (`PublicationKeys::adopted`): a publication keyring names only units it sealed, and its emptiness check waits for nothing it does not protect.
     -- Every sealed write reaches adoption through `UnitStore::put_unit` or `put_unit_scratch`: retries, fork staging, filtered fork birth, restore staging and seal-archive packs alike.
     -- A recovery-image replacement does not adopt: it re-seals the certified plaintext under the replacement's own keyrings, so the source keyring dies with the source custody.

@@ -108,7 +108,15 @@ A claim, admission or send that observes a validated closed or settled register 
 Conflicting immutable bytes, malformed records and exhausted open counters cannot authorize a writer to select another name.
 At r = 2^64 − 2 with no outstanding sends, accepting another create would leave no revision for its answer.
 The store refuses it before contacting the provider.
-An uncertain send can still block retirement indefinitely.
+An unanswered send of a root object still blocks its retirement for ever, because a late root opens without a key.
+The same holds for a unit of the erase ledger or of an erase's progress while its database lives.
+
+The name of a data object, a catalog page, an erasure patch or adapter evidence closes over an unanswered send.
+Each upload of these families has a claim that names its keyring before it is sent.
+The claim leaves only once that keyring opens the object no more: it is retired, the object is punctured under it, or every ordinal without a name is punctured and no other claim names the keyring.
+A process that is slow and not dead is refused at one of two steps. Its answer finds the name closed (`rtdb.storage/admission-closed`), or its publication finds the keyring retired or the ordinal punctured (`PublicationKeys::publish`). A root is written only after both.
+What shows that no root names the object is the reach of every current root and the claims, read after the observed revision. The count of sends shows nothing.
+Bytes that arrive later open nowhere. In a live database they stay as litter until a later retirement of the name or the disposal.
 The [finite register model](../../verification/rtdb/RTDB/Reclaim/Admission.lean) derives exactly the valid open and closed states and projects their transitions into the existing physical retirement proof.
 Even a probe that reports only whether k replies or k admissions could succeed distinguishes every local open pair.
 The reply threshold is n and the admission threshold is 2^64 − 1 − r − n.
@@ -243,12 +251,12 @@ A deletion of an object rests on lists that do not name it: no root, no birth, n
 `rtdb_blob::Listing` is such a list, and only a reader that took the last page makes one. A refused, cut or repeated page makes none, and a directory of no known family is refused.
 Each reading carries its place in one order of the process, drawn before its first request. `RetirementProbe` draws its place once it saw the admission of the candidate.
 `decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries `rtdb_reclaim::Unneeded`, which names the database, the object and the earliest place of all that the decision read. It cannot be copied.
-`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
+`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. `close_ended` does the same for a name of a database whose tombstone was read after the probe, and it closes every sealed name over an unanswered send. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
 A protection can pass from one list to another without a new admission: a root takes over from a claim, and a birth from a root. The list that gives is therefore read first. The decision keeps an object whose roots were read before its claims, and the walk refuses births that were read before the roots (`RTDB.Reclaim.ProbedReading.handed_is_seen`).
 
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
 The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
-The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. `decide_late_birth` does the same for a birth root that was stored after the disposal of its database, from the completed disposal. No other call in production closes a name.
+The units of a retired erase rest on its stored retirement record, which never goes. `decide_retired_erase` forms the evidence from that record, read after the probe of each unit. `decide_late_birth` does the same for a birth root that was stored after the disposal of its database, from the completed disposal. No call in production closes a name without such evidence.
 Families that close no admission, such as registers and leases, have no probe and make no comparison, so nothing stops a later creation. `ObjectRetirement::retire_ungated` therefore takes `rtdb_reclaim::Abandoned`, which `decide_abandoned` forms only where the tombstone of the database was found. No reader opens an ended database, so what is written there late serves nobody, and its next inventory finds it. `retire` refuses such a name. A claimed name of this kind stays while its database lives.
 One reading of a family serves many names. `settle_retired_objects` and `sweep_disposed` probe up to 1,024 names first, a larger record alone, then read the claims, the family and the withdrawn roots once, and then decide over each name. An older reading fails `close_after`, so a batch cannot delete by an old answer. What changes after the reading either moves the admission of the name, which refuses the close, or lets go of a protection, which only keeps the name for one more pass.
 Two retirement records that name one object are settled apart, because the close for the first refuses the probe of the second.
@@ -752,7 +760,7 @@ The answers come from reading the source.
 | Hold lease under one `seq` | Yes, after two recoveries. | It lowers `sent_through`, but only below frames that were gated under the same fence, so no frame escapes the fence. |
 | Flags of unread relatives and owed erases | Yes, by a pass that writes its own statement again. | The next pass writes its statement again. |
 | `Retirement` | Yes, a root can be published again after its record was collected. | It adds candidates, and each is decided again by reachability. A publisher checks every object it adds after the join, so nothing rests on the absence of the record. |
-| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release row | Yes, by a create after the delete. | A later pass finds the entry and removes it. |
+| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release row | Yes, by a create after the delete. | A later pass finds the entry and removes it. A create attempt that comes after the disposal removes its own birth record. |
 | Hold lease of a disposed fork | Yes, by a stale writer. | `retire_slot` removes it, because the id of its stream is spent. |
 | Segment journal, `LogKeysRetired`, cursors and tombstone of a settled database | Yes, by a create after the delete. | It stays as litter. The receipt decides, and no pass reads the litter against it. |
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Permanent admission encodes and restores the exact state. Each successful edit advances its revision, reserves space for every reply and preserves any selected target through closure. Equal tags imply equal bytes on one key. Under this law a delayed comparison admits no intervening write. The successful installation bound is tight.",
+  "summary": "Permanent admission encodes and restores the exact state. Each successful edit advances its revision, reserves space for every reply and preserves any selected target through closure. A name closes over unanswered sends only where their bytes stay unreadable, and the answer to such a send is refused. Equal tags imply equal bytes on one key. Under this law a delayed comparison admits no intervening write. The successful installation bound is tight.",
   "flags": [
     "--edition",
     "2024",
@@ -20,6 +20,7 @@
     "proof::admission::Admission::well_formed": "rust/crates/unit-store/src/retirement/admission.rs",
     "proof::drain": "verification/verus/physical_admission/proof.rs",
     "proof::capacity": "verification/verus/physical_admission/proof.rs",
+    "proof::slow_sender": "verification/verus/physical_admission/proof.rs",
     "proof::retries": "verification/verus/physical_admission/proof.rs",
     "proof::last_reply": "verification/verus/physical_admission/proof.rs",
     "proof::selected_bucket": "verification/verus/physical_admission/proof.rs",
@@ -249,8 +250,25 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
-          "find": "Self::Open { sends: 0, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),",
-          "replace": "Self::Open { sends: 0 | 1, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),"
+          "find": "if sends == 0 || matches!(late, LateSend::Unreadable) {",
+          "replace": "if sends <= 1 || matches!(late, LateSend::Unreadable) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_for_ever": {
+      "defect": "Hold a name for an unanswered send whose bytes no key opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/admission.rs",
+          "find": "if sends == 0 || matches!(late, LateSend::Unreadable) {",
+          "replace": "if sends == 0 {"
         }
       ],
       "expect": [
@@ -266,8 +284,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/admission.rs",
-          "find": "Closing::Compare(tag, Self::Closed { target }.payload()?),",
-          "replace": "Closing::Compare(tag, Self::Closed { target: RecoveryTarget::Local }.payload()?),"
+          "find": "Closing::Compare(tag, Self::Closed { target }.payload()?)",
+          "replace": "Closing::Compare(tag, Self::Closed { target: RecoveryTarget::Local }.payload()?)"
         }
       ],
       "expect": [

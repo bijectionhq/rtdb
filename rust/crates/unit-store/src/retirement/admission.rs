@@ -30,6 +30,15 @@ pub(super) enum Payment<T> {
     Erase(RecoveryTarget, T),
 }
 
+/// What a send without an answer can still do once the name is closed. The provider may store its bytes at any later time.
+#[derive(Clone, Copy)]
+pub(super) enum LateSend {
+    /// The bytes would open, so only an answer to the send permits the close.
+    Readable,
+    /// The caller destroys every key that the bytes are sealed under before it gives up the claims that name the sends.
+    Unreadable,
+}
+
 pub(super) enum Closing<T> {
     AlreadyClosed,
     Pending,
@@ -212,18 +221,23 @@ impl Admission {
             out.is_some(),
             match self {
                 Self::Open { sends, target, .. } =>
-                    if sends == 0 {
+                    if sends == 0 || late is Unreadable {
                         out matches Some(Closing::Compare(t, raw)) &&
                             t == tag && raw@ == (Self::Closed { target }).record().wire()
                     } else { out == Some(Closing::Pending) },
                 _ => out == Some(Closing::AlreadyClosed),
             },
     ))]
-    pub(super) fn closing<T>(self, tag: T) -> Option<Closing<T>> {
+    pub(super) fn closing<T>(self, tag: T, late: LateSend) -> Option<Closing<T>> {
         Some(match self {
             Self::Closed { .. } | Self::Settled => Closing::AlreadyClosed,
-            Self::Open { sends: 0, target, .. } => Closing::Compare(tag, Self::Closed { target }.payload()?),
-            Self::Open { .. } => Closing::Pending,
+            Self::Open { sends, target, .. } => {
+                if sends == 0 || matches!(late, LateSend::Unreadable) {
+                    Closing::Compare(tag, Self::Closed { target }.payload()?)
+                } else {
+                    Closing::Pending
+                }
+            }
         })
     }
 

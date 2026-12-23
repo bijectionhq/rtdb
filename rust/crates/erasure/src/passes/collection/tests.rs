@@ -569,7 +569,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
 }
 
 #[tokio::test]
-async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
+async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replays_each_scope_once() {
     use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
     use super::{Claimant, LeaseScope, Release, RetirementBatch, claim_lease_scopes};
 
@@ -584,16 +584,19 @@ async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
     let (second, writer) = store.as_ref().clone().confined_to(lineage).publication(tag.clone());
     let a = first.assign(&missing).await.unwrap().seal.ring();
-    let b = second.assign(&missing).await.unwrap().seal.ring();
     let unit = rtdb_unit_store::unit_name::UnitName::new(live.clone()).unwrap();
     writer.put_unit(&unit, &rtdb_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
     first.publish().await.unwrap();
     second.publish().await.unwrap();
+    let late = second.assign(&missing).await.unwrap().seal;
+    let b = late.ring();
     tag.release_all().await.unwrap();
     for (epoch, projected, ring) in [(1, 3, a), (2, 5, b), (3, 3, a)] {
         let claimant = Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(projected), expires: 1 };
         records.claim(DATABASE, claimant, Some(ring), missing.clone()).await.unwrap();
     }
+    let writing = ObjectKey::new(format!("~objects/{}/writing", DATABASE.simple())).unwrap();
+    let undecided = records.claim(DATABASE, Claimant::Rewrite(DATABASE), Some(b), writing).await.unwrap();
     let claims = records.claims(DATABASE).await.unwrap().remove(&missing).unwrap();
     let scopes = claim_lease_scopes(&claims);
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
@@ -606,18 +609,38 @@ async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
     let before = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(before.entries.len(), 2);
 
-    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &live).await.unwrap().close(&store).await.unwrap());
-    cell.erasure.object_retirement().retire(store.as_ref(), &live).await.unwrap();
+    let opens = async |seal: rtdb_keys::names::UnitSeal| !store.keys().fresh(&missing, seal).await.unwrap()
+        .is_punctured(rtdb_keys::keyrings::Leaf { object: u32::from(seal.object), page: 0 });
+    assert!(opens(late).await, "its keyring has no name for it, and another upload may be the one without a name");
+
+    records.release_claim_key(undecided.claim_key()).await.unwrap();
     cell.world.lock().unwrap().set_time(1_000_000);
     let mut retry = RetirementBatch::new(DATABASE);
     retry.orphan(Release::Missing(&claims), &scopes);
-    owner.puncture_retired(retry).await.unwrap();
+    assert!(!owner.puncture_retired(retry).await.unwrap().contains(&b));
+    assert!(!opens(late).await);
+    assert!(second.publish().await.is_err(), "its slow publisher names it no more");
+    assert!(store.read_for_recovery(&unit).await.is_ok(), "the keyring still opens what it names");
     assert!(!records.claims(DATABASE).await.unwrap().contains_key(&missing));
     let after = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(after.entries.iter().map(|e| e.scope).collect::<Vec<_>>(), [
         LeaseScope::OrphanProjected { projected: 3 }, LeaseScope::OrphanProjected { projected: 5 },
     ]);
     assert!(after.max_deadline() > before.max_deadline());
+}
+
+/// A send that outlived the retirement of its name leaves bytes that no key opens. A later sweep that lists them asks for the
+/// retirement again.
+#[tokio::test]
+async fn bytes_that_arrive_after_the_retirement_go_with_the_next_one() {
+    let (cell, store) = fixture();
+    let object = ObjectKey::new(format!("~objects/{}/late", DATABASE.simple())).unwrap();
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &object).await.unwrap().close(&store).await.unwrap());
+    let retirement = cell.erasure.object_retirement();
+    retirement.retire(store.as_ref(), &object).await.unwrap();
+    cell.raw.plant(&object, Bytes::from_static(b"late")).await;
+    retirement.retire(store.as_ref(), &object).await.unwrap();
+    assert!(!cell.raw.holds(&object).await);
 }
 
 #[tokio::test]
@@ -677,13 +700,18 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     let reclamation = cell.reclamation(DATABASE);
     reclamation.release_rooted(&collection, DATABASE, &[(&super::Rooted::assumed(unit.clone()), Some(seal), claims.as_slice())]).await.unwrap();
     assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
-    assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
+    let beaten = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("the upload that lost the name may still arrive");
+    assert_eq!(beaten.iter().map(|claim| claim.ring).collect::<Vec<_>>(), [Some(adopter_keys.ring().unwrap())]);
 
     let mut batch = super::RetirementBatch::new(DATABASE);
     batch.ring(seal.ring(), &[super::LeaseScope::Unbounded]);
     let retired = reclamation.puncture_retired(batch).await.unwrap();
     assert!(collection.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
     assert!(!retired.contains(&seal.ring()), "the sealing keyring names a stored unit a root reaches");
+    let mut batch = super::RetirementBatch::new(DATABASE);
+    batch.beaten(Some(seal), &claims);
+    assert!(reclamation.puncture_retired(batch).await.unwrap().contains(&adopter_keys.ring().unwrap()));
+    assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
     assert!(store.read_for_recovery(&UnitName::new(unit.clone()).unwrap()).await.is_ok(), "the adopted unit still opens");
 }
 

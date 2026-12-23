@@ -137,7 +137,7 @@ The value names the database, the object and the time to which the store was loo
 
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
-| `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after`, which closes the name, or `Unneeded::abandoned` |
+| `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after` or `close_ended`, which close the name, or `Unneeded::abandoned` |
 | `rtdb_reclaim::Abandoned` | `decide_abandoned`, from an `Unneeded` and the tombstone of its database | permanent: a tombstone goes only after the last sweep, not copied | `ObjectRetirement::retire_ungated`, for a family that closes no name |
 | `retirement::Retired` | `ObjectRetirement::retire`, on a closed name, and `retire_ungated`, on the evidence it uses up, after the provider answered | permanent for a closed name; it names its object | `UploadTag::release_retired` and `Reclamation::puncture_retired`, which end the claims on that object only |
 | `publication::LandedSwaps` | `LandedSwaps::commit`, which sends the swap itself and counts its uploads where both regions have the edits | permanent: a landed swap is not taken back | `UploadTag::release_landed`, less what a swap of unknown outcome needs |

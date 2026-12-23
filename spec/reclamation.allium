@@ -752,14 +752,17 @@ rule EraseImageRetirement {
     -- Ordered removal independently reviews the prefix and stops at the first held candidate.
     -- When removal is disabled collection skips the retirement scan.
     -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
-    -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
+    -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim until that keyring opens the upload no more; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- Each database batch records every affected scope before its first destructive use and refreshes the union after regional settlement, before destructive claim release.
     -- A claim release names its database, and removes none of the claims where one of them is another database's.
     -- If a stored header is the replay evidence, its puncture also requires a fresh witnessed deadline after regional follow before the header is removed.
     -- A failed sample, arm, CAS or regional follow leaves the claim or retirement record available for replay.
     -- Multiple roots and retrying passes merge deadlines by maximum per scope, with overflow covered by the unbounded maximum.
     -- An absent upload ring with another outstanding claim stays creatable.
-    -- Missing uploads require a nonempty set of tagged rings and positive two-region retirement of every tagged ring before their claims leave.
+    -- Missing uploads require a nonempty set of tagged rings, and that none of them opens the object any more in either region, before their claims leave.
+    -- A keyring opens an object no more once it is retired, once the object is punctured under it, or, for an object that it does not name, once every ordinal without a name is punctured.
+    -- Ordinals without a name are punctured only when no other claim names the keyring, so no undecided upload loses its key.
+    -- A claim that names another keyring than the stored object's seal belongs to an upload that lost the name or was never answered. It outlives the release by a root and leaves only once its keyring opens the object no more.
     -- An untouched live ring alone adds no lease, and after the last refresh only witnessed expiry ends the hold.
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold (`Unregistered`), except a sealed ciphertext page whose publication keyring is confirmed `KeyringRegions::Retired` in both regions (already bound by `RetiredKeyLeases`, and swept by collection).
@@ -879,8 +882,12 @@ rule CollectUnreachableObjects {
     -- Internally, the answers for every length of a run of admissions and every length of a run of replies distinguish all reachable local open counter pairs.
     -- This observation requires exactly 127 fixed bits for the pair, excluding the recovery target and lifecycle tag.
     -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
-    -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
-    -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.
+    -- Such a debt holds the name of a root object, and of a unit of the erase ledger or of an erase's progress in a live database, until terminal provider evidence.
+    -- It holds no name of a data object, a catalog page, an erasure patch or adapter evidence, whose uploads each have a claim that names their keyring, and no sealed name of a disposed database.
+    -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision.
+    -- A sender whose name closed before its answer is refused, so its upload has no receipt and no publication names it.
+    -- A sender that was answered before the close is refused when it publishes its keyring, which is retired or has the ordinal punctured by then.
+    -- That no root names the object rests on the claims and the reach of every current root, read after the observed revision, and never on the count of sends.
     -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
     -- A close takes the evidence that nobody needs this object, which names the database, the object and the earliest of its readings, and which no second deletion can use.
     -- Equal comparison tags on the same permanent key must identify equal record bytes.
@@ -892,7 +899,7 @@ rule CollectUnreachableObjects {
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
     -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
     -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
-    -- Interrupted or unknown sends block close through reopen and independent retries.
+    -- Interrupted or unknown sends of a root block its close through reopen and independent retries.
     -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
     -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
     -- A root is withdrawn while its object is listed, or an upload of it can still land, and the register neither holds nor supersedes it. No file of a live database that a withdrawn root names is deleted.
@@ -1187,7 +1194,7 @@ rule DestroyDisposedGenerationSeries {
     -- A byte, file or scratch upload that finds a deterministic winner authenticates its contents and registers its name at its original seal ordinal before returning a receipt.
     -- PublicationKeys.adopt checks the original lineage and the intact object subtree on every conditional update, including retries after another writer changed the keyring.
     -- A retired ring or punctured page refuses adoption even during a live cached lease.
-    -- The losing ordinal stays withdrawn through cancellation and repeated assignment.
+    -- The losing ordinal stays withdrawn through cancellation and repeated assignment until its keyring is published, which punctures it. A later upload under that name takes a new ordinal.
     -- Only a primary inventory taken after local punctures can authorize collection, with all remaining claims excluded and every recorded name freshly observed missing.
     -- An empty inventory alone never authorizes an unconditional tombstone.
     -- Collection conditionally replaces that exact revision with a seed-free retirement marker, or creates the marker only at an absent ring with no recorded seal.

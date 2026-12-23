@@ -1004,6 +1004,16 @@ Report it: the request is not at fault.
 The check before the append reads each write once more.
 What it costs has not been measured, neither in latency nor in throughput.
 
+=== A crash during an upload no longer keeps purge receipts and disposals open
+
+A process that died while it uploaded a file, or an upload that the store answered with an error, left a name that never closed.
+Every later purge receipt of the database waited for it, and so did the disposal of the database, both without end.
+Collection now closes such a name and destroys the key of the upload first, so bytes that arrive later open nowhere.
+A process that was only slow is refused when it tries to publish the file.
+A database that is stuck today gets through at its next collection, without a step of the operator. This is by reading and was not run.
+
+An unanswered upload of a root object still keeps the disposal of its database open, because a root opens without a key.
+
 === A Resume whose caller left is finished
 
 A Resume writes the head three times.

@@ -5438,6 +5438,154 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
     drop(writer);
 }
 
+/// How an upload can stay unanswered: its writer died before the upload or after it, or the provider answered an upload that
+/// it stored with an error.
+#[derive(Clone, Copy, PartialEq)]
+enum Unanswered { DiedBefore, DiedAfter, ReplyLost }
+
+impl Unanswered {
+    const ALL: [Self; 3] = [Self::DiedBefore, Self::DiedAfter, Self::ReplyLost];
+
+    fn arm(self, cell: &Cell, object: &rtdb_blob::key::ObjectKey) {
+        match self {
+            Self::DiedBefore => cell.lose_upload(object),
+            Self::DiedAfter | Self::ReplyLost => cell.lose_reply(object),
+        }
+    }
+}
+
+fn unit_named(database: Uuid, name: &str) -> rtdb_unit_store::unit_name::UnitName {
+    rtdb_unit_store::unit_name::UnitName::new(rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", database.simple())).unwrap()).unwrap()
+}
+
+/// Unrun. A later erase waits for the upload's lease and for the leases of its keyring, and then it settles. The other unit
+/// of the same keyring still opens.
+#[tokio::test]
+async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
+
+    for cause in Unanswered::ALL {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(put_many(1, 1..=2)).await.unwrap();
+        writer.transact(erase(3, 1)).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+            .into_iter().next().unwrap();
+
+        let records = CollectionRecords::new(cell.store.as_ref());
+        let epoch = WriterEpoch(records.registered_epoch(DATABASE).await.unwrap());
+        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000).projected_at(Version(position - 1));
+        let (keys, uploads) = cell.storage.units().clone()
+            .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag.clone());
+        let (kept, lost) = (unit_named(DATABASE, "kept"), unit_named(DATABASE, "lost"));
+        uploads.put_unit(&kept, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"kept")).await.unwrap();
+        keys.publish().await.unwrap();
+        // A claim that names no keyring holds this one, so the keyring stays.
+        let holder = Claimant::WriterEpoch { epoch, projected: Version(position), expires: 500_000_000_000 };
+        records.claim(DATABASE, holder, None, kept.key().clone()).await.unwrap();
+        tag.release_objects(&BTreeSet::from([kept.key().clone()])).await.unwrap();
+        cause.arm(&cell, lost.key());
+        assert!(uploads.put_unit(&lost, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        assert_eq!(cell.stored(lost.key()).await, cause != Unanswered::DiedBefore);
+        if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
+
+        let log = cell.logs.observer(DATABASE);
+        let standing = || async {
+            Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap()
+        };
+        assert!(matches!(standing().await, ImageStanding::Owed { held: ImagesHeld::Upload, .. }));
+        cell.at(5_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
+        assert!(!cell.stored(lost.key()).await);
+        assert!(!records.claims(DATABASE).await.unwrap().contains_key(lost.key()));
+        assert!(cell.store.read_for_recovery(&kept).await.is_ok(), "the keyring opens what it still names");
+        assert!(matches!(standing().await, ImageStanding::Owed { held: ImagesHeld::KeyLease, .. }));
+        cell.advance_by(key_lease_wait(&cell).await + 1_000);
+        assert_eq!(standing().await, ImageStanding::Settled);
+        drop(writer);
+    }
+}
+
+/// Unrun.
+#[tokio::test]
+async fn an_unanswered_upload_does_not_keep_a_disposal_open() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::UploadTag;
+
+    for cause in Unanswered::ALL {
+        let cell = Cell::new();
+        cell.set_keeper_interval(10, 10);
+        cell.create(CHILD).await;
+        let writer = cell.writer(CHILD, 1).await;
+        let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
+        let (keys, uploads) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes()))
+            .publication(UploadTag::writer(Arc::clone(&cell.store), CHILD, epoch));
+        let lost = unit_named(CHILD, "lost");
+        cause.arm(&cell, lost.key());
+        assert!(uploads.put_unit(&lost, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"lost")).await.is_err());
+        if cause == Unanswered::ReplyLost { keys.publish().await.unwrap(); }
+        drop(writer);
+
+        let ended = cell.end(CHILD).await;
+        let log = cell.logs.observer(CHILD);
+        Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &log, ended).await.unwrap();
+        for _ in 0..4 {
+            cell.advance_by(60_000_000);
+            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
+        }
+        assert!(!cell.stored(lost.key()).await);
+        assert!(CollectionRecords::new(cell.store.as_ref()).disposal_settled(CHILD).await.unwrap().is_some());
+    }
+}
+
+/// Unrun. The writer is slow, not dead. Its name closes while the send is open, and the bytes arrive afterwards. The upload has
+/// no receipt then, and the publication of the whole keyring is refused, also for a unit whose send was answered before
+/// the close. A root names a unit only after both.
+#[tokio::test]
+async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::UploadTag;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let epoch = WriterEpoch(records.registered_epoch(DATABASE).await.unwrap());
+    let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000);
+    let (keys, uploads) = cell.storage.units().clone()
+        .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
+    let (answered, slow) = (unit_named(DATABASE, "answered"), unit_named(DATABASE, "slow"));
+    uploads.put_unit(&answered, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"answered")).await.unwrap();
+
+    let (sending, sent) = tokio::sync::oneshot::channel();
+    let (resume, resumed) = tokio::sync::oneshot::channel();
+    cell.before_next_create(rtdb_unit_store::unit_name::stored_key(slow.key()).unwrap().as_str(), async move {
+        sending.send(()).unwrap();
+        resumed.await.unwrap();
+    });
+    let collected = async {
+        sent.await.unwrap();
+        cell.at(5_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)
+            .collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+        assert_eq!(cell.store.retirement_state(slow.key()).await.unwrap(), rtdb_unit_store::retirement::RetirementState::Settled);
+        assert!(!records.claims(DATABASE).await.unwrap().contains_key(slow.key()));
+        resume.send(()).unwrap();
+    };
+    let (upload, ()) = tokio::join!(uploads.put_unit(&slow, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"slow")), collected);
+    assert_eq!(Anomaly::from(upload.unwrap_err()).code, rtdb_unit_store::retirement::ADMISSION_CLOSED);
+    assert!(cell.stored(slow.key()).await, "the late bytes arrived");
+    assert!(keys.publish().await.is_err());
+    assert!(cell.store.read_for_recovery(&slow).await.is_err(), "no key opens them");
+    drop(writer);
+}
+
 /// C14-2 (lane 14, unrun): (a) a census snapshot committed in a live writer epoch hands off to a projected `LogTail`
 /// claim that does not block post-erase `review_images` and is reclaimed once a root covers its log position;
 /// (b) a late-completed ciphertext catalog page whose upload keyring is already `Retired` does not deadlock
