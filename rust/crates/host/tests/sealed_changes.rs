@@ -466,7 +466,7 @@ fn in_files(mutation: adapter::Mutation) -> adapter::Mutation {
 async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_wakes_nothing() {
     let owner = ParkedOwner::new(0x5e01).await;
     let writer = owner.cell.writer(owner.db.0, 1).await;
-    let floor = owner.commit(&writer, 1, vec![define(), in_files(define())]).await;
+    owner.commit(&writer, 1, vec![define(), in_files(define())]).await;
     let cut = owner.commit(&writer, 2, vec![put(b"old", b"o0", b"unit-old"), in_files(put(b"old", b"f0", b"unit-old-file"))]).await;
     let first = owner.commit(&writer, 3, vec![in_files(put(b"new", b"f1", b"unit-new-file"))]).await;
     let ended = owner.commit(&writer, 4, vec![delete(b"old")]).await;
@@ -476,7 +476,7 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
 
     let log = owner.log();
     let observed = log.observe_head().await.unwrap();
-    log.raise_restorable_floor(observed, RestorableFloor { position: floor, time_micros: Some(100) }, Lsn(floor)).await.unwrap();
+    log.raise_restorable_floor(observed, RestorableFloor { position: cut, time_micros: Some(100) }, Lsn(cut)).await.unwrap();
     let fence = owner.suspend().await;
     let suspended = log.head().await.unwrap();
 
@@ -488,9 +488,9 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
     let page = owner.page("rows", ended, 1).await.unwrap();
     assert_eq!(page.groups[0].events[0].replaced, i32::from(proto::Replaced::Nothing));
 
-    let below = owner.page("rows", floor - 1, 2).await.unwrap_err();
+    let below = owner.page("rows", cut - 1, 2).await.unwrap_err();
     let Reason::CursorExpired(expired) = below else { panic!("expected a cursor below the floor: {below:?}") };
-    assert_eq!(expired.floor.unwrap().position, floor);
+    assert_eq!(expired.floor.unwrap().position, cut);
     assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
         "without an owner scope only an ended database is read");
     assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
