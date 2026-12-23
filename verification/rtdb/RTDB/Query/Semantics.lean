@@ -1543,7 +1543,166 @@ theorem apply_aggregate {β : Type} (on : κ → β → Truth) (agg : List β �
   rw [← agree]
   exact map_same _ keys
 
+/-! Rule 8 (`decorrelate.rs` `grouped_lateral`): a grouped subquery applied to each input row is the inner join with its
+source, grouped by the input row and the subquery's key. -/
+
+section GroupedLateral
+
+variable {β σ : Type} [DecidableEq σ]
+
+/-- Each input row beside each row of its source. -/
+def applied (source : κ → List β) (l : List κ) : List (κ × β) := l.flatMap fun a => (source a).map fun b => (a, b)
+
+omit [DecidableEq κ] in
+private theorem mem_applied (source : κ → List β) (l : List κ) (x : κ × β) :
+    x ∈ applied source l ↔ x.1 ∈ l ∧ x.2 ∈ source x.1 := by
+  unfold applied
+  rw [List.mem_flatMap]
+  constructor
+  · rintro ⟨a, ha, found⟩
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp found
+    exact ⟨ha, hb⟩
+  · rintro ⟨ha, hb⟩
+    exact ⟨x.1, ha, List.mem_map.mpr ⟨x.2, hb, rfl⟩⟩
+
+/-- The rows of one group are those of one input row's source that have the subquery's key. -/
+private theorem group_of_applied (source : κ → List β) (key : κ → β → σ) (a : κ) (s : σ) :
+    ∀ l : List κ, l.Nodup → a ∈ l →
+      (applied source l).filter (fun x => decide ((x.1, key x.1 x.2) = (a, s))) =
+        ((source a).filter fun b => decide (key a b = s)).map fun b => (a, b)
+  | [], _, h => absurd h List.not_mem_nil
+  | c :: l, nodup, h => by
+    have parts := List.nodup_cons.mp nodup
+    show (((source c).map fun b => (c, b)) ++ applied source l).filter _ = _
+    rw [List.filter_append]
+    by_cases e : c = a
+    · have rest : (applied source l).filter (fun x => decide ((x.1, key x.1 x.2) = (a, s))) = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro x found same
+        have same : x.1 = a := (Prod.mk.inj (of_decide_eq_true same)).1
+        apply parts.1
+        rw [e, ← same]
+        exact ((mem_applied source l x).mp found).1
+      rw [rest, List.append_nil, e, List.filter_map]
+      apply congrArg (List.map fun b => (a, b))
+      apply List.filter_congr
+      intro b _
+      show decide ((a, key a b) = (a, s)) = decide (key a b = s)
+      exact decide_eq_decide.mpr ⟨fun same => (Prod.mk.inj same).2, fun same => by rw [same]⟩
+    · have head : ((source c).map fun b => (c, b)).filter (fun x => decide ((x.1, key x.1 x.2) = (a, s))) = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro x found same
+        obtain ⟨b, _, rfl⟩ := List.mem_map.mp found
+        exact e (Prod.mk.inj (of_decide_eq_true same)).1
+      have later : a ∈ l := (List.mem_cons.mp h).elim (fun same => absurd same.symm e) id
+      rw [head, List.nil_append]
+      exact group_of_applied source key a s l parts.2 later
+
+omit [DecidableEq κ] [DecidableEq σ] in
+private theorem paired_nodup (keys : κ → List σ) (each : ∀ a, (keys a).Nodup) :
+    ∀ l : List κ, l.Nodup → (l.flatMap fun a => (keys a).map fun s => (a, s)).Nodup
+  | [], _ => List.nodup_nil
+  | a :: l, nodup => by
+    have parts := List.nodup_cons.mp nodup
+    show (((keys a).map fun s => (a, s)) ++ l.flatMap fun a => (keys a).map fun s => (a, s)).Nodup
+    refine List.pairwise_append.mpr ⟨?_, paired_nodup keys each l parts.2, ?_⟩
+    · exact List.pairwise_map.mpr (List.Pairwise.imp (fun differ same => differ (Prod.mk.inj same).2) (each a))
+    · intro x hx y hy same
+      obtain ⟨s, _, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨b, hb, found⟩ := List.mem_flatMap.mp hy
+      obtain ⟨t, _, e⟩ := List.mem_map.mp found
+      apply parts.1
+      rw [← e] at same
+      rw [(Prod.mk.inj same).1]
+      exact hb
+
+/-- `distinctInput` is what numbering the input provides. The aggregate may read the input row. -/
+theorem apply_groups (source : κ → List β) (key : κ → β → σ) (agg : List (κ × β) → γ) (l : List κ)
+    (distinctInput : l.Nodup) :
+    Same .bag (groups (fun x : κ × β => (x.1, key x.1 x.2)) agg (applied source l))
+      (l.flatMap fun a => (groups (key a) (fun rows => agg (rows.map fun b => (a, b))) (source a)).map
+        fun g => ((a, g.1), g.2)) := by
+  let whole : κ × σ → (κ × σ) × γ := fun k =>
+    (k, agg ((applied source l).filter fun x => decide ((x.1, key x.1 x.2) = k)))
+  let keys : List (κ × σ) := l.flatMap fun a => (distinct ((source a).map (key a))).map fun s => (a, s)
+  have agree : (l.flatMap fun a => (groups (key a) (fun rows => agg (rows.map fun b => (a, b))) (source a)).map
+      fun g => ((a, g.1), g.2)) = keys.map whole := by
+    show _ = (l.flatMap fun a => (distinct ((source a).map (key a))).map fun s => (a, s)).map whole
+    rw [List.map_flatMap, List.flatMap_def, List.flatMap_def]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    intro a ha
+    unfold groups
+    rw [List.map_map, List.map_map]
+    apply List.map_congr_left
+    intro s _
+    show ((a, s), agg (((source a).filter fun b => decide (key a b = s)).map fun b => (a, b))) =
+      ((a, s), agg ((applied source l).filter fun x => decide ((x.1, key x.1 x.2) = (a, s))))
+    rw [group_of_applied source key a s l distinctInput ha]
+  have same : Same .bag (distinct ((applied source l).map fun x => (x.1, key x.1 x.2))) keys := by
+    refine nodup_bag (distinct_nodup _)
+      (paired_nodup (fun a => distinct ((source a).map (key a))) (fun _ => distinct_nodup _) l distinctInput) ?_
+    intro k
+    rw [mem_distinct, List.mem_map]
+    show _ ↔ k ∈ l.flatMap fun a => (distinct ((source a).map (key a))).map fun s => (a, s)
+    rw [List.mem_flatMap]
+    constructor
+    · rintro ⟨x, found, rfl⟩
+      have found := (mem_applied source l x).mp found
+      exact ⟨x.1, found.1, List.mem_map.mpr
+        ⟨key x.1 x.2, (mem_distinct _ _).mpr (List.mem_map.mpr ⟨x.2, found.2, rfl⟩), rfl⟩⟩
+    · rintro ⟨a, ha, found⟩
+      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp found
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ((mem_distinct _ _).mp hs)
+      exact ⟨(a, b), (mem_applied source l (a, b)).mpr ⟨ha, hb⟩, rfl⟩
+  rw [agree]
+  exact map_same whole same
+
+end GroupedLateral
+
+/-- Without a number, two equal input rows share one group and count its rows twice. -/
+theorem equal_input_rows_need_a_number :
+    groups (fun x : Nat × Nat => (x.1, x.2)) List.length (applied (fun _ => [7]) [0, 0]) = [((0, 7), 2)] ∧
+      ([0, 0].flatMap fun a => (groups (fun b : Nat => b) List.length [7]).map fun g => ((a, g.1), g.2)) =
+        [((0, 7), 1), ((0, 7), 1)] := by
+  decide
+
 end Groups
+
+/-! ## An outer join applied to each input row
+
+Rule (`decorrelate.rs` `singleton_outer_join`): the subquery left joins one preserved row `p` with the rows that its
+correlation keeps for the input row. That is one left join of the input rows, each beside `p`, whose condition also
+tests the correlation. The rows come in the order of the input and then of the source, which the rewrite sorts by. -/
+
+section SingletonOuterJoin
+
+variable {α β ρ : Type}
+
+private theorem matches_under_correlation (on : ρ → β → Truth) (correlated : α → β → Truth) (a : α) (p : ρ)
+    (r : List β) :
+    matchFor (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (a, p) r =
+      matchFor on p (r.filter fun b => admits (correlated a b)) := by
+  rw [matchFor_extend, matchFor_extend, List.filter_filter]
+  apply congrArg extend
+  apply List.filter_congr
+  intro b _
+  exact admits_conj _ _
+
+theorem apply_singleton_outer_join (on : ρ → β → Truth) (correlated : α → β → Truth) (p : ρ) (r : List β) :
+    ∀ l : List α, leftJoin (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (cross l [p]) r =
+      l.flatMap fun a => (leftJoin on [p] (r.filter fun b => admits (correlated a b))).map fun y => ((a, y.1), y.2)
+  | [] => rfl
+  | a :: l => by
+    show ((matchFor (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (a, p) r).map fun b => ((a, p), b)) ++
+        leftJoin (fun (x : α × ρ) b => conj (on x.2 b) (correlated x.1 b)) (cross l [p]) r =
+      (((matchFor on p (r.filter fun b => admits (correlated a b))).map fun b => (p, b)) ++ []).map
+          (fun y => ((a, y.1), y.2)) ++
+        l.flatMap fun a => (leftJoin on [p] (r.filter fun b => admits (correlated a b))).map fun y => ((a, y.1), y.2)
+    rw [apply_singleton_outer_join on correlated p r l, matches_under_correlation on correlated a p r, List.append_nil, List.map_map]
+    try rfl
+
+end SingletonOuterJoin
 
 /-! ## `OFFSET` and `FETCH` -/
 
@@ -1577,6 +1736,94 @@ theorem slice_needs_order : Same .bag [1, 2] [2, 1] ∧ ¬ Same .members (slice 
     exact absurd ((h 1).mp List.mem_cons_self) (by decide)
 
 end Slice
+
+/-! ## What the reader of a subquery needs of its rows
+
+`decorrelate.rs` `lift` drops an operator that changes nothing its reader needs (`Needed`). -/
+
+section Needed
+
+variable {α β : Type}
+
+/-- Rust `decorrelate::Needed`. -/
+inductive Needed where
+  | existence
+  | rowSet
+  | rows
+
+/-- Two lists that a reader with this need cannot tell apart. -/
+def Enough : Needed → List α → List α → Prop
+  | .existence, a, b => a = [] ↔ b = []
+  | .rowSet, a, b => Same .members a b
+  | .rows, a, b => a = b
+
+/-- What the reader of a selection needs of the selection's input. -/
+def Needed.beneathSelection : Needed → Needed
+  | .existence => .rowSet
+  | need => need
+
+theorem Enough.of_members {a b : List α} (h : Same .members a b) : ∀ need : Needed, need ≠ .rows → Enough need a b
+  | .existence, _ => by
+    have h : ∀ x, x ∈ a ↔ x ∈ b := h
+    show a = [] ↔ b = []
+    rw [List.eq_nil_iff_forall_not_mem, List.eq_nil_iff_forall_not_mem]
+    exact forall_congr' fun x => not_congr (h x)
+  | .rowSet, _ => h
+  | .rows, refused => absurd rfl refused
+
+/-- A `DISTINCT` is dropped unless the reader needs the rows themselves. -/
+theorem distinct_is_dropped [DecidableEq α] (rows : List α) (need : Needed) (allowed : need ≠ .rows) :
+    Enough need (distinct rows) rows := Enough.of_members (distinct_members rows) need allowed
+
+/-- So is a sort. -/
+theorem a_sort_is_dropped {sorted rows : List α} (permuted : sorted.Perm rows) (need : Needed)
+    (allowed : need ≠ .rows) : Enough need sorted rows :=
+  Enough.of_members (Same.toMembers (m := .bag) permuted) need allowed
+
+/-- A limit without an offset that takes some row is dropped where only existence is needed. -/
+theorem a_limit_is_dropped (fetch : Option Nat) (positive : fetch ≠ some 0) (rows : List α) :
+    Enough .existence (slice 0 fetch rows) rows := by
+  show slice 0 fetch rows = [] ↔ rows = []
+  cases fetch with
+  | none => exact Iff.rfl
+  | some count =>
+    cases count with
+    | zero => exact absurd rfl positive
+    | succ count =>
+      cases rows with
+      | nil => simp [slice]
+      | cons _ _ => simp [slice]
+
+/-- A projection passes its reader's need on. -/
+theorem Enough.map (f : α → β) {a b : List α} : ∀ need : Needed, Enough need a b → Enough need (a.map f) (b.map f)
+  | .existence, h => by
+    have h : a = [] ↔ b = [] := h
+    show a.map f = [] ↔ b.map f = []
+    rw [List.map_eq_nil_iff, List.map_eq_nil_iff]
+    exact h
+  | .rowSet, h => map_same (m := .members) f h
+  | .rows, h => congrArg (List.map f) h
+
+/-- A selection needs the set of rows for its reader to know whether one passes. -/
+theorem Enough.select (p : α → Truth) {a b : List α} : ∀ need : Needed, Enough need.beneathSelection a b →
+    Enough need (RTDB.Query.Relational.select p a) (RTDB.Query.Relational.select p b)
+  | .existence, h => Enough.of_members (select_same (m := .members) p h) .existence (by intro same; cases same)
+  | .rowSet, h => select_same (m := .members) p h
+  | .rows, h => congrArg (RTDB.Query.Relational.select p) h
+
+/-- Existence alone does not tell whether a selected row exists, so a limit beneath a selection stays. -/
+theorem a_selection_needs_the_row_set :
+    Enough .existence (slice 0 (some 1) [1, 2]) [1, 2] ∧
+      ¬ Enough .existence (RTDB.Query.Relational.select (fun x => some (x == 2)) (slice 0 (some 1) [1, 2]))
+        (RTDB.Query.Relational.select (fun x => some (x == 2)) [1, 2]) := by
+  constructor
+  · exact a_limit_is_dropped (some 1) (by decide) [1, 2]
+  · intro h
+    have h : RTDB.Query.Relational.select (fun x => some (x == 2)) (slice 0 (some 1) [1, 2]) = [] ↔
+        RTDB.Query.Relational.select (fun x => some (x == 2)) [1, 2] = [] := h
+    exact absurd (h.mp (by decide)) (by decide)
+
+end Needed
 
 #print axioms flatMap_same
 #print axioms join_same
@@ -1616,5 +1863,11 @@ end Slice
 #print axioms groups_same
 #print axioms having_key
 #print axioms apply_aggregate
+#print axioms apply_groups
+#print axioms apply_singleton_outer_join
+#print axioms distinct_is_dropped
+#print axioms a_sort_is_dropped
+#print axioms a_limit_is_dropped
+#print axioms Enough.select
 
 end RTDB.Query.Semantics
