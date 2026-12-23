@@ -855,6 +855,38 @@ rust/crates/keys/src/pool_lineage.rs	open	shell	builds the wrapping and hands it
 rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
+rust/crates/lineage/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
+rust/crates/lineage/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/custody.rs)
+rust/crates/lineage/src/lineage.rs	disposing_children	shell	passes the call to indexed
+rust/crates/lineage/src/lineage.rs	edges	shell	takes the edges of the manifest
+rust/crates/lineage/src/lineage.rs	enter_import	shell	passes the call to custody::register
+rust/crates/lineage/src/lineage.rs	fence_forks	shell	passes the floor to custody::fence, which decides
+rust/crates/lineage/src/lineage.rs	forget_child	shell	passes the call to change_child; open callees: change_child (this file)
+rust/crates/lineage/src/lineage.rs	fresh_uuid	shell	draws one id
+rust/crates/lineage/src/lineage.rs	hold_disposing_child	shell	registers the child and then writes its entry
+rust/crates/lineage/src/lineage.rs	lineage	shell	one read; decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/lineage/src/lineage.rs	read	shell	one tagged read of the manifest
+rust/crates/lineage/src/lineage.rs	record_loss	shell	passes the parent to record_parent; open callees: record_parent (this file)
+rust/crates/lineage/src/lineage.rs	release_disposing_child	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/custody.rs)
+rust/crates/lineage/src/lineage.rs	require_recorded	shell	Descent::require decides over the recorded manifest; open callees: require (this file)
+rust/crates/lineage/src/lineage.rs	settle_child_edit	shell	finishes the edit that the manifest names, if there is one; open callees: finish_child_edit (this file)
+rust/crates/lineage/src/lineage.rs	withdraw_birth_root	shell	passes the call to delete_birth_root
+rust/crates/lineage/src/lineage/custody.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/custody.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/custody.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/lineage/src/lineage/hold_fence.rs	delete_lease	shell	one delete of the lease; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/lineage/src/lineage/hold_fence.rs	read	shell	reads the record under its key through read_hold_record
+rust/crates/lineage/src/lineage/hold_fence/gate.rs	recovery_due	shell	subscribes once to the channel
+rust/crates/lineage/src/lineage/hold_fence/gate.rs	sent_through	shell	one atomic load
+rust/crates/lineage/src/lineage/unread.rs	write	shell	passes the record to write_record; open callees: write_record (this file)
+rust/crates/lineage/src/lineage_secrets.rs	adopt	shell	passes the key to the key home and translates its error; open callees: founder (this file), key_home_error (this file)
+rust/crates/lineage/src/lineage_secrets.rs	found	shell	passes the database to write_birth as its own founder; open callees: write_birth (this file)
+rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/hold_fence/gate.rs), key_home_error (this file)
+rust/crates/lineage/src/lineage_secrets.rs	lineage_secret	shell	passes the database to secret
+rust/crates/lineage/src/lineage_secrets.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
 rust/crates/log/src/append_capacity.rs	has_room	shell	allows decides over the counts that both locks give; open callees: allows (this file)
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
 rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
