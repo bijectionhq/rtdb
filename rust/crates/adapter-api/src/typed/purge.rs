@@ -136,7 +136,7 @@ fn log_holds_from_wire(
         };
         Ok(LogHold { database, held, since: hold.since_micros.map(Timestamp) })
     }).collect::<Result<Vec<_>, _>>()?;
-    if holds.windows(2).any(|pair| pair[0].database >= pair[1].database) || (!holds.is_empty() && !pending) {
+    if !holds.is_sorted_by(|before, after| before.database < after.database) || (!holds.is_empty() && !pending) {
         return Err(invalid());
     }
     Ok(holds)
@@ -220,8 +220,8 @@ fn settlement_from_wire(
 ) -> Result<DurableSettlement, Status> {
     let invalid = || invalid_request_status("invalid durable settlement in purge receipt");
     let mut members = BTreeMap::new();
-    if wire.key_shredded_positions.windows(2).any(|pair| pair[0] >= pair[1])
-        || wire.members.windows(2).any(|pair| pair[0].database_id >= pair[1].database_id)
+    if !wire.key_shredded_positions.is_sorted_by(|before, after| before < after)
+        || !wire.members.is_sorted_by(|before, after| before.database_id < after.database_id)
     {
         return Err(invalid());
     }

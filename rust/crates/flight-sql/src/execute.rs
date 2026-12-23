@@ -365,13 +365,10 @@ impl Service {
             let slice_uris = self.assign_slice_uris(DatabaseId(exact_cut.database_id()), slice_count);
             let mut endpoints = Vec::with_capacity(slices.len());
             for slice in slices {
-                let location = if slice_uris.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![flight::Location {
-                        uri: slice_uris[(slice.index as usize) % slice_uris.len()].clone(),
-                    }]
-                };
+                let location = slice_uris.get(slice.index as usize % slice_uris.len().max(1))
+                    .map(|uri| flight::Location { uri: uri.clone() })
+                    .into_iter()
+                    .collect();
                 let run = QueryRun {
                     database: database.clone(),
                     sql: sql.clone(),
@@ -904,7 +901,7 @@ impl Service {
             let schema_data = wire::schema_data(&schema, &stream_memory)?;
             _call.handoff(initial, release, cutoff.clone())?;
             yield schema_data;
-            let mut encoder = match wire::Encoder::new(&schema, &stream_memory) { Ok(encoder) => encoder, Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() } };
+            let mut encoder = wire::Encoder::new(&schema, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?;
             let mut row_offset: usize = 0;
             loop {
                 if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
@@ -927,10 +924,7 @@ impl Service {
                         continue;
                     }
                     let conformed = rtdb_columnar::conform_batch(filtered, &schema, &stream_memory).map_err(status)?;
-                    match encoder.declared_batch(&conformed, &stream_memory) {
-                        Ok(encoded) => encoded,
-                        Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() }
-                    }
+                    encoder.declared_batch(&conformed, &stream_memory).inspect_err(|_| cursor.record_consumer_error())?
                 } else {
                     let batch = cursor.encode_next_batch(|batch| {
                         let batch = rtdb_columnar::conform_batch(batch.clone(), &schema, &stream_memory).map_err(status)?;
@@ -938,11 +932,8 @@ impl Service {
                     });
                     let encoded = _call.cancellation.run_until_cancelled(within(read.deadline, async { batch.await.map_err(status) }))
                         .await.ok_or_else(cancelled)??;
-                    match encoded.transpose() {
-                        Ok(Some(encoded)) => encoded,
-                        Ok(None) => break,
-                        Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() },
-                    }
+                    let Some(encoded) = encoded.transpose().inspect_err(|_| cursor.record_consumer_error())? else { break };
+                    encoded
                 };
                 for data in encoded {
                     {

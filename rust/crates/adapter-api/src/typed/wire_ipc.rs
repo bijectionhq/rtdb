@@ -79,7 +79,7 @@ fn build_units_array<'a>(rows_units: impl Iterator<Item = &'a BTreeSet<Vec<u8>>>
 fn infer_common_type(values: &[&Value]) -> Option<ColumnType> {
     let first = values.iter().copied().find(|value| !value.is_null())?;
     let ty = match first {
-        Value::Null => unreachable!(),
+        Value::Null => return None,
         Value::Bool(_) => ColumnType::Bool,
         Value::Int64(_) => ColumnType::Int64,
         Value::Float64(_) => ColumnType::Float64,
@@ -276,11 +276,11 @@ fn col_as<'a, A: Array + 'static>(
 /// Encodes grouped aggregate rows as an Arrow IPC stream. Returns `Ok(None)` when `groups` is
 /// empty or jagged (non-uniform key/measure arity).
 pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
-    if groups.is_empty() {
+    let Some(first) = groups.first() else {
         return Ok(None);
-    }
-    let key_len = groups[0].key.len();
-    let measure_len = groups[0].measures.len();
+    };
+    let key_len = first.key.len();
+    let measure_len = first.measures.len();
     if groups
         .iter()
         .any(|g| g.key.len() != key_len || g.measures.len() != measure_len)
@@ -291,13 +291,17 @@ pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
     let mut columns = Vec::with_capacity(key_len + measure_len);
 
     for k in 0..key_len {
-        let values: Vec<&Value> = groups.iter().map(|g| &g.key[k]).collect();
+        let Some(values) = groups.iter().map(|g| g.key.get(k)).collect::<Option<Vec<&Value>>>() else {
+            return Ok(None);
+        };
         let (field, col) = encode_dynamic_column(&format!("k{k}"), &values)?;
         fields.push(field);
         columns.push(col);
     }
     for m in 0..measure_len {
-        let values: Vec<&Value> = groups.iter().map(|g| &g.measures[m]).collect();
+        let Some(values) = groups.iter().map(|g| g.measures.get(m)).collect::<Option<Vec<&Value>>>() else {
+            return Ok(None);
+        };
         let (field, col) = encode_dynamic_column(&format!("m{m}"), &values)?;
         fields.push(field);
         columns.push(col);
@@ -342,13 +346,10 @@ pub(super) fn decode_groups(bytes: &[u8]) -> Result<Vec<Group>, Status> {
         let batch = batch.map_err(|_| invalid("groups arrow_ipc is not an Arrow IPC stream"))?;
         for row in 0..batch.num_rows() {
             let mut key = Vec::with_capacity(key_len);
-            for c in 0..key_len {
-                key.push(decoders[c].decode_at(batch.column(c).as_ref(), row)?);
-            }
             let mut measures = Vec::with_capacity(measure_len);
-            for m in 0..measure_len {
-                let c = key_len + m;
-                measures.push(decoders[c].decode_at(batch.column(c).as_ref(), row)?);
+            for (c, (decoder, column)) in decoders.iter().zip(batch.columns()).enumerate() {
+                let value = decoder.decode_at(column.as_ref(), row)?;
+                if c < key_len { key.push(value) } else { measures.push(value) }
             }
             groups.push(Group { key, measures });
         }

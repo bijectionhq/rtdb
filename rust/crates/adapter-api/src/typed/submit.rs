@@ -94,25 +94,35 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
     Ok(proto::ReactionEdit { edit: Some(edit) })
 }
 
-pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
-    use proto::reaction_edit::{Edit, enroll::Members, withdraw::Owed};
+/// The interest of an enrollment that names no key.
+fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionInterest, Status> {
+    use proto::reaction_edit::enroll::Members;
 
-    let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(|| invalid("a reaction id must be a nonzero UUID"));
+    let id = reaction_id(&enroll.id).ok_or_else(invalid_reaction_id)?;
+    let members = match &enroll.members {
+        Some(Members::Places(places)) => {
+            let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
+            if unique.len() != places.place.len() { return Err(invalid("reaction member places must be distinct")); }
+            Some(Selector::Places(unique))
+        }
+        Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
+        None => None,
+    };
+    let range = enroll.range.as_ref().map(|range| KeyHashRange::new(range.start, range.end)
+        .ok_or_else(|| invalid("invalid reaction hash range"))).transpose()?;
+    ReactionInterest::new(id, super::table(enroll.table.as_ref())?, members, range)
+        .map_err(|_| invalid("invalid reaction enrollment"))
+}
+
+fn invalid_reaction_id() -> Status { invalid("a reaction id must be a nonzero UUID") }
+
+pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
+    use proto::reaction_edit::{Edit, withdraw::Owed};
+
+    let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(invalid_reaction_id);
     let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing reaction edit"))? {
         Edit::Enroll(enroll) => {
-            let members = match &enroll.members {
-                Some(Members::Places(places)) => {
-                    let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
-                    if unique.len() != places.place.len() { return Err(invalid("reaction member places must be distinct")); }
-                    Some(Selector::Places(unique))
-                }
-                Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
-                None => None,
-            };
-            let range = enroll.range.as_ref().map(|range| KeyHashRange::new(range.start, range.end)
-                .ok_or_else(|| invalid("invalid reaction hash range"))).transpose()?;
-            ReactionMutation::Enroll(ReactionInterest::new(id(&enroll.id)?, super::table(enroll.table.as_ref())?, members, range)
-                .map_err(|_| invalid("invalid reaction enrollment"))?)
+            ReactionMutation::Enroll(ordinary_interest(enroll)?)
         }
         Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
             id: id(&withdraw.id)?,
@@ -130,8 +140,7 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
         Edit::EnrollKeyed(enroll) => {
             let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
             if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
-            let ReactionMutation::Enroll(interest) = reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?
-                else { unreachable!("the wire arm encodes an enrollment"); };
+            let interest = ordinary_interest(ordinary)?;
             let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
             let count = super::changes::keyed::lane_count(enroll.lane_count)?;
             ReactionMutation::Enroll(ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
@@ -525,11 +534,8 @@ fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Byt
 }
 
 fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
-    let Some(first) = values.iter().copied().find(|value| !value.is_null()) else {
-        return Ok(ColumnType::Binary);
-    };
-    Ok(match first {
-        Value::Null => unreachable!("null was excluded"),
+    Ok(match values.iter().copied().find(|value| !value.is_null()).unwrap_or(&Value::Null) {
+        Value::Null => ColumnType::Binary,
         Value::Bool(_) => ColumnType::Bool,
         Value::Int64(_) => ColumnType::Int64,
         Value::Float64(_) => ColumnType::Float64,

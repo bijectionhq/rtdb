@@ -967,7 +967,8 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         return Err(invalid("the section cursor must accompany a section-paged query"));
     }
     let representative = match &shape {
-        Shape::Fuse { components, .. } => components[0].predicate.clone(),
+        Shape::Fuse { components, .. } => components.first()
+            .ok_or_else(|| invalid("a fuse names its components"))?.predicate.clone(),
         _ => predicate(query.predicate.as_ref())?,
     };
     let query = Query {
@@ -1401,7 +1402,7 @@ pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjectio
     match (selection.ids_only, &selection.columns) {
         (false, None) => Ok(ChangeProjection::Full),
         (true, None) => Ok(ChangeProjection::Ids),
-        (false, Some(columns)) if columns.names.windows(2).all(|pair| pair[0] < pair[1])
+        (false, Some(columns)) if columns.names.is_sorted_by(|before, after| before < after)
             && columns.names.iter().all(|name| rtdb_typed::model::declared_identifier(name)) =>
                 Ok(ChangeProjection::Columns(columns.names.iter().cloned().collect())),
         _ => Err(invalid("invalid change projection")),

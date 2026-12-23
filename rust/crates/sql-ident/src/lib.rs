@@ -5,9 +5,13 @@
 //! (`_valid_time`, `_system_time`) are intentionally absent (they belong to `rtdb-format::Period`).
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod lexicon;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod quoting;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod unquoted;
 
 /// Classification of an SQL keyword in the RTDB grammar.
@@ -159,6 +163,7 @@ lexicon_table! {
 }
 
 /// Whether two spellings are the same bytes.
+#[allow(clippy::indexing_slicing, reason = "The lengths are equal, and it runs only at compile time, where a bad index fails the build.")]
 const fn same_spelling(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -174,6 +179,7 @@ const fn same_spelling(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Whether every keyword is spelled once, so the first entry a word spells is the only one (`lexicon::first_is_only`).
+#[allow(clippy::indexing_slicing, reason = "Both loops stop at the length, and it runs only at compile time, where a bad index fails the build.")]
 const fn spellings_distinct(spellings: &[&[u8]]) -> bool {
     let mut a = 0;
     while a < spellings.len() {
@@ -195,7 +201,7 @@ impl Lexicon {
     /// Looks up an SQL keyword case-insensitively.
     /// The keyword is the table entry the word spells (verified `lexicon::position`).
     pub fn lookup(word: &str) -> Option<Keyword> {
-        lexicon::position(SPELLINGS, word.as_bytes()).map(|at| ALL_KEYWORDS[at])
+        lexicon::position(SPELLINGS, word.as_bytes()).and_then(|at| ALL_KEYWORDS.get(at)).copied()
     }
 
     /// Returns `true` if `word` is an RTDB SQL keyword.
@@ -211,18 +217,18 @@ impl Lexicon {
 }
 
 /// Quotes `ident` using the single RTDB SQL lexicon, escaping embedded `"` as `""`.
+#[allow(clippy::expect_used, reason = "`quoting::quote` is verified to add only the one-byte `\"` to a UTF-8 text.")]
 pub fn quote_ident(ident: &str) -> String {
     if Lexicon::is_unquoted_identifier(ident) {
         ident.to_owned()
     } else {
-        // Quoting adds only the one-byte `"`, so the text stays UTF-8.
         String::from_utf8(quoting::quote(ident.as_bytes())).expect("A quoted identifier is UTF-8")
     }
 }
 
 /// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase, the verified `unquoted::fold`).
+#[allow(clippy::expect_used, reason = "`unquoted::fold` is verified to change only ASCII letters of a UTF-8 text.")]
 pub fn fold_unquoted_ident(raw: &str) -> String {
-    // Folding changes ASCII letters only, so the text stays UTF-8.
     String::from_utf8(unquoted::fold(raw.as_bytes())).expect("A folded identifier is UTF-8")
 }
 
@@ -246,7 +252,7 @@ pub fn parse_qualified(text: &str) -> Option<Vec<String>> {
             at = end;
         } else {
             let end = unquoted::part_end(bytes, at);
-            let word = &bytes[at..unquoted::trim_end(bytes, at, end)];
+            let word = bytes.get(at..unquoted::trim_end(bytes, at, end))?;
             if !unquoted::admits(word) {
                 return None;
             }

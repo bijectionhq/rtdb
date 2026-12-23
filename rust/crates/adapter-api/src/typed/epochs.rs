@@ -167,10 +167,11 @@ pub fn structural_epochs_from_wire(wire: &proto::StructuralEpochs) -> Result<Str
                 let bucket = DomainBucket::new(raw_bucket)
                     .ok_or_else(|| invalid_request_status("structural epochs name domain buckets below 64"))?;
                 let bit = 1u64 << bucket.index();
+                let outside = || invalid_request_status("structural epochs name domain buckets below 64");
                 match builders.entry(domain) {
                     std::collections::btree_map::Entry::Vacant(slot) => {
                         let mut buckets = Box::new([0u64; DOMAIN_BUCKETS]);
-                        buckets[bucket.index()] = epoch;
+                        *buckets.get_mut(bucket.index()).ok_or_else(outside)? = epoch;
                         slot.insert(Builder::Partitioned { buckets, seen: bit });
                     }
                     std::collections::btree_map::Entry::Occupied(mut slot) => match slot.get_mut() {
@@ -181,7 +182,7 @@ pub fn structural_epochs_from_wire(wire: &proto::StructuralEpochs) -> Result<Str
                             if (*seen & bit) != 0 {
                                 return Err(invalid_request_status("structural epochs name each domain bucket once"));
                             }
-                            buckets[bucket.index()] = epoch;
+                            *buckets.get_mut(bucket.index()).ok_or_else(outside)? = epoch;
                             *seen |= bit;
                         }
                     },

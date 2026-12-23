@@ -72,11 +72,11 @@ impl<R: AsyncRead + Unpin> Reader<R> {
             {
                 // Growing can hold the old allocation beside the new one while it copies.
                 let _moved = self.memory.reserve(held)?;
-                Arc::get_mut(&mut charge).expect("a frame being read shares its charge with nobody").grow_to(next)?;
+                Arc::get_mut(&mut charge).ok_or_else(|| protocol("A message's charge is shared"))?.grow_to(next)?;
                 body.reserve_exact(next - held);
                 body.resize(next, 0);
             }
-            self.input.read_exact(&mut body[held..]).await.map_err(network)?;
+            self.input.read_exact(body.split_at_mut(held).1).await.map_err(network)?;
             held = next;
         }
         Ok(Frame { tag, body, charge })
@@ -205,10 +205,10 @@ pub(crate) struct Input<'a> { bytes: &'a [u8] }
 impl<'a> Input<'a> {
     pub fn new(bytes: &'a [u8]) -> Self { Self { bytes } }
     pub fn take(&mut self, n: usize) -> Result<&'a [u8]> { let (head, tail) = self.bytes.split_at_checked(n).ok_or_else(|| protocol("Truncated client message"))?; self.bytes = tail; Ok(head) }
-    pub fn byte(&mut self) -> Result<u8> { Ok(self.take(1)?[0]) }
+    pub fn byte(&mut self) -> Result<u8> { let (byte, tail) = self.bytes.split_first().ok_or_else(|| protocol("Truncated client message"))?; self.bytes = tail; Ok(*byte) }
     pub fn short(&mut self) -> Result<u16> { Ok(u16::from_be_bytes(self.take(2)?.try_into().map_err(|_| protocol("Truncated int16"))?)) }
     pub fn integer(&mut self) -> Result<i32> { Ok(i32::from_be_bytes(self.take(4)?.try_into().map_err(|_| protocol("Truncated int32"))?)) }
-    pub fn string(&mut self) -> Result<&'a str> { let length = self.bytes.iter().position(|byte| *byte == 0).ok_or_else(|| protocol("Unterminated client string"))?; let value = self.take(length + 1)?; std::str::from_utf8(&value[..length]).map_err(|_| protocol("Client string is not UTF-8")) }
+    pub fn string(&mut self) -> Result<&'a str> { let length = self.bytes.iter().position(|byte| *byte == 0).ok_or_else(|| protocol("Unterminated client string"))?; let value = self.take(length)?; self.byte()?; std::str::from_utf8(value).map_err(|_| protocol("Client string is not UTF-8")) }
     pub fn end(self) -> Result<()> { if self.bytes.is_empty() { Ok(()) } else { Err(protocol("Trailing bytes in client message")) } }
     pub fn remaining(&self) -> &'a [u8] { self.bytes }
     pub fn startup(&mut self) -> Result<BTreeMap<String, String>> { let mut params = BTreeMap::new(); while self.bytes.first() != Some(&0) { let key = self.string()?.to_owned(); let value = self.string()?.to_owned(); params.insert(key, value); } self.byte()?; Ok(params) }

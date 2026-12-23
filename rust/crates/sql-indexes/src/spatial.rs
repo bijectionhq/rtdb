@@ -371,7 +371,8 @@ impl IndexReader for SpatialReader {
                 None => range,
                 Some((lo, hi)) => (lo.min(range.0), hi.max(range.1)),
             })
-        }).expect("spatial ranges always include residual postings");
+        // The range without a cover holds every other, should there be none to hull.
+        }).unwrap_or_else(|| prefix_range(ordered_place(b"")));
         let held = capture(partition, declaration, 0, &home_range).await?;
         let read = held.read();
         let mut candidates = Candidates::new(partition.memory)?;

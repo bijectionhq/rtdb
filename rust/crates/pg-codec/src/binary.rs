@@ -36,7 +36,7 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
         PgType::Uuid => Value::Uuid(input.uuid()?),
         PgType::Float4s | PgType::Float8s => return crate::float_array::read_value(ty, crate::Format::Binary, bytes),
         PgType::Int4s | PgType::Int8s | PgType::Texts => array_read(ty, &mut input)?,
-        PgType::Jsonb => { if input.take(1)?[0] != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
+        PgType::Jsonb => { if input.byte()? != 1 { return Err(Anomaly::from_code(UNSUPPORTED_JSONB_VERSION, "Unsupported binary jsonb version")); } return crate::text::read_text(114, std::str::from_utf8(input.0).map_err(invalid)?); },
         PgType::Json | PgType::JsonLd | PgType::TsTzRange => return crate::text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
         PgType::Transit | PgType::Duration | PgType::Oid | PgType::RegClass | PgType::RegProc => return Err(Anomaly::from_code(UNSUPPORTED_BINARY_TYPE, "This PostgreSQL type has no binary reader")),
     };
@@ -45,7 +45,7 @@ pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
 }
 
 fn boolean(input: &mut Input<'_>) -> Result<bool> {
-    match input.take(1)?[0] {
+    match input.byte()? {
         0 => Ok(false),
         1 => Ok(true),
         _ => Err(invalid("Invalid binary boolean value")),
@@ -88,7 +88,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
                 }
                 Arc::new(builder.finish())
             }
-            _ => unreachable!(),
+            _ => return Err(invalid("Unsupported binary array type")),
         },
     };
     if !input.0.is_empty() { return Err(invalid("Trailing bytes in PostgreSQL binary value")); }
@@ -99,7 +99,7 @@ fn array_integer(ty: PgType, bytes: &[u8]) -> Result<i64> {
     match ty {
         PgType::Int4 => Ok(i64::from(i32::from_be_bytes(crate::fixed_binary(bytes)?))),
         PgType::Int8 => Ok(i64::from_be_bytes(crate::fixed_binary(bytes)?)),
-        _ => unreachable!(),
+        _ => Err(invalid("Unsupported binary array element type")),
     }
 }
 
@@ -244,7 +244,7 @@ impl NumericPayload {
         let mut remaining = self.zero_groups * 2;
         while remaining != 0 {
             let chunk = remaining.min(ZERO_BYTES.len());
-            write_bytes(output, &ZERO_BYTES[..chunk])?;
+            write_bytes(output, ZERO_BYTES.split_at(chunk).0)?;
             remaining -= chunk;
         }
         Ok(())
@@ -261,6 +261,11 @@ pub(super) fn read_fixed<'a, T>(bytes: &'a [u8], read: impl FnOnce(&mut Input<'a
 pub(super) struct Input<'a>(&'a [u8]);
 impl<'a> Input<'a> {
     fn take(&mut self, length: usize) -> Result<&'a [u8]> { let (head, tail) = self.0.split_at_checked(length).ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?; self.0 = tail; Ok(head) }
+    fn byte(&mut self) -> Result<u8> {
+        let (byte, tail) = self.0.split_first().ok_or_else(|| invalid("Truncated PostgreSQL binary value"))?;
+        self.0 = tail;
+        Ok(*byte)
+    }
     fn i16(&mut self) -> Result<i16> { Ok(i16::from_be_bytes(self.take(2)?.try_into().map_err(invalid)?)) }
     fn i32(&mut self) -> Result<i32> { Ok(i32::from_be_bytes(self.take(4)?.try_into().map_err(invalid)?)) }
     fn i64(&mut self) -> Result<i64> { Ok(i64::from_be_bytes(self.take(8)?.try_into().map_err(invalid)?)) }

@@ -2,6 +2,8 @@
 
 //! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages with gRPC clients and receipt evidence.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod data {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));

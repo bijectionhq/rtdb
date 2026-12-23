@@ -97,7 +97,7 @@ fn float_array<'a, T: ArrowPrimitiveType>(
         for row in 0..count { strings.append_option(cell(row)?); }
         return Ok(Arc::new(strings.finish()));
     }
-    let lists = build(lists.len(), &mut |row| Ok(Some(lists[row])))?;
+    let lists = build(lists.len(), &mut |row| lists.get(row).copied().map(Some).ok_or_else(|| invalid("A float array column has a missing row")))?;
     let strings = Arc::new(strings.finish());
     let children: Vec<ArrayRef> = legs.iter().map(|name| match *name {
         "list" => lists.clone(),
@@ -166,7 +166,7 @@ fn list<'a, B: ArrayBuilder>(
 }
 
 pub fn tstzrange_field(name: &str, has_null: bool) -> Result<Field> {
-    let logical = PgType::TsTzRange.logical_type().expect("range type");
+    let logical = PgType::TsTzRange.logical_type().ok_or_else(|| invalid("A timestamp range has no layout"))?;
     rtdb_columnar::to_field(name, &nullable(logical, has_null))
 }
 

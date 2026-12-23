@@ -178,9 +178,9 @@ pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<(i64, i64)>> {
     let Some(mut bounds) = cell.sequence() else {
         return Ok(None);
     };
-    if bounds.len() != 2 {
+    let (Some(lower), Some(upper), None) = (bounds.next(), bounds.next(), bounds.next()) else {
         return Ok(None);
-    }
+    };
     let timestamp = |bound: ArrowCell<'_>| -> Result<_> {
         let bound = bound.physical()?;
         Ok(if bound.is_null()? {
@@ -191,8 +191,8 @@ pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<(i64, i64)>> {
             None
         })
     };
-    let lower = timestamp(bounds.next().expect("A range has a lower bound"))?;
-    let upper = timestamp(bounds.next().expect("A range has an upper bound"))?;
+    let lower = timestamp(lower)?;
+    let upper = timestamp(upper)?;
     match (lower, upper) {
         (Some(Some(lower)), Some(Some(upper))) => Ok(Some((lower, upper))),
         (Some(_), Some(_)) => Err(invalid()),

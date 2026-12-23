@@ -2,6 +2,8 @@
 
 //! Shared gRPC carriage for the RTDB protocol servers.
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod admission;
 pub mod arrow;
 pub mod client;

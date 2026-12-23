@@ -39,6 +39,7 @@ impl FlightSessionKeyring {
         &self.keyring
     }
 
+    #[allow(clippy::expect_used, reason = "HMAC takes a key of any length.")]
     pub fn credential_mac(&self, raw: &str) -> [u8; 32] {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.mac_key.as_slice()).expect("HMAC key");
         mac.update(b"rtdb/flight-credential-mac/v1\0");

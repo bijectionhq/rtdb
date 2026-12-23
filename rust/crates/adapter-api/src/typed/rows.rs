@@ -165,10 +165,11 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             Arc::new(StructArray::try_new(point_fields(), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
         }
         ColumnType::List(element) => {
-            let mut offsets = vec![0usize];
+            let mut lengths = Vec::with_capacity(values.len());
             let mut items = Vec::new();
             let mut valid = Vec::with_capacity(values.len());
             for value in values {
+                let start = items.len();
                 match value {
                     Value::List(list) if ty.admits(value) => {
                         items.extend(list.iter());
@@ -177,11 +178,11 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
                     Value::Null => valid.push(false),
                     _ => return Err(mismatch()),
                 }
-                offsets.push(items.len());
+                lengths.push(items.len() - start);
             }
             let child = build(element, &items)?;
             Arc::new(ListArray::try_new(
-                Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(offsets.windows(2).map(|pair| pair[1] - pair[0])),
+                Arc::new(field("item", element, true)), OffsetBuffer::from_lengths(lengths),
                 child, Some(NullBuffer::from(valid)),
             ).map_err(|_| mismatch())?)
         }

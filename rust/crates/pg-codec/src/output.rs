@@ -197,7 +197,8 @@ fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> Result<
 }
 
 fn array_write(ty: PgType, format: Format, value: &Value, env: &SessionEnvironment) -> Result<Vec<u8>> {
-    let values = match value { Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(), _ => return Err(incompatible(ty, value)) };
+    let values = match value { Value::List(_) | Value::FixedSizeList(_) => value.list_view(), _ => None }
+        .ok_or_else(|| incompatible(ty, value))?;
     array_payload(ty, format, values.iter(), |element, value| {
         match value.as_ref() {
             Value::Null | Value::Undefined => Ok(ArrayElement::Null),
@@ -217,9 +218,8 @@ enum ArrayElement<'a> {
     Encoded(Vec<u8>),
 }
 
-fn array_element_type(ty: PgType) -> PgType {
-    PgType::from_oid(ty.descriptor().element_oid.expect("array type has an element OID"))
-        .expect("known element type")
+fn array_element_type(ty: PgType) -> Result<PgType> {
+    ty.descriptor().element_oid.and_then(PgType::from_oid).ok_or_else(|| unsupported(ty, "array element type"))
 }
 
 fn array_payload<'a, T>(
@@ -231,7 +231,8 @@ fn array_payload<'a, T>(
     let mut output = Vec::new();
     let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut output)?;
     if format == Format::Binary && has_nulls && matches!(ty, PgType::Float4s | PgType::Float8s) {
-        output[4..8].copy_from_slice(&1i32.to_be_bytes());
+        let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
+        *flags = 1i32.to_be_bytes();
     }
     Ok(output)
 }
@@ -244,7 +245,7 @@ fn write_array_payload<'a, T>(
     mut encode: impl FnMut(PgType, T) -> Result<ArrayElement<'a>>,
     output: &mut impl Write,
 ) -> Result<bool> {
-    let element = array_element_type(ty);
+    let element = array_element_type(ty)?;
     let floats = matches!(ty, PgType::Float4s | PgType::Float8s);
     let binary = format == Format::Binary;
     if binary {
@@ -329,16 +330,16 @@ fn write_binary_array_element(output: &mut impl Write, bytes: &[u8]) -> Result<(
 
 fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
     write_bytes(output, b"\"")?;
-    let bytes = text.as_bytes();
-    let mut start = 0;
-    for (index, byte) in bytes.iter().enumerate() {
-        if matches!(*byte, b'\\' | b'"') {
-            write_bytes(output, &bytes[start..index])?;
-            write_bytes(output, b"\\")?;
-            start = index;
+    let special = |byte: &u8| matches!(byte, b'\\' | b'"');
+    for part in text.as_bytes().split_inclusive(special) {
+        match part.split_last() {
+            Some((last, plain)) if special(last) => {
+                write_bytes(output, plain)?;
+                write_bytes(output, &[b'\\', *last])?;
+            }
+            _ => write_bytes(output, part)?,
         }
     }
-    write_bytes(output, &bytes[start..])?;
     write_bytes(output, b"\"")
 }
 
@@ -368,7 +369,7 @@ fn json(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()
             output.push('}');
         },
         Value::Map { entries, .. } => { output.push('{'); for (index, (key, value)) in entries.iter().enumerate() { if index != 0 { output.push(','); } json_string(&display_key(key)?, output)?; output.push(':'); json(value, ld, output, depth + 1)?; } output.push('}'); },
-        Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) => { let values = value.list_view().unwrap(); let set = ld && matches!(value, Value::Set(_)); if set { output.push_str("{\"@type\":\"xt:set\",\"@value\":"); } output.push('['); for (index, value) in values.iter().enumerate() { if index != 0 { output.push(','); } json(value.as_ref(), ld, output, depth + 1)?; } output.push(']'); if set { output.push('}'); } },
+        Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) => { let values = value.list_view().ok_or_else(|| incompatible(PgType::Json, value))?; let set = ld && matches!(value, Value::Set(_)); if set { output.push_str("{\"@type\":\"xt:set\",\"@value\":"); } output.push('['); for (index, value) in values.iter().enumerate() { if index != 0 { output.push(','); } json(value.as_ref(), ld, output, depth + 1)?; } output.push(']'); if set { output.push('}'); } },
         value => { let (tag, text) = scalar_text(value)?; if ld { tagged_json(tag, &text, output)?; } else { let text = if matches!(value, Value::Timestamp { timezone: Some(_), .. }) { text.split('[').next().unwrap_or(&text) } else { &text }; json_string(text, output)?; } },
     }
     Ok(())

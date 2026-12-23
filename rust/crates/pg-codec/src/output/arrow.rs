@@ -229,14 +229,13 @@ fn write_primitive_cell(
                 write_bytes(output, bytes)?;
             } else {
                 write_bytes(output, b"\\x")?;
-                const HEX: &[u8; 16] = b"0123456789abcdef";
+                let digit = |nibble: u8| if nibble < 10 { b'0' + nibble } else { b'a' + nibble - 10 };
                 let mut chunk = [0u8; 64];
                 for slice in bytes.chunks(32) {
-                    for (i, &byte) in slice.iter().enumerate() {
-                        chunk[i * 2] = HEX[(byte >> 4) as usize];
-                        chunk[i * 2 + 1] = HEX[(byte & 0xf) as usize];
+                    for (pair, byte) in chunk.as_chunks_mut::<2>().0.iter_mut().zip(slice) {
+                        *pair = [digit(byte >> 4), digit(byte & 0xf)];
                     }
-                    write_bytes(output, &chunk[..slice.len() * 2])?;
+                    write_bytes(output, chunk.split_at(slice.len() * 2).0)?;
                 }
             }
         }
@@ -258,7 +257,7 @@ fn write_primitive_cell(
                 )?;
             }
         }
-        _ => unreachable!("The result layout was checked"),
+        _ => return Ok(ArrowWrite::Unsupported),
     }
     Ok(ArrowWrite::Written)
 }
@@ -315,7 +314,7 @@ pub fn write_arrow_cell(
                 if active.is_null()? {
                     return Ok(ArrowWrite::Null);
                 }
-                let integer = json_integer(active).expect("Integer storage");
+                let integer = json_integer(active).ok_or_else(|| invalid("Invalid result integer array"))?;
                 write_integer(ty, format, integer, output)?;
                 return Ok(ArrowWrite::Written);
             }
@@ -351,6 +350,13 @@ pub fn write_arrow_cell(
     Ok(ArrowWrite::Written)
 }
 
+/// The bytes of a coefficient's declared width, at the end of its buffer.
+fn coefficient(buffer: &[u8; 32], parameters: rtdb_value::decimal_arrow::DecimalParameters) -> Result<&[u8]> {
+    buffer.len().checked_sub(usize::from(parameters.bit_width / 8))
+        .and_then(|start| buffer.get(start..))
+        .ok_or_else(size_error)
+}
+
 fn write_arrow_numeric(
     format: Format,
     cell: ArrowCell<'_>,
@@ -363,18 +369,18 @@ fn write_arrow_numeric(
     let Some((parameters, mut buffer)) = cell.decimal_coefficient()? else {
         return Ok(ArrowWrite::Unsupported);
     };
-    let start = buffer.len() - usize::from(parameters.bit_width / 8);
     match format {
         Format::Binary => {
-            let coefficient = &buffer[start..];
+            let coefficient = coefficient(&buffer, parameters)?;
             crate::binary::numeric_allocation_bound(coefficient, parameters.scale)?;
             let _scratch = memory.reserve(8192)?;
             crate::binary::write_numeric(coefficient, parameters.scale, output)?;
         }
         Format::Text => {
             let _scratch = memory.reserve(8192)?;
-            let sign = if buffer[start] & 0x80 != 0 { 0xff } else { 0 };
-            buffer[..start].fill(sign);
+            let sign = if coefficient(&buffer, parameters)?.first().is_some_and(|byte| byte & 0x80 != 0) { 0xff } else { 0 };
+            let extension = buffer.len() - usize::from(parameters.bit_width / 8);
+            buffer.iter_mut().take(extension).for_each(|byte| *byte = sign);
             let decimal = rtdb_value::decimal_arrow::decimal_coefficient_display(buffer, parameters.scale);
             write!(output, "{decimal}").map_err(write_error)?;
         }
@@ -404,8 +410,7 @@ pub fn encode_arrow(
         None
     };
     if let Some((parameters, buffer)) = decimal {
-        let width = usize::from(parameters.bit_width / 8);
-        let coefficient = &buffer[buffer.len() - width..];
+        let coefficient = coefficient(&buffer, parameters)?;
         let binary_bytes = if format == Format::Binary {
             crate::binary::numeric_allocation_bound(coefficient, parameters.scale)?
         } else {
@@ -482,7 +487,7 @@ fn write_arrow_array(
         return Ok(ArrowWrite::Unsupported);
     };
     let values = || range.clone().map(move |row| ArrowCell { field, array, row });
-    let element = array_element_type(ty);
+    let element = array_element_type(ty)?;
     let mut has_nulls = false;
     for value in values() {
         let Ok(Some(value)) = value.physical().and_then(|value| typed_array_element(element, value))
@@ -587,7 +592,7 @@ fn json_cell(
         return write_json(output, &text);
     }
     if let Some((parameters, buffer)) = cell.decimal_coefficient()? {
-        let coefficient = &buffer[buffer.len() - usize::from(parameters.bit_width / 8)..];
+        let coefficient = coefficient(&buffer, parameters)?;
         let text = decimal_parts_text(coefficient, parameters.scale);
         return if ld {
             tagged(output, "xt:decimal", &text)
@@ -703,7 +708,7 @@ fn json_leaf(
             let bytes = array
                 .as_any()
                 .downcast_ref::<FixedSizeBinaryArray>()
-                .expect("A UUID uses fixed-size binary")
+                .ok_or_else(|| invalid("Invalid result UUID array"))?
                 .value(row);
             let uuid = uuid::Uuid::from_slice(bytes).map_err(invalid)?;
             json_scalar_text(

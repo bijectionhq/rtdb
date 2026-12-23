@@ -10,7 +10,7 @@
 //! The statement does not expire: it is evidence for as long as the activation's key is known.
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder};
+use minicbor::Decoder;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::Invalid;
@@ -53,11 +53,7 @@ impl Signable for AnswerClaim {
     const MAX_PAYLOAD_BYTES: usize = 256;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(4)
-            .and_then(|b| b.u64(self.activation)?.bytes(&self.scope)?.bytes(&self.subject)?.bytes(&self.content))
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.bytes(&self.scope)?.bytes(&self.subject)?.bytes(&self.content))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

@@ -38,6 +38,7 @@ macro_rules! reply_admission {
     };
 }
 
+#[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
 static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
     let descriptor = include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin"));
     let files = FileDescriptorSet::decode(descriptor.as_slice())
@@ -61,6 +62,7 @@ static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
     schemas
 });
 
+#[allow(clippy::expect_used, reason = "protoc names the type of every message field in the embedded descriptor.")]
 fn register(
     schemas: &mut HashMap<String, MessageSchema>,
     admission: &HashMap<String, AdmitReply>,
@@ -93,9 +95,11 @@ fn register(
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
-    let name = M::full_name();
-    SCHEMAS.get(&format!(".{name}"))
-        .ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
+    named(&format!(".{}", M::full_name()))
+}
+
+fn named(name: &str) -> Result<&'static MessageSchema, Status> {
+    SCHEMAS.get(name).ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
 }
 
 #[derive(Clone, Copy)]
@@ -130,7 +134,7 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
                 .map_err(|_| Status::invalid_argument("Protobuf message is too large"))?;
             let (body, rest) = fields.split_at_checked(length)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message is truncated"))?;
-            check(body, &SCHEMAS[nested], mode, remaining)?;
+            check(body, named(nested)?, mode, remaining)?;
             fields = rest;
         } else {
             skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;

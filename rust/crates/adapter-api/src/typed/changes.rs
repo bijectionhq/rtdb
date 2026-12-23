@@ -215,7 +215,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
     }
     for event in groups.iter_mut().flat_map(|group| &mut group.events) {
         if let Some(stream) = streams.get(&event.interest) {
-            let offset = offsets[stream];
+            let offset = *offsets.get(stream).ok_or_else(invalid)?;
             for index in &mut event.before { *index += offset; }
             if let Some(Event::Put(index)) = &mut event.event { *index += offset; }
         }

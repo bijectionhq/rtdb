@@ -197,6 +197,12 @@ fn build_catalogs_batch(
     FundedBatch::from_columns(Arc::new(catalogs_schema()), vec![col], row_count).map_err(status)
 }
 
+fn after_first(text: &str) -> &str {
+    let mut chars = text.chars();
+    chars.next();
+    chars.as_str()
+}
+
 fn sql_like_matches(mut value: &str, mut pattern: &str) -> bool {
     let mut star: Option<(&str, &str)> = None;
     while let Some(vc) = value.chars().next() {
@@ -212,10 +218,10 @@ fn sql_like_matches(mut value: &str, mut pattern: &str) -> bool {
                     None => vc == '\\',
                 };
                 if matched {
-                    value = &value[vc.len_utf8()..];
+                    value = after_first(value);
                     pattern = pchars.as_str();
                 } else if let Some((sp, sv)) = star {
-                    let next_sv = &sv[sv.chars().next().map_or(0, char::len_utf8)..];
+                    let next_sv = after_first(sv);
                     star = Some((sp, next_sv));
                     value = next_sv;
                     pattern = sp;
@@ -224,16 +230,16 @@ fn sql_like_matches(mut value: &str, mut pattern: &str) -> bool {
                 }
             }
             Some('_') => {
-                value = &value[vc.len_utf8()..];
+                value = after_first(value);
                 pattern = pchars.as_str();
             }
             Some(pc) if pc == vc => {
-                value = &value[vc.len_utf8()..];
+                value = after_first(value);
                 pattern = pchars.as_str();
             }
             _ => {
                 if let Some((sp, sv)) = star {
-                    let next_sv = &sv[sv.chars().next().map_or(0, char::len_utf8)..];
+                    let next_sv = after_first(sv);
                     star = Some((sp, next_sv));
                     value = next_sv;
                     pattern = sp;

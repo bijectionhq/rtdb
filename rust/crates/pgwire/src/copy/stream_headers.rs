@@ -68,22 +68,23 @@ impl<R: Seek> Seek for StreamReplay<R> {
 impl<R: Read + Seek> Read for StreamReplay<R> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         if out.is_empty() { return Ok(0); }
-        let mut read_limit = out.len();
+        let mut read_limit = out.len() as u64;
         if let Some(span) = self.headers.spans.get(self.next) {
             if self.position >= span.file_offset {
                 let start = span.bytes.start + (self.position - span.file_offset) as usize;
-                let count = out.len().min(span.bytes.end - start);
-                out[..count].copy_from_slice(&self.headers.bytes[start..start + count]);
+                let mut held = self.headers.bytes.get(start..span.bytes.end)
+                    .ok_or_else(|| io::Error::other("A retained COPY header is out of range"))?;
+                let count = held.read(out)?;
                 self.position += count as u64;
-                if start + count == span.bytes.end { self.next += 1; }
+                if held.is_empty() { self.next += 1; }
                 return Ok(count);
             }
-            read_limit = (out.len() as u64).min(span.file_offset - self.position) as usize;
+            read_limit = read_limit.min(span.file_offset - self.position);
         }
         if self.file_position != self.position {
             self.file_position = self.file.seek(SeekFrom::Start(self.position))?;
         }
-        let count = self.file.read(&mut out[..read_limit])?;
+        let count = self.file.by_ref().take(read_limit).read(out)?;
         self.file_position += count as u64;
         self.position += count as u64;
         Ok(count)

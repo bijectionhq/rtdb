@@ -216,13 +216,10 @@ impl Binding<'_> {
 }
 
 fn hex_bytes(bytes: &[u8; 32]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(64);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
+    bytes.iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .filter_map(|nibble| char::from_digit(nibble.into(), 16))
+        .collect()
 }
 
 const TAG_EMPTY: u8 = 0;
@@ -409,12 +406,10 @@ pub fn parse_cut_header(value: &str) -> rtdb_value::error::Result<LogCut> {
             _ => Err(invalid()),
         }
     };
-    let raw = db_hex.as_bytes();
+    let (pairs, _) = db_hex.as_bytes().as_chunks::<2>();
     let mut db_id = [0u8; 16];
-    for idx in 0..16 {
-        let hi = hex_nibble(raw[idx * 2])?;
-        let lo = hex_nibble(raw[idx * 2 + 1])?;
-        db_id[idx] = (hi << 4) | lo;
+    for (byte, [hi, lo]) in db_id.iter_mut().zip(pairs) {
+        *byte = (hex_nibble(*hi)? << 4) | hex_nibble(*lo)?;
     }
     let position = pos_str.parse::<u64>().map_err(|_| invalid())?;
     Ok(LogCut::new(db_id, position))
@@ -537,8 +532,9 @@ pub fn parse_member_scope_header(value: &str) -> rtdb_value::error::Result<BTree
             return Err(invalid());
         }
         let mut label = Vec::with_capacity(segment.len() / 2);
-        for offset in (0..segment.len()).step_by(2) {
-            label.push(u8::from_str_radix(&segment[offset..offset + 2], 16).map_err(|_| invalid())?);
+        for pair in segment.as_bytes().as_chunks::<2>().0 {
+            let digits = std::str::from_utf8(pair).map_err(|_| invalid())?;
+            label.push(u8::from_str_radix(digits, 16).map_err(|_| invalid())?);
         }
         labels.insert(label);
     }

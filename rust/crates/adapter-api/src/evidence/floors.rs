@@ -6,7 +6,7 @@
 //! No new key signs it.
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder};
+use minicbor::Decoder;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
@@ -32,11 +32,7 @@ impl Signable for FloorsSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(4)
-            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.floors))
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.floors))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
@@ -152,11 +148,7 @@ impl Signable for RaiseSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(4)
-            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.raised))
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.raised))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
@@ -222,11 +214,7 @@ impl Signable for RetainedFloorSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(4)
-            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.retained))
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.retained))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

@@ -7,6 +7,9 @@
 //! Interface allows. A null pointer that the call needs is refused. Handles are looked up and never dereferenced.
 #![allow(unsafe_code)]
 #![recursion_limit = "256"]
+
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 mod arrow;
 mod auth;
 mod handles;

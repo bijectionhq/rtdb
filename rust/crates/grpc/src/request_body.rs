@@ -68,21 +68,21 @@ impl Framing {
     fn advance(&mut self, mut data: &[u8]) -> bool {
         let mut completed = false;
         while !data.is_empty() {
-            let taken = if self.partial < PREFIX {
-                let taken = data.len().min(PREFIX - self.partial);
-                self.prefix[self.partial..self.partial + taken].copy_from_slice(&data[..taken]);
-                if self.partial + taken == PREFIX {
+            let wanted = if self.partial < PREFIX { PREFIX - self.partial } else { self.remaining };
+            let (taken, rest) = data.split_at(data.len().min(wanted));
+            if self.partial < PREFIX {
+                for (to, from) in self.prefix.iter_mut().skip(self.partial).zip(taken) {
+                    *to = *from;
+                }
+                if self.partial + taken.len() == PREFIX {
                     let [_, length @ ..] = self.prefix;
                     self.remaining = u32::from_be_bytes(length) as usize;
                 }
-                taken
             } else {
-                let taken = data.len().min(self.remaining);
-                self.remaining -= taken;
-                taken
-            };
-            self.partial = self.partial.saturating_add(taken);
-            data = &data[taken..];
+                self.remaining -= taken.len();
+            }
+            self.partial = self.partial.saturating_add(taken.len());
+            data = rest;
             if self.partial >= PREFIX && self.remaining == 0 {
                 self.partial = 0;
                 completed = true;
@@ -111,8 +111,9 @@ impl MeteredBody {
             return Ok(());
         }
         let large = bytes > SMALL;
-        if let Some((was_large, charge)) = &mut self.charge && *was_large == large {
-            let charge = Arc::get_mut(charge).expect("a request body shares its charge with nobody");
+        if let Some((was_large, charge)) = &mut self.charge && *was_large == large
+            && let Some(charge) = Arc::get_mut(charge)
+        {
             return if bytes >= charge.bytes() { charge.grow_to(bytes) } else { charge.shrink_to(bytes) }.map_err(anomaly);
         }
         let memory = if large { &self.memory.large } else { &self.memory.small };

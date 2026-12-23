@@ -11,7 +11,7 @@
 //! [`ClockBounds`]. Configured-principal routes leave `seal` empty.
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder, data::Type};
+use minicbor::{Decoder, data::Type};
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
@@ -50,9 +50,9 @@ impl Signable for ClockBoundsSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        let encoded = buffer.array(9).and_then(|b| {
-            b.u64(self.activation)?
+        super::cbor(|b| {
+            b.array(9)?
+                .u64(self.activation)?
                 .str(&self.cell)?
                 .str(&self.pool)?
                 .bytes(&self.database_id)?
@@ -64,9 +64,7 @@ impl Signable for ClockBoundsSeal {
             b.u64(self.max_behind_us)?
                 .u64(self.max_ahead_us)?
                 .u32(self.max_rate_ppm)
-        });
-        encoded.expect("Vec write");
-        buffer.into_writer()
+        })
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

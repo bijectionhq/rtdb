@@ -44,12 +44,7 @@ impl StaticAnalyticalRouter {
 
 impl AnalyticalEndpointRouter for StaticAnalyticalRouter {
     fn assign_slice_uris(&self, _database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
-        if slice_count == 0 || self.endpoints.is_empty() {
-            return Vec::new();
-        }
-        (0..slice_count as usize)
-            .map(|idx| self.endpoints[idx % self.endpoints.len()].clone())
-            .collect()
+        self.endpoints.iter().cycle().take(slice_count as usize).cloned().collect()
     }
 
     fn eligible_count(&self) -> usize {

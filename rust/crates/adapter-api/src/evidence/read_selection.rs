@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder};
+use minicbor::Decoder;
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::{Invalid, Selection};
@@ -27,17 +27,7 @@ impl Signable for ReadSelectionSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer
-            .array(4)
-            .and_then(|b| {
-                b.u64(self.activation)?
-                    .str(&self.cell)?
-                    .str(&self.pool)?
-                    .bytes(&self.digest)
-            })
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
@@ -139,11 +129,8 @@ pub fn seal(
         pool: pool.to_owned(),
         digest: digest(cut, certificate, queries)?,
     };
-    certificate
-        .read_selection
-        .as_mut()
-        .expect("installed bindings")
-        .seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
+    let selection = certificate.read_selection.as_mut().ok_or_else(|| Invalid::Malformed.anomaly())?;
+    selection.seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
     Ok(())
 }
 
@@ -222,8 +209,8 @@ pub fn verify(
                 .map(|range| CellRange::new(range.start, range.end))
                 .collect::<Result<Vec<_>>>()?;
             if !tables.iter().map(|(name, _)| name).eq(expected.iter())
-                || !windows.windows(2).all(|pair| {
-                    pair[0] < pair[1] && pair[0].end_wide() <= u128::from(pair[1].start)
+                || !windows.is_sorted_by(|before, after| {
+                    before < after && before.end_wide() <= u128::from(after.start)
                 })
             {
                 return Err(invalid());

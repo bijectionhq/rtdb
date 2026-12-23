@@ -273,7 +273,8 @@ impl StatementHandle {
                 Source::Bulk { table, .. } => {
                     let Some(bound) = state.bound.take() else { return Ok(0); };
                     let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
-                    let page = bound.arguments.single_page().expect("a C Data bind holds one Arrow page");
+                    let page = bound.arguments.single_page()
+                        .ok_or_else(|| super::invalid("A bulk ingest requires one Arrow page"))?;
                     let documents = IngestDocuments::from_arrow(page, statement.session.region.memory())?;
                     let write = PutDocuments::arrow(table.clone(), documents);
                     token.run_until_cancelled(session.state_mut().put_documents(write)).await.ok_or_else(super::cancelled)??;

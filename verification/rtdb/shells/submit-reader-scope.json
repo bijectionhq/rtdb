@@ -29,7 +29,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "retired state-bearing fields are refused throughout the typed request (P11)": "if schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(\"Message carries a retired protobuf field\"\\)\\);\\s*\\}[\\s\\S]+?check\\(body, &SCHEMAS\\[nested\\], mode, remaining\\)\\?;"
+        "retired state-bearing fields are refused throughout the typed request (P11)": "if schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(\"Message carries a retired protobuf field\"\\)\\);\\s*\\}[\\s\\S]+?check\\(body, named\\(nested\\)\\?, mode, remaining\\)\\?;"
       }
     },
     {

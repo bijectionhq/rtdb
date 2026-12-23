@@ -28,6 +28,7 @@ const COPY_CHUNK_BYTES: usize = 64 * 1024;
 const COPY_INPUT_SCRATCH_BYTES: usize = 8192;
 const COPY_RETAINED_STREAM_BYTES: usize = 256 * 1024;
 
+#[allow(clippy::expect_used, reason = "Each frame's length covers bytes that these parts were measured to hold, and a short frame would shift every later message.")]
 async fn send_copy_arrow<W: tokio::io::AsyncWrite + Unpin>(
     wire: &mut Writer<W>, messages: &[CopyStreamMessage], chunk_bytes: usize,
 ) -> Step<()> {

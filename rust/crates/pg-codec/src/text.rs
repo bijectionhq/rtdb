@@ -166,8 +166,8 @@ pub(crate) fn read_array_argument(ty: PgType, text: &str) -> Result<arrow_array:
     match ty {
         PgType::Int4s => read_integer_array_argument::<Int32Type>(text),
         PgType::Int8s => read_integer_array_argument::<Int64Type>(text),
-        PgType::Texts => Ok(read_text_column(1009, 1, |_| Ok(Some(text)))?.expect("text array decoder")),
-        _ => unreachable!(),
+        PgType::Texts => read_text_column(1009, 1, |_| Ok(Some(text)))?.ok_or_else(|| unsupported_text_type(1009)),
+        _ => Err(unsupported_text_type(ty.descriptor().oid as u32)),
     }
 }
 
@@ -193,8 +193,8 @@ where
     let validity = validity.finish();
     if let (Some(first), Some(validity)) = (first, &validity) {
         // The legacy dense-union collapse gathered index zero for masked slots, whose bytes are included in SQL argument IPC.
-        for index in 0..values.len() {
-            if validity.is_null(index) { values[index] = first; }
+        for (index, value) in values.iter_mut().enumerate() {
+            if validity.is_null(index) { *value = first; }
         }
     }
     crate::array_argument(Arc::new(PrimitiveArray::<T>::new(values.into(), validity)))
@@ -213,13 +213,14 @@ pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut v
     let mut quoted = false;
     let mut escaped = false;
     let mut after_quote = false;
-    let finish = |from: usize, end: usize, copied: usize, decoded: Option<String>| {
+    let part = |from: usize, end: usize| inner.get(from..end).ok_or_else(|| invalid("Invalid PostgreSQL array element"));
+    let finish = |from: usize, end: usize, copied: usize, decoded: Option<String>| -> Result<_> {
         if let Some(mut decoded) = decoded {
-            decoded.push_str(&inner[copied..end]);
-            return Some(Cow::Owned(decoded));
+            decoded.push_str(part(copied, end)?);
+            return Ok(Some(Cow::Owned(decoded)));
         }
-        let raw = inner[from..end].trim();
-        (!raw.eq_ignore_ascii_case("NULL")).then_some(Cow::Borrowed(raw))
+        let raw = part(from, end)?.trim();
+        Ok((!raw.eq_ignore_ascii_case("NULL")).then_some(Cow::Borrowed(raw)))
     };
     for (index, character) in inner.char_indices() {
         if escaped {
@@ -229,16 +230,16 @@ pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut v
         match character {
             _ if strict_quotes && after_quote && character != ',' && !character.is_whitespace() =>
                 return Err(invalid("Invalid PostgreSQL array element after closing quote")),
-            '"' if strict_quotes && !quoted && (decoded.is_some() || !inner[start..index].trim().is_empty()) =>
+            '"' if strict_quotes && !quoted && (decoded.is_some() || !part(start, index)?.trim().is_empty()) =>
                 return Err(invalid("Invalid quote in PostgreSQL array element")),
             '\\' | '"' => {
                 let buffer = decoded.get_or_insert_with(String::new);
-                buffer.push_str(&inner[copied..index]);
+                buffer.push_str(part(copied, index)?);
                 copied = index + 1;
                 if character == '"' { quoted = !quoted; after_quote = !quoted; } else { escaped = true; }
             }
             ',' if !quoted => {
-                visit(finish(start, index, copied, decoded.take()))?;
+                visit(finish(start, index, copied, decoded.take())?)?;
                 start = index + 1;
                 copied = start;
                 after_quote = false;
@@ -249,7 +250,7 @@ pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut v
 
     }
     if quoted || escaped { return Err(invalid("Unterminated PostgreSQL array element")); }
-    visit(finish(start, inner.len(), copied, decoded))
+    visit(finish(start, inner.len(), copied, decoded)?)
 }
 /// Parses the timestamp endpoints of a source range. Absent bounds use the native infinity sentinels.
 pub fn read_tstzrange(text: &str) -> Result<Option<(i64, i64)>> {
@@ -301,7 +302,7 @@ fn unique(values: Vec<Value>) -> Result<Vec<Value>> {
         // A NaN equals nothing, so it repeats nothing and a later one need not be compared with it.
         if hash_equal(&value, &mut hasher)? {
             let same = seen.entry(hasher.finish()).or_default();
-            if same.iter().any(|&index| result[index] == value) { continue; }
+            if same.iter().any(|&index| result.get(index) == Some(&value)) { continue; }
             same.push(result.len());
         }
         result.push(value);

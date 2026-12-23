@@ -128,14 +128,13 @@ fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {
     let dimensions = probe.len();
     let bytes = entry.payload.get(..dimensions * 8).ok_or_else(invalid_record)?;
     if entry.payload.len() != bytes.len() + dimensions.div_ceil(8) + 8 { return Err(invalid_record()); }
-    let component = |index| {
-        let start = index * 8;
-        let raw: [u8; 8] = bytes[start..start + 8].try_into().map_err(|_| invalid_record())?;
-        let value = f64::from_be_bytes(raw);
+    let (components, _) = bytes.as_chunks::<8>();
+    let component = |index: usize| {
+        let value = f64::from_be_bytes(*components.get(index).ok_or_else(invalid_record)?);
         if !value.is_finite() { return Err(invalid_record()); }
         Ok(value)
     };
-    rtdb_lang::functions::search::cosine_distance_with(dimensions, component, |i| Ok(probe[i]))
+    rtdb_lang::functions::search::cosine_distance_with(dimensions, component, |i| probe.get(i).copied().ok_or_else(invalid_record))
 }
 
 fn distance_key(distance: f64) -> OwnedOrderKey { OrderKey::Float(TotalF64::new(distance)) }

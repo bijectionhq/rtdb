@@ -141,7 +141,7 @@
       ],
       "require": {
         "retired fields are taken from the message reserved ranges": "(?s)reserved: message\\.reserved_range.*?if schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(",
-        "the retired attachment check descends through all declared message fields": "(?s)let children = message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.number\\(\\).*?field\\.type_name.*?let Some\\(nested\\) = schema\\.children\\.get\\(&tag\\).*?check\\(body, &SCHEMAS\\[nested\\], mode, remaining\\)\\?;"
+        "the retired attachment check descends through all declared message fields": "(?s)let children = message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.number\\(\\).*?field\\.type_name.*?let Some\\(nested\\) = schema\\.children\\.get\\(&tag\\).*?check\\(body, named\\(nested\\)\\?, mode, remaining\\)\\?;"
       }
     },
     {

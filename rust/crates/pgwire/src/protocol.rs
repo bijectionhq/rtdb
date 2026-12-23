@@ -75,11 +75,11 @@ impl Prepared {
         }
     }
 
-    fn source(&self) -> &str {
+    fn source(&self) -> Result<&str> {
         match &self.body {
             PreparedBody::Ordinary { source, kind, .. } => source.as_deref().or_else(|| kind.retained_source())
-                .expect("an ordinary preparation retains its SQL"),
-            PreparedBody::SqlPrepare(syntax) => syntax.source(),
+                .ok_or_else(|| protocol("A prepared statement has no SQL")),
+            PreparedBody::SqlPrepare(syntax) => Ok(syntax.source()),
         }
     }
 
@@ -184,7 +184,7 @@ impl ResultLayout {
         let retained = types.iter().try_fold(base, |bytes, ty| {
             bytes.checked_add(ty.retained_bytes()?).ok_or_else(overflow)
         })?;
-        Arc::get_mut(&mut reservation).expect("Result layout owns its reservation").shrink_to(retained)?;
+        Arc::get_mut(&mut reservation).ok_or_else(|| protocol("A result layout's charge is shared"))?.shrink_to(retained)?;
         Ok(Self { schema: Arc::clone(schema), types, _reservation: reservation })
     }
 }
@@ -280,21 +280,14 @@ struct OrdinaryNonControl {
     end: usize,
 }
 
-struct ParsedSqlSlot {
-    key: Arc<str>,
-    value: OrdinaryNonControl,
-    prev: Option<usize>,
-    next: Option<usize>,
-}
-
-/// Bounded per-connection O(1) LRU cache of syntactic extended-parse + non-control classifications.
+/// Bounded per-connection LRU cache of syntactic extended-parse + non-control classifications.
 /// Keyed by exact SQL text (up to `MAX_SQL_BYTES`); zero cross-connection lock contention.
 struct ParsedSqlCache {
-    slots: Vec<Option<ParsedSqlSlot>>,
-    free: Vec<usize>,
-    index: HashMap<Arc<str>, usize>,
-    head: Option<usize>,
-    tail: Option<usize>,
+    /// Each classification with the clock of its last use.
+    entries: HashMap<Arc<str>, (OrdinaryNonControl, u64)>,
+    /// The key last used at each clock value, oldest first.
+    order: BTreeMap<u64, Arc<str>>,
+    clock: u64,
     capacity: usize,
 }
 
@@ -303,90 +296,37 @@ impl ParsedSqlCache {
     const MAX_SQL_BYTES: usize = 4096;
 
     fn new(capacity: usize) -> Self {
-        Self {
-            slots: Vec::new(),
-            free: Vec::new(),
-            index: HashMap::new(),
-            head: None,
-            tail: None,
-            capacity,
-        }
+        Self { entries: HashMap::new(), order: BTreeMap::new(), clock: 0, capacity }
     }
 
     fn get(&mut self, sql: &str) -> Option<OrdinaryNonControl> {
         if sql.len() > Self::MAX_SQL_BYTES { return None; }
-        let &slot = self.index.get(sql)?;
-        self.move_to_tail(slot);
-        Some(self.slots[slot].as_ref().expect("indexed slot").value)
+        self.touch(sql).copied()
     }
 
     fn insert(&mut self, sql: &str, value: OrdinaryNonControl) {
         if self.capacity == 0 || sql.len() > Self::MAX_SQL_BYTES { return; }
-        if let Some(&slot) = self.index.get(sql) {
-            self.slots[slot].as_mut().expect("indexed slot").value = value;
-            self.move_to_tail(slot);
+        if let Some(held) = self.touch(sql) {
+            *held = value;
             return;
         }
-        if self.index.len() >= self.capacity {
-            self.evict_oldest();
+        if self.entries.len() >= self.capacity && let Some((_, oldest)) = self.order.pop_first() {
+            self.entries.remove(&oldest);
         }
         let key: Arc<str> = Arc::from(sql);
-        let slot = match self.free.pop() {
-            Some(idx) => {
-                self.slots[idx] = Some(ParsedSqlSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
-                idx
-            }
-            None => {
-                let idx = self.slots.len();
-                self.slots.push(Some(ParsedSqlSlot { key: Arc::clone(&key), value, prev: self.tail, next: None }));
-                idx
-            }
-        };
-        if let Some(prev_tail) = self.tail {
-            self.slots[prev_tail].as_mut().expect("tail slot").next = Some(slot);
-        } else {
-            self.head = Some(slot);
-        }
-        self.tail = Some(slot);
-        self.index.insert(key, slot);
+        self.clock += 1;
+        self.order.insert(self.clock, Arc::clone(&key));
+        self.entries.insert(key, (value, self.clock));
     }
 
-    fn evict_oldest(&mut self) {
-        let Some(oldest) = self.head else { return };
-        let removed = self.slots[oldest].take().expect("head slot");
-        self.head = removed.next;
-        if let Some(new_head) = self.head {
-            self.slots[new_head].as_mut().expect("new head slot").prev = None;
-        } else {
-            self.tail = None;
-        }
-        self.index.remove(removed.key.as_ref());
-        self.free.push(oldest);
-    }
-
-    fn move_to_tail(&mut self, slot: usize) {
-        if self.tail == Some(slot) { return; }
-        let (prev, next) = {
-            let node = self.slots[slot].as_ref().expect("slot");
-            (node.prev, node.next)
-        };
-        match prev {
-            Some(p) => self.slots[p].as_mut().expect("prev").next = next,
-            None => self.head = next,
-        }
-        if let Some(n) = next {
-            self.slots[n].as_mut().expect("next").prev = prev;
-        }
-        let old_tail = self.tail;
-        if let Some(t) = old_tail {
-            self.slots[t].as_mut().expect("tail").next = Some(slot);
-        } else {
-            self.head = Some(slot);
-        }
-        let node = self.slots[slot].as_mut().expect("slot");
-        node.prev = old_tail;
-        node.next = None;
-        self.tail = Some(slot);
+    /// The classification of `sql`, now the last used.
+    fn touch(&mut self, sql: &str) -> Option<&mut OrdinaryNonControl> {
+        let (value, used) = self.entries.get_mut(sql)?;
+        let key = self.order.remove(&*used)?;
+        self.clock += 1;
+        *used = self.clock;
+        self.order.insert(self.clock, key);
+        Some(value)
     }
 }
 
@@ -865,7 +805,7 @@ impl ProtocolSession {
         &mut self, name: String, prepared: Arc<Prepared>, complete_implicit: bool, writer: &mut Writer<W>,
     ) -> Step<()> {
         Self::planning_warnings(&prepared, writer).await?;
-        self.session.state_mut().install_sql_preparation(name, prepared.source().to_owned(), prepared.sql_body()?)?;
+        self.session.state_mut().install_sql_preparation(name, prepared.source()?.to_owned(), prepared.sql_body()?)?;
         if complete_implicit {
             self.settle_simple_transaction().await?;
         }
@@ -1020,7 +960,7 @@ impl ProtocolSession {
                     .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::Dml(statement), _) => {
-                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", prepared.source().into()).into()); }
+                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", prepared.source()?.into()).into()); }
                 self.begin_implicit(Some(false))?;
                 if statement.prepared_schema().is_some() {
                     let token = portal.cancellation.clone();
@@ -1114,7 +1054,7 @@ impl ProtocolSession {
                 break;
             }
             ResultLayout::refresh(&mut returning.layout, batch.as_record_batch().schema_ref(), &memory)?;
-            let layout = returning.layout.as_ref().expect("a returned batch has an admitted layout");
+            let layout = returning.layout.as_ref().ok_or_else(|| protocol("RETURNING portal has no result layout"))?;
             let rows = (batch.num_rows() - returning.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = returning.read.delivery_grant().await?;
@@ -1153,7 +1093,7 @@ impl ProtocolSession {
                 query.advance(self.host.memory()).await.map_err(after_delivery)?;
             }
             let Some(batch) = &query.batch else { break; };
-            let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
+            let layout = query.layout.as_ref().ok_or_else(|| protocol("Query portal has no result layout"))?;
             let rows = (batch.num_rows() - query.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = query.cursor.delivery_grant().await?;
@@ -1399,12 +1339,12 @@ async fn write_result_rows<W: AsyncWrite + Unpin>(
     let _scratch = memory.reserve(4096)?;
     let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
     let batch = batch.as_record_batch();
-    if columns.len() != batch.num_columns() {
+    if columns.len() != batch.num_columns() || columns.len() != layout.types.len() {
         return Err(protocol("Result batch differs from the prepared column descriptors").into());
     }
     let schema = batch.schema_ref();
-    let encoders: Vec<_> = columns.iter().enumerate()
-        .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], environment))
+    let encoders: Vec<_> = columns.iter().zip(&layout.types)
+        .map(|(column, ty)| CellEncoder::new(column.ty, column.format, ty, environment))
         .collect();
     for row in rows {
         let mut body = DataRow::new(memory)?;
@@ -1437,7 +1377,14 @@ fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
     Anomaly { message: error.message, ..Anomaly::from_code(code, "") }
         .with_context("arg-idx", index.into()).with_context("arg-format", format.into())
 }
-fn item_format(formats: &[Format], count: usize, index: usize) -> Result<Format> { match formats.len() { 0 => Ok(Format::Text), 1 => Ok(formats[0]), length if length == count => Ok(formats[index]), _ => Err(protocol("Invalid format code count")) } }
+fn item_format(formats: &[Format], count: usize, index: usize) -> Result<Format> {
+    match formats {
+        [] => Ok(Format::Text),
+        [only] => Ok(*only),
+        _ => formats.get(index).filter(|_| formats.len() == count).copied()
+            .ok_or_else(|| protocol("Invalid format code count")),
+    }
+}
 /// What an ordinary prepared statement retains beyond its `PreparedKind`, which
 /// charges its own plan or control statement.
 fn retained_prepared_bytes(source: &str, command: &str, oid_capacity: usize, columns: Option<&[Column]>) -> Result<usize> {

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod binary;
 mod bind;
@@ -96,13 +97,13 @@ pub fn decode_argument(
         let field = rtdb_columnar::to_field(name, &logical)?;
         let array: ArrayRef = match (format, ty) {
             (_, PgType::Float4s | PgType::Float8s) => {
-                let DataType::List(item) = field.data_type() else { unreachable!() };
+                let DataType::List(item) = field.data_type() else { return Err(invalid("A float array needs a list layout")) };
                 Arc::new(float_array::read(ty, format, bytes, Arc::clone(item))?)
             }
             (Format::Text, _) => {
                 let text = std::str::from_utf8(bytes).map_err(invalid)?;
-                text::read_text_column(if logical == PgType::Text.logical_type().unwrap() { 25 } else { ty.descriptor().oid as u32 }, 1, |_| Ok(Some(text)))?
-                    .expect("Bind selects fixed text decoders")
+                text::read_text_column(if PgType::Text.logical_type().as_ref() == Some(&logical) { 25 } else { ty.descriptor().oid as u32 }, 1, |_| Ok(Some(text)))?
+                    .ok_or_else(|| invalid("A parameter type has no text decoder"))?
             }
             (Format::Binary, PgType::Int2) => Arc::new(Int16Array::from(vec![i16::from_be_bytes(fixed_binary(bytes)?)])),
             (Format::Binary, PgType::Int4) => Arc::new(Int32Array::from(vec![i32::from_be_bytes(fixed_binary(bytes)?)])),

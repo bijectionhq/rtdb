@@ -139,16 +139,14 @@ impl Signable for Statement {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        encoder.array(9).and_then(|wire| {
-            wire.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?
+        super::cbor(|wire| {
+            wire.array(9)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?
                 .u64(self.route_generation)?.bytes(&self.challenge)?;
             put_family(wire, self.checked)?;
             wire.i64(self.now)?;
             self.certified.encode(wire)?;
             wire.bytes(&self.sealed_digest)
-        }).expect("Vec write");
-        encoder.into_writer()
+        })
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

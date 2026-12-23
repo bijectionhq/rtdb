@@ -37,8 +37,9 @@ impl Input<'_> {
     // visitor or borrow a scalar token with its original spelling.
     fn next_token(&self) -> usize {
         self.offset.get()
-            + self.text.as_bytes()[self.offset.get()..]
+            + self.text.as_bytes()
                 .iter()
+                .skip(self.offset.get())
                 .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | b',' | b':'))
                 .count()
     }
@@ -74,7 +75,8 @@ impl<'de> Input<'de> {
             }
         };
         Ok(Node {
-            raw: &self.text[start..self.offset.get()],
+            raw: self.text.get(start..self.offset.get())
+                .ok_or_else(|| <D::Error as serde::de::Error>::custom("Invalid JSON value"))?,
             kind,
         })
     }

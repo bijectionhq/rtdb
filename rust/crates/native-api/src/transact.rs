@@ -430,8 +430,9 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
             NativeOutcome::Otherwise { failed } => Outcome::Otherwise(proto::Otherwise {
                 failed: failed
                     .into_iter()
-                    .map(|index| u32::try_from(index).expect("guard index fits in the wire frame"))
-                    .collect(),
+                    .map(u32::try_from)
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| Status::internal("A failed guard's index does not fit in the wire frame"))?,
             }),
             NativeOutcome::Refused(anomaly) => Outcome::Refused(rtdb_wire::grpc::detail(anomaly)),
         }),

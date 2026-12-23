@@ -119,8 +119,8 @@ impl PgType {
     pub fn from_logical(ty: &LogicalType) -> Result<Self> {
         let types = ty.legs().iter().map(Self::from_mono).collect::<Result<BTreeSet<_>>>()?;
         let types: BTreeSet<_> = types.into_iter().filter(|ty| *ty != Self::Null).collect();
-        if types.is_empty() { return Ok(Self::Null); }
-        if types.len() == 1 { return Ok(*types.first().expect("one PostgreSQL type")); }
+        let Some(first) = types.first() else { return Ok(Self::Null); };
+        if types.len() == 1 { return Ok(*first); }
         Ok(if types.iter().all(|ty| matches!(ty, Self::Int2 | Self::Int4 | Self::Int8)) { Self::Int8 }
             else if types.iter().all(|ty| matches!(ty, Self::Float4 | Self::Float8)) { Self::Float8 }
             else if types.iter().all(|ty| matches!(ty, Self::Int4s | Self::Int8s)) { Self::Int8s }

@@ -1,7 +1,7 @@
 //! The commitment and pool signature shared by the pages of a Publish reply.
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder};
+use minicbor::Decoder;
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
@@ -39,11 +39,7 @@ impl Signable for PublicationReplySeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(4)
-            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.commitment))
-            .expect("Vec write");
-        buffer.into_writer()
+        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.commitment))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

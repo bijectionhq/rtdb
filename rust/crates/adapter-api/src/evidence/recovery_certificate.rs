@@ -42,9 +42,7 @@ impl Signable for RegionalHead {
     const MAX_PAYLOAD_BYTES: usize = 64;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut out = minicbor::Encoder::new(Vec::new());
-        out.array(2).and_then(|out| out.u64(self.activation)?.bytes(&self.digest)).expect("Vec write");
-        out.into_writer()
+        super::cbor(|out| out.array(2)?.u64(self.activation)?.bytes(&self.digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {

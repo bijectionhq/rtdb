@@ -21,7 +21,7 @@ pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> 
         PgType::Float8s => read_list::<Float64Type>(format, bytes, item, 701, float64, |bytes| {
             Ok(f64::from_be_bytes(bytes.try_into().map_err(invalid)?))
         }),
-        _ => unreachable!("float array codec requires a float array type"),
+        _ => Err(invalid("A float array reader needs a float array type")),
     }
 }
 
@@ -139,14 +139,14 @@ fn visit_binary(
 }
 
 pub(crate) fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
-    let field = rtdb_columnar::to_field("", &ty.logical_type().expect("float array type"))?;
+    let field = rtdb_columnar::to_field("", &ty.logical_type().ok_or_else(|| invalid("A float array reader needs a float array type"))?)?;
     let arrow_schema::DataType::List(item) = field.data_type() else {
-        unreachable!()
+        return Err(invalid("A float array needs a list layout"));
     };
     let array = read(ty, format, bytes, Arc::clone(item))?;
     Ok(Value::List(
         ListValue::from_numeric_arrow(Arc::clone(item), Arc::clone(array.values()))
-            .expect("float array elements use numeric buffers"),
+            .ok_or_else(|| invalid("A float array needs numeric elements"))?,
     ))
 }
 

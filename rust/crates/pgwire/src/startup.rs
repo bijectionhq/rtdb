@@ -131,12 +131,10 @@ fn decode_capability_chain(encoded: &str) -> Result<Zeroizing<Vec<u8>>> {
 pub fn parse_pg_options(input: &str) -> Result<Vec<(String, String)>> {
     let tokens = split_pg_option_tokens(input)?;
     let mut settings = Vec::new();
-    let mut index = 0;
-    while index < tokens.len() {
-        let token = &tokens[index];
+    let mut tokens = tokens.iter();
+    while let Some(token) = tokens.next() {
         if token == "-c" {
-            index += 1;
-            let Some(assignment) = tokens.get(index) else {
+            let Some(assignment) = tokens.next() else {
                 return Err(protocol("Missing argument after -c in startup options"));
             };
             let (key, value) = split_assignment(assignment)?;
@@ -150,7 +148,6 @@ pub fn parse_pg_options(input: &str) -> Result<Vec<(String, String)>> {
         } else {
             return Err(protocol(format!("Unsupported startup option token: {token}")));
         }
-        index += 1;
     }
     Ok(settings)
 }

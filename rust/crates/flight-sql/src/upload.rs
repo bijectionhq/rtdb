@@ -33,6 +33,10 @@ fn decode_upload_command(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Ar
     Ok((charge, command(bytes)?))
 }
 
+fn owned(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation, Status> {
+    Arc::get_mut(grant).ok_or_else(|| Status::internal("An upload command's memory grant is shared"))
+}
+
 struct Upload { input: Streaming<FlightData>, first: Option<UploadFrame>, decoder: wire::Decoder, service: Service }
 impl Upload {
     async fn next(&mut self) -> Result<Option<FundedBatch>, Status> {
@@ -79,7 +83,7 @@ impl Service {
                     self.require_writable()?;
                     drop(upload.first.take());
                     let retained = wire::add(128, query.capacity())?;
-                    let grant = Arc::get_mut(&mut charge).expect("upload command owns its grant");
+                    let grant = owned(&mut charge)?;
                     // A decoded transaction ID can share the protobuf Any payload's backing.
                     grant.shrink_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
@@ -116,7 +120,7 @@ impl Service {
                     let transaction_id = command.transaction_id.take();
                     drop(command);
                     let retained = wire::add(128, wire::mul(wire::add(table.schema.capacity(), table.table.capacity())?, 2)?)?;
-                    let grant = Arc::get_mut(&mut charge).expect("upload command owns its grant");
+                    let grant = owned(&mut charge)?;
                     grant.shrink_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
                     drop(transaction_id);

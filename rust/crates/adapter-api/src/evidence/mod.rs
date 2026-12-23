@@ -5,6 +5,9 @@
 //! [`certificate`] judges a reply's cut certificate or single-log evidence (R79 §3.3).
 //! Custody dependency evidence uses the opening admitted for its cut.
 
+use std::convert::Infallible;
+
+use minicbor::{Encoder, encode::Error};
 
 pub mod answer;
 pub mod audit;
@@ -25,3 +28,11 @@ pub mod member_read;
 pub mod edep;
 
 pub mod retired_wire;
+
+/// The bytes that `fill` writes.
+#[allow(clippy::expect_used, reason = "A write to a Vec cannot fail, and no statement here encodes a value that refuses.")]
+fn cbor(fill: impl FnOnce(&mut Encoder<Vec<u8>>) -> Result<&mut Encoder<Vec<u8>>, Error<Infallible>>) -> Vec<u8> {
+    let mut encoder = Encoder::new(Vec::new());
+    fill(&mut encoder).expect("Vec write");
+    encoder.into_writer()
+}

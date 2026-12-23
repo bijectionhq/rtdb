@@ -81,14 +81,21 @@ enum ExportAnnotation {
 fn prepare_export_schema<'a>(
     schema: &'a Schema, annotations: &mut Vec<ExportAnnotation>,
 ) -> Result<Cow<'a, Schema>> {
-    fn fields(original: &Fields, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<Fields>> {
-        let mut updated = None;
-        for (index, child) in original.iter().enumerate() {
-            if let Some(child) = field(child, annotations)? {
-                updated.get_or_insert_with(|| original.to_vec())[index] = child;
+    /// Replaces the children that change, and answers whether any did.
+    fn replace(children: &mut [FieldRef], annotations: &mut Vec<ExportAnnotation>) -> Result<bool> {
+        let mut changed = false;
+        for child in children {
+            if let Some(updated) = field(child, annotations)? {
+                *child = updated;
+                changed = true;
             }
         }
-        Ok(updated.map(Fields::from))
+        Ok(changed)
+    }
+
+    fn fields(original: &Fields, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<Fields>> {
+        let mut children = original.to_vec();
+        Ok(replace(&mut children, annotations)?.then(|| Fields::from(children)))
     }
 
     fn field(original: &FieldRef, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<FieldRef>> {
@@ -112,20 +119,16 @@ fn prepare_export_schema<'a>(
         Ok(match original {
             Struct(children) => fields(children, annotations)?.map(Struct),
             Union(children, mode) => {
-                let mut updated = None;
+                let mut updated: Vec<_> = children.iter().map(|(_, child)| Arc::clone(child)).collect();
+                let changed = replace(&mut updated, annotations)?;
                 let mut seen = 0u128;
                 let mut invalid_ids = false;
-                for (index, (id, child)) in children.iter().enumerate() {
-                    if let Some(child) = field(child, annotations)? {
-                        updated.get_or_insert_with(|| children.iter().map(|(_, child)| Arc::clone(child))
-                            .collect::<Vec<_>>())[index] = child;
-                    }
+                for (id, _) in children.iter() {
                     let bit = 1u128.checked_shl(id as u32).unwrap_or(0);
                     invalid_ids |= bit == 0 || seen & bit != 0;
                     seen |= bit;
                 }
-                if invalid_ids || updated.is_some() {
-                    let updated = updated.unwrap_or_else(|| children.iter().map(|(_, child)| Arc::clone(child)).collect());
+                if invalid_ids || changed {
                     let ids = children.iter().map(|(id, _)| id);
                     Some(Union(UnionFields::try_new(ids, updated).map_err(rtdb_columnar::arrow_error)?, *mode))
                 } else { None }

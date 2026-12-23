@@ -7,7 +7,7 @@ use arrow_array::{
 };
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 use rtdb_value::calendar::CivilDate;
 
 use crate::{
@@ -38,7 +38,7 @@ pub(super) fn read_scalar(
             };
             let mut builder = FixedSizeBinaryBuilder::with_capacity(1, 16);
             builder.append_value(value).map_err(invalid)?;
-            let field = rtdb_columnar::to_field(name, &ty.logical_type().expect("UUID type"))?;
+            let field = rtdb_columnar::to_field(name, &LogicalType::Scalar(ScalarType::Uuid))?;
             return Ok(Some((field, Arc::new(builder.finish()))));
         }
         PgType::Date => {
@@ -108,7 +108,7 @@ pub(super) fn read_scalar(
             };
             let field = text::tstzrange_field(name, false)?;
             let DataType::FixedSizeList(item, width) = field.data_type() else {
-                unreachable!()
+                return Err(invalid("A timestamp range needs a fixed-size list layout"));
             };
             let values = TimestampMicrosecondArray::from(vec![lower, upper]).with_timezone("UTC");
             let array =

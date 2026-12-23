@@ -4115,7 +4115,7 @@ class TransactionShellTests(ShellCase):
              "if schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32))) {",
              ("if false {",)),
             ("the retired attachment check descends through all declared message fields",
-             "check(body, &SCHEMAS[nested], mode, remaining)?;",
+             "check(body, named(nested)?, mode, remaining)?;",
              ("",)),
             ("submit ingress uses the write frame codec",
              "streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await },\n                CheckedRequestCodec::default()",
