@@ -316,12 +316,12 @@ theorem a_history_reads_every_version {files opened : List File} {wanted : Nat �
     exact mem_rowsOf.mpr ⟨f, opens f fm ⟨e.iid, asked, bounds f fm e held⟩, held⟩
 
 /-- A file of one version that was replaced at 20. -/
-def pastFile : File := ⟨[⟨1, 0, 1000, 10, 1⟩], false, some 20, 0, 1000, 10, 10, 1, 1⟩
+def pastFile : File := ⟨[⟨1, 0, 1000, 10, ⟨1, 0⟩⟩], false, some 20, 0, 1000, 10, 10, 1, 1⟩
 
 /-- Control: from 30 on the version of `pastFile` shows nowhere, so a point read skips the file. A history that did so would
 lose the version. -/
 theorem a_dated_file_holds_a_version :
-    ¬ PassesDate pastFile 30 ∧ (⟨1, 0, 1000, 10, 1⟩ : Event) ∈ rowsOf [pastFile] := by
+    ¬ PassesDate pastFile 30 ∧ (⟨1, 0, 1000, 10, ⟨1, 0⟩⟩ : Event) ∈ rowsOf [pastFile] := by
   refine ⟨?_, mem_rowsOf.mpr ⟨pastFile, List.mem_singleton.mpr rfl, List.mem_singleton.mpr rfl⟩⟩
   intro passes
   rcases passes with capped | dated
