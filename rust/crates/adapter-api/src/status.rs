@@ -24,7 +24,7 @@
 //! | `rtdb/basis-ahead` | `Busy` with this code | as it is | A read or a fork names a cut past the head. Wait until the head reaches it. |
 //! | `rtdb/page-token-expired` | native service only, `PAGE_TOKEN_EXPIRED` | with other values | Start the walk again, without the token. |
 //! | `rtdb/snapshot-before-floor` | sessions only, `CUT_BEFORE_FLOOR` | with other values | Read at `least_position` or after it. |
-//! | `rtdb.multi/receipt-skew` | `InvalidRequest`, `KEY_FROM_FUTURE` | as it is | Correct the clock that dates the retry keys. Then wait until the time of the key, or use a new key. |
+//! | `rtdb.multi/receipt-skew` | `InvalidRequest`, `KEY_FROM_FUTURE` | as it is | Correct the clock that dates the retry keys. Then wait until the time of the key. Use a new key only after `EFFECT_NOT_APPLIED`: another node can have taken an earlier attempt. |
 //! | `rtdb.adapter/subscription-cursor`, and a route feed cursor ahead of the journal | `InvalidRequest`, `CURSOR_UNUSABLE` | with other values | Subscribe without the cursor, or take a new route snapshot and go on from its position. A request without a starting cut or with a malformed id has no remedy. |
 //! | `rtdb.multi/terminal-retention` | `InvalidRequest`, `RETENTION_TOO_LONG` | with other values | Ask for at most `greatest_retain_seconds`, under a new retry key. |
 //! | `rtdb.adapter/row-deadline-edit` from a firing whose writer committed meanwhile | `InvalidRequest`, `PREDECESSOR_MOVED` | as it is | Send it again. |

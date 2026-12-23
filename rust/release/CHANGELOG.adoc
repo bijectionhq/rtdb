@@ -210,7 +210,7 @@ Never repeat an `invalid_request` without a `remedy`.
 * a `RaiseFloor` past the head: wait, or raise to `greatest_position` at most.
 * an acknowledgement of a change cursor past the head: no position is told.
 * a restore past the head: name a cut that is not above `greatest_position`, under a new retry key.
-* a retry key whose time is ahead of the clock of the cell (`KEY_FROM_FUTURE`): correct the clock, then wait until that time or use a new key.
+* a retry key whose time is ahead of the clock of the cell (`KEY_FROM_FUTURE`): correct the clock, then wait until that time. Use a new key only after `EFFECT_NOT_APPLIED`, because another node can have taken an earlier attempt.
 * a subscription or route feed cursor that fits nothing here (`CURSOR_UNUSABLE`): subscribe without it, or take a new route snapshot.
 * a terminal seal that holds for too long (`RETENTION_TOO_LONG`): ask for at most `greatest_retain_seconds`, under a new retry key.
 * a reaction firing during which the writer committed another order (`PREDECESSOR_MOVED`): send it again.
