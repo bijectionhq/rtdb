@@ -673,6 +673,14 @@ pub(crate) fn timestamp_ticks(ticks: i64, from: TimeUnit, to: TimeUnit) -> Resul
     if to < from { Ok(ticks.div_euclid(from.units_per_second() / to.units_per_second())) } else { from.rescale_ticks(ticks, to) }
 }
 
+/// The tick of `to` at which `zone` reads the local time that `ticks` of `from` state.
+pub(crate) fn local_timestamp_ticks(ticks: i64, from: TimeUnit, to: TimeUnit, zone: &ZoneId) -> Result<i64> {
+    let second = from.units_per_second();
+    let nanos = (ticks.rem_euclid(second) * (1_000_000_000 / second)) as u32;
+    let local = CivilDateTime::from_epoch_second(ticks.div_euclid(second), nanos)?;
+    instant_timestamp_ticks(zone.resolve_local(local, None)?, to)
+}
+
 fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
     let per_sec = unit.units_per_second();
     let sub = i64::from(instant.nanos()) / (1_000_000_000 / per_sec);
@@ -715,10 +723,7 @@ fn cast_to_timestamp(
             let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
             match (src_tz.is_some(), target_tz.is_some()) {
                 (true, true) | (false, false) => timestamp_ticks(*v, *src_unit, unit)?,
-                (false, true) => {
-                    let local = CivilDateTime::from_epoch_second(secs, nanos)?;
-                    instant_timestamp_ticks(ctx.timezone.resolve_local(local, None)?, unit)?
-                }
+                (false, true) => local_timestamp_ticks(*v, *src_unit, unit, &ctx.timezone)?,
                 (true, false) => {
                     let local = ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?;
                     let sub = i64::from(local.nano()) / (1_000_000_000 / per_sec);

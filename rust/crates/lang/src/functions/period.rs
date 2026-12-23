@@ -21,14 +21,17 @@ fn period_err(msg: &str) -> Anomaly {
 }
 
 fn to_micros(value: &Value, default_bound: i64, ctx: &EvalContext<'_>) -> Result<i64> {
-    if is_null(value) {
-        return Ok(default_bound);
-    }
+    if is_null(value) { Ok(default_bound) } else { instant_micros(value, ctx) }
+}
+
+/// The microsecond of an instant. A date and a local timestamp are placed in the session zone.
+fn instant_micros(value: &Value, ctx: &EvalContext<'_>) -> Result<i64> {
     if let Some(day) = value.date_days() {
         return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
     }
     match value {
-        Value::Timestamp { value, unit, .. } => unit.timestamp_micros(*value).map(|time| time.0),
+        Value::Timestamp { value, unit, timezone: Some(_) } => unit.timestamp_micros(*value).map(|time| time.0),
+        Value::Timestamp { value, unit, timezone: None } => crate::cast::local_timestamp_ticks(*value, *unit, TimeUnit::Microsecond, &ctx.timezone),
         _ => Err(period_err("PERIOD endpoints must be dates, timestamps or NULL")),
     }
 }
@@ -92,7 +95,7 @@ fn period_pair(args: &[Value], pred: fn((i64, i64), (i64, i64)) -> bool) -> Resu
     Ok(Value::Bool(pred((*l1, *u1), (*l2, *u2))))
 }
 
-fn eval_contains(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_contains(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else { return Err(period_err("CONTAINS expects 2 arguments")); };
     if is_null(a) || is_null(b) { return Ok(Value::Null); }
     let Value::TimestampTzRange { lower: l1, upper: u1 } = a else {
@@ -102,9 +105,8 @@ fn eval_contains(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Value::TimestampTzRange { lower: l2, upper: u2 } => {
             Ok(Value::Bool(period_relation::contains(*l1, *u1, *l2, *u2)))
         }
-        Value::Timestamp { value, unit, .. } => {
-            let t = unit.timestamp_micros(*value)?;
-            Ok(Value::Bool(period_relation::contains_point(*l1, *u1, i128::from(t.0))))
+        Value::Timestamp { .. } => {
+            Ok(Value::Bool(period_relation::contains_point(*l1, *u1, i128::from(instant_micros(b, ctx)?))))
         }
         _ => Err(period_err("CONTAINS second operand must be period or timestamp")),
     }
@@ -284,7 +286,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     params: Params::fixed([TypePattern::Period, TypePattern::Timestamp]),
                     result: bool_nullable(),
                     kernel: Kernel::Elementwise(eval_contains),
-                    volatility: Volatility::Immutable,
+                    volatility: Volatility::Stable,
                 },
             ]),
         },

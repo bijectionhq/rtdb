@@ -63,6 +63,18 @@ async fn a_period_holds_an_instant_before_1970_by_the_microsecond_that_holds_it(
 }
 
 #[tokio::test]
+async fn a_period_places_a_local_timestamp_in_the_session_zone_as_it_places_a_date() {
+    let days = "PERIOD(DATE '2020-01-01',DATE '2020-01-02')";
+    for predicate in [
+        format!("{days} EQUALS PERIOD(TIMESTAMP '2020-01-01 00:00:00',TIMESTAMP '2020-01-02 00:00:00')"),
+        format!("{days} CONTAINS TIMESTAMP '2020-01-01 23:00:00'"),
+        format!("NOT ({days} CONTAINS TIMESTAMP '2020-01-02 00:00:00')"),
+    ] {
+        assert_eq!(query(&format!("SELECT {predicate}"),"Asia/Tokyo").await.unwrap(),[vec![V::Bool(true)]],"{predicate}");
+    }
+}
+
+#[tokio::test]
 async fn subtracting_a_date_column_and_literal_returns_signed_days() {
     let sql = "SELECT d - DATE '1970-01-01' AS diff, DATE '1970-01-01' - d AS reverse_diff FROM (VALUES (DATE '1969-12-31')) v(d)";
     assert_eq!(query(sql, "UTC").await.unwrap(), [vec![V::I32(-1), V::I32(1)]]);
