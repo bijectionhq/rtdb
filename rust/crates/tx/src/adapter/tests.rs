@@ -2659,6 +2659,18 @@ fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_eras
 }
 
 #[test]
+fn a_drop_refuses_a_row_that_its_batch_put_first() {
+    let drop = || Mutation::DropTable { table: table(), permit: [2; 32] };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
+    for ops in [vec![put(b"a", "ada"), drop()], vec![put(b"a", "ada"), drop(), Mutation::Define(def())]] {
+        assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
+    }
+    assert_eq!(decide(&defined(), &submit(vec![put(b"a", "ada"), delete, drop()])).unwrap_err(), Refusal::InvalidMutation { mutation: 2 });
+    let replaced = submit(vec![drop(), Mutation::Define(def()), put(b"a", "ada")]);
+    assert!(matches!(decide(&defined(), &replaced), Ok(Resolution::Append(_))));
+}
+
+#[test]
 fn a_table_drop_cancels_every_deadline_of_its_rows_once() {
     let view = holding_deadlines(&[b"a", b"b"]);
     let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"b".to_vec(), units: Default::default() };

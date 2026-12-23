@@ -19,7 +19,7 @@ use rtdb_typed::{
     submit::{
         AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
-        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
 };
@@ -73,6 +73,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
+    vectors.push(f.visibility_declarations());
     vectors.push(f.keyed_reactions());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
@@ -2114,6 +2115,114 @@ impl Fixture {
                 ),
             ],
         }]
+    }
+
+    fn visibility_declarations(&self) -> Vector {
+        let table = |name| {
+            let mut def = self.def(name);
+            def.columns[0].nullable = true;
+            def.columns.extend([
+                column("label", ColumnType::Binary, true, None),
+                column("n", ColumnType::Int64, true, None),
+            ]);
+            def
+        };
+        let (def, open) = (table("visibility"), table("visibility_open"));
+        let governed = |def: &TableDef, column: &str| Mutation::DefineGoverned {
+            def: def.clone(),
+            visibility: Visibility { column: column.into() },
+        };
+        let written = |id, label: Option<Value>| {
+            let mut row = row(HERE, id, "kept");
+            row.columns.insert("n".into(), Term::Value(Value::Int64(1)));
+            if let Some(label) = label {
+                row.columns.insert("label".into(), Term::Value(label));
+            }
+            put(&def, row)
+        };
+        let team = || Value::Binary(b"team".to_vec());
+        let labelled = |id| written(id, Some(team()));
+        let drop = |def: &TableDef| Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
+        let place = rtdb_typed::model::PLACE;
+        let incompatible = |mutation, def: &TableDef| {
+            Expected::Refused(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() })
+        };
+        let invalid = |mutation| Expected::Refused(Refusal::InvalidMutation { mutation });
+        Vector {
+            name: "a visibility is declared before the first row, outlives a drop, and gives every row a label",
+            features: &[],
+            setup: vec![self.batch(
+                1,
+                vec![
+                    governed(&def, "label"),
+                    labelled(2),
+                    define(&open),
+                    put(&open, row(HERE, 1, "open")),
+                ],
+            )],
+            operation: vec![
+                applied(self.batch(2, vec![governed(&def, "label"), labelled(3)]), "repeated"),
+                submit(self.batch(3, vec![labelled(4), governed(&def, place)]), incompatible(1, &def)),
+                submit(self.batch(4, vec![labelled(4), written(5, None)]), invalid(1)),
+                submit(self.batch(5, vec![written(4, Some(Value::Null))]), invalid(0)),
+                submit(self.batch(6, vec![written(4, Some(Value::Binary(vec![])))]), invalid(0)),
+                submit(
+                    self.batch(7, vec![Mutation::Add(add(&def, HERE, "n", 1, Overflow::Refuse))]),
+                    invalid(0),
+                ),
+                submit(
+                    self.batch(8, vec![put(&open, row(HERE, 2, "open")), governed(&open, "label")]),
+                    incompatible(1, &open),
+                ),
+                applied(
+                    self.batch(
+                        9,
+                        vec![Mutation::Delete {
+                            table: open.table.clone(),
+                            place: HERE.to_vec(),
+                            id: vec![1],
+                            units: Default::default(),
+                        }],
+                    ),
+                    "deleted",
+                ),
+                submit(self.batch(10, vec![governed(&open, "label")]), incompatible(0, &open)),
+                submit(
+                    self.batch(11, vec![put(&open, row(HERE, 2, "open")), drop(&open)]),
+                    invalid(1),
+                ),
+                applied(self.batch(12, vec![drop(&open)]), "dropped"),
+                applied(self.batch(13, vec![governed(&open, "label")]), "declared"),
+                applied(self.batch(14, vec![drop(&def)]), "gone"),
+                submit(self.batch(15, vec![governed(&def, place)]), incompatible(0, &def)),
+                applied(self.batch(16, vec![define(&def), labelled(4)]), "again"),
+                submit(self.batch(17, vec![written(5, None)]), invalid(0)),
+                applied(
+                    self.batch(
+                        18,
+                        vec![Mutation::Delta(FieldDelta {
+                            table: def.table.clone(),
+                            place: HERE.to_vec(),
+                            id: vec![4],
+                            column: "n".into(),
+                            delta: 1,
+                            min_bound: None,
+                            max_bound: None,
+                        })],
+                    ),
+                    "edited",
+                ),
+                read(
+                    Some("edited"),
+                    rows(&def),
+                    cells(HERE, 4, [
+                        ("body", Value::Utf8("kept".into())),
+                        ("label", team()),
+                        ("n", Value::Int64(2)),
+                    ]),
+                ),
+            ],
+        }
     }
 
     fn indexed_sealed_changes(&self) -> Vector {

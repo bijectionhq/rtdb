@@ -1639,6 +1639,8 @@ fn materialize<'v, V: Predecessor>(
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
                 }
+                // The new generation begins at this position, so a row put before the drop would be a row of the next table.
+                if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
             }
             Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {

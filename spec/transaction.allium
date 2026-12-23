@@ -2012,6 +2012,14 @@ rule DefineTypedTable {
         table.generation = (if fresh then position else table.generation)
 }
 
+rule RefuseDropOfOwnPut {
+    -- A dropped table's next generation begins at the position of the drop, and a row belongs to the generation of its position.
+    -- A batch that puts or adds a row and then drops its table is refused InvalidMutation at the drop, so the row never appears in the next table.
+    when: TypedDropAfterPut(submit)
+    ensures:
+        submit.applied = false
+}
+
 rule RefuseIncompatibleDefinition {
     -- Any other change to a defined table, a changed or newly set backfill on a kept column included, refuses the batch
     -- IncompatibleDefinition; a drop and a define reinstall it.

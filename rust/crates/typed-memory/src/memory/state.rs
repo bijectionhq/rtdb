@@ -80,10 +80,7 @@ impl State {
         let (mut dropped, mut put) = (BTreeSet::<&TableName>::new(), BTreeSet::<&TableName>::new());
         for write in writes {
             match write {
-                Write::Drop(table) => {
-                    dropped.insert(table);
-                    put.remove(table);
-                }
+                Write::Drop(table) => { dropped.insert(table); }
                 Write::Put { table, .. } => { put.insert(table); }
                 Write::Define { def, visibility: Some(visibility), .. } => {
                     let stored = self.tables.get(&def.table);
