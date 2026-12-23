@@ -430,8 +430,7 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?;
             let (birth_key, route) = match found {
                 Ok(found) => found,
-                // An unknown database answers as one the capability does not cover: no existence leaks.
-                Err(_) => return Err(Reason::Unauthorized(Default::default())),
+                Err(_) => return Err(self.end_or_unknown(capability, db, watch.wall.now()).await),
             };
             let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
@@ -442,7 +441,7 @@ impl BoundHeads {
             if !capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
+            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
             let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route {
                 pool: &pool, id: database.0, birth_key: &birth_key,
             })?;
@@ -459,7 +458,7 @@ impl BoundHeads {
                 Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
                 Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Default::default())),
             };
-            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?;
+            self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
             let release = self.directory_release(db, route.pool.as_str()).await?;
             (route, release)
         };
@@ -510,22 +509,28 @@ impl BoundHeads {
         )
     }
 
-    /// What a caller is told of a database that its grant does not reach here. Disposal deletes the birth record, and with it
-    /// what tells whose database it was. So the end goes only to a grant that names this id and the key it was born with.
-    /// Every other caller gets the answer of an unknown database.
-    async fn disposed_end(&self, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime) -> Reason {
-        let unknown = Reason::Unauthorized(Default::default());
-        let rtdb_trust::capability::Coverage::Database { id, birth_key, .. } = &capability.leaf().coverage else { return unknown };
-        if id != db.as_bytes() { return unknown; }
-        let target = AccessTarget::Database { id: *id, birth_key, labels: &LabelCoverage::All };
-        match capability.rights_on(target, now) {
-            Ok(rights) if rights.contains(Right::Read) => {}
-            Ok(_) => return unknown,
-            Err(error) => return refusal(&error),
-        }
-        match self.heads.access.disposed_end(db, birth_key).await {
+    /// What the holder of a grant is told of a database that does not serve it here: how it ended, if the grant may read it,
+    /// and otherwise the answer of an unknown database. Once disposal deleted the birth record, only a grant that names this
+    /// id and the key it was born with is told, because nothing then tells whose database it was.
+    async fn end_or_unknown(&self, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_contract::effects::WallTime) -> Reason {
+        let reads = |birth_key: &[u8]| -> Result<bool> {
+            let target = AccessTarget::Database { id: *db.as_bytes(), birth_key, labels: &LabelCoverage::All };
+            Ok(capability.rights_on(target, now)?.contains(Right::Read))
+        };
+        let named_key = match &capability.leaf().coverage {
+            rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(birth_key) {
+                Ok(admitted) => admitted.then_some(birth_key.as_slice()),
+                Err(error) => return refusal(&error),
+            },
+            _ => None,
+        };
+        let covers = |pool: &Pool, birth_key: &[u8]| -> Result<bool> {
+            let Ok(pool) = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned()) else { return Ok(false) };
+            Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(birth_key)?)
+        };
+        match self.heads.access.told_end(db, self.principal.tenant_member(), covers, named_key).await {
             Ok(Some(end)) => super::name_gone(end),
-            Ok(None) => unknown,
+            Ok(None) => Reason::Unauthorized(Default::default()),
             Err(error) => refusal(&error),
         }
     }
@@ -553,12 +558,12 @@ impl BoundHeads {
                 if capability.rights_on(target, watch.wall.now()).map_err(|error| refusal(&error))?.contains(Right::Read) {
                     self.heads.access.confirm_database_route(db, &rtdb_cell::head_access::DatabaseRoute {
                         pool: route.pool.clone(), generation: route.generation,
-                    }).await.map_err(|error| refusal(&error))?;
+                    }).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
                     return Err(super::moved(route.pool, route.generation));
                 }
                 return Err(Reason::Unauthorized(Default::default()));
             } else {
-                return Err(self.disposed_end(capability, db, watch.wall.now()).await);
+                return Err(self.end_or_unknown(capability, db, watch.wall.now()).await);
             }
         } else {
             let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;

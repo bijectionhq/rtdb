@@ -296,7 +296,17 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "a disposed end is told only to a grant that names the id and its birth key": "let rtdb_trust::capability::Coverage::Database \\{ id, birth_key, \\.\\. \\} = &capability\\.leaf\\(\\)\\.coverage else \\{ return unknown \\};\\s*if id != db\\.as_bytes\\(\\) \\{ return unknown; \\}[\\s\\S]*?Ok\\(rights\\) if rights\\.contains\\(Right::Read\\) => \\{\\}\\s*Ok\\(_\\) => return unknown,[\\s\\S]*?self\\.heads\\.access\\.disposed_end\\(db, birth_key\\)\\.await"
+        "a disposed end is told only to a grant that names the id and its birth key": "rtdb_trust::capability::Coverage::Database \\{ id, birth_key, \\.\\. \\} if id == db\\.as_bytes\\(\\) => match reads\\(birth_key\\) \\{\\s*Ok\\(admitted\\) => admitted\\.then_some\\(birth_key\\.as_slice\\(\\)\\),",
+        "an end is told only to a grant whose pools and read right cover the database": "let reads = \\|birth_key: &\\[u8\\]\\| -> Result<bool> \\{\\s*let target = AccessTarget::Database \\{ id: \\*db\\.as_bytes\\(\\), birth_key, labels: &LabelCoverage::All \\};\\s*Ok\\(capability\\.rights_on\\(target, now\\)\\?\\.contains\\(Right::Read\\)\\)\\s*\\};[\\s\\S]*?Ok\\(capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(&pool\\) && reads\\(birth_key\\)\\?\\)",
+        "route and scope questions answer a database that does not serve the grant in one place": "Err\\(_\\) => return Err\\(self\\.end_or_unknown\\(capability, db, watch\\.wall\\.now\\(\\)\\)\\.await\\),[\\s\\S]*?\\} else \\{\\s*return Err\\(self\\.end_or_unknown\\(capability, db, watch\\.wall\\.now\\(\\)\\)\\.await\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "an end is read only after the birth admits the caller and its grant covers the kept key": "pub async fn told_end\\([\\s\\S]*?if named\\.as_ref\\(\\)\\.is_some_and\\(\\|named\\| named\\.access\\.is_hidden\\(\\) \\|\\| !named\\.access\\.admits\\(member\\)\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?let Some\\(birth_key\\) = named_key else \\{ return Ok\\(None\\) \\};[\\s\\S]*?\\.filter\\(\\|ended\\| ended\\.was_born_with\\(db, birth_key\\)\\)[\\s\\S]*?if !covers\\(&route\\.value\\.pool, &birth_key\\)\\? \\{ return Ok\\(None\\); \\}\\s*let log = self\\.logs\\.of\\(&route\\.value\\.pool\\)"
       }
     }
   ]

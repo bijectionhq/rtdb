@@ -2924,7 +2924,18 @@ class ControlPlaneShellTests(ShellCase):
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
             ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
             ("a disposed end is told only to a grant that names the id and its birth key",
-             "if id != db.as_bytes() { return unknown; }", ""),
+             "birth_key, .. } if id == db.as_bytes() => match", "birth_key, .. } => match"),
+            ("an end is told only to a grant whose pools and read right cover the database",
+             "Ok(capability.leaf().pool_ceiling.admits(&pool) && reads(birth_key)?)", "reads(birth_key)"),
+            ("route and scope questions answer a database that does not serve the grant in one place",
+             "Err(_) => return Err(self.end_or_unknown(capability, db, watch.wall.now()).await),",
+             "Err(_) => return Err(Reason::Unauthorized(Default::default())),"),
+            ("an end is read only after the birth admits the caller and its grant covers the kept key",
+             "if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }", ""),
+            ("an end is read only after the birth admits the caller and its grant covers the kept key",
+             ".filter(|ended| ended.was_born_with(db, birth_key))", ""),
+            ("an end is read only after the birth admits the caller and its grant covers the kept key",
+             "if !covers(&route.value.pool, &birth_key)? { return Ok(None); }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

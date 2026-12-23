@@ -204,6 +204,9 @@ That record is what stays of a database after its deletion, also when an install
 It holds the id, the id of the database it was forked from, a digest of the birth key, and the end. It holds no name, label or key, and no erase reaches it.
 A later end of a child or a successor does not change it. A lost database keeps its birth record and its loss record, so none is written for it.
 Only a grant that names exactly this id and its birth key, with the right to read, is told of it. Every other caller gets the answer of an unknown database.
+While the birth record still stands, the end is read from the head, and every grant that could read the database is told of it: the birth admits the caller, and the grant covers the pool and the birth key with the right to read. An interval or a whole-cell grant counts there, and after disposal it does not, because a digest cannot be compared with an interval.
+Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`). A database that was never born, or that is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
+A grant has to carry the feed key that the database was born with. A database created without one was born with its own id as the key.
 A declared loss ends the lost log for good. The successor starts at once.
 The operator says in the declaration what they found about legal holds (`holds`): `none_known`, or `loss_accepted` when a hold may cover commits after the surviving point or nobody can tell.
 A call without the answer is refused, and "unknown" is never a default. RTDB records the answer with the principal and the time. It is only that statement, and it releases nothing.

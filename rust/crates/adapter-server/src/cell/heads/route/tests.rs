@@ -1314,6 +1314,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
     let asked = DatabaseId(gone_db.0.into_bytes());
     let own = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
     assert_eq!(own.serving_scope(asked).await, Err(gone(GoneCause::Dropped)));
+    assert_eq!(own.database_route(asked).await.map(|(page, _)| page), Err(gone(GoneCause::Dropped)));
     for (coverage, rights) in [
         (named(asked.0, b"other"), RightSet::only(Right::Read)),
         (named([9; 16], b"birth-key"), RightSet::only(Right::Read)),
@@ -1322,7 +1323,92 @@ async fn the_end_of_a_disposed_database_is_told_only_to_a_grant_that_names_its_i
     ] {
         let other = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
         assert_eq!(other.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())), "it learns nothing of another's database");
+        assert_eq!(other.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
     }
+}
+
+#[tokio::test]
+async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
+    use logkeeper_contract::{Ending, LossEvidence};
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+    use rtdb_value::key_range::KeyRange;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let (pool, successor) = (Pool::new("pool"), Uuid::from_u128(90));
+    let logs = fixture.logs.of(&pool).await.unwrap();
+    let dropped = fixture.create("orders", 81).await;
+    let lost = fixture.create("lost", 82).await;
+    let closed = fixture.bind_with_birth_access("closed", 83, None).await;
+    fixture.log.birth(&address(closed), logkeeper_contract::Birth::empty(address(closed).db, empty_root())).await.unwrap();
+    let live = fixture.create("live", 84).await;
+    let act = |version: logkeeper_contract::HeadVersion| Bytes::from(serde_json::json!({"predecessor": version.0}).to_string());
+    for db in [dropped, closed] {
+        let log = logs.database(db.0);
+        let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+        log.seal_terminal_at(hot.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }), act(hot.version)).await.unwrap();
+    }
+    let log = logs.database(lost.0);
+    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
+    let root = Bytes::from_static(b"surviving catalog");
+    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: root, db: address(lost), through: checkpoint.through, chain: checkpoint.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
+    for keeper in &keepers { fixture.memory.stop(*keeper); }
+    log.seal_terminal_at(hot.version, Next::End(Ending::Lost {
+        evidence: LossEvidence { keepers: keepers.clone(), statement: Bytes::from_static(b"terminated") },
+        durable: Some(checkpoint), successor: Some((pool_id(), address(Db(successor)).db)),
+    }), act(hot.version)).await.unwrap();
+    for keeper in keepers { fixture.memory.replace_store(keeper); }
+
+    let read = RightSet::only(Right::Read);
+    let named = |id: Uuid, birth_key: &[u8]| Coverage::Database { id: id.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let ask = async |coverage: Coverage, rights: RightSet, db: Uuid| {
+        let bound = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
+        let database = DatabaseId::from(db);
+        (bound.database_route(database).await.map(|_| ()), bound.serving_scope(database).await.map(|_| ()))
+    };
+    let lost_to = Reason::Gone(proto::refusal::Gone {
+        cause: GoneCause::Lost.into(), current_scope: None,
+        rescope: Some(proto::Rescope { database_id: Some(Bytes::copy_from_slice(successor.as_bytes())), surviving_prefix: None, certificate: None }),
+    });
+    let unknown = Reason::Unauthorized(Default::default());
+    let names = fixture.registers.control_records();
+    // First the name still names the dropped database, then it says that the database was dropped.
+    for renamed in [false, true] {
+        if renamed {
+            let bound = names.name(&pool, "orders").await.unwrap().unwrap();
+            names.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: dropped }).await.unwrap();
+        }
+        for (db, end) in [(dropped.0, &gone(GoneCause::Dropped)), (lost.0, &lost_to)] {
+            for coverage in [
+                named(db, db.as_bytes()), Coverage::Cell,
+                Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] },
+            ] {
+                assert_eq!(ask(coverage, read, db).await, (Err(end.clone()), Err(end.clone())));
+            }
+            for (coverage, rights) in [
+                (named(db, b"other"), read), (named(live.0, live.0.as_bytes()), read),
+                (named(db, db.as_bytes()), RightSet::only(Right::ReadFootprint)),
+                (Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![0xf0], vec![0xff]).unwrap()] }, read),
+            ] {
+                assert_eq!(ask(coverage, rights, db).await, (Err(unknown.clone()), Err(unknown.clone())));
+            }
+        }
+    }
+    // A database that is closed to the caller answers as one that was never born, also to a grant that names it.
+    let unborn = Uuid::from_u128(85);
+    for db in [closed.0, unborn] {
+        assert_eq!(ask(named(db, db.as_bytes()), read, db).await, (Err(unknown.clone()), Err(unknown.clone())));
+        assert_eq!(ask(Coverage::Cell, read, db).await, (Err(unknown.clone()), Err(unknown.clone())));
+    }
+    assert!(ask(named(live.0, live.0.as_bytes()), read, live.0).await.0.is_ok());
 }
 
 #[tokio::test]

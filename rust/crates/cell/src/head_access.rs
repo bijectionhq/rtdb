@@ -288,12 +288,38 @@ impl HeadAccess {
         }))
     }
 
-    /// The end that disposal recorded for `database`, for a caller that proves the key it was born with. `None` tells nothing.
-    pub async fn disposed_end(&self, database: Uuid, birth_key: &[u8]) -> Result<Option<NameGone>> {
+    /// How `database` ended, for the holder of a grant. While its registers stand, the end is read from its own head, for a
+    /// caller whom the birth admits and whose grant `covers` the route's pool and the key it was born with. Disposal leaves
+    /// only a digest of that key, so then the end goes to a caller that proves the key itself (`named_key`).
+    /// `None` tells nothing: the database was never born, is closed to the caller, has not ended, or its head names no end.
+    pub async fn told_end(
+        &self, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
+    ) -> Result<Option<NameGone>> {
         let db = Db(database);
-        Ok(self.registers.control_records().ended(&self.cell, db).await?
-            .filter(|ended| ended.was_born_with(db, birth_key))
-            .map(|ended| NameGone::of_end(db, &ended.end)))
+        let records = self.registers.control_records();
+        let named = records.binding(&self.cell, db).await?;
+        if named.as_ref().is_some_and(|named| named.access.is_hidden() || !named.access.admits(member)) { return Ok(None); }
+        let route = match &named {
+            Some(_) => records.read_route(&self.cell, db).await?,
+            None => None,
+        };
+        let (Some(named), Some(route)) = (named, route) else {
+            let Some(birth_key) = named_key else { return Ok(None) };
+            return Ok(records.ended(&self.cell, db).await?
+                .filter(|ended| ended.was_born_with(db, birth_key))
+                .map(|ended| NameGone::of_end(db, &ended.end)));
+        };
+        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
+        if !covers(&route.value.pool, &birth_key)? { return Ok(None); }
+        let log = self.logs.of(&route.value.pool).await?.database(database);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(keeper_refusal(error)),
+        };
+        log.check_head(&head.value).map_err(keeper_refusal)?;
+        Ok(head_evidence::database_end(&records, &self.cell, db, &head.value).await?.map(|end| NameGone::of_end(db, &end)))
     }
 
     /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
@@ -759,20 +785,22 @@ impl HeadAccess {
             .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
     }
 
-    /// Reopens the current live keeper head after directory coverage has been checked.
-    pub async fn confirm_database_route(&self, database: Uuid, route: &DatabaseRoute) -> Result<()> {
+    /// Reopens the current live keeper head after directory coverage has been checked. An ended head answers how it ended.
+    pub async fn confirm_database_route(&self, database: Uuid, route: &DatabaseRoute) -> Result<std::result::Result<(), NameGone>> {
         let log = self.logs.of(&route.pool).await?.database(database);
         let head = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&head.value).map_err(keeper_refusal)?;
         log.require_not_moving(&head).await.map_err(keeper_refusal)?;
-        if matches!(&head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if matches!(&head.value, Head::End { .. }) {
+            return Ok(Err(head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), &head.value).await?));
+        }
         let current = self.registers.control_records().read_route(&self.cell, Db(database)).await?;
         if head.pool != log.db.pool || current.is_none_or(|current| {
             current.value.pool != route.pool || current.value.generation != route.generation
         }) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
         }
-        Ok(())
+        Ok(Ok(()))
     }
 
     /// Reopens the source departure and current verified destination for a covered read.

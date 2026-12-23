@@ -273,7 +273,7 @@ A row can name several functions that ask one question.
 | `adapter-server/src/data/service.rs` | `route_read` | `?.ok()` | Is there a time ceiling? | safe | It is left out, and then the answer cannot close a wait. |
 | `adapter-server/src/data/service.rs` | `fence_actor`, `admit`, `obtain_read_index`, `relay_witness` | `.ok()?` | Is the caller or the field valid? | safe | Refused. |
 | `adapter-server/src/cell/lifecycle.rs` | `bind` | `.is_ok()` | Is the caller the cell operator? | safe | The caller is judged as an ordinary one. |
-| `adapter-server/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. Read errors propagate. |
+| `adapter-server/src/cell/heads/route.rs` | `database_route` | inner `Err(_)` | Is the database bound here? | cannot fail | The inner error is the typed refusal of the register. `end_or_unknown` then tells a covering grant how the database ended. Read errors propagate. |
 | `adapter-server/src/cell/heads/route/footprint.rs` | `footprint_access`, `of` | `.ok()`, inner `Err(_)` | May this caller read the footprint? | safe | `Unauthorized` follows a rights check that needs no read. A read error is `Unavailable`. |
 | `adapter-server/src/cell/heads/route/owner_counters.rs` | `watch_wakes` | `Err(_) => clipped` | Which wakes are recorded? | safe | The database is named as clipped. |
 | `adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs` | `settle` | `.ok().flatten()` | What changed? | safe | The sweep counts it as missed. |

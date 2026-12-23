@@ -3100,6 +3100,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- Before the cell-scope binding goes, the control replica records how the database ended, in a create-only record that nothing deletes.
     -- The record holds ids, a digest of the birth key and the end, and no name, label or key.
     -- Its end is told only to a grant that names the id and the key it was born with, and every other caller gets the answer of an unknown database.
+    -- Until the birth record goes, route and scope questions tell the end to every grant that could read the database, and to nobody else.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed
         and request.claim_node = request.node

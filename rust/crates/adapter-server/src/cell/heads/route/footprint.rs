@@ -104,7 +104,7 @@ impl BoundHeads {
                     admit(&key)?;
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: binding.pool.clone(), generation: binding.route_generation,
-                    }).await.map_err(|error| refusal(&error))?;
+                    }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
                     Err(crate::cell::heads::moved(binding.pool, binding.route_generation))
                 }
                 Err(_) => {
@@ -115,7 +115,7 @@ impl BoundHeads {
                     admit(&key)?;
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: route.pool.clone(), generation: route.generation,
-                    }).await.map_err(|error| refusal(&error))?;
+                    }).await.map_err(|error| refusal(&error))?.map_err(crate::cell::heads::name_gone)?;
                     Err(crate::cell::heads::moved(route.pool, route.generation))
                 }
             }
