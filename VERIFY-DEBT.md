@@ -5489,3 +5489,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes that area, `cargo test --locked -p rtdb-store --test register_contract`, `cargo check --locked -p rtdb-deploy --tests`, `check_inventory.py`, the census and the index tables.
 - `refactor(keys)`: the creates of lineage and custody keys ask `key_state::create`, and `keyrings/swap_answer.rs` decides what a refusal of the key home says about a swap floor. New Verus area `swap_answer`: SWAP-ANSWER-1 and 2 and two controls. Nothing was compiled, proved or run.
   Owes that area, `key_state`, `cargo test --locked -p rtdb-keys keyrings`, the shell `page-successors` with its mutants, `check_inventory.py`, the census and the index tables.
+- `refactor(blob)`: `read_lease/verdict.rs` says whether a read lease still runs. New Verus area `read_lease`: READ-LEASE-1 and 2 and two controls. That `classify` reports a missing object as lost exactly while `check` passes is read, not proved. Nothing was compiled, proved or run.
+  Owes that area, `cargo test --locked -p rtdb-blob read_lease`, `check_inventory.py`, the census and the index tables.

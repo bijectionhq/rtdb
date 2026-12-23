@@ -1,0 +1,50 @@
+{
+  "summary": "Whether a read lease still runs, which says what it admits and what a missing object means under it. Premises: a collector deletes a referenced file only once every lease on it ended, and ReadLease::classify reports a missing object as lost exactly while check passes.",
+  "caller_sources": [
+    "rust/crates/blob/src/read_lease.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::verdict::admits": "rust/crates/blob/src/read_lease/verdict.rs",
+    "proof::laws::a_permitted_deletion_is_no_loss": "verification/verus/read_lease/laws.rs",
+    "proof::laws::an_absence_under_the_lease_is_a_loss": "verification/verus/read_lease/laws.rs"
+  },
+  "controls": {
+    "a_lease_runs_at_its_cutoff": {
+      "defect": "A request starts at the instant at which the lease ends, and a file deleted then is reported as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/verdict.rs",
+          "find": "-> bool { left > 0 }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/verdict.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_lease_ends_early": {
+      "defect": "Lost data is reported as a read that came too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_lease/verdict.rs",
+          "find": "-> bool { left > 0 }",
+          "replace": "-> bool { left > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_lease/verdict.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

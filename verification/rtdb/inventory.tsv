@@ -355,6 +355,7 @@ verification/verus/search_windows/model.rs	search_windows	verus	retire	r-w4-quer
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/session/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
+rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	rooted provider lifetime covered by RTDB.Reclaim.Process and the handoff drain control	design	retired
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1094,6 +1095,12 @@ verification/verus/rank_cutoff/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design
 verification/verus/rank_cutoff/laws.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	retired
 verification/verus/rank_cutoff/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	retired
 verification/verus/rank_cutoff/proof.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	retired
+verification/verus/read_lease/area.json	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/area.json	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/laws.rs	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/proof.rs	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
 verification/verus/readback_identity/area.json	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/projection.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/readback_identity/projection.rs	readback_identity	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
@@ -3990,6 +3997,13 @@ verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which end a round o
 verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
 verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+rust/crates/blob/src/read_lease/verdict.rs	read_lease	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/area.json	-	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/area.json	read_lease	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/laws.rs	-	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/laws.rs	read_lease	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/proof.rs	-	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
+verification/verus/read_lease/proof.rs	read_lease	verus	keep	r-w1-core	READ-LEASE-1/2: a missing object is a loss only while the lease that protects it runs	design	active
 rust/crates/keys/src/keyrings/swap_answer.rs	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
 verification/verus/swap_answer/area.json	-	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active
 verification/verus/swap_answer/area.json	swap_answer	verus	keep	r-w1-core	SWAP-ANSWER-1/2: a swap floor reads as absent only where the key home says so	design	active

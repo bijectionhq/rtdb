@@ -5,6 +5,8 @@ use rtdb_effects::HeldSince;
 
 use crate::error::{Error, LeaseCutoff, Result};
 
+mod verdict;
+
 /// A reader's entitlement to begin provider requests for files its catalog references, until a cutoff.
 /// Checked when each request is admitted; a request already admitted runs to completion.
 pub struct ReadLease {
@@ -120,7 +122,7 @@ impl ReadLease {
     fn local_wakeup(&self, monotonic: &dyn Monotonic) -> Result<(Tick, LeaseCutoff)> {
         let sampled = monotonic.now();
         let (remaining, cutoff) = self.next_cutoff();
-        if remaining.is_zero() {
+        if !verdict::admits(remaining.as_nanos()) {
             return Err(Error::ReadLeaseExpired { cutoff });
         }
         let tick = sampled
@@ -186,7 +188,7 @@ impl ReadLease {
 
     pub fn check(&self) -> Result<()> {
         let (remaining, cutoff) = self.next_cutoff();
-        if remaining.is_zero() {
+        if !verdict::admits(remaining.as_nanos()) {
             return Err(Error::ReadLeaseExpired { cutoff });
         }
         Ok(())
