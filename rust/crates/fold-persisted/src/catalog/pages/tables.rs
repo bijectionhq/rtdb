@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
-    PageStore, TableRetirement, TableTries, corrupt, encode, encode_table, masks::MaskPage,
+    PageStore, TableRetirement, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named, masks::MaskPage,
 };
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
@@ -323,30 +323,19 @@ impl TopTables {
         for (prefix, leaf) in cat.leaves.by_prefix().iter() {
             let old = previous.as_ref().and_then(|body| Some((body, body.cat.leaves.by_prefix().get(prefix)?)));
             // A leaf whose files and lifetimes are the ones stored keeps its page, though its masks changed (SHARD-v2 R60 P1).
-            let unchanged = old.and_then(|(body, old)| {
-                (Arc::ptr_eq(old, leaf) || (old.live.ptr_eq(&leaf.live) && old.life.ptr_eq(&leaf.life)))
-                    .then(|| body.leaves.get(prefix).copied()).flatten()
+            let same = old.is_some_and(|(_, old)| {
+                Arc::ptr_eq(old, leaf) || (old.live.ptr_eq(&leaf.live) && old.life.ptr_eq(&leaf.life))
             });
-            let page = match unchanged {
-                Some(page) => page,
-                None => root.name_page(&LeafPage::of(leaf))?,
-            };
-            leaves.insert(prefix.clone(), page);
+            let stored = old.and_then(|(body, _)| body.leaves.get(prefix).copied());
+            leaves.insert(prefix.clone(), kept_or_named(same, stored, || root.name_page(&LeafPage::of(leaf)))?);
             let Some(mask) = MaskPage::of(leaf) else { continue };
-            let kept = old.and_then(|(body, old)| {
-                (Arc::ptr_eq(old, leaf) || old.masks.ptr_eq(&leaf.masks)).then(|| body.masks.get(prefix).copied()).flatten()
-            });
-            masks.insert(prefix.clone(), match kept {
-                Some(page) => page,
-                None => root.name_page(&mask)?,
-            });
+            let same = old.is_some_and(|(_, old)| Arc::ptr_eq(old, leaf) || old.masks.ptr_eq(&leaf.masks));
+            let stored = old.and_then(|(body, _)| body.masks.get(prefix).copied());
+            masks.insert(prefix.clone(), kept_or_named(same, stored, || root.name_page(&mask))?);
         }
-        let kept = previous.as_ref().filter(|body| body.leaves == leaves && body.masks == masks)
-            .and_then(|_| self.slots.get(table)).map(|slot| slot.page);
-        let page = match kept {
-            Some(page) => page,
-            None => root.name_bytes(&encode_table(&TablePage::of(&leaves)))?,
-        };
+        let same = previous.as_ref().is_some_and(|body| body.leaves == leaves && body.masks == masks);
+        let stored = self.slots.get(table).map(|slot| slot.page);
+        let page = kept_or_named(same, stored, || root.name_bytes(&encode_table(&TablePage::of(&leaves))))?;
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let references = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());

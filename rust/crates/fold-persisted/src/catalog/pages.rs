@@ -65,6 +65,7 @@ mod walk;
 mod extension;
 mod census_pages;
 mod census_shape;
+mod kept_page;
 mod masks;
 mod retained;
 mod sketch_images;

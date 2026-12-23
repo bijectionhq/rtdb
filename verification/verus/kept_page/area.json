@@ -1,0 +1,48 @@
+{
+  "summary": "When a catalog page keeps the name that it is stored under. A leaf, a mask page or a table page whose content is the stored one keeps the stored page, and every other page takes the name that the caller gives it.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kept_page::kept_or_named": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs"
+  },
+  "controls": {
+    "a_changed_page_keeps_its_name": {
+      "defect": "A page whose content changed is read under the stored name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
+          "find": "Some(page) if same => Ok(page),",
+          "replace": "Some(page) => Ok(page),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
+          "function": "kept_or_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unchanged_page_takes_a_new_name": {
+      "defect": "A page that did not change spends a page number.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
+          "find": "Some(page) if same => Ok(page),\n        _ => name(),",
+          "replace": "_ => name(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
+          "function": "kept_or_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
