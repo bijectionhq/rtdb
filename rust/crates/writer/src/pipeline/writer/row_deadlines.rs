@@ -287,7 +287,7 @@ impl DeadlinePageBeat {
 
     /// Tells an operator of a page that is lost.
     fn told(&self, error: Anomaly) -> Anomaly {
-        let key = match error.context.get("key") { Some(rtdb_value::value::Value::Utf8(key)) => key.clone(), _ => return error };
+        let Some(key) = error.context.get("key").and_then(serde_json::Value::as_str) else { return error };
         let Ok(object) = rtdb_blob::key::ObjectKey::new(key) else { return error };
         self.units.damaged_objects().found(&object, rtdb_unit_store::damaged::StoredKind::Object, error)
     }
