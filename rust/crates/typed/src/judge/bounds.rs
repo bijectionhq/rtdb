@@ -48,8 +48,11 @@ mod debits;
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod verdict;
 use debits::{Changes, Histories, Share, Unruled};
 use rows::Groups;
+use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
 use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority};
@@ -251,22 +254,15 @@ impl Held {
     fn read_blocks<S: StoredRows>(
         &mut self, view: &S, key: &LedgerKey, owners: impl Iterator<Item = u64>,
     ) -> Result<BTreeMap<u64, BlockRow>, Unread> {
-        let mut others = BTreeMap::new();
-        let mut unread = Vec::new();
-        for other in owners {
-            match self.block(view, key, other, true) {
-                Ok(block) => {
-                    let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
-                    if block.spent.checked_add(block.headroom) != Some(parent.granted(other)) {
-                        return Err(Refusal::EvidenceUnavailable.into());
-                    }
-                    others.insert(other, block);
-                }
-                Err(Unread::Keys(keys)) => unread.extend(keys),
-                Err(refused) => return Err(refused),
+        let read = owners.map(|other| -> Result<_, Unread> {
+            let block = self.block(view, key, other, true)?;
+            let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
+            if block.spent.checked_add(block.headroom) != Some(parent.granted(other)) {
+                return Err(Refusal::EvidenceUnavailable.into());
             }
-        }
-        if unread.is_empty() { Ok(others) } else { Err(Unread::Keys(unread)) }
+            Ok(Some((other, block)))
+        }).collect();
+        Ok(gathered(read)?.into_iter().collect())
     }
 }
 
@@ -848,43 +844,23 @@ pub(super) fn spend<V: Predecessor>(
     let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?.as_ref(), plan.staged(&key.table)?, &key.index)))?;
     let Plan { charges, fit_keys: named, .. } = plan;
     let Charges { groups: plan, histories, active } = charges;
-    let mut failed = Vec::new();
-    let mut unread = Vec::new();
-    for group in plan.iter().filter(|group| named.contains_key(&group.key)) {
-        match group.first_crossing(view, &histories) {
-            Ok(Some(_)) => failed.push(group),
-            Ok(None) => {}
-            Err(Unread::Keys(keys)) => unread.extend(keys),
-            Err(Unread::Refused(cause)) => return Err(cause),
-        }
-    }
-    if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
+    let denied = |group| -> Result<_, Unread> {
+        Ok(GroupPlan::first_crossing(group, view, &histories)?.map(|denial| (group, denial)))
+    };
+    let failed = gathered(plan.iter().filter(|group| named.contains_key(&group.key)).map(denied).collect()).map_err(refusal)?;
     if let Some(fit) = fit && !failed.is_empty() {
-        for group in &failed {
+        for (group, _) in &failed {
             reclaims.close(view, group).map_err(refusal)?;
         }
-        let crossed = failed.iter().map(|group| &group.key).collect::<Vec<_>>();
+        let crossed = failed.iter().map(|(group, _)| &group.key).collect::<Vec<_>>();
         let denials = fit.denials(&named, &crossed).ok_or(Refusal::EvidenceUnavailable)?;
         return Ok(Spend::DoesNotFit(denials));
     }
 
-    let mut earliest = None;
-    for group in plan.iter().filter(|group| !named.contains_key(&group.key)) {
-        match group.first_crossing(view, &histories) {
-            Ok(Some(denial)) => {
-                if earliest.as_ref().is_none_or(|(previous, other): &(&GroupPlan, Denial)| {
-                    (denial.order, &group.key) < (other.order, &previous.key)
-                }) {
-                    earliest = Some((group, denial));
-                }
-            }
-            Ok(None) => {}
-            Err(Unread::Keys(keys)) => unread.extend(keys),
-            Err(Unread::Refused(cause)) => return Err(cause),
-        }
-    }
-    if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
-    if let Some((group, denial)) = earliest {
+    let mut crossed = gathered(plan.iter().filter(|group| !named.contains_key(&group.key)).map(denied).collect()).map_err(refusal)?;
+    let first = earliest(&crossed, |(group, denial), (previous, other)| (denial.order, &group.key) < (other.order, &previous.key));
+    if let Some(first) = first {
+        let (group, denial) = crossed.swap_remove(first);
         let mut contributors = BoundContributors::default();
         for &(site, ordinal) in &group.contributors {
             match site {
@@ -908,17 +884,11 @@ pub(super) fn spend<V: Predecessor>(
 
 /// The timeline rows each surviving bound's operations move.
 fn timelines<S: StoredRows>(view: &S, groups: &[GroupPlan], active: &Groups<BoundKey>) -> Result<Vec<Write>, Refusal> {
-    let (mut writes, mut unread) = (Vec::new(), Vec::new());
-    for group in groups.iter().filter(|group| active.find(&group.key) == Some(group.history)) {
-        let Some(steps) = &group.timed else { continue };
-        match group.timeline(view, steps) {
-            Ok(Ok(moved)) => writes.extend(moved),
-            Ok(Err(_)) => return Err(Refusal::EvidenceUnavailable),
-            Err(Unread::Keys(keys)) => unread.extend(keys),
-            Err(Unread::Refused(cause)) => return Err(cause),
-        }
-    }
-    if unread.is_empty() { Ok(writes) } else { Err(Refusal::BoundUnread { keys: unread }) }
+    let moved = groups.iter().filter(|group| active.find(&group.key) == Some(group.history)).map(|group| -> Result<_, Unread> {
+        let Some(steps) = &group.timed else { return Ok(None) };
+        Ok(Some(group.timeline(view, steps)?.map_err(|_| Refusal::EvidenceUnavailable)?))
+    }).collect();
+    Ok(gathered(moved).map_err(refusal)?.into_iter().flatten().collect())
 }
 
 /// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here.
@@ -1077,10 +1047,7 @@ fn judge_bound<S: StoredRows>(
     {
         return Err(Refusal::EvidenceUnavailable.into());
     }
-    let net = (i128::from(block.spent) - i128::from(credit)).checked_add(delta)
-        .ok_or(Refusal::EvidenceUnavailable)?;
-    let next = i64::try_from(net).map_err(|_| Refusal::EvidenceUnavailable)?;
-    let remaining = next.min(0).unsigned_abs();
+    let Netted { credit: remaining, delta } = netted(block.spent, credit, delta).ok_or(Refusal::EvidenceUnavailable)?;
     if remaining != credit {
         if remaining == 0 {
             account.credits.remove(&owner);
@@ -1090,7 +1057,6 @@ fn judge_bound<S: StoredRows>(
         bound.moved_parent = true;
         bound.parent = Some(account.clone());
     }
-    let delta = next.max(0) - i64::try_from(block.spent).map_err(|_| Refusal::EvidenceUnavailable)?;
     if delta == 0 { return Ok(()); }
     let mut others = None;
     loop {

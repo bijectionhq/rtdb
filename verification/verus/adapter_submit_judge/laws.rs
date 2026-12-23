@@ -614,6 +614,54 @@ pub(crate) fn first_crossing<K, R>(
     }
 }
 
+/// The order in which `spend` compares two crossings: the operation that made it, then the bound's key.
+pub(crate) open spec fn sooner() -> spec_fn((u64, u64), (u64, u64)) -> bool {
+    |a: (u64, u64), b: (u64, u64)| a.0 < b.0 || a.0 == b.0 && a.1 < b.1
+}
+
+/// `spend` over the answers of its bounds: a commit is applied only when no bound is crossed, and a refusal names a crossed one
+/// that no other crossing precedes.
+pub(crate) fn judged_bounds<K, R>(asked: Vec<Result<Option<(u64, u64)>, crate::exposure::Unread<K, R>>>) -> (out: Result<Option<(u64, u64)>, ()>)
+    ensures
+        out == Ok::<Option<(u64, u64)>, ()>(None) ==>
+            forall|i: int| 0 <= i < asked@.len() ==> #[trigger] asked@[i] == Ok::<Option<(u64, u64)>, crate::exposure::Unread<K, R>>(None),
+        out matches Ok(Some(named)) ==> {
+            &&& exists|i: int| 0 <= i < asked@.len()
+                && #[trigger] asked@[i] == Ok::<Option<(u64, u64)>, crate::exposure::Unread<K, R>>(Some(named))
+            &&& forall|i: int| 0 <= i < asked@.len() ==>
+                ((#[trigger] asked@[i]) matches Ok(Some(other)) ==> !sooner()(other, named))
+        },
+        out is Err ==> exists|i: int| 0 <= i < asked@.len() && (#[trigger] asked@[i]) is Err,
+{
+    let ghost all = asked@;
+    let found = match crate::verdict::gathered(asked) { Ok(found) => found, Err(_) => return Err(()) };
+    proof {
+        crate::verdict::answers_are_the_asked(all);
+        assert(crate::verdict::read(all));
+    }
+    let precedes = |a: &(u64, u64), b: &(u64, u64)| -> (yes: bool)
+        ensures yes == sooner()(*a, *b)
+    { a.0 < b.0 || a.0 == b.0 && a.1 < b.1 };
+    #[verus_spec(with Ghost(sooner()))]
+    let first = crate::verdict::earliest(found.as_slice(), precedes);
+    let Some(at) = first else {
+        assert forall|i: int| 0 <= i < all.len() implies
+            #[trigger] all[i] == Ok::<Option<(u64, u64)>, crate::exposure::Unread<K, R>>(None)
+        by {
+            if let Ok(Some(answer)) = all[i] { assert(crate::verdict::answers(all).contains(answer)); }
+        }
+        return Ok(None);
+    };
+    let named = found[at];
+    assert forall|i: int| 0 <= i < all.len() implies ((#[trigger] all[i]) matches Ok(Some(other)) ==> !sooner()(other, named)) by {
+        if let Ok(Some(other)) = all[i] {
+            let j = choose|j: int| 0 <= j < found@.len() && found@[j] == other;
+            assert(!sooner()(found@[j], found@[at as int]));
+        }
+    }
+    Ok(Some(named))
+}
+
 /// One row write of an operation, at the assigned instant: the row it leaves at `at`, or its removal.
 pub(crate) ghost struct RowWrite<A, R> { pub at: A, pub after: Option<R>, pub erase: bool }
 

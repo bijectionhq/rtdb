@@ -22,6 +22,7 @@ mod erasure;
 mod fit;
 #[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
 mod exposure;
+mod bound { pub(crate) use crate::exposure; }
 #[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
 mod span;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
@@ -30,6 +31,8 @@ mod prefix;
 mod debits;
 #[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]
 mod rows;
+#[path = "../../../rust/crates/typed/src/judge/bounds/verdict.rs"]
+mod verdict;
 /// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
 mod submit {
     use vstd::prelude::*;

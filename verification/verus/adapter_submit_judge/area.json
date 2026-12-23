@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -169,7 +169,11 @@
     "proof::unchanged::Question::asks": "rust/crates/typed/src/judge/unchanged.rs",
     "proof::unchanged::earlier": "rust/crates/typed/src/judge/unchanged.rs",
     "proof::unchanged::Observed::first_conflict": "rust/crates/typed/src/judge/unchanged.rs",
-    "proof::unchanged::unchanged_conflict": "rust/crates/typed/src/judge/unchanged.rs"
+    "proof::unchanged::unchanged_conflict": "rust/crates/typed/src/judge/unchanged.rs",
+    "proof::verdict::gathered": "rust/crates/typed/src/judge/bounds/verdict.rs",
+    "proof::verdict::earliest": "rust/crates/typed/src/judge/bounds/verdict.rs",
+    "proof::verdict::netted": "rust/crates/typed/src/judge/bounds/verdict.rs",
+    "proof::laws::judged_bounds": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -2075,6 +2079,125 @@
           "file": "rust/crates/typed/src/judge/unchanged.rs",
           "function": "unchanged_conflict",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "verdict_open_bound_ignored": {
+      "defect": "Answer while a bound still has rows to read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "                whole = false;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "gathered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "verdict_refusal_ignored": {
+      "defect": "Read past a bound that refuses its evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "                return Err(Unread::Refused(cause));\n",
+          "replace": "                whole = false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "gathered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "verdict_crossing_dropped": {
+      "defect": "Drop a crossed bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "Ok(Some(answer)) => found.push(answer),",
+          "replace": "Ok(Some(_)) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "gathered",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "verdict_keeps_the_first_asked": {
+      "defect": "Name the first bound asked and not the earliest crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "            at = next;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "earliest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "netted_refund_forgets_the_rest": {
+      "defect": "Forget a refund beyond everything spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "credit: (0 - net) as u64",
+          "replace": "credit: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "netted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "netted_credit_spent_twice": {
+      "defect": "Charge the block in full beside the credit that pays for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "(net - spent as i128) as i64",
+          "replace": "delta as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "function": "netted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_names_any_crossing": {
+      "defect": "Drop the claim that no crossing precedes the one named.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
+          "find": "        out matches Some(at) ==> leads(before, found@, at as int),",
+          "replace": "        out matches Some(at) ==> at < found@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "judged_bounds",
+          "category": "assertion failed"
         }
       ]
     }
