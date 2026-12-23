@@ -305,8 +305,9 @@ ORDER BY subqueries can capture both projected aliases and retained input column
 
 NATURAL joins compare every shared visible name; USING joins compare their named columns with SQL equality.
 Each side keeps its qualified columns and its wildcard expansion order.
-The unqualified common name binds to the original left column, including RIGHT and FULL joins, as in the pinned `JoinTable` scope.
-An unmatched right row consequently has a null unqualified common value.
+The unqualified common name is the left column in an inner or LEFT join, the right column in a RIGHT join, and the first of both that is not null in a FULL join.
+So an unmatched row keeps its key under that name, where the pinned `JoinTable` scope gives null.
+A wildcard does not show the name of a FULL join, because it expands both sides.
 Wildcard expansion retains both common columns; duplicate output names are rejected.
 Explicit output names suppress matching names from an unqualified wildcard, and those explicit outputs follow the expanded columns.
 A SELECT item uses its explicit alias when supplied.
@@ -473,7 +474,8 @@ Longer lists and explicit ROW constructors lower to a relational mark with a sin
 Every candidate value is constructed before comparisons begin.
 Uncorrelated candidates are built once before the needle input and stop comparisons at a match; correlated candidates are built per input row and evaluate their complete comparison batch.
 Uncorrelated scalar candidates use the reference vector-hash selection, while nested candidates compare every row to retain inner-null equality semantics.
-Candidate expressions admit no subqueries, aggregates or window functions at either list length; row constructors require one column.
+A list of one parenthesized subquery is membership in the rows of that subquery, as `IN (SELECT ...)` is.
+Other candidate expressions admit no subqueries, aggregates or window functions at either list length; row constructors require one column.
 `tests/in_lists.rs` covers the list-size boundary, nullable marks, correlated values, row arity, candidate demand, comparison ordering and cancellation/spill cleanup as source-only regression cases.
 GREATEST and LEAST accept empty argument lists, skip null operands, and keep the earlier operand on a tie.
 `tests/temporal_comparison.rs` covers these SQL paths and session-zone comparisons; execution remains pending.
@@ -569,6 +571,8 @@ GROUP BY and HAVING belong to the SELECT tail that follows them.
 ORDER BY can reference the final SELECT's input as well as its output names.
 When an aggregate SELECT omits GROUP BY, its grouping keys are the input columns that SELECT and HAVING resolve outside aggregate calls.
 This includes keys used by a projected window or captured by a subquery.
+HAVING without an aggregate groups in the same way: a SELECT that reads no input column then has one group, also over no rows.
+A grouping expression is found in SELECT, HAVING and ORDER BY by its tokens, so spacing and comments between them do not count and white space inside a literal does.
 A wildcard rename resolves its source column even when the wildcard excludes that column.
 Series table forms use a List cursor with semantic pages of 1,024 rows and retain a constant-size integer-series descriptor.
 LIMIT and OFFSET consume those pages without materializing the complete series.

@@ -115,7 +115,8 @@ fn membership_schema_is_independent_of_reached_values_and_candidate_family() {
             ("SELECT 1 IN (1,2,3,4,5,6,7,8,9)", Layout::NULLABLE_BOOL, vec![Value::Bool(true)]),
             ("SELECT 1 IN (ROW(1))", Layout::NULLABLE_BOOL, vec![Value::Bool(true)]),
             ("SELECT 1 IN ((SELECT 1))", Layout::NULLABLE_BOOL, vec![Value::Bool(true)]),
-            ("SELECT 1 IN ((SELECT 1 WHERE FALSE))", Layout::NULLABLE_BOOL, vec![Value::Null]),
+            ("SELECT 1 IN ((SELECT 1 WHERE FALSE))", Layout::NULLABLE_BOOL, vec![Value::Bool(false)]),
+            ("SELECT 1 NOT IN (((SELECT 1 WHERE FALSE)))", Layout::NULLABLE_BOOL, vec![Value::Bool(true)]),
             ("SELECT 1 IN (SELECT 1 WHERE FALSE)", Layout::NULLABLE_BOOL, vec![Value::Bool(false)]),
             ("SELECT x IN (SELECT x) FROM (VALUES (1)) t(x)", Layout::NULLABLE_BOOL, vec![Value::Bool(true)]),
             ("SELECT x IN (1) FROM (VALUES (1)) t(x) WHERE FALSE", Layout::BOOL, vec![]),
@@ -188,8 +189,8 @@ fn current_finite_membership_reaches_long_candidate_construction_before_matching
 
         let source = "SELECT 1 IN ((SELECT n FROM (VALUES (1),(2)) t(n)))";
         for output in OUTPUTS {
-            let refusal = observe(&ctx, sql(source, &ctx).unwrap(), vec![], output, &effects).await.err().unwrap();
-            assert_eq!(refusal.code.name, "rtdb.query-operators/cardinality-violation", "{source} {output:?}");
+            let trace = observe(&ctx, sql(source, &ctx).unwrap(), vec![], output, &effects).await.unwrap();
+            assert_eq!(trace.rows, [Value::Bool(true)], "{source} {output:?}");
         }
     });
 }

@@ -1629,11 +1629,7 @@ impl<'b> Parser<'b> {
                         let end = self.expect_punct(Punct::RParen)?;
                         lhs = Expr {
                             span: lhs.span.merge(end),
-                            kind: ExprKind::InList {
-                                expr: Box::new(lhs),
-                                list,
-                                negated,
-                            },
+                            kind: membership(Box::new(lhs), list, negated),
                         };
                     }
                     continue;
@@ -3165,6 +3161,30 @@ impl<'b> Parser<'b> {
             span: start.merge(self.prev_span()),
             parts,
         })
+    }
+}
+
+/// `x IN (list)`. A list of one parenthesized query is that query's rows, as in `x IN (query)`.
+fn membership(expr: Box<Expr>, list: Vec<Expr>, negated: bool) -> ExprKind {
+    let list = match <[Expr; 1]>::try_from(list) {
+        Ok([item]) => match parenthesized_query(Box::new(item)) {
+            Ok(subquery) => return ExprKind::InSubquery { expr, subquery, negated },
+            Err(item) => vec![*item],
+        },
+        Err(list) => list,
+    };
+    ExprKind::InList { expr, list, negated }
+}
+
+/// The query inside any number of parentheses, or the expression as it was.
+fn parenthesized_query(expr: Box<Expr>) -> Result<Box<Query>, Box<Expr>> {
+    let Expr { kind, span } = *expr;
+    match kind {
+        ExprKind::Subquery(query) => Ok(query),
+        ExprKind::Nested(inner) => {
+            parenthesized_query(inner).map_err(|inner| Box::new(Expr { kind: ExprKind::Nested(inner), span }))
+        }
+        kind => Err(Box::new(Expr { kind, span })),
     }
 }
 

@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 
 use crate::column_bindings::HiddenColumn;
-use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, expr_key};
+use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
 
@@ -645,8 +645,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let mut aggregate_spans = BTreeSet::new();
         aggregate_calls.retain(|(span, _)| aggregate_spans.insert(*span));
-        let inferred_scope =
-            (groups.is_empty() && !empty_grouping_set && !aggregate_calls.is_empty()).then(|| input.schema().clone());
+        let grouped = !aggregate_calls.is_empty() || select.having.is_some();
+        let inferred_scope = (groups.is_empty() && !empty_grouping_set && grouped).then(|| input.schema().clone());
         let mut replacements = BTreeMap::new();
         let mut named_groups = Vec::new();
         let groups = groups
@@ -683,6 +683,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let aggregate = self.expression_binder().aggregate(&function, &mut input, aggregates.len())?;
             replacements.insert(ReplacementKey::Aggregate(key), aggregate.field.clone());
             aggregates.push(aggregate);
+        }
+        if inferred_scope.is_some() && aggregates.is_empty() {
+            // HAVING alone groups too. The count gives its group a column, also over no rows.
+            let function = AggregateFunction::CountStar;
+            let data_type = aggregate_type(&function, &LogicalType::Nothing)?;
+            let field = self.expressions.ids.field("_aggregate_0", None, data_type)?;
+            aggregates.push(AggregateExpr { field, function, argument: None, distinct: false, filter: None, order_by: Vec::new() });
         }
 
         let grouped_source = (!named_groups.is_empty()).then(|| input.schema().clone());
@@ -983,13 +990,32 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     .into_iter()
                     .reduce(|l, r| Expr::binary(BinaryOp::And, l, r))
                     .unwrap_or(Expr::Literal(Value::Bool(true)));
-                let right_ids = right
-                    .schema()
-                    .fields()
-                    .iter()
-                    .filter(|field| common.contains(&field.name))
-                    .map(|field| field.id)
-                    .collect::<BTreeSet<_>>();
+                let named = |input: &Relation| {
+                    input
+                        .schema()
+                        .fields()
+                        .iter()
+                        .filter(|field| common.contains(&field.name))
+                        .map(|field| field.id)
+                        .collect::<BTreeSet<_>>()
+                };
+                // The unqualified name is the column of the side that every row has.
+                let qualified_only = match kind {
+                    JoinKind::Right => named(&left),
+                    JoinKind::Full => named(&left).union(&named(&right)).copied().collect(),
+                    _ => named(&right),
+                };
+                let merged = if kind == JoinKind::Full {
+                    common
+                        .iter()
+                        .map(|name| {
+                            let names = [Identifier::quoted(name)];
+                            Ok((name.clone(), left.schema().resolve(&names)?.id, right.schema().resolve(&names)?.id))
+                        })
+                        .collect::<Result<Vec<_>>>()?
+                } else {
+                    Vec::new()
+                };
                 let joined_rel = if arguments.is_empty() {
                     join(left, right, kind, Some(predicate))?
                 } else {
@@ -1000,18 +1026,30 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         arguments,
                     )?
                 };
-                let projections = joined_rel
+                let mut projections = joined_rel
                     .schema()
                     .fields()
                     .iter()
                     .map(|field| {
                         let mut output = field.clone();
-                        if right_ids.contains(&field.id) {
+                        if qualified_only.contains(&field.id) {
                             output.qualified_only = true;
                         }
                         NamedExpr { field: output, expr: field.expression() }
                     })
-                    .collect();
+                    .collect::<Vec<_>>();
+                // A full join has no such side: the name is the first of both values that is not null.
+                for (name, left_id, right_id) in merged {
+                    let sides = [left_id, right_id]
+                        .into_iter()
+                        .map(|id| joined_rel.schema().get(id).map(Field::expression))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| error("Joined column is unavailable"))?;
+                    let expr = Expr::Coalesce(sides);
+                    let field = self.expressions.ids.field(name, None, expr.data_type())?;
+                    self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly);
+                    projections.push(NamedExpr { field, expr });
+                }
                 left = Arc::new(joined_rel.project(projections)?);
                 continue;
             }

@@ -4,7 +4,7 @@ use rtdb_plan::{
     AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction,
     PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, SubscriptBase, UnaryOp, Unresolved,
 };
-use rtdb_sql_syntax::{Span, ast};
+use rtdb_sql_syntax::{Lexer, Span, ast};
 use rtdb_value::{
     error::Result,
     logical::{LogicalType, ScalarType},
@@ -940,32 +940,36 @@ impl ExpressionBinder<'_, '_> {
     }
 }
 
+/// The tokens of an expression, one space apart, with each parameter as its index.
+/// Two expressions share a key only if they have the same tokens, so white space inside a literal or a quoted name counts.
 pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
     let raw = expr.span.slice(source);
-    if !raw.contains(['?', '$']) {
-        return raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    }
-
-    let mut pending = vec![expr];
-    let mut parameters = Vec::new();
-    while let Some(node) = pending.pop() {
-        if let ast::ExprKind::Parameter { index: Some(index) } = node.kind {
-            parameters.push((node.span, index));
-        } else {
-            pending.extend(children(node));
+    let Ok(tokens) = Lexer::new(raw).token_spans() else { return raw.to_owned() };
+    let mut parameters = BTreeMap::new();
+    if raw.contains(['?', '$']) {
+        let mut pending = vec![expr];
+        while let Some(node) = pending.pop() {
+            if let ast::ExprKind::Parameter { index: Some(index) } = node.kind {
+                parameters.insert(node.span.start, index);
+            } else {
+                pending.extend(children(node));
+            }
         }
     }
-    parameters.sort_unstable_by_key(|(span, _)| span.start);
-    let mut normalized = String::new();
-    let mut last = expr.span.start;
-    for (span, index) in parameters {
-        normalized.push_str(Span::new(last, span.start).slice(source));
-        normalized.push('$');
-        normalized.push_str(&index.to_string());
-        last = span.end;
+    let mut key = String::with_capacity(raw.len());
+    for token in tokens {
+        if !key.is_empty() {
+            key.push(' ');
+        }
+        match parameters.get(&(expr.span.start + token.start)) {
+            Some(index) => {
+                key.push('$');
+                key.push_str(&index.to_string());
+            }
+            None => key.push_str(token.slice(raw)),
+        }
     }
-    normalized.push_str(Span::new(last, expr.span.end).slice(source));
-    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
+    key
 }
 
 fn object_name_str(name: &ast::ObjectName) -> String {
@@ -1074,7 +1078,7 @@ fn exact_sum_input(input: Expr) -> Expr {
     input
 }
 
-fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
+pub(crate) fn aggregate_type(function: &AggregateFunction, argument: &LogicalType) -> Result<LogicalType> {
     let output = rtdb_lang::aggregate::output_type_for(function.id(), argument, false, false)?;
     Ok(if *function == AggregateFunction::Sum { sum_type(output) } else { output })
 }

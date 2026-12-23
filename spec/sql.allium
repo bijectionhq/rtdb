@@ -116,7 +116,8 @@
 -- SQL single-candidate scalar membership takes the SQL equality result type, including a null-only result.
 -- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
 -- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
--- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
+-- IN with one parenthesized subquery is membership in its rows, however many parentheses it has: false over no rows, and no error over several.
+-- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.
 -- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.
 -- A correlated subquery that runs as a join computes its outputs, group keys and aggregate arguments only over rows that its own selections keep, so a value that would fail on an excluded row raises nothing.
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
@@ -124,6 +125,8 @@
 
 ---- Aggregates
 
+-- A SELECT with an aggregate or a HAVING and without GROUP BY groups by the input columns that SELECT and HAVING read outside aggregates. Where they read none, it has exactly one group, also over no rows.
+-- An expression of SELECT, HAVING or ORDER BY takes the value of a grouping expression only if both have the same tokens. White space inside a literal or a quoted name is part of its token.
 -- Numeric SUM, AVG and the variance sums fold the read subsystem's exact linear measure of their non-null inputs, so row order, batching, grouping strategy and demotion cannot change an answer or its refusal.
 -- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.
 -- A correlated aggregate that runs as a grouped join may total groups that no outer row asks for, and a SUM that overflows in such a group may refuse the statement.
@@ -157,6 +160,7 @@
 -- NaN is the greatest number and equals itself, and every NaN bit pattern is one value.
 -- NULL stays apart: it makes a comparison unknown, and only `IS NOT DISTINCT FROM`, a group, a set operation or a window partition puts two NULLs together, at any depth inside a list or struct.
 -- Every value is therefore in one group with itself, and `IS DISTINCT FROM` is never unknown.
+-- The unqualified common name of a USING or NATURAL join is never null because its row is unmatched: it is the left column of an inner or LEFT join, the right column of a RIGHT join, and the first of both that is not null in a FULL join.
 -- A join key written `=` never pairs a NULL with a NULL, in an outer join as in an inner one; only `IS NOT DISTINCT FROM` does.
 -- GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates put two values together when SQL equality does and both are of one kind.
 -- A timestamp with a time zone is of another kind than a local timestamp or a date, at any depth inside a value.

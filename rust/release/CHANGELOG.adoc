@@ -702,6 +702,14 @@ It could keep or drop a whole group by the comparison of one of its rows.
 Two values of one kind compare as before, and so does `=`. `ORDER BY`, `MIN`, `MAX`, `GREATEST` and `LEAST` refuse such a pair, as before.
 Compute again: rows that a statement chose, or a value that it stored, by such a comparison.
 * A scalar subquery in a join is refused whenever it gives a second row.
+* `x IN ((SELECT ...))`, with a second pair of parentheses, is the same as `x IN (SELECT ...)`.
+It was `x = (SELECT ...)`: over no rows it was null and is false, so its `NOT IN` keeps rows that it left out, and several rows were an error.
+* The common name of a `RIGHT` or `FULL` join with `USING` or `NATURAL` holds the key of every row, and was null in a row without a partner on the left.
+`l.x` and `r.x` are as before. Compute again: groups, joins and copies that a statement made by such a name.
+* `HAVING` without an aggregate and without `GROUP BY` groups the rows, and only filtered them.
+`SELECT 1 AS a FROM t HAVING TRUE` is one row whatever `t` holds.
+* A selected expression took the value of a `GROUP BY` expression that differs only in white space inside a literal.
+`SELECT a || 'x  y' ... GROUP BY a || 'x y'` is now refused. Spacing outside a literal no longer matters at all.
 * A correlated subquery computes nothing over rows that its `WHERE` leaves out, so `10 / v` beside `v <> 0` no longer fails.
 * URIs sort by their normal form, and `MIN`, `MAX`, `<` and `>` take them.
 

@@ -178,6 +178,20 @@ impl<'a> Lexer<'a> {
         Ok(tokens)
     }
 
+    /// The span of each token, without `Eof`. The caller passes a text that `tokenize` admitted before, so no budget is charged.
+    pub fn token_spans(mut self) -> Result<Vec<Span>, ParseError> {
+        let mut spans = Vec::new();
+        loop {
+            self.skip_trivia()?;
+            let start = self.pos;
+            if start >= self.bytes.len() {
+                return Ok(spans);
+            }
+            self.next_token_kind()?;
+            spans.push(Span::new(start, self.pos));
+        }
+    }
+
     #[allow(clippy::indexing_slicing, reason = "Outside a comment, `pos` moves only past whole characters of the source.")]
     fn rest(&self) -> &'a str {
         &self.source[self.pos..]
