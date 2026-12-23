@@ -1467,7 +1467,7 @@ mod tests {
             let plan = ordered_page(&parts_table(), &predicate, &order, None).unwrap();
             for place in [b"left".as_slice(), b"right".as_slice()] {
                 let run = plan.ranges(place).next().unwrap();
-                let witness = run.through(&suffix, b"left", descending).unwrap();
+                let witness = observed(&[run], descending, Some((suffix.as_slice(), b"left".as_slice()))).remove(0);
                 for rank in [2, 3, 4] {
                     let (mut key, _) = ordered_prefix(place, &[part.clone(), Value::Int64(rank)]).unwrap();
                     ordered_bytes(b"m", &mut key);
@@ -1585,7 +1585,7 @@ mod tests {
             let runs = plan.ranges(place).collect::<Vec<_>>();
             assert_eq!(runs.len(), 3);
             assert!(runs.iter().all(|run| run.suffix_start == ordered_place(place).len()));
-            let observed = runs.iter().filter_map(|run| run.through(suffix, place, descending)).collect::<Vec<_>>();
+            let observed = observed(&runs, descending, Some((suffix, place.as_slice())));
             plan.after_candidate(suffix.to_vec(), place.to_vec());
             let remaining = plan.ranges(place).collect::<Vec<_>>();
             assert_eq!(remaining.len(), 2);
