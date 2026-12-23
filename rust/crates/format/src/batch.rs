@@ -1,6 +1,7 @@
 //! Arrow event batch construction, projection, copy, spill, and compaction layouts.
 
 mod columns;
+mod layout;
 mod legs;
 mod selected;
 
@@ -31,10 +32,10 @@ use rtdb_value::{
     value::Value,
 };
 
+use layout::EventLayout;
 use legs::{Leg, Legs, Unplaced};
 
 use crate::event::{
-    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
     DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, delete_units_field, entity_key_field,
     event_origin_field, event_position_field, event_size, invalid, retry_horizon_field, write_admission_field,
@@ -84,21 +85,7 @@ impl<'a> PutTextColumn<'a> {
 #[derive(Clone, Debug)]
 pub struct EventBatch {
     batch: RecordBatch,
-    iid: usize,
-    system_from: usize,
-    valid_from: usize,
-    valid_to: usize,
-    op: usize,
-    /// Its operation union has a put leg, which fixes the tag of each leg ([`legs::leg`]).
-    has_put: bool,
-    recency: Option<usize>,
-    entity_keys: Option<usize>,
-    commit_positions: Option<usize>,
-    origins: Option<usize>,
-    event_positions: Option<usize>,
-    admissions: Option<usize>,
-    units: Option<usize>,
-    retry_horizons: Option<usize>,
+    layout: EventLayout,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
 }
@@ -141,46 +128,17 @@ fn optional_column_place(schema: &Schema, name: &str) -> usize {
 
 impl EventBatch {
     pub fn new(batch: RecordBatch) -> Result<Self> {
+        let layout = EventLayout::of(batch.schema_ref())?;
+        Self::admit(batch, layout, Arc::default())
+    }
+
+    /// Checks the values of a page whose schema has `layout`.
+    fn admit(batch: RecordBatch, layout: EventLayout, put_type: Arc<std::sync::OnceLock<LogicalType>>) -> Result<Self> {
         let schema = batch.schema();
-        let field_index = |name: &str| find_field(&schema, name).ok_or_else(|| invalid(format!("Missing event field {name}")));
-        let iid = field_index("_iid")?;
-        IidView::new(batch.column(iid).as_ref())?;
-        let system_from = field_index("_system_from")?;
-        let valid_from = field_index("_valid_from")?;
-        let valid_to = field_index("_valid_to")?;
-        let op = field_index("op")?;
-        let recency = find_field(&schema, "_recency");
-        let entity_keys = find_field(&schema, ENTITY_KEY_FIELD);
-        reject_retired_event_fields(&schema)?;
-        let commit_positions = find_field(&schema, COMMIT_POSITION_FIELD);
-        let origins = find_field(&schema, EVENT_ORIGIN_FIELD);
-        let event_positions = find_field(&schema, EVENT_POSITION_FIELD);
-        let admissions = find_field(&schema, WRITE_ADMISSION_FIELD);
-        if let Some(index) = admissions
-            && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
-        {
-            return Err(invalid("Write admission requires a nullable binary column"));
-        }
-        let units = find_field(&schema, DELETE_UNITS_FIELD);
-        if let Some(index) = units
-            && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
-        {
-            return Err(invalid("Delete units require a nullable binary column"));
-        }
-        let retry_horizons = find_field(&schema, RETRY_HORIZON_FIELD);
-        if let Some(index) = retry_horizons
-            && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<Int64Array>())
-        {
-            return Err(invalid("Retry horizons require a nullable Int64 column"));
-        }
-        if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
-            return Err(invalid("Event origins have an invalid binary width"));
-        }
-        if let Some(index) = event_positions {
+        IidView::new(batch.column(layout.iid).as_ref())?;
+        let origins = layout.origins;
+        if let Some(index) = layout.event_positions {
             let positions = batch.column(index);
-            if schema.field(index).data_type() != &DataType::FixedSizeBinary(EventPosition::WIDTH) {
-                return Err(invalid("Event positions require a fixed-width binary column"));
-            }
             if positions.null_count() != 0
                 && (!schema.field(index).is_nullable() || origins.is_none_or(|origin| {
                     let origins = batch.column(origin);
@@ -190,58 +148,14 @@ impl EventBatch {
                 return Err(invalid("A missing event position in a mixed page requires an event origin"));
             }
         }
-        if find_field(&schema, "_event_ordinal").is_some() {
-            return Err(invalid("Event pages require the current position encoding"));
-        }
-        if entity_keys.is_some() && commit_positions.is_none() {
-            return Err(invalid("Governed event pages require commit positions"));
-        }
-        if let Some(index) = entity_keys
-            && (schema.field(index).is_nullable()
-                || batch.column(index).as_any().downcast_ref::<BinaryArray>().is_none()
-                || batch.column(index).null_count() != 0)
-        {
-            return Err(invalid("Governed events require non-null binary entity keys"));
-        }
-        if let Some(index) = commit_positions
-            && (schema.field(index).is_nullable()
-                || !batch.column(index).as_any().is::<UInt32Array>()
-                || batch.column(index).null_count() != 0)
-        {
-            return Err(invalid("Governed events require non-null UInt32 commit positions"));
-        }
-        for index in [Some(system_from), Some(valid_from), Some(valid_to), recency].into_iter().flatten() {
-            if batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>().is_none() || batch.column(index).null_count() != 0 {
-                return Err(invalid(format!("{} must contain non-null microsecond timestamps", schema.field(index).name())));
+        let filled = [Some(layout.system_from), Some(layout.valid_from), Some(layout.valid_to), layout.recency,
+            layout.entity_keys, layout.commit_positions];
+        for index in filled.into_iter().flatten() {
+            if batch.column(index).null_count() != 0 {
+                return Err(invalid(format!("{} must not contain nulls", schema.field(index).name())));
             }
         }
-        if !matches!(schema.field(op).data_type(), DataType::Union(_, UnionMode::Dense)) || !batch.column(op).as_any().is::<UnionArray>() {
-            return Err(invalid("Event operations must use a dense Arrow union"));
-        }
-        let DataType::Union(op_fields, _) = schema.field(op).data_type() else { return Err(invalid("Missing operation fields")); };
-        let mut operations = op_fields.iter().peekable();
-        for (tag, name) in [(0, "delete"), (1, "erase")] {
-            if !operations.next().is_some_and(|(id, field)| id == tag && field.name() == name && field.data_type() == &DataType::Null) {
-                return Err(invalid("Event operation unions start with delete and erase"));
-            }
-        }
-        let mut next_tag = 2;
-        let mut has_put = false;
-        if operations.peek().is_some_and(|(_, field)| field.name() == "put") {
-            let (id, field) = operations.next().expect("a put field was found");
-            if id != next_tag || !matches!(field.data_type(), DataType::Struct(_)) {
-                return Err(invalid("A put operation requires the canonical tag and a document struct"));
-            }
-            next_tag += 1;
-            has_put = true;
-        }
-        if let Some((id, field)) = operations.next()
-            && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null
-                || operations.next().is_some())
-        {
-            return Err(invalid("The final event operation must be redacted with a null payload"));
-        }
-        let view = Self { batch, iid, system_from, valid_from, valid_to, op, has_put, recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons, put_type: Default::default() };
+        let view = Self { batch, layout, put_type };
         if let Some(admissions) = view.admissions() {
             for (row, admission) in admissions.iter().enumerate() {
                 if let Some(admission) = admission
@@ -264,45 +178,10 @@ impl EventBatch {
         Ok(view)
     }
 
-    /// Reuses this batch's validated schema layout for `batch` when both share the exact same `SchemaRef`
-    /// and carry no optional origin, admission, or retired governance columns.
+    /// A page of `batch`, which takes the layout of this one where both have the same `SchemaRef`.
     pub fn with_same_schema(&self, batch: RecordBatch) -> Result<Self> {
-        if !std::sync::Arc::ptr_eq(self.batch.schema_ref(), batch.schema_ref())
-            || self.admissions.is_some()
-            || self.units.is_some()
-            || self.origins.is_some()
-            || self.entity_keys.is_some()
-            || self.commit_positions.is_some()
-        {
-            return Self::new(batch);
-        }
-        IidView::new(batch.column(self.iid).as_ref())?;
-        if let Some(index) = self.event_positions && batch.column(index).null_count() != 0 {
-            return Self::new(batch);
-        }
-        for index in [Some(self.system_from), Some(self.valid_from), Some(self.valid_to), self.recency].into_iter().flatten() {
-            if batch.column(index).null_count() != 0 {
-                return Err(invalid("Event timestamp column must be non-null"));
-            }
-        }
-        Ok(Self {
-            batch,
-            iid: self.iid,
-            system_from: self.system_from,
-            valid_from: self.valid_from,
-            valid_to: self.valid_to,
-            op: self.op,
-            has_put: self.has_put,
-            recency: self.recency,
-            entity_keys: self.entity_keys,
-            commit_positions: self.commit_positions,
-            origins: self.origins,
-            event_positions: self.event_positions,
-            admissions: self.admissions,
-            units: self.units,
-            retry_horizons: self.retry_horizons,
-            put_type: std::sync::Arc::clone(&self.put_type),
-        })
+        if !Arc::ptr_eq(self.batch.schema_ref(), batch.schema_ref()) { return Self::new(batch); }
+        Self::admit(batch, self.layout, Arc::clone(&self.put_type))
     }
 
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
@@ -361,26 +240,24 @@ impl EventBatch {
         let page = Arc::new(EventPage { put, keys: self.keys().cloned(), admissions: self.admissions().cloned(), units: self.units().cloned() });
         let mut ops = [None; 128];
         for (id, _) in fields.iter() {
-            if let Ok(at) = usize::try_from(id) { ops[at] = legs::leg(id, self.has_put).map(leg_op); }
+            if let Ok(at) = usize::try_from(id) { ops[at] = legs::leg(id, self.layout.has_put).map(leg_op); }
         }
-        let iids = IidView::new(self.batch.column(self.iid).as_ref())?;
+        let iids = IidView::new(self.batch.column(self.layout.iid).as_ref())?;
         let times = |index: usize| self.batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>().map(|array| array.values()).ok_or_else(|| invalid("Event timestamp array type changed"));
-        let (system_from, valid_from, valid_to) = (times(self.system_from)?, times(self.valid_from)?, times(self.valid_to)?);
-        let recency = self.recency.map(times).transpose()?;
+        let (system_from, valid_from, valid_to) = (times(self.layout.system_from)?, times(self.layout.valid_from)?, times(self.layout.valid_to)?);
+        let recency = self.layout.recency.map(times).transpose()?;
         let positions = self.positions();
         let fixed = |index: Option<usize>, message| {
             index.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
                 .ok_or_else(|| invalid(message))).transpose()
         };
         let origins = self.origins()?;
-        let event_positions = fixed(self.event_positions, "Event position array type changed")?;
+        let event_positions = fixed(self.layout.event_positions, "Event position array type changed")?;
         let retry_horizons = self.retry_horizons();
         Ok(move |row| {
             if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
             let op = usize::try_from(union.type_id(row)).ok().and_then(|id| ops[id]).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
-            let origin = origins.filter(|origins| origins.is_valid(row)).map(|origins| {
-                EventOrigin(origins.value(row).try_into().expect("validated event origin width"))
-            });
+            let origin = Self::decode_origin(origins, row)?;
             let valid_time = Interval::new(Timestamp(valid_from[row]), Timestamp(valid_to[row]))?;
             let iid = iids.get(row)?;
             let position = Self::decode_position(event_positions, row)?;
@@ -395,7 +272,7 @@ impl EventBatch {
     }
     /// The dense union of each row's operation, whose put leg holds its document.
     pub fn operations(&self) -> Result<&UnionArray> {
-        self.batch.column(self.op).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operation array type changed"))
+        self.batch.column(self.layout.op).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operation array type changed"))
     }
 
     pub fn put_document(&self) -> Result<Option<&StructArray>> {
@@ -451,28 +328,27 @@ impl EventBatch {
     /// Whether the event still stores protected evidence: a write admission, or the units of a delete.
     pub fn holds_evidence(&self, row: usize) -> bool { self.admission_at(row).is_some() || self.units_at(row).is_some() }
 
-    pub fn has_entity_keys(&self) -> bool { self.entity_keys.is_some() }
+    pub fn has_entity_keys(&self) -> bool { self.layout.entity_keys.is_some() }
     pub fn has_redacted_leg(&self) -> bool {
-        matches!(self.batch.schema_ref().field(self.op).data_type(),
+        matches!(self.batch.schema_ref().field(self.layout.op).data_type(),
             DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
     }
-    pub fn has_commit_positions(&self) -> bool { self.commit_positions.is_some() }
-    pub fn has_origin_column(&self) -> bool { self.origins.is_some() }
-    pub fn has_position_column(&self) -> bool { self.event_positions.is_some() }
+    pub fn has_commit_positions(&self) -> bool { self.layout.commit_positions.is_some() }
+    pub fn has_origin_column(&self) -> bool { self.layout.origins.is_some() }
+    pub fn has_position_column(&self) -> bool { self.layout.event_positions.is_some() }
 
     pub fn origin(&self, row: usize) -> Result<Option<EventOrigin>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-        Ok(self.origins()?.and_then(|origins| origins.is_valid(row)
-            .then(|| EventOrigin(origins.value(row).try_into().expect("validated event origin width")))))
+        Self::decode_origin(self.origins()?, row)
     }
 
     pub(crate) fn origins(&self) -> Result<Option<&FixedSizeBinaryArray>> {
-        self.origins.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
+        self.layout.origins.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
             .ok_or_else(|| invalid("Event origin array type changed"))).transpose()
     }
 
     fn event_position(&self, row: usize) -> Result<Option<EventPosition>> {
-        let Some(index) = self.event_positions else { return Ok(None); };
+        let Some(index) = self.layout.event_positions else { return Ok(None); };
         let positions = self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
             .ok_or_else(|| invalid("Event position array type changed"))?;
         Self::decode_position(Some(positions), row)
@@ -484,16 +360,21 @@ impl EventBatch {
         }).transpose()
     }
 
+    fn decode_origin(column: Option<&FixedSizeBinaryArray>, row: usize) -> Result<Option<EventOrigin>> {
+        column.filter(|origins| origins.is_valid(row))
+            .map(|origins| origins.value(row).try_into().map(EventOrigin).map_err(invalid)).transpose()
+    }
+
     fn keys(&self) -> Option<&BinaryArray> {
-        self.entity_keys.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
+        self.layout.entity_keys.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
     }
 
     fn positions(&self) -> Option<&UInt32Array> {
-        self.commit_positions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<UInt32Array>())
+        self.layout.commit_positions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<UInt32Array>())
     }
 
     fn admissions(&self) -> Option<&BinaryArray> {
-        self.admissions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
+        self.layout.admissions.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
     }
 
     fn admission_at(&self, row: usize) -> Option<&[u8]> {
@@ -501,7 +382,7 @@ impl EventBatch {
     }
 
     fn units(&self) -> Option<&BinaryArray> {
-        self.units.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
+        self.layout.units.and_then(|index| self.batch.column(index).as_any().downcast_ref::<BinaryArray>())
     }
 
     fn units_at(&self, row: usize) -> Option<&[u8]> {
@@ -509,7 +390,7 @@ impl EventBatch {
     }
 
     fn retry_horizons(&self) -> Option<&Int64Array> {
-        self.retry_horizons.and_then(|index| self.batch.column(index).as_any().downcast_ref::<Int64Array>())
+        self.layout.retry_horizons.and_then(|index| self.batch.column(index).as_any().downcast_ref::<Int64Array>())
     }
 
     pub fn retry_horizon(&self, row: usize) -> Option<Timestamp> {
@@ -522,7 +403,7 @@ impl EventBatch {
     }
 
     pub fn iids(&self) -> Result<IidView<'_>> {
-        IidView::new(self.batch.column(self.iid).as_ref())
+        IidView::new(self.batch.column(self.layout.iid).as_ref())
     }
 
     pub fn iid(&self, row: usize) -> Result<Iid> {
@@ -532,9 +413,9 @@ impl EventBatch {
     pub fn header(&self, row: usize) -> Result<EventHeader> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         self.operation(row)?;
-        let op = legs::leg(self.operations()?.type_id(row), self.has_put).map(leg_op)
+        let op = legs::leg(self.operations()?.type_id(row), self.layout.has_put).map(leg_op)
             .ok_or_else(|| invalid("Event operation type ID has no leg"))?;
-        let valid_time = Interval::new(self.timestamp(self.valid_from, row)?, self.timestamp(self.valid_to, row)?)?;
+        let valid_time = Interval::new(self.timestamp(self.layout.valid_from, row)?, self.timestamp(self.layout.valid_to, row)?)?;
         let position = self.event_position(row)?;
         if op == EventOp::Redacted {
             Self::require_redacted_position(op, self.origin(row)?, position, valid_time)?;
@@ -543,7 +424,7 @@ impl EventBatch {
             position,
             commit_position: self.positions().map_or(0, |positions| positions.value(row)),
             iid: self.iid(row)?,
-            system_from: self.timestamp(self.system_from, row)?,
+            system_from: self.timestamp(self.layout.system_from, row)?,
             valid_time,
             op,
         })
@@ -586,7 +467,7 @@ impl EventBatch {
                 .ok_or_else(|| invalid("A put operation must contain a document struct"))?;
             Some(PutRef { array, types: put_types, offset })
         } else { None };
-        let recency = self.recency.map(|index| self.timestamp(index, row)).transpose()?;
+        let recency = self.layout.recency.map(|index| self.timestamp(index, row)).transpose()?;
         Ok(EventRef {
             header, recency, put, entity_key: self.entity_key(row)?, origin: self.origin(row)?, admission: self.admission_at(row),
             units: self.units_at(row), retry_horizon: self.retry_horizon(row),
@@ -669,7 +550,7 @@ impl EventBatch {
         };
         Ok(StoredEvent { admission: self.admission_at(row).map(EventAdmission::from_encoded).transpose()?,
             position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
-            recency: self.recency.map(|index| self.timestamp(index, row)).transpose()? })
+            recency: self.layout.recency.map(|index| self.timestamp(index, row)).transpose()? })
     }
 
     pub fn read_put_document(&self, row: usize) -> Result<StructFields<Value>> {
@@ -688,7 +569,7 @@ impl EventBatch {
     }
 
     fn operation(&self, row: usize) -> Result<(&Field, &ArrayRef, usize)> {
-        let union = self.batch.column(self.op).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operation array type changed"))?;
+        let union = self.batch.column(self.layout.op).as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Event operation array type changed"))?;
         let DataType::Union(fields, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
         let id = union.type_id(row);
         let field = fields.iter().find_map(|(type_id, field)| (type_id == id).then_some(field)).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
@@ -1527,10 +1408,10 @@ pub fn copy_spill_event_ranges(
 ) -> Result<Option<FundedBatch>> {
     let Some((first, _)) = sources.first() else { return Ok(None); };
     let schema = first.arrow().schema_ref();
-    if matches!(schema.field(first.iid).data_type(), DataType::RunEndEncoded(..)) {
+    if matches!(schema.field(first.layout.iid).data_type(), DataType::RunEndEncoded(..)) {
         return Ok(None);
     }
-    let DataType::Union(legs, _) = schema.field(first.op).data_type() else { return Err(invalid("Missing operation union fields")); };
+    let DataType::Union(legs, _) = schema.field(first.layout.op).data_type() else { return Err(invalid("Missing operation union fields")); };
     if let Some((_, put)) = legs.iter().find(|(_, field)| field.name() == "put") {
         let document = rtdb_columnar::from_field(put)?;
         // The event writer merges adjacent equal values in run fields at any depth.
@@ -1595,6 +1476,21 @@ mod tests {
     use super::*;
     use crate::event::PieceKey;
     use rtdb_value::coord::Coord;
+
+    #[test]
+    fn a_page_of_the_same_schema_takes_the_layout_with_its_optional_columns() {
+        let events = [2, 1].map(|row: u8| StoredEvent {
+            admission: None, position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
+            origin: Some(EventOrigin([row; 32])), entity_key: Some(Arc::from([row].as_slice())), iid: Iid([row; 16]),
+            system_from: Timestamp(10), commit_position: 3, valid_time: Interval::ALL,
+            operation: StoredOperation::Delete(DeleteUnits::of([b"unit".as_slice()]).unwrap()), recency: None,
+        });
+        let page = EventBatch::new(build_event_batch(&events, None, None).unwrap()).unwrap();
+        let second = page.with_same_schema(page.arrow().slice(1, 1)).unwrap();
+        assert_eq!(second.read_event(0).unwrap(), events[1]);
+        let same_names = RecordBatch::try_new(Arc::new(page.arrow().schema().as_ref().clone()), page.arrow().columns().to_vec()).unwrap();
+        assert_eq!(page.with_same_schema(same_names).unwrap().read_event(0).unwrap(), events[0]);
+    }
 
     #[test]
     fn delete_units_are_committed_copied_and_masked_with_the_delete() {
