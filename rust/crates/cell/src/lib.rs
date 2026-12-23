@@ -48,6 +48,7 @@ pub mod handoff;
 pub mod seat;
 pub mod lifecycle;
 pub mod followers;
+mod passes;
 pub mod pool_reads;
 pub mod peer;
 pub mod residency;

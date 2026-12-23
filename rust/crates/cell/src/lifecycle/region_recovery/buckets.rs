@@ -19,6 +19,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, OnlineBounds};
 use rtdb_cell_records::records::ControlRecords;
+use rtdb_effects::actor::run_passes;
 use rtdb_keys::family_head::recovery::{
     Window,
     buckets::{BucketGenerations, BucketSchedule, ExpiredBucket},
@@ -33,6 +34,7 @@ use uuid::Uuid;
 
 use super::barrier::CellDatabaseLogs;
 use crate::databases::WriterDatabases;
+use crate::passes::every;
 
 /// Every period a shipping pass may take, so its newest coverage stays live: `2 · shipper < window − width`.
 /// The lifecycle pass itself runs more often than once per width, so the successor bucket always precedes its start.
@@ -85,24 +87,15 @@ impl RecoveryBuckets {
     }
 
     pub async fn run(self, cancel: CancellationToken) {
-        let mut ticks = tokio::time::interval(self.period);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return,
-                _ = ticks.tick() => {}
+        let this = &self;
+        // The cancellation drops a pass where it stands.
+        cancel.run_until_cancelled(run_passes(every(this.period), std::future::pending(), || async move {
+            match tokio::time::timeout(this.period, this.pass()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(cell = %this.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),
+                Err(_) => tracing::warn!(cell = %this.ledger.cell.as_str(), "recovery bucket pass exceeded its period"),
             }
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return,
-                pass = tokio::time::timeout(self.period, self.pass()) => match pass {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => tracing::warn!(cell = %self.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),
-                    Err(_) => tracing::warn!(cell = %self.ledger.cell.as_str(), "recovery bucket pass exceeded its period"),
-                },
-            }
-        }
+        })).await;
     }
 
     /// One pass over the Cell. A failure on one database leaves the others' buckets settled and is reported.

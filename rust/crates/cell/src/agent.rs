@@ -27,6 +27,7 @@ use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
+use crate::passes::every;
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use rtdb_cell_due::{due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
@@ -532,50 +533,45 @@ impl Agent {
         );
     }
 
+    /// Ends once the node stops or gives up.
+    async fn stopped(&self, cancellation: &CancellationToken) {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {}
+            _ = self.exit.cancelled() => {}
+        }
+    }
+
     /// Revisit durable segment demand even with no resident writers or
     /// queue shards. Keeper time and timer repair must progress independently.
     async fn restore_collections(&self, cancellation: CancellationToken) {
         use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
         let seats = self.seats();
-        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
-        let mut ticks = tokio::time::interval(BUCKET_REVIEW_EVERY);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                () = async {
-                    ticks.tick().await;
-                    if self.presence.is_draining() { return; }
-                    let pass = crate::node_dues::restore_segment_collections(
-                        &records, seats.registers(), seats.cell(), seats.pool(),
-                    );
-                    match tokio::time::timeout(3 * BUCKET_REVIEW_EVERY, pass).await {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) => tracing::warn!(code = %error.code, "Could not restore segment demand"),
-                        Err(_) => tracing::warn!("Segment demand pass timed out"),
-                    }
-                } => {}
+        let records = &rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
+        let passes = run_passes(every(BUCKET_REVIEW_EVERY), std::future::pending(), || async move {
+            if self.presence.is_draining() { return; }
+            let pass = crate::node_dues::restore_segment_collections(
+                records, seats.registers(), seats.cell(), seats.pool(),
+            );
+            match tokio::time::timeout(3 * BUCKET_REVIEW_EVERY, pass).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(code = %error.code, "Could not restore segment demand"),
+                Err(_) => tracing::warn!("Segment demand pass timed out"),
             }
+        });
+        // The stop drops a pass where it stands.
+        tokio::select! {
+            biased;
+            () = self.stopped(&cancellation) => {}
+            () = passes => {}
         }
     }
 
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
-        let mut ticks = tokio::time::interval(IDLE_RECLAMATION_INTERVAL);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = ticks.tick() => {}
-            }
-            if self.presence.is_draining() {
-                continue;
-            }
+        run_passes(every(IDLE_RECLAMATION_INTERVAL), self.stopped(&cancellation), || async move {
+            if self.presence.is_draining() { return; }
             if let Err(error) = self.report_keeper_floor().await {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");
             }
@@ -586,7 +582,7 @@ impl Agent {
                     KEY_BIRTHS_LATE_TOTAL, rtdb_cell_records::errors::DUE_EXECUTOR.name, detail,
                 ));
             }
-        }
+        }).await;
     }
 
     async fn report_keeper_floor(&self) -> Result<()> {
@@ -597,14 +593,11 @@ impl Agent {
     }
 
     async fn run_unread_seats(&self, cancellation: CancellationToken) {
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                () = tokio::time::sleep(residency::UNREAD_SEATS_EVERY) => self.residency.release_unread(),
-            }
-        }
+        let due = stream::unfold((), |()| async {
+            tokio::time::sleep(residency::UNREAD_SEATS_EVERY).await;
+            Some(((), ()))
+        });
+        run_passes(due, self.stopped(&cancellation), || async move { self.residency.release_unread() }).await;
     }
 
     async fn run_writer_tick(&self, cancellation: CancellationToken) {
@@ -625,14 +618,7 @@ impl Agent {
                 }
             }
         });
-        let stopped = async {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => {}
-                _ = self.exit.cancelled() => {}
-            }
-        };
-        run_passes(due, stopped, || async move {
+        run_passes(due, self.stopped(cancellation), || async move {
             for db_id in self.residency.take_due() {
                 if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
                 self.residency.visit(db_id).await;

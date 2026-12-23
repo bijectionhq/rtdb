@@ -5,7 +5,7 @@
         "rust/crates/cell/src/agent.rs"
       ],
       "require": {
-        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?loop \\{.*?ticks\\.tick\\(\\)\\.await;.*?restore_segment_collections\\(\\s*&records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\),.*?timeout\\(3 \\* BUCKET_REVIEW_EVERY, pass\\)"
+        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?run_passes\\(every\\(BUCKET_REVIEW_EVERY\\), .*?restore_segment_collections\\(\\s*records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\),.*?timeout\\(3 \\* BUCKET_REVIEW_EVERY, pass\\)"
       }
     },
     {

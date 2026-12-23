@@ -15,6 +15,7 @@
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use rtdb_effects::actor::run_passes;
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_keys::{
     StorageDomain,
@@ -36,6 +37,7 @@ use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
 
 use super::source::{SourceCapture, WriterImageSource};
+use crate::passes::every;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -214,24 +216,15 @@ impl ImageShipper {
     }
 
     pub async fn run(self, cancel: CancellationToken) {
-        let mut ticks = tokio::time::interval(self.period);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return,
-                _ = ticks.tick() => {}
+        let this = &self;
+        // The cancellation drops a pass where it stands.
+        cancel.run_until_cancelled(run_passes(every(this.period), std::future::pending(), || async move {
+            match tokio::time::timeout(this.period, this.ship_once()).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tracing::warn!(cell = %this.cell, code = %error.code.name, "recovery image pass did not publish"),
+                Err(_) => tracing::warn!(cell = %this.cell, "recovery image pass exceeded its period"),
             }
-            tokio::select! {
-                biased;
-                () = cancel.cancelled() => return,
-                pass = tokio::time::timeout(self.period, self.ship_once()) => match pass {
-                    Ok(Ok(_)) => {}
-                    Ok(Err(error)) => tracing::warn!(cell = %self.cell, code = %error.code.name, "recovery image pass did not publish"),
-                    Err(_) => tracing::warn!(cell = %self.cell, "recovery image pass exceeded its period"),
-                },
-            }
-        }
+        })).await;
     }
 
     /// One whole-Cell pass. Each barrier database ships on the node holding its writer seat, all at once; any refusal
