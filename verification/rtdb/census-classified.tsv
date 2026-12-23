@@ -199,7 +199,6 @@ rust/crates/adapter-server/src/protocol/status.rs	outcome_unknown	shell	class::o
 rust/crates/adapter-server/src/protocol/status.rs	status_code	shell	class::told and class::number decide
 rust/crates/adapter-server/src/protocol/status.rs	status_from_anomaly	shell	anomaly_effect decides; open callees: reason_for_anomaly (adapter-api/src/status/anomaly.rs), anomaly_effect (this file), anomaly (adapter-server/src/data/service/family_subjects/descendant.rs), status_with_metadata (this file)
 rust/crates/adapter-server/src/protocol/status.rs	status_from_external	shell	passes the call on with its own arguments; open callees: with_refusal (this file)
-rust/crates/adapter-server/src/protocol/status.rs	status_from_verb_anomaly	shell	anomaly_effect decides; open callees: reason_for_anomaly (adapter-api/src/status/anomaly.rs), anomaly_effect (this file), effect_for (this file), with_prior_use_unknown (cell/src/peer/control_client.rs), anomaly (adapter-server/src/data/service/family_subjects/descendant.rs), status_with_metadata (this file)
 rust/crates/adapter-server/src/protocol/status.rs	told_of	shell	WriteState::effect decides
 rust/crates/adapter-server/src/protocol/status.rs	unavailable_status	shell	puts one fixed reason with the words and the effect of its arguments; open callees: status_from_refusal (this file)
 rust/crates/adapter-server/src/protocol/status.rs	write_of	shell	ingress_step::handed_on decides
@@ -2458,6 +2457,7 @@ rust/crates/tx/src/typed/routers.rs	router_row_id	shell	names the key that route
 rust/crates/tx/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
 rust/crates/tx/src/values.rs	execution_types	shell	asks execution_type about each type
 rust/crates/typed-memory/src/memory.rs	change_page	shell	passes the call to read_change_page; open callees: read_change_page (this file)
+rust/crates/typed-memory/src/memory.rs	is_feed_expired	shell	changes::expired_by_version decides over the floor of this database
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
 rust/crates/typed-memory/src/memory.rs	seal	shell	require_live decides; then the ledger seals the database; open callees: require_live (this file), seal (typed-memory/src/memory/purge.rs)
 rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
