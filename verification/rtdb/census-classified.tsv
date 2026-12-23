@@ -304,6 +304,7 @@ rust/crates/cell/src/lifecycle/node_heads.rs	append_history_window	shell	passes 
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unborn_disposal	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unbound_birth	shell	passes the call to the seats; open callees: arm_unbound_birth (cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	passes the birth of the seats to within_birth_attempt; open callees: within_birth_attempt (this file), birth (cell/src/lifecycle/region_recovery/source.rs or cell/src/lifecycle/seats/birth.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	birth_began	shell	passes the call to the seats; open callees: birth_began (cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	birth_evidence	shell	passes the call to the seats; open callees: birth_evidence (cell/src/head_evidence.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	clear_unbound_birth	shell	passes the call to the seats; open callees: clear_unbound_birth (cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	database_end	shell	passes the call to the heads; open callees: database_end (cell/src/head_evidence.rs or cell/src/lifecycle/pool_heads.rs)

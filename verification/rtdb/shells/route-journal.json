@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/seats/birth.rs"
+      ],
+      "require": {
+        "what an attempt writes after its unborn id was disposed of has a timer that no disposal clears": "async\\s+fn\\s+arm_unborn_disposal\\(&self,\\s+db:\\s+Db\\)[^{]*\\{\\s+arm_late_birth\\(&self\\.registers,\\s+&self\\.own,\\s+self\\.databases\\.opener\\(\\),\\s+&self\\.pool,\\s+self\\.node\\.as_str\\(\\),\\s+db\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "the timer of a birth is armed before its record, which is written in time for it": "self\\.dispatcher\\.arm_birth\\(pool,\\s+db,\\s+now_millis\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell,\\s+db,\\s+record\\)\\.await[\\s\\S]*?biased;\\s+\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(crate::lifecycle::BIRTH_RECORDED_WITHIN\\)\\s+=>\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
@@ -13,7 +29,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+self\\.desk\\.arm_birth\\(&pool, db, now\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;"
+        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?self\\.desk\\.reserve_birth\\(&pool, db, &record, now\\)\\.await\\?;"
       }
     },
     {
@@ -29,7 +45,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a declared create arms its timer before its birth record": "if self\\.records\\.named\\(&self\\.cell, \\*planned\\)\\.await\\?\\.is_none\\(\\) \\{\\s+self\\.dispatcher\\.arm_birth\\(pool_ref, \\*planned, now_millis\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell, \\*planned, &birth\\)\\.await\\?;"
+        "a declared create arms its timer before its birth record": "if self\\.records\\.named\\(&self\\.cell, \\*planned\\)\\.await\\?\\.is_none\\(\\) \\{\\s+self\\.reserve_birth\\(pool_ref, \\*planned, &birth, now_millis\\)\\.await\\?;"
       }
     },
     {
@@ -297,7 +313,7 @@
       ],
       "require": {
         "placement uses fresh headroom and the requested class of open pools": "if !matches!\\(self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\), PlacementCapacity::Available\\(_\\)\\) \\{ continue; \\};?\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let PlacementCapacity::Available\\(weight\\) = self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\)",
-        "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
+        "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record, now\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
     },
@@ -444,6 +460,7 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
+        "the unbound timer spends no id under which nothing was recorded": "if\\s+named\\.is_none\\(\\)\\s+&&\\s+self\\.records\\.fork_disposition\\(&self\\.pool,\\s+db\\)\\.await\\?\\.is_none\\(\\)\\s+&&\\s+!self\\.heads\\.birth_began\\(db\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(UnboundEnd::Settled\\);\\s+\\}",
         "the unbound timer ends no birth that its caller can still continue": "Some\\(birth\\) if birth\\.pool == self\\.pool => birth\\.held_until_micros,\\s+Some\\(_\\) => None,\\s+None => GenesisDatabase::awaited_in\\(&self\\.records, &self\\.cell, db, named\\)\\.await\\?\\s+\\.filter\\(\\|pool\\| \\*pool == self\\.pool\\)[\\s\\S]*?if let Some\\(\\(_, until\\)\\) = awaited && matches!\\(head, Ok\\(None\\)\\) && self\\.births_open\\(\\)\\.await\\?\\s+&& self\\.heads\\.fork_time\\([^;{]*?\\.lo_micros\\(\\) < until\\s+\\{\\s+return Ok\\(UnboundEnd::Awaited\\);\\s+\\}[\\s\\S]*?if let Some\\(\\(name, _\\)\\) = awaited && self\\.finish_birth_locked\\(db, name, &view\\)\\.await\\? \\{\\s+return Ok\\(UnboundEnd::Settled\\);\\s+\\}\\s+self\\.drop_unbound_locked\\(db, tenancy, view\\)\\.await\\?;"
       }
     },

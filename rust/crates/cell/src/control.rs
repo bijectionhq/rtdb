@@ -327,20 +327,19 @@ impl ControlPlane {
             rtdb_cell_records::records::check_receipt_admission(&order, now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
             // A taken name is refused here, before a birth record. One taken after this read leaves a record that the timer ends.
             records.require_create_name(cell, &pool, request.name.as_str(), db).await?;
-            self.desk.arm_birth(&pool, db, now).await?;
             let record = NamedRecord {
                 ordering: request.ordering,
                 class: request.class,
                 feed_key: request.feed_key,
                 provisioned: Some(Provisioned {
-                    owner: owner.clone(), request: fingerprint.clone(), pool,
+                    owner: owner.clone(), request: fingerprint.clone(), pool: pool.clone(),
                     stale_work_bound_micros: request.stale_work_bound_micros,
                     held_until_micros: Some(Provisioned::held_from(now)),
                 }),
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
                 ..NamedRecord::new(request.name.as_str(), request.statement)
             };
-            records.create_named(cell, db, &record).await?;
+            self.desk.reserve_birth(&pool, db, &record, now).await?;
         }
         let record = records.named(cell, db).await?;
         let Some(reserved) = record.and_then(|record| record.value.provisioned)

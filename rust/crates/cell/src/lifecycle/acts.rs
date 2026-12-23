@@ -379,6 +379,9 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(false) }
+    /// The database that the signed birth of `child` was forked from, and `Some(None)` for a birth that is no fork. `None` when
+    /// no signed birth is left to read: nothing was born, or its disposal finished.
+    async fn signed_source(&self, _child: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     /// How `db` ended, as its head says. `None` while it lives, and for an id that nothing was born under. It writes nothing.
     async fn database_end(&self, _db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }
     /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it
@@ -459,7 +462,11 @@ pub trait HeadAuthority: Send + Sync {
     async fn arm_unbound_birth(&self, _db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
     /// Clears an armed `DueKind::Unbound` timer once the birth bound its name or completed.
     async fn clear_unbound_birth(&self, _marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
-    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`.
+    /// Whether an attempt to bear the headless `db` left anything in storage: a lineage manifest, a birth record of its
+    /// secrets or a birth root. It writes nothing.
+    async fn birth_began(&self, _db: Db) -> Result<bool> { Ok(true) }
+    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, and `DueKind::LateBirth` for
+    /// what an attempt that still runs writes after that disposal.
     async fn arm_unborn_disposal(&self, _db: Db) -> Result<()> { Ok(()) }
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
     async fn loss_predecessor(&self, _db: Db) -> Result<Option<Db>> { Ok(None) }

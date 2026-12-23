@@ -34,11 +34,15 @@ impl LifecycleActs {
             LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
             LifecycleRead::ForkBirth { child, log_cut } => {
                 let birth = self.heads.fork_birth(child).await;
+                let asked = log_cut.as_ref().map(|(parent, ..)| *parent);
                 if let Some(end) = self.fork_end(child).await? {
                     let unread = birth.is_err();
+                    // The caller judges a signed fork itself. A birth that is no fork, or that is gone, is judged here.
+                    if matches!(birth, Ok(None)) && let Some(parent) = asked { self.require_fork_of(child, parent).await?; }
                     return Ok(LifecycleReadAnswer::ForkEnded { end, birth: birth.unwrap_or_default(), unread });
                 }
                 if !matches!(birth, Ok(Some(_))) && self.heads.fork_id_spent(child).await? {
+                    if let Some(parent) = asked { self.require_fork_of(child, parent).await?; }
                     return Err(super::birth::fork_id_spent(child));
                 }
                 let birth = birth?;

@@ -19,7 +19,7 @@ use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, re
 use rtdb_lineage::lineage_secrets::inherit_birth;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, Db};
-use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::Pool;
 use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
 use super::installer::ReplacementBirth;
-use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, fork_time}}};
+use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 ///
@@ -59,21 +59,13 @@ impl ImportedRoots {
 
     /// Runs `write`, which records `replacement` in its family or publishes its birth root. The attempt can crash after it,
     /// or stall until the replacement is disposed, and nobody else would remove what it wrote. So a timer is armed first
-    /// ([`DueKind::LateBirth`]) that takes both records of a disposed database back. The write ends before the timer fires,
+    /// ([`arm_late_birth`]) that takes both records of a disposed database back. The write ends before the timer fires,
     /// by more than a request it sent last can still take to land.
     async fn recording<T>(&self, replacement: Uuid, write: impl Future<Output = Result<T>> + Send) -> Result<T> {
         let opener = self.databases.opener();
         let armed = async {
-            let now = fork_time(&self.log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
-            let expires_at = now.hi_micros().saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
-            let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
-            let wall = opener.settings().wall.now().as_millis().max(0);
-            let mut marker = DueMarker::of_db(
-                Pool::new(self.log.database(replacement).db.pool.name.as_str()),
-                wall.saturating_add(rtdb_cell_records::timing::millis(BIRTH_BOUND)), DueKind::LateBirth, Db(replacement),
-            );
-            marker.id = format!("{}.{}", Db(replacement), attempt.simple());
-            self.registers.timers().arm_named(&marker, &self.node, Some(&format!("{attempt}:{expires_at}"))).await?;
+            let pool = Pool::new(self.log.database(replacement).db.pool.name.as_str());
+            arm_late_birth(&self.registers, &self.log, opener, &pool, &self.node, Db(replacement)).await?;
             write.await
         };
         // Polled first, so an attempt that slept past its bound issues no further write. The arm spends the same bound.
@@ -197,6 +189,7 @@ pub(in crate::lifecycle) mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use rtdb_cell_due::due_queue::DueKind;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     pub(in crate::lifecycle) const SOURCE: Uuid = Uuid::from_u128(41);

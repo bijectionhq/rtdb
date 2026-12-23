@@ -287,6 +287,16 @@ impl HeadAuthority for NodeHeads {
         Ok(self.seats.lineage_spent(child).await? || self.heads.birth_slot(child).await?.is_over())
     }
 
+    async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>> {
+        use super::pool_heads::BirthSlot;
+
+        // Nothing was signed under a free or fenced slot, and a finished disposal took the birth with the log.
+        if matches!(self.heads.birth_slot(child).await?, BirthSlot::Free | BirthSlot::Fenced) || self.seats.lineage_spent(child).await? {
+            return Ok(None);
+        }
+        self.seats.signed_source(child).await
+    }
+
     async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> {
         self.heads.database_end(db).await
     }
@@ -436,6 +446,10 @@ impl HeadAuthority for NodeHeads {
 
     async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
         self.seats.clear_unbound_birth(marker).await
+    }
+
+    async fn birth_began(&self, db: Db) -> Result<bool> {
+        self.seats.birth_began(db).await
     }
 
     async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {

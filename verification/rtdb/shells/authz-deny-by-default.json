@@ -328,7 +328,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\), request\\.ceilings\\.clone\\(\\)\\)\\).*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
+        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\), request\\.ceilings\\.clone\\(\\)\\)\\).*?self\\.desk\\.reserve_birth\\(&pool, db, &record, now\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
       }
     },
     {

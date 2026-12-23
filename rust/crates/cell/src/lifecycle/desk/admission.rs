@@ -457,8 +457,7 @@ impl LifecycleDesk {
                             ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), *statement)
                         };
                         if self.records.named(&self.cell, *planned).await?.is_none() {
-                            self.dispatcher.arm_birth(pool_ref, *planned, now_millis).await?;
-                            self.records.create_named(&self.cell, *planned, &birth).await?;
+                            self.reserve_birth(pool_ref, *planned, &birth, now_millis).await?;
                         }
                         // An earlier key of the same caller may have reserved the id for this very request.
                         match self.records.named(&self.cell, *planned).await?.and_then(|birth| birth.value.provisioned) {

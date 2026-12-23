@@ -36,6 +36,10 @@ pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 /// When the timer of a birth that Control reserves fires first: the dispatch and one whole attempt fit before it.
 pub(crate) const RESERVED_BIRTH_BOUND: Duration = seats::BIRTH_BOUND.saturating_mul(2);
 
+/// How long Control may take to write a birth record once it armed that timer. The timer ends no birth that it finds no trace
+/// of, so a record written after it fired would stand without an end.
+pub(crate) const BIRTH_RECORDED_WITHIN: Duration = seats::BIRTH_BOUND.saturating_sub(seats::BIRTH_IN_FLIGHT);
+
 /// How often the timer of an unborn birth that is kept for its caller asks again whether it still is.
 pub(crate) const UNBORN_REVIEW: Duration = seats::BIRTH_BOUND;
 

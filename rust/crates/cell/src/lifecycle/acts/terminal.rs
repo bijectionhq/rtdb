@@ -511,7 +511,7 @@ impl LifecycleActs {
     /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`. It finishes
     /// the records of that loss instead ([`Self::finish_loss_into`]). A create whose caller chose the id is not ended while
     /// that caller can continue it: a born one gets its name here, and an unborn one keeps its id for a bounded time, while
-    /// its pool takes births.
+    /// its pool takes births. An id under which nothing was ever recorded is not spent either.
     pub async fn end_unbound(&self, db: Db) -> Result<UnboundEnd> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
@@ -660,13 +660,22 @@ impl LifecycleActs {
                 Ok(Some(view)) => view,
                 // A retry under the same key still births this id.
                 Ok(None) if seal_pending => return Err(loss_seal_pending(db)),
-                Ok(None) => match self.heads.retire_abandoned_unborn(db).await? {
-                    super::AbandonedUnborn::Retired => {
-                        self.heads.arm_unborn_disposal(db).await?;
-                        return Ok(UnboundEnd::Ended);
+                Ok(None) => {
+                    // The attempt stopped between this timer and its first record. Nothing was reserved, so the id stays free.
+                    // The expiry of a fork is itself a record, and its caller waits for a final answer.
+                    if named.is_none() && self.records.fork_disposition(&self.pool, db).await?.is_none()
+                        && !self.heads.birth_began(db).await?
+                    {
+                        return Ok(UnboundEnd::Settled);
                     }
-                    super::AbandonedUnborn::Occupied => continue,
-                },
+                    match self.heads.retire_abandoned_unborn(db).await? {
+                        super::AbandonedUnborn::Retired => {
+                            self.heads.arm_unborn_disposal(db).await?;
+                            return Ok(UnboundEnd::Ended);
+                        }
+                        super::AbandonedUnborn::Occupied => continue,
+                    }
+                }
                 Err(error) if error.is_gone() => match self.heads.retire_abandoned_unborn(db).await? {
                     super::AbandonedUnborn::Retired => {
                         self.heads.arm_unborn_disposal(db).await?;

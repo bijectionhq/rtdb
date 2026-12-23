@@ -42,7 +42,8 @@ pub const FORK_DISCARD_RECEIPT: Code = Code::new("rtdb.multi/fork-discard-receip
 pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::ForkDiscardSelected));
 pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
-/// The child id of a fork is spent: no fork exists under it and none ever will.
+/// The child id of a fork is spent: no fork exists under it and none ever will. An id that is known to belong to a birth of
+/// another origin is refused with [`CLAIMED_ID_TAKEN`].
 pub const FORK_ID_SPENT: Code = Code::new("rtdb.multi/fork-id-spent", Kind::Conflict(ConflictKind::ForkIdSpent));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));

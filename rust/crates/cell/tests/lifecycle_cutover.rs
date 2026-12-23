@@ -68,6 +68,10 @@ struct FakeHeads {
     occupied_children: Mutex<BTreeSet<Db>>,
     retired_unborn: Mutex<BTreeSet<Db>>,
     unborn_disposals: Mutex<Vec<Db>>,
+    /// Unborn ids under which an attempt left something in storage.
+    begun_births: Mutex<BTreeSet<Db>>,
+    /// The source that the signed birth of a database names, and `None` in it for one that is no fork.
+    signed_sources: Mutex<BTreeMap<Db, Option<Db>>>,
     loss_predecessors: Mutex<BTreeMap<Db, Db>>,
     loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
     fork_time_lo: Mutex<i64>,
@@ -378,6 +382,8 @@ impl HeadAuthority for FakeHeads {
         self.retired_unborn.lock().insert(db);
         Ok(AbandonedUnborn::Retired)
     }
+    async fn birth_began(&self, db: Db) -> Result<bool> { Ok(self.begun_births.lock().contains(&db)) }
+    async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>> { Ok(self.signed_sources.lock().get(&child).copied()) }
     async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
         self.unborn_disposals.lock().push(db);
         Ok(())
@@ -843,6 +849,50 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
             records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
             let forked = desk.admit(&caller, &key("range"), 1_030, request).await.unwrap();
             assert!(forked.admits_fork(child));
+        }
+    }
+}
+
+/// An id that was spent on a birth of another origin is a taken one, whichever record still names that origin.
+#[tokio::test]
+async fn a_spent_id_of_another_origin_is_taken_and_an_id_that_nothing_names_is_spent() {
+    use rtdb_cell_records::errors::{CLAIMED_ID_TAKEN, FORK_ID_SPENT};
+    use rtdb_cell_records::records::{DatabaseEnd, EndedDatabase, ForkSource};
+
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let stated = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    let (parent, child, other) = (Db(Uuid::from_u128(230)), Db(Uuid::from_u128(231)), Db(Uuid::from_u128(232)));
+    let cut = TerminalCut { position: 9, time_micros: None };
+    // Each origin is named by one kind of record: the birth record, the end that disposal kept, or the signed birth.
+    for origin in [Some(parent), Some(other), None] {
+        for kept in ["record", "end", "birth"] {
+            let (records, heads, acts, _, desk) = harness();
+            records.create_named(&cell, parent, &NamedRecord::new("orders", stated())).await.unwrap();
+            let birth = NamedRecord {
+                fork_source: origin.map(|parent| ForkSource { parent, cut }), ..NamedRecord::at_birth(None, Some(stated()))
+            };
+            match kept {
+                "record" => { records.create_named(&cell, child, &birth).await.unwrap(); }
+                "end" => { records.record_end(&cell, child, &EndedDatabase::of(child, &birth, DatabaseEnd::Dropped)).await.unwrap(); }
+                _ => { heads.signed_sources.lock().insert(child, origin); }
+            }
+            heads.heads.lock().insert(child, (4, 9, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 9 })));
+            heads.closed_parents.lock().insert(parent);
+            let refused = desk.admit(&caller, &ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() }, 1_000,
+                LifecycleRequest::PrepareFork {
+                    purpose: rtdb_history::lineage::ForkPurpose::Branch,
+                    statement: None, audience: None, custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+                    cut, evidence: b"seal".to_vec(), filter: None, feed_key: b"feed".to_vec(), history_window: None,
+                }).await.unwrap_err();
+            let replayed = acts.read(LifecycleRead::ForkBirth { child, log_cut: Some((parent, cut, b"seal".to_vec())) }).await;
+            if origin == Some(parent) {
+                assert_eq!(refused.code, FORK_ID_SPENT, "{kept}");
+                assert_eq!(replayed.unwrap(), LifecycleReadAnswer::ForkEnded { end: DatabaseEnd::Dropped, birth: None, unread: false }, "{kept}");
+            } else {
+                assert_eq!(refused.code, CLAIMED_ID_TAKEN, "{origin:?} {kept}");
+                assert_eq!(replayed.unwrap_err().code, CLAIMED_ID_TAKEN, "{origin:?} {kept}");
+            }
         }
     }
 }
@@ -1837,7 +1887,13 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     let lost = Db(Uuid::from_u128(804));
     let attempt = Uuid::from_u128(805);
 
+    // The attempt stopped before it wrote anything, so its timer spends no id.
+    let untouched = Db(Uuid::from_u128(807));
+    assert_eq!(runner.fire_purpose(untouched, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap(), FireOutcome::Superseded);
+    assert!(heads.retired_unborn.lock().is_empty() && heads.unborn_disposals.lock().is_empty());
+
     // Unbound waits for keeper time >= at_micros before fencing an abandoned unborn birth.
+    heads.begun_births.lock().insert(unborn);
     *heads.fork_time_lo.lock() = 1_000;
     assert_eq!(runner.fire_purpose(unborn, &DuePurpose::Unbound { at_micros: 5_000 }).await.unwrap(), FireOutcome::NotYet);
     assert!(!heads.retired_unborn.lock().contains(&unborn));

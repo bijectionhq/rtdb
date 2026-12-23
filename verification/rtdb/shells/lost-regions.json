@@ -93,7 +93,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
       ],
       "require": {
-        "a timer is armed before an import attempt writes, and the attempt ends before it fires": "self\\.registers\\.timers\\(\\)\\.arm_named\\(&marker, &self\\.node, [^;]*\\)\\.await\\?;\\s*write\\.await\\s*\\};[\\s\\S]*?biased;\\s*\\(\\) = opener\\.settings\\(\\)\\.monotonic\\.sleep\\(BIRTH_BOUND\\.saturating_sub\\(BIRTH_IN_FLIGHT\\)\\)",
+        "a timer is armed before an import attempt writes, and the attempt ends before it fires": "arm_late_birth\\(&self\\.registers, &self\\.log, opener, &pool, &self\\.node, Db\\(replacement\\)\\)\\.await\\?;\\s*write\\.await\\s*\\};[\\s\\S]*?biased;\\s*\\(\\) = opener\\.settings\\(\\)\\.monotonic\\.sleep\\(BIRTH_BOUND\\.saturating_sub\\(BIRTH_IN_FLIGHT\\)\\)",
         "an import writes its birth record and its birth root under that timer alone": "self\\.recording\\(replacement, async \\{\\s*if storage\\.disposal_admitted\\(replacement\\)\\.await\\? \\{ return Err\\(disposed\\(replacement\\)\\); \\}\\s*inherit_birth\\([\\s\\S]*?self\\.recording\\(\\*replacement, async \\{\\s*if storage\\.disposal_admitted\\(\\*replacement\\)\\.await\\? \\{ return Err\\(disposed\\(\\*replacement\\)\\); \\}\\s*put_birth_root\\("
       }
     }

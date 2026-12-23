@@ -169,11 +169,31 @@ impl Seats {
     }
 
     /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, so storage disposal
-    /// sweeps its birth object, unlinks its lineage entry, and releases its parent's birth reference.
+    /// sweeps its birth object, unlinks its lineage entry, and releases its parent's birth reference. An attempt that still
+    /// runs learns of the fence only at its head, after it wrote its birth root, and the disposal clears its timer. So
+    /// `DueKind::LateBirth` is armed first, which no disposal clears.
     pub(crate) async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
-        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+        arm_late_birth(&self.registers, &self.own, self.databases.opener(), &self.pool, self.node.as_str(), db).await?;
         let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Dispose, db);
         self.registers.timers().arm(&marker, self.node.as_str()).await
+    }
+
+    /// Whether an attempt to bear `db` left anything in storage. A birth root that does not open counts.
+    pub(crate) async fn birth_began(&self, db: Db) -> Result<bool> {
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
+        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await? != rtdb_lineage::lineage::Lineage::default()
+            || rtdb_lineage::lineage_secrets::has_birth(store.as_ref(), db.0).await?
+            || rtdb_fold_persisted::durable_roots::open_birth(store.as_ref(), db.0).await?.is_some())
+    }
+
+    /// The database that the signed birth of `db` was forked from, `Some(None)` when it is no fork, and `None` without a
+    /// signed birth.
+    pub(crate) async fn signed_source(&self, db: Db) -> Result<Option<Option<Db>>> {
+        let Some(observed) = self.observe(db).await? else { return Ok(None) };
+        let log = self.log(db);
+        let Some(birth) = log.birth_evidence(&observed.head.value).await? else { return Ok(None) };
+        Ok(Some(birth.forked(log.facts())?.and_then(|forked| forked.point()).map(|point| Db(point.cut.basis.database.uuid()))))
     }
 
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
@@ -237,4 +257,20 @@ impl Seats {
             }
         }
     }
+}
+
+/// Arms the timer that takes back what an attempt to bear `db` writes after the disposal of `db` ([`DueKind::LateBirth`]). It
+/// fires [`BIRTH_BOUND`] from now, and each call arms its own.
+pub(crate) async fn arm_late_birth(
+    registers: &DueStore, log: &PoolLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
+) -> Result<()> {
+    let now = fork_time(log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+    let expires_at = now.hi_micros().saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+    let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
+    let wall = opener.settings().wall.now().as_millis().max(0);
+    let mut marker = DueMarker::of_db(
+        pool.clone(), wall.saturating_add(rtdb_cell_records::timing::millis(BIRTH_BOUND)), DueKind::LateBirth, db,
+    );
+    marker.id = format!("{db}.{}", attempt.simple());
+    registers.timers().arm_named(&marker, node, Some(&format!("{attempt}:{expires_at}"))).await
 }

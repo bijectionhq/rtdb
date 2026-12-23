@@ -5,7 +5,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 
 use super::*;
 use super::admission::ReceiptClaim;
-use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove};
+use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord};
 
 
 impl LifecycleDesk {
@@ -63,9 +63,21 @@ impl LifecycleDesk {
         }
     }
 
-    /// Arms the timer that ends an unfinished birth of `db`, before the birth is reserved.
-    pub(crate) async fn arm_birth(&self, pool: &Pool, db: Db, now_millis: i64) -> Result<()> {
-        self.dispatcher.arm_birth(pool, db, now_millis).await
+    /// Reserves the birth of `db` in `pool`: arms the timer that ends it if no attempt finishes it, then writes its birth
+    /// `record`, unless one stands. An attempt that stalls between the two writes no record that the timer can no longer find.
+    pub(crate) async fn reserve_birth(&self, pool: &Pool, db: Db, record: &NamedRecord, now_millis: i64) -> Result<()> {
+        let reserved = async {
+            self.dispatcher.arm_birth(pool, db, now_millis).await?;
+            self.records.create_named(&self.cell, db, record).await.map(drop)
+        };
+        // Polled first, so an attempt that slept past its bound writes nothing.
+        tokio::select! {
+            biased;
+            () = self.monotonic.sleep(crate::lifecycle::BIRTH_RECORDED_WITHIN) => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_OUTCOME, "The reservation of the birth outlived its bound; retry",
+            )),
+            reserved = reserved => reserved,
+        }
     }
 
     pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
