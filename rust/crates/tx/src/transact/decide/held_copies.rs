@@ -206,7 +206,7 @@ mod tests {
         let whole = record(write(), written(1), vec![put(held.clone(), &mark)]);
         validate_admission(&whole).unwrap();
         whole.check_owner_sections().unwrap();
-        assert!(whole.is_held_copies_record());
+        assert!(whole.is_held_copies_record() && whole.puts_byte_ids(), "its copies lie under byte ids");
         for (false_record, why) in [
             (record(write(), written(2), vec![put(held.clone(), &mark)]), "it counts a copy it does not put"),
             (record(write(), written(1), vec![put(held.clone(), b"other")]), "a copy without the mark would outlast its writer"),

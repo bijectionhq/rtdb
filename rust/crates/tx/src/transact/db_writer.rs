@@ -621,6 +621,9 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) erase_by: Option<Timestamp>,
     /// Whether the record is one of RTDB's own expiry sweeps ([`super::ResolvedTransact::is_expiry_sweep`]).
     pub(crate) sweep: bool,
+    /// Whether the record puts rows under byte ids: a typed batch does, and so do the writer's own records that change typed
+    /// tables ([`super::ResolvedTransact::puts_byte_ids`]).
+    pub(crate) byte_ids: bool,
     /// The receipt the record folds, which settles the history pins its transaction arms ([`settled_pins`]).
     pub(crate) settles: &'a crate::model::Receipt,
 }
@@ -768,9 +771,8 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, census_moment: Timestamp, record: RecordBody<'_>, receipt: ReceiptRow,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, byte_ids, settles: _ } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
-    let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &**base.meta;
@@ -828,7 +830,7 @@ fn stage_over(
         // A keyed change read finds a typed row by its signed address, and the erase of a whole row signs none. A typed
         // row is erased by its versions ([`keyed_exact_erase_addresses`]).
         if erases_typed_row_whole(effect) { return Err(crate::errors::invalid_record()); }
-        let typed_put = adapter_batch && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
+        let typed_put = byte_ids && matches!(effect, Effect::Put { table, .. } if typed_data_table(table));
         match effect.ledger_change() {
             LedgerChange::Places { table, placement } => {
                 buffer.declare_table(table.clone(), std::iter::empty::<String>())?;
@@ -853,7 +855,7 @@ fn stage_over(
                     let document = crate::typed::cells::document(cells, memory)?;
                     let admission = write_admission.filter(|_| application_event_table(effect).is_some());
                     buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;
-                } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
+                } else if byte_ids && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;

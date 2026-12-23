@@ -2434,6 +2434,7 @@ pub(super) fn stage_record(
     let record = RecordBody {
         metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(),
         text_erase, text_writes, row_addresses, ended_labels, erase_by: tx.receipt.erasure, sweep: tx.is_expiry_sweep()?,
+        byte_ids: tx.puts_byte_ids(),
         settles: &tx.receipt,
     };
     stage(
