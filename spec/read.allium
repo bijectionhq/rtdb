@@ -1259,6 +1259,7 @@ entity SealedSnapshotRead {
 -- Every put of a typed feed says what became of the images that it replaced, for an ordinary, a positioned, a keyed and a sealed page, hosted or embedded.
 -- It says one of: nothing was replaced; every replaced image is shown; an erase hides one; a selected one had expired; the interest does not select one; an erase of another version put the row again, and the row and its content did not change.
 -- An erase counts before expiry, and expiry before selection.
+-- The history floor changes no such statement: a page from the first cursor is open only while the floor passed no version, so it says the same after the floor is first raised.
 -- Each source of a put names its origin, and the statement is a total match on it: a put of the commit, a put that the erase of one row repeats, and a put that the erase of a range repeats.
 -- An image that an erase hides counts as replaced, whether the erase came before or after the put.
 -- A put may also say nothing, and then no conclusion holds from the images that it shows.

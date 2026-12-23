@@ -1324,9 +1324,9 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             .then_some(event.admission.as_ref()).flatten();
         if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
         let admission = admission.cloned();
-        // An erase at or after the put, or a history that starts above its first change, can have taken the only trace of an image.
-        let settled = latest_erasure.is_none_or(|erase| erase < at)
-            && (request.after != 0 || head.history_floor() == Timestamp::MIN);
+        // An erase at or after the put can have taken the only trace of an image. The floor takes none: a page is open only
+        // if every version after its cursor is held, the first cursor included (`open_window`).
+        let settled = latest_erasure.is_none_or(|erase| erase < at);
         let origin = match &change {
             AdapterChange::Put { .. } if disclose_redaction && (settled || masked_before || !before.is_empty()) =>
                 PutOrigin::Written { masked: masked_before },
@@ -1336,8 +1336,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         // In particular a scoped redaction projects as a delete even when masked_before is false.
         let local = Basis::new(head.cut().basis.database_id(), at);
         let transition_cut = (disclose_redaction && visible && !source_redacted && !masked_before
-            && latest_erasure.is_none_or(|erase| erase < at)
-            && (request.after != 0 || head.history_floor() == Timestamp::MIN)
+            && settled
             && clear_history(events, index, local, before.len())).then_some(local);
         touches.push(AdapterTouch {
             at, event_key: receipt, key: key.to_vec(), change, admission, before, origin,
@@ -1995,6 +1994,14 @@ mod tests {
             (score(cells), touch.before.iter().map(|(_, cells)| score(cells)).collect::<Vec<_>>())
         }).collect::<Vec<_>>();
         assert_eq!(told, (1..=9).map(|write| (write, if write == 1 { vec![] } else { vec![write - 1] })).collect::<Vec<_>>());
+        assert!(touches.iter().all(|touch| touch.origin == PutOrigin::Written { masked: false }));
+        // A time floor that passed no version takes nothing from the first page.
+        let raised = CapturedHead::from(head.fold().clone()
+            .with_catalog(Arc::new(head.fold().catalog().with_floor_raised(Timestamp(20)))));
+        let same = collect_touches(&raised, &storage, &request, &mut storage.read_budget().unwrap(),
+            0, Timestamp::MIN, 1, Timestamp(20), &Nomination::default(), &|_| async { Ok(Timestamp(20)) }, raised.fold(), None,
+        ).await.unwrap();
+        assert_eq!(same, touches);
     }
 
     #[tokio::test]

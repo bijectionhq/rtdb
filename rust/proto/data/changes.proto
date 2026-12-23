@@ -332,7 +332,7 @@ enum Replaced {
   // Nothing is stated, and nothing follows from the images shown. An older
   // server, a reader who may not read every row of the table (whether or not an
   // image is hidden), a latest-rows interest, and a put whose history an erase
-  // or the start of the retained history left open.
+  // left open.
   REPLACED_UNSPECIFIED = 0;
   // The put replaced no image. The row was not there over the put's valid time.
   REPLACED_NOTHING = 1;
