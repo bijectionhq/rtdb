@@ -201,7 +201,6 @@ These statements answer, and the answer is another one than in PostgreSQL.
 | `ARRAY_LENGTH` and `ARRAY_UPPER` of an empty array | 0 | NULL
 | `ARRAY_LOWER` of an empty array | 1 | NULL
 | `TRIM_ARRAY` with a negative count | a longer array, whose added elements are NULL | refused
-| `LTRIM(text)`, `RTRIM(text)` and `BTRIM(text)` without characters. `TRIM(text)` strips spaces only, as in PostgreSQL | strips all white space, tabs and line ends too | strips spaces only
 | `ROUND` of a `DOUBLE` that ends in a half | away from zero: 2.5 gives 3 | to the even digit: 2.5 gives 2
 | `ROUND('Infinity'::DOUBLE, NULL)` | infinity | NULL
 | A cast to `TIMESTAMP(n)` or `TIME(n)` | cuts the digits after `n` off | rounds to `n` digits

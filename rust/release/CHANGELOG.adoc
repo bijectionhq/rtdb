@@ -458,6 +458,9 @@ Rows are read as before. Look for negative numbers in columns that were filled f
 A NaN or an infinity in the arguments still gives its answer.
 Put a `CASE` around a call whose argument can be outside, and look for NaN and infinities in the columns that a statement filled from one.
 * `REPLACE` with an empty text to look for returns its text: `REPLACE('abc', '', 'x')` is `abc`, and was `xaxbxcx`.
+* `LTRIM`, `RTRIM` and `BTRIM` with one argument strip spaces alone, as `TRIM` does, and stripped tabs and line ends too.
+Name the characters to keep the old answer for them, as in `BTRIM(v, E' \t\r\n')`.
+Look for keys and texts that a statement cleaned with one of these.
 * `OVERLAY` refuses a start below one with `rtdb.lang/negative-substring-length`, and took it as one.
 A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2)` is `abcXbcdef`, and was `abcXdef`.
 * `EXTRACT(TIMEZONE_HOUR ...)` and `EXTRACT(TIMEZONE_MINUTE ...)` of a date or a local timestamp are refused with the code of an unknown field, and were `0`.

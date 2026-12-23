@@ -75,6 +75,7 @@
 -- EXP, LN, LOG, LOG10, POWER and the trigonometric and hyperbolic functions give the same bits on every platform, so a stored result equals the one that another node computes.
 -- In SQL, SQRT, EXP, LN, LOG, LOG10, POWER, SIN, COS, TAN, ASIN and ACOS refuse an argument outside their domain and a finite argument whose result a DOUBLE does not hold. A NaN or an infinity comes only from one in the arguments.
 -- EXP and POWER also refuse a result other than zero that a DOUBLE holds only as zero. XTQL answers NaN, an infinity or zero in these cases.
+-- SQL TRIM, LTRIM, RTRIM and BTRIM without characters strip spaces and no other white space. XTQL strips all white space.
 -- SQL REPLACE finds an empty text nowhere, so the text stays as it is. XTQL finds it between all characters.
 -- SQL OVERLAY is the text before the start, the new text, and the old text from start plus length on, so a negative length repeats characters. A start below one is refused.
 -- SQL DATE_BIN gives the last instant at or before the source that lies a whole number of strides from the origin, before the origin too. A day of the stride is 24 hours.

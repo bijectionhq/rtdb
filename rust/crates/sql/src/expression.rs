@@ -549,7 +549,7 @@ impl ExpressionBinder<'_, '_> {
                     return Err(error("Temporal bin functions require an interval literal stride"));
                 }
                 let mut can_reach = true;
-                let bound_args = args
+                let mut bound_args = args
                     .iter()
                     .enumerate()
                     .map(|(index, arg)| match arg {
@@ -603,6 +603,10 @@ impl ExpressionBinder<'_, '_> {
                     }
                     None => scalar,
                 };
+                // Without characters SQL strips spaces, as `TRIM(text)` does, and the shared function all white space.
+                if let ScalarName::Builtin(B::Trim | B::Ltrim | B::Rtrim) = scalar && bound_args.len() == 1 {
+                    bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
+                }
                 match scalar {
                     ScalarName::PgSleep | ScalarName::PgSleepFor => {
                         let Some(source) = bound_args.into_iter().next() else {

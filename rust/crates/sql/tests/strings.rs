@@ -396,3 +396,12 @@ async fn struct_literal_keys_named_like_odbc_escapes_stay_struct_keys() {
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[tokio::test]
+async fn a_trim_without_characters_strips_spaces_and_no_other_white_space() {
+    let padded = "E' \\t a \\n '";
+    for (call, expected) in [("LTRIM", "\t a \n "), ("RTRIM", " \t a \n"), ("BTRIM", "\t a \n"), ("TRIM", "\t a \n")] {
+        assert_eq!(query(&format!("SELECT {call}({padded})")).await.unwrap(), [vec![text(expected)]], "{call}");
+    }
+    assert_eq!(query("SELECT LTRIM(NULL), RTRIM('  '), BTRIM('xax', 'x')").await.unwrap(), [vec![V::Null, text(""), text("a")]]);
+}
