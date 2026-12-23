@@ -949,6 +949,9 @@ pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
 /// loading or sorting the full journal in memory.
 const SEGMENT_JOURNAL_LIST_PAGE: usize = 256;
 
+/// How many rows of the segment journal one pass reads at once.
+const SEGMENT_JOURNAL_READS: usize = 16;
+
 /// Returns the immediate same-database predecessor `(id, base, end)` named by `segment`'s genesis,
 /// or `None` if `segment` begins this database's local log (`Empty`, `Root`, or foreign checkpoint).
 pub fn immediate_local_predecessor(
@@ -1392,17 +1395,45 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
+    /// Every call lists the journal, so a row that is gone is not in the answer.
     pub async fn segment_retirements(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
         let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         let mut records = Vec::new();
-        for object in self.store.list(Some(&prefix)).await? {
-            let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, database)? else {
-                return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
-            };
-            let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
-            records.push((segment, SegmentRetirement::decode(&bytes)?));
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
+        let mut after = None;
+        loop {
+            let page = self.store.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
+            cursors.observe(page.next.as_ref(), Some(&prefix))?;
+            for row in self.segment_rows(database, &page.entries).await { records.push(row?); }
+            after = page.next;
+            if after.is_none() { return Ok(records); }
         }
-        Ok(records)
+    }
+
+    /// The listed rows of the segment journal, in the order of the listing, each with its own error.
+    async fn segment_rows(&self, database: Uuid, listed: &[rtdb_blob::BlobMeta]) -> Vec<Result<(Uuid, SegmentRetirement)>> {
+        let mut rows = Vec::with_capacity(listed.len());
+        for listed in listed.chunks(SEGMENT_JOURNAL_READS) {
+            rows.extend(futures::future::join_all(listed.iter().map(|row| self.segment_row(database, row))).await);
+        }
+        rows
+    }
+
+    /// One listed row. A settled one that this process read under the listed tag is not read again: rows stay until the
+    /// disposal of the database, and only a refined extent, which gives the row another tag, still changes it.
+    async fn segment_row(&self, database: Uuid, listed: &rtdb_blob::BlobMeta) -> Result<(Uuid, SegmentRetirement)> {
+        let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&listed.key, database)? else {
+            return Err(bad_key(&listed.key, "unexpected key under segment retirement prefix"));
+        };
+        if let Some(bytes) = self.store.remembered_row(&listed.key, &listed.tag) {
+            return Ok((segment, SegmentRetirement::decode(&bytes)?));
+        }
+        let Some((bytes, tag)) = self.store.get_tagged(&listed.key).await? else {
+            return Err(StorageError::MissingObject(listed.key.to_string()).into());
+        };
+        let row = SegmentRetirement::decode(&bytes)?;
+        if row.state.deadline().is_some() { self.store.remember_row(listed.key.clone(), tag, bytes); }
+        Ok((segment, row))
     }
 
     /// Records settlement only after the exact key and its recovery slots acknowledge retirement.
@@ -1556,15 +1587,7 @@ impl<'a> CollectionRecords<'a> {
         let mut continuation = None;
         loop {
             let page = self.store.list_page(&prefix, continuation.as_ref(), SEGMENT_JOURNAL_LIST_PAGE).await?;
-            for entry in page.entries {
-                let loaded = async {
-                    let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&entry.key, log.database())? else {
-                        return Err(bad_key(&entry.key, "unexpected key under segment retirement prefix"));
-                    };
-                    let bytes = self.store.read_object(&entry.key, ObjectRead::Fresh).await?;
-                    let retirement = SegmentRetirement::decode(&bytes)?;
-                    Ok((segment, retirement))
-                }.await;
+            for loaded in self.segment_rows(log.database(), &page.entries).await {
                 match loaded {
                     Ok((segment, retirement)) => match retirement.state {
                         SegmentRetirementState::Settled(_) => {
@@ -3227,6 +3250,46 @@ mod tests {
         assert_eq!(settled.state, SegmentRetirementState::Settled(deadline));
         assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, settled)]);
         assert!(reopened.segment_retirements(Uuid::from_u128(4)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_settled_row_is_read_once_and_every_other_row_each_time() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let records = CollectionRecords::new(&store);
+        let extent = |at: u64| SegmentExtent { base: at, end: at, begins_log: false, predecessor: None };
+        let segment = |at: u64| Uuid::from_u128(u128::from(at));
+        for at in 1..=40 {
+            records.record_outstanding_segment_drop(db, segment(at), extent(at)).await.unwrap();
+            if at != 9 { records.settle_segment_drop(db, segment(at), extent(at), WitnessedDeadline::from_micros(30)).await.unwrap(); }
+        }
+        let remembered = async |at| {
+            let key = CollectionKey::SegmentRetirement { database: db, segment: segment(at) }.encode().unwrap();
+            let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+            store.remembered_row(&key, &tag).is_some()
+        };
+        assert!(!remembered(1).await, "a row that this process only wrote is read");
+        let first = records.segment_retirements(db).await.unwrap();
+        assert_eq!(first.len(), 40);
+        assert!(remembered(1).await && remembered(40).await);
+        assert!(!remembered(9).await, "an unsettled row is read each time");
+        assert_eq!(records.segment_retirements(db).await.unwrap(), first);
+
+        // A settled row whose extent is refined has another tag.
+        let refined = SegmentExtent { begins_log: true, ..extent(1) };
+        let refined = records.record_outstanding_segment_drop(db, segment(1), refined).await.unwrap();
+        assert!(!remembered(1).await);
+        records.settle_segment_drop(db, segment(9), extent(9), WitnessedDeadline::from_micros(30)).await.unwrap();
+        let second = records.segment_retirements(db).await.unwrap();
+        assert!(second.contains(&(segment(1), refined)));
+        assert!(second.iter().all(|(_, row)| row.state.deadline().is_some()));
+
+        // A row that is gone is not given from memory.
+        let key = CollectionKey::SegmentRetirement { database: db, segment: segment(2) }.encode().unwrap();
+        store.delete(&key).await.unwrap();
+        assert_eq!(records.segment_retirements(db).await.unwrap().len(), 39);
     }
 
     #[test]

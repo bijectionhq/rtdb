@@ -248,6 +248,7 @@ pub struct UnitStore {
     local_io: Arc<rtdb_blob::IoRegion>,
     damaged: Arc<crate::damaged::DamagedObjects>,
     sent: Arc<crate::recovery_point::SentCopies>,
+    rows: Arc<crate::remembered_rows::RememberedRows>,
 }
 
 impl UnitStore {
@@ -289,6 +290,7 @@ impl UnitStore {
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
                 damaged: Arc::default(),
                 sent: Arc::default(),
+                rows: Arc::default(),
             })
         })
     }
@@ -1250,6 +1252,14 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         self.inner.get_tagged(key, &ctx).await
     }
+
+    /// Remembers `bytes` as the row `key` under the `tag` that [`Self::get_tagged`] gave with them. The caller has decoded
+    /// them and will not look at the row again while it keeps that tag.
+    pub fn remember_row(&self, key: ObjectKey, tag: Tag, bytes: Bytes) { self.rows.add(key, tag, bytes); }
+
+    /// The bytes that this process read of the row `key` under `tag`, which the caller took from a listing. `None` says
+    /// nothing about the row: the caller reads it.
+    pub fn remembered_row(&self, key: &ObjectKey, tag: &Tag) -> Option<Bytes> { self.rows.under(key, tag) }
 
     /// Creates the plaintext-family object `key` holding `bytes` iff it is absent.
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {

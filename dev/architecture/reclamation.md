@@ -985,6 +985,10 @@ Purge also depends on regional key settlement and expiry of outstanding leases.
 ### Pending segment attempts
 
 The [retirement journal](../../rust/crates/reclaim-ledger/src/collection.rs) stores one row at `collection/segment-drops/<db>/<segment>`.
+The rows stay until the disposal of the database.
+Each reader lists them, so a row that is gone is never answered.
+A process reads a settled row once: it keeps the bytes under the tag that came with them, and a row that is listed under another tag is read again (`UnitStore::remembered_row`).
+A new process remembers nothing and reads every row, sixteen at once.
 Each read sees the exact fenced span, its strongest observed ancestry and the current [retirement state](../../rust/crates/reclaim-ledger/src/collection/retirement.rs) together.
 
 | State | Live send | Withdrawal |
