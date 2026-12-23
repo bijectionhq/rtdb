@@ -1,4 +1,30 @@
 path	item	status	reason
+rust/crates/deploy/src/config.rs	decode	shell	passes the text to decode_with_environment; open callees: decode_with_environment (this file)
+rust/crates/deploy/src/providers.rs	bound_key_home	shell	opens the key home after confirm_pool_domain, which decides whether the domain is the pool's; open callees: data_pool (deploy/src/providers/registers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs), binding (deploy/src/deployment.rs)
+rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
+rust/crates/deploy/src/providers.rs	read	shell	one file read
+rust/crates/deploy/src/providers.rs	read_trust	shell	reads one file; Trust::from_pem decides what it holds
+rust/crates/deploy/src/providers.rs	registers	shell	wraps the store that register_store opens; open callees: register_store (this file)
+rust/crates/deploy/src/providers/keepers.rs	ca_verifier	shell	hands the trust roots to the verifier of Logkeeper
+rust/crates/deploy/src/providers/keepers.rs	renew	shell	passes the new identity to the transport
+rust/crates/deploy/src/providers/keepers.rs	transport_identity	shell	passes the chain, key and roots to the identity of Logkeeper; open callees: trust (deploy/src/deployment.rs)
+rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: key_home_error (this file), require_unversioned (this file)
+rust/crates/deploy/src/providers/key_home.rs	kms_client	shell	builds the client in the region of its key
+rust/crates/deploy/src/providers/key_home.rs	medium	shell	pairs the bucket client with the client of its key
+rust/crates/deploy/src/providers/key_home.rs	open	shell	opens the key home of the deployment's domain; open callees: open_domain (this file), domain (deploy/src/deployment.rs)
+rust/crates/deploy/src/providers/key_home.rs	recovery_history	shell	builds the history over the bucket of the deployment
+rust/crates/deploy/src/providers/key_home.rs	s3_client	shell	builds the client for the bucket in the region of its key
+rust/crates/deploy/src/providers/key_home/companion.rs	create	shell	one conditional put; a lost put is the answer false and every other error goes to object_error; open callees: object_error (this file)
+rust/crates/deploy/src/providers/key_home/companion.rs	get	shell	one read of the bucket
+rust/crates/deploy/src/providers/recovery.rs	listed	shell	one listing of the bucket; listed_exactly decides; open callees: listed_exactly (this file)
+rust/crates/deploy/src/providers/recovery.rs	witness	shell	builds the witness over its table and clock
+rust/crates/deploy/src/providers/registers.rs	aws_register_spaces	shell	takes the scope of the bucket and passes it to register_spaces
+rust/crates/deploy/src/providers/registers.rs	bind_pool_domain	shell	checks both names and passes the binding to ControlRecords::bind_pool_domain; open callees: data_pool (this file), try_from (deploy/src/deployment.rs), domain (deploy/src/deployment.rs), register_store (deploy/src/providers.rs), binding (deploy/src/deployment.rs)
+rust/crates/deploy/src/providers/registers.rs	pool_domains	shell	checks the pool names and passes them to bound_domains; open callees: register_store (deploy/src/providers.rs), bound_domains (this file)
+rust/crates/deploy/src/providers/registers.rs	register_spaces	shell	builds the controls and the media client over one bucket
+rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
+rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
+rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/arrow.rs	batch	shell	passes the call to the encoder, or projects the record batch
 rust/crates/grpc/src/arrow.rs	build	shell	reserves the given bound and then runs the caller's builder
