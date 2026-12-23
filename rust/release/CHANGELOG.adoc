@@ -374,6 +374,13 @@ It is now refused with `rtdb.sql/sql-unsupported` (`0A000`), and the settings `r
 `SET ROLE NONE` is still accepted.
 Connect as the principal that has the rights you want.
 
+=== `SET LOCAL TIME ZONE` ends with its transaction
+
+`SET LOCAL TIME ZONE` used to change the time zone of the whole session, so the next user of a pooled connection computed dates in it.
+It now does what `SET TRANSACTION TIME ZONE` does: the zone holds until the transaction ends.
+It is refused outside a transaction, and after the first query or write of one.
+Use `SET TIME ZONE` for the session.
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

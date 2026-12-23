@@ -2305,6 +2305,22 @@ async fn a_portal_that_read_before_a_transaction_shows_no_row_inside_it() {
 }
 
 #[tokio::test]
+async fn a_local_time_zone_ends_with_its_transaction() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let before = rows(&client.query("SHOW TIME ZONE").await);
+    client.query("BEGIN").await;
+    assert_eq!(tags(&client.query("SET LOCAL TIME ZONE 'Asia/Tokyo'").await), b"CZ");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"Asia/Tokyo".to_vec())]]);
+    client.query("COMMIT").await;
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), before);
+    assert!(tags(&client.query("SET LOCAL TIME ZONE 'Asia/Tokyo'").await).contains(&b'E'), "it has no transaction to belong to");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), before);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_portal_that_read_before_the_write_of_its_pipeline_shows_no_row_after_it() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

@@ -287,7 +287,11 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
             ast::ClockTimeSetting::Default => ControlValue::Default,
             ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
         })),
-        ast::ControlStatement::SetTimeZone { value, span, .. } => {
+        // The zone of the open transaction alone: its commit keeps the zone of the session.
+        ast::ControlStatement::SetTimeZone { local: true, value: ast::TimeZoneSetting::Default, .. } => {
+            Ok(ControlStatement::SetTransaction(TransactionOptions { access: None, timezone: Some(ControlValue::Default) }))
+        }
+        ast::ControlStatement::SetTimeZone { local, value, span } => {
             let expr = match value {
                 ast::TimeZoneSetting::Default => ast::Expr {
                     kind: ast::ExprKind::Literal(ast::Literal::String("DEFAULT".into())),
@@ -299,7 +303,11 @@ pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Resu
                 },
                 ast::TimeZoneSetting::Expr(expr) => expr,
             };
-            Ok(ControlStatement::SetTimeZone(expr))
+            Ok(if local {
+                ControlStatement::SetTransaction(TransactionOptions { access: None, timezone: Some(ControlValue::Expression(expr)) })
+            } else {
+                ControlStatement::SetTimeZone(expr)
+            })
         }
         ast::ControlStatement::SetAwaitToken { value, .. } => Ok(ControlStatement::SetAwaitToken(value)),
         ast::ControlStatement::SetGeneric { name, values, is_default, span, .. } => {

@@ -234,6 +234,8 @@ fn control_names_follow_the_reference_identifier_rule() {
         ("SHOW snapshot_token", "snapshot_token"), ("SHOW CLOCK_TIME", "clock_time"), ("SHOW TIME ZONE", "timezone"), ("SHOW database", "database")] {
         assert_eq!(parse(source), ControlStatement::Show { name: name.into() }, "{source}");
     }
+    assert_eq!(parse("SET LOCAL TIME ZONE 'Europe/Paris'"), parse("SET TRANSACTION TIME ZONE 'Europe/Paris'"));
+    assert_eq!(parse("SET LOCAL TIME ZONE DEFAULT"), parse("SET TRANSACTION TIME ZONE DEFAULT"));
     assert_eq!(parse("SET ROLE NONE"), ControlStatement::SetRole);
     let refused = parse_control("SET ROLE reader", &PrepareOptions::default()).unwrap_err();
     assert_eq!(refused.code, rtdb_sql::errors::SQL_UNSUPPORTED);

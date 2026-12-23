@@ -1534,6 +1534,7 @@
    "rtdb.session/database-closed",
    "rtdb.session/database-not-granted",
    "rtdb.session/discard-in-tx",
+   "rtdb.session/identity-setting",
    "rtdb.session/image-requires-idle",
    "rtdb.session/invalid-await-token",
    "rtdb.session/invalid-client-key",
