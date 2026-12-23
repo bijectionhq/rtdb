@@ -1,8 +1,7 @@
 {
   "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved.",
   "caller_sources": [
-    "rust/crates/typed/src/recorded_answer.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed/src/total_basis.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -15,12 +15,13 @@ use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
-    model::{Defined, F64, IndexKind, OnExpire, Row, TableDef, TableName},
+    model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
     ordered_merge::{order_slices, ordered_position, page},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
-    total_rule::{self, Carry},
+    total_basis::TotalBasis,
+    total_rule::Carry,
     workspace::Workspace,
 };
 
@@ -672,36 +673,29 @@ impl RecordedAnswer {
     }
 
     /// Rebuild the same signed contribution over the selected current slices.
-    /// The carry source reads at the predecessor's cut, independently of the total's expiry clock.
+    /// `members` holds the resolved places of a predicate with memberships. A carry source reads at the predecessor's cut,
+    /// independently of the total's expiry clock, and only at the places that it is given a test for.
     #[allow(clippy::too_many_arguments)]
     pub fn agrees_total<'a>(
-        &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
-        access: RowAccess<'_>, visibility: Option<&str>, carries: impl FnOnce(&SectionKey, Timestamp) -> Result<u64>,
-        grouped_carries: impl FnOnce(&SectionKey, &[crate::model::Value], Timestamp, usize) -> Result<WideSummary>,
+        &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, members: Option<&BTreeSet<Vec<u8>>>,
+        time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+        carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
+        grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[crate::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
         let Shape::Total { index, group, frame } = &self.query.shape else { return Err(AnswerReadToken::invalid()); };
         let def = &defined.def;
-        let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, .. }) = def.index(index).map(|index| &index.kind)
+        let Some(kind @ IndexKind::Total { sums, overflow, .. }) = def.index(index).map(|index| &index.kind)
             else { return Ok(false); };
         let Some(key) = section_key(def, index, generation) else { return Ok(false); };
         let Some(target) = index_targets(defined, generation, time.0).find(|target| target.key == key) else { return Ok(false); };
         let live_at = self.clock_at_ordering(time);
-        let folds = *on_expire == OnExpire::Fold;
+        let Some(basis) = TotalBasis::new(kind, &self.query.predicate, members, *frame, live_at, access, visibility)
+            else { return Ok(false); };
         let mut summary = WideSummary::zero(sums.len());
         let mut entries = Vec::new();
-        let predicate = &self.query.predicate;
-        let valid = match (predicate.valid, frame) {
-            (ValidSelect::At(start), Some(frame)) if frame.moving_valid_time =>
-                ValidSelect::At(total_rule::moved(start, frame.live_at.0, live_at.0)),
-            (valid, _) => valid,
-        };
-        let window = valid.section_window();
-        let place_is_label = visibility == Some(crate::model::PLACE);
-        let counted = |row: &Row| total_rule::counts(folds, row.expires, live_at.0)
-            && total_rule::reaches(folds, total::admits_carry(access, place_is_label, &row.place));
-        for row in rows.filter(|row| window.width() > 0 && predicate.admits_place(&row.place) && valid.admits(&row.valid) && counted(row)
-            && access.admits(visibility.and_then(|column| row.visibility_label(column))))
-        {
+        let window = basis.window();
+        let carried = |place: &[u8]| basis.carries_at(place);
+        for row in rows.filter(|row| basis.counts(row) && access.admits(visibility.and_then(|column| row.visibility_label(column)))) {
             let range = crate::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
@@ -710,11 +704,11 @@ impl RecordedAnswer {
                 summary = summary.add(&entry.signed_summary());
             }
         }
-        let kept = match total_rule::carry(folds, *keeps_erased, !group_by.is_empty() || !sums.is_empty()) {
+        let kept = match basis.carry {
             Carry::Nothing => 0,
-            Carry::Count => carries(&key, Timestamp(window.to))?,
+            Carry::Count => carries(&key, &carried, Timestamp(window.to))?,
             Carry::Groups => {
-                summary = summary.add(&grouped_carries(&key, group, Timestamp(window.to), sums.len())?);
+                summary = summary.add(&grouped_carries(&key, &carried, group, Timestamp(window.to), sums.len())?);
                 0
             }
         };

@@ -9417,6 +9417,47 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
 }
 
 #[test]
+fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
+    use rtdb_typed::{model::{OnExpire, PLACE}, submit::Instant};
+    use rtdb_value::labels::LabelScope;
+
+    let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..Default::default() });
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
+    } }];
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } }]);
+    let event = |id, place: &[u8]| {
+        let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        row.expires = Some(Instant::At(7));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![event(1, b"one"), event(2, b"one"), event(3, b"two")]);
+    let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
+    query.predicate.places.insert(b"two".to_vec());
+    let read = |db: &MemoryDatabase, now, count| {
+        let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(now), None)).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Total { count, sums: vec![] }, "at {now}");
+        read.recorded_answers.into_iter().next().flatten().unwrap()
+    };
+    let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| db.submit(&Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
+        guards: vec![sealed.guard()], alternative: None, within: None,
+    }, [4; 32], &scope.clone().for_decision(), Timestamp(i64::from(time)));
+    let sealed = read(&db, 2, 2);
+    apply(&mut db, 3, vec![event(4, b"two")]);
+    assert!(matches!(check(&mut db, 4, sealed.clone()), Ok(Evidence::Validated { .. })));
+    apply(&mut db, 5, vec![event(5, b"one")]);
+    assert!(matches!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0, .. })));
+    let sealed = read(&db, 8, 3);
+    assert!(matches!(check(&mut db, 9, sealed), Ok(Evidence::Validated { .. })));
+}
+
+#[test]
 fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

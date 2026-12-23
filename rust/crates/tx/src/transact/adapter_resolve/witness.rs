@@ -308,16 +308,13 @@ pub(super) fn answer_changed(
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = (view.cut.system_time, view.cut.basis.position());
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
-        let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
-        let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
-            let admitted = |place: &[u8]| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
-                && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
+        let agrees = answer.agrees_total(defined, generation, rows.iter(), members.as_ref(), time, access, label, |section, admitted, valid_until| {
             let places: BTreeSet<_> = view.meta().kept_erased_places(section, through).filter(|place| admitted(place)).collect();
             places.into_iter().try_fold(0, |count, place| {
                 let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
                 rtdb_index::total::add_kept(count, kept.count)
             })
-        }, |section, group, valid_until, width| {
+        }, |section, admits_carry, group, valid_until, width| {
             let places = if let Some(places) = &members {
                 places.clone()
             } else {

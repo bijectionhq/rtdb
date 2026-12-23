@@ -58,7 +58,8 @@ use crate::{
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
-    total_rule::{self, Carry},
+    total_basis::TotalBasis,
+    total_rule::Carry,
     workspace::{self, Workspace},
 };
 
@@ -3623,7 +3624,7 @@ async fn total_answer<S: SectionSource>(
             .sanitize_for_disclosure(&disclosure, allow_cost),
         );
     }
-    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, .. }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
@@ -3637,21 +3638,20 @@ async fn total_answer<S: SectionSource>(
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
     let mut places = section_places(predicate, members);
-    let window = predicate.valid.section_window();
+    let members = predicate.has_membership().then_some(members);
+    let basis = TotalBasis::new(kind, predicate, members, Some(frame), frame.live_at, access, label_column)
+        .ok_or_else(|| invalid_predicate("No total projection"))?;
+    let window = basis.window();
     let mut kept = 0u64;
     let mut recheck_at = None;
-    let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label_column == Some(crate::model::PLACE), place);
-    let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
-    let carry = total_rule::carry(folds_expiry, *keeps_erased, !group_by.is_empty() || !sums.is_empty());
-    if carry == Carry::Count {
-        for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
-            if predicate.has_membership() && !members.contains(place) { continue; }
+    if basis.carry == Carry::Count {
+        for place in captured.kept_erased_places(&key).filter(|place| basis.carries_at(place)) {
             if !places.contains(place) {
                 budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
                 places.insert(place.to_vec());
             }
         }
-        for place in places.iter().filter(|place| admits_carry(place)) {
+        for place in places.iter().filter(|place| basis.carries_at(place)) {
             let carry = captured.kept_erased_total(&key, place, Timestamp(window.to))?;
             kept = rtdb_index::total::add_kept(kept, carry.count)?;
             if frame.moving_valid_time && let Some(next) = carry.next_admission {
@@ -3663,9 +3663,9 @@ async fn total_answer<S: SectionSource>(
     let mut ranges = Vec::new();
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
     if grouped_label.is_none_or(|label| access.admits(label)) {
-        for place in places.into_iter().filter(|place| total_rule::reaches(folds_expiry, admits_carry(place))) {
+        for place in places.into_iter().filter(|place| basis.reaches(place)) {
             let range = crate::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
-            if carry == Carry::Groups && admits_carry(&place) {
+            if basis.carry == Carry::Groups && basis.carries_at(&place) {
                 let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
                 if frame.moving_valid_time && let Some(next) = boundary {
@@ -3692,10 +3692,10 @@ async fn total_answer<S: SectionSource>(
     let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
     let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
     let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
-    let admitted = if !folds_expiry && matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
+    let admitted = if !basis.folds_expiry() && matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let mut rows = BTreeSet::new();
         for read in &reads {
-            let valid = if frame.moving_valid_time { ValidSelect::All } else { predicate.valid };
+            let valid = if frame.moving_valid_time { ValidSelect::All } else { basis.valid };
             rows.extend(rtdb_index::total::group_rows(read, &ranges, valid.section_window(), frame.live_at.0, group.len())?);
         }
         Some(admitted_versions(captured, defined, rows, Some(frame.live_at), budget).await?)

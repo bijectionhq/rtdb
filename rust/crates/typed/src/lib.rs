@@ -28,6 +28,7 @@ pub mod query;
 pub mod seek;
 pub mod text;
 pub mod temporal_join;
+mod total_basis;
 mod total_rule;
 pub mod series_buckets;
 pub mod series_frames;

@@ -709,22 +709,19 @@ impl Predecessor for PredecessorView<'_> {
             .map(|(row, _)| row)
             .collect();
         let agrees = if is_total {
-            answer.agrees_total(&table.def, table.generation, rows.iter(), time, access, label, |section, until| {
+            answer.agrees_total(&table.def, table.generation, rows.iter(), members.as_ref(), time, access, label, |section, admitted, until| {
                 let through = self.db.cut().system_time;
                 let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
-                    (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
-                        && *at <= through
-                        && rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place))
-                        .then_some((*at, *count))
+                    (key == section && admitted(place) && *at <= through).then_some((*at, *count))
                 });
                 Ok(rtdb_index::total::kept_total(carries, until)?.count)
-            }, |section, group, until, width| {
+            }, |section, admitted, group, until, width| {
                 let places = if let Some(members) = &members {
                     members.clone()
                 } else {
                     rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
                 };
-                places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)).try_fold(
+                places.into_iter().filter(|place| admitted(place)).try_fold(
                     rtdb_index::section::WideSummary::zero(width), |total, place| {
                         let (prefix, _) = rtdb_typed::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
                         let through = self.db.cut().system_time;
