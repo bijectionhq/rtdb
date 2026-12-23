@@ -50,6 +50,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "another_database_is_named": {
+      "defect": "The permit to rebuild one database names another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "find": "pub fn db(&self) -> Db { self.db }",
+          "replace": "pub fn db(&self) -> Db { Db(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/rebuildable.rs",
+          "function": "Rebuildable::db",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
