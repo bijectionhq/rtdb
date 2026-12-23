@@ -12,11 +12,11 @@
 use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};
 use rtdb_typed::judge::BatchOutcome;
-use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, Submit};
+use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
-use super::kept_arm::{self, Answered, KeptArm};
+use super::kept_arm::{self, Answered, KeptArm, SubmissionKind};
 use super::{
     CanonicalRequest, bind_client_admission, bind_custody_edep, bind_place, split_anchor, split_client_admission_tag, split_custody_edep,
 };
@@ -84,6 +84,17 @@ pub struct RecordedSubmission {
 
 impl RecordedSubmission {
     pub fn principal(&self) -> &[u8; 32] { &self.principal }
+
+    /// What this record is among the records of typed submissions. Its principal, its manifest and the arm it keeps say it.
+    pub fn kind(&self) -> SubmissionKind {
+        kept_arm::kind_of(self.answered, self.principal == SWEEP_PRINCIPAL, self.publication_manifest.is_some())
+    }
+
+    /// The submission of an applied order of the writer's own, `None` for any other record. Such an order has no guard and
+    /// no second arm, so its record keeps it whole.
+    pub fn maintenance(&self) -> Option<&Submit> {
+        matches!(self.kind(), SubmissionKind::Maintenance(_)).then(|| self.sole()).flatten()
+    }
 
     /// The operations of `branch`, where the submission applied it.
     pub fn applied_ops(&self, branch: Branch) -> Option<&[Mutation]> {
@@ -565,5 +576,26 @@ mod tests {
         assert_eq!(recorded.decode().unwrap().key, request.key);
         request.otherwise = effects("another-word");
         assert_ne!(RecordedRequest::refused(&request).unwrap(), recorded);
+    }
+
+    #[test]
+    fn a_record_tells_a_callers_append_from_every_other_record() {
+        let kind = |request: &GuardedWrite, answered| {
+            RecordedRequest::of(request, answered).unwrap().decode().unwrap().submission().unwrap().kind()
+        };
+        let caller = two_arms();
+        let mut writer = two_arms();
+        writer.adapter.as_mut().unwrap().principal = SWEEP_PRINCIPAL;
+        let mut published = two_arms();
+        published.adapter.as_mut().unwrap().publication_manifest = Some([6; 32]);
+        for branch in [Branch::Primary, Branch::Alternative] {
+            assert_eq!(kind(&caller, Answered::Applied(branch)), SubmissionKind::Append(branch));
+            assert_eq!(kind(&writer, Answered::Applied(branch)), SubmissionKind::Maintenance(branch));
+            assert_eq!(kind(&published, Answered::Applied(branch)), SubmissionKind::Publication(branch));
+            for request in [&caller, &writer, &published] {
+                assert_eq!(kind(request, Answered::Full(branch)), SubmissionKind::Full(branch));
+                assert_eq!(kind(request, Answered::Refused), SubmissionKind::Refusal);
+            }
+        }
     }
 }

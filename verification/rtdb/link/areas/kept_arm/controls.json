@@ -1,0 +1,9 @@
+[
+  {
+    "name": "an_order_of_the_writer_is_an_append",
+    "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+    "find": "        Answered::Applied(branch) => if maintains {\n            SubmissionKind::Maintenance(branch)",
+    "replace": "        Answered::Applied(branch) => if maintains {\n            SubmissionKind::Append(branch)",
+    "theorem": "link_kind"
+  }
+]

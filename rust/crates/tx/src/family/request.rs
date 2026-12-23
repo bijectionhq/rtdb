@@ -13,6 +13,7 @@ mod placed;
 mod recorded;
 pub use canonical::CanonicalRequest;
 pub(crate) use kept_arm::Answered;
+pub use kept_arm::SubmissionKind;
 pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {

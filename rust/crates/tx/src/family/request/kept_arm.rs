@@ -1,6 +1,7 @@
-//! Which arm of a submission its record keeps, and when that arm reads as applied.
+//! Which arm of a submission its record keeps, when that arm reads as applied, and what kind of record it is.
 //!
-//! `verification/verus/kept_arm` mounts this file.
+//! `verification/verus/kept_arm` mounts this file; the link area `kept_arm` proves `kind` equal to Lean
+//! `RTDB.System.KeptOutcome.kindOf`.
 
 #![allow(unexpected_cfgs)]
 
@@ -11,6 +12,7 @@ use vstd::prelude::*;
 /// How a typed submission was answered, as far as its record keeps an arm of it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+// lean-link: kept_arm
 pub(crate) enum Answered {
     /// It applied this arm.
     Applied(Branch),
@@ -18,6 +20,23 @@ pub(crate) enum Answered {
     Full(Branch),
     /// It was refused before or without a bound's judgment, and keeps no arm.
     Refused,
+}
+
+/// What the record of a typed submission is.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+// lean-link: kept_arm
+pub enum SubmissionKind {
+    /// A caller's submission that applied this arm.
+    Append(Branch),
+    /// One of the writer's own orders that applied this arm.
+    Maintenance(Branch),
+    /// The publication of staged parts, which applied this arm.
+    Publication(Branch),
+    /// A bound had no room for this arm, so nothing was applied.
+    Full(Branch),
+    /// A refusal that keeps no arm.
+    Refusal,
 }
 
 /// The operations that a record keeps.
@@ -45,6 +64,22 @@ pub(crate) open spec fn named(answered: Answered) -> Option<Branch> {
     match answered {
         Answered::Applied(branch) | Answered::Full(branch) => Some(branch),
         Answered::Refused => None,
+    }
+}
+
+/// `maintains` says that the principal is the writer's own, `publishes` that the submission names a manifest.
+// lean-link: kept_arm = RTDB.System.KeptOutcome.kindOf
+pub(crate) open spec fn kind(answered: Answered, maintains: bool, publishes: bool) -> SubmissionKind {
+    match answered {
+        Answered::Applied(branch) => if maintains {
+            SubmissionKind::Maintenance(branch)
+        } else if publishes {
+            SubmissionKind::Publication(branch)
+        } else {
+            SubmissionKind::Append(branch)
+        },
+        Answered::Full(branch) => SubmissionKind::Full(branch),
+        Answered::Refused => SubmissionKind::Refusal,
     }
 }
 
@@ -92,5 +127,17 @@ pub(super) fn applied<'a, T>(answered: Answered, kept: &'a [T], branch: Branch) 
         (Answered::Applied(Branch::Primary), Branch::Primary) => Some(kept),
         (Answered::Applied(Branch::Alternative), Branch::Alternative) => Some(kept),
         _ => None,
+    }
+}
+
+/// What the record of a submission is, from the three facts that it states.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == kind(answered, maintains, publishes)))]
+pub(super) fn kind_of(answered: Answered, maintains: bool, publishes: bool) -> SubmissionKind {
+    match answered {
+        Answered::Applied(branch) if maintains => SubmissionKind::Maintenance(branch),
+        Answered::Applied(branch) if publishes => SubmissionKind::Publication(branch),
+        Answered::Applied(branch) => SubmissionKind::Append(branch),
+        Answered::Full(branch) => SubmissionKind::Full(branch),
+        Answered::Refused => SubmissionKind::Refusal,
     }
 }

@@ -32,7 +32,7 @@ use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, Res
 use rtdb_typed::{
     changes::{ChangeLimits, KeySelector, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
     instant::{Edit, Op},
-    submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
+    submit::{Mutation, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
     coord::Version,
@@ -492,9 +492,7 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     if tx.is_held_copies_record() { return Ok(Some(OwnerOrder::HeldCopies)); }
     let Some(request) = tx.recorded_request() else { return Ok(None) };
     let Ok(request) = request.decode() else { return Ok(None) };
-    let Some(submission) = request.submission().filter(|submission| *submission.principal() == SWEEP_PRINCIPAL) else { return Ok(None) };
-    // An order of the writer has no guard and no second arm, so the record of an applied one keeps it whole.
-    let Some(submit) = submission.sole() else { return Ok(None) };
+    let Some(submit) = request.submission().and_then(|submission| submission.maintenance()) else { return Ok(None) };
     Ok(if submit.names_sweep().is_some() {
         Some(OwnerOrder::ExpirySweep)
     } else if submit.names_bound_reclaim().is_some() {

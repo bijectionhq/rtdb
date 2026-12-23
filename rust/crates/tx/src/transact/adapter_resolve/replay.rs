@@ -151,35 +151,32 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     if submit.names_sweep().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !adapter.sole().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
+        !adapter.maintenance().and_then(adapter::Submit::sweep_entries).is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_reclaim().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL || adapter.sole().and_then(adapter::Submit::bound_reclaim).is_none()
+        adapter.maintenance().and_then(adapter::Submit::bound_reclaim).is_none()
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
     ) {
         return Err(invalid_record());
     }
     if submit.names_bound_seed().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !matches!((adapter.sole().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
+        !matches!((adapter.maintenance().and_then(adapter::Submit::bound_seed), frame.outcome()), (Some(page), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. })
             if seeds_only(page, writes))
     ) {
         return Err(invalid_record());
     }
     if submit.names_index_expiry().is_some() && (
-        *principal != adapter::SWEEP_PRINCIPAL
-        || !adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
+        !adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry| {
             !rtdb_index::lifecycle::stage_live_at(receipt.system_time.0, expiry.expires_at_micros)
         })
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
-                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.sole().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
+                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());

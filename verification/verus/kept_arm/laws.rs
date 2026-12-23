@@ -33,4 +33,26 @@ pub(crate) fn a_full_arm_never_reads_as_applied<T>(primary: &[T], alternative: O
     }
 }
 
+/// A record that reads as a caller's append applied an arm of its submission and keeps that arm whole. It is no order of the
+/// writer's own and no publication.
+pub(crate) fn an_append_keeps_the_arm_that_it_applied<T>(
+    primary: &[T], alternative: Option<&[T]>, answered: Answered, maintains: bool, publishes: bool,
+)
+{
+    if let SubmissionKind::Append(branch) = kind_of(answered, maintains, publishes) {
+        assert(answered == Answered::Applied(branch) && !maintains && !publishes);
+        if let KeptArm::Whole(ops) = arm_of(answered, primary, alternative) {
+            let read = applied(answered, ops, branch);
+            assert(read == submitted(primary, alternative, branch));
+        }
+    }
+}
+
+/// An applied submission of a caller that publishes nothing reads as an append, so none is missed.
+pub(crate) fn every_applied_submission_of_a_caller_is_an_append(branch: Branch)
+{
+    let told = kind_of(Answered::Applied(branch), false, false);
+    assert(told == SubmissionKind::Append(branch));
+}
+
 }

@@ -201,6 +201,7 @@
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
 -- Its optional blinding value enters through the commitment to each part, so a retry carries the same value, and another, a dropped or an added one is a KeyConflict (erasure RecordedRequest).
+-- The record of a typed submission tells its kind by its own fields: a caller's applied append, an applied order of the writer's own by its principal, the publication of staged parts by its manifest, an arm that a bound had no room for, or a refusal (RTDB.System.KeptOutcome.kindOf).
 -- A requester that lost the value cannot read the first answer by its key. It can still learn whether the key was used, by a request without content whose window has passed.
 -- Every continuing application receipt names the frame database and the stream version of its physical position.
 -- Fast encoding and authenticated reopening enforce this even for a refusal or a decision without dated units.
