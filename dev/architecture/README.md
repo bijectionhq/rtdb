@@ -493,6 +493,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
   Supply time, scheduling, transport and byte access through explicit values or ports.
   Roots inject effect implementations, including side-index implementations, into the consumers of those ports.
 - `#[path]` must stay within the owning crate, including in tests.
+- `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
+  A deciding crate does without a new library, or the same change adds its entry.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
 
 ## Known violations

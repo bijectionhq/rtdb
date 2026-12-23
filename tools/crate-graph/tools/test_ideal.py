@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ideal
+import third_party
 
 
 def package(dependencies=()):
@@ -336,6 +337,28 @@ mod relocated {
                 ('path', 'writer/src/lib.rs', 'erasure/src/inline.rs'),
                 ('path', 'writer/src/lib.rs', 'erasure/src/relocated.rs'),
             })
+
+    def test_a_deciding_crate_takes_only_approved_libraries(self):
+        policy = {'L-sync': {'tokio': ['tx']}, 'L-transport': {'hyper': []}}
+        crates = {'rtdb-tx': {'tokio'}, 'rtdb-net': {'hyper', 'tokio'}}
+        deciding = {'rtdb-tx', 'rtdb-plan'}
+        self.assertEqual(third_party.problems(policy, crates, deciding), [])
+        self.assertEqual(third_party.problems(policy, {**crates, 'rtdb-plan': {'hyper', 'left-pad'}}, deciding), [
+            'rtdb-plan decides and may not use hyper without an entry in third_party.json',
+            'rtdb-plan uses left-pad, which has no premise in third_party.json',
+        ])
+        self.assertEqual(third_party.problems(policy, {'rtdb-net': {'hyper', 'tokio'}}, deciding), [
+            'rtdb-tx does not use tokio: remove it from the entry in third_party.json',
+        ])
+
+    def test_third_party_reads_what_ships(self):
+        dep = lambda name, kind=None, source='registry+https://github.com/rust-lang/crates.io-index': dict(
+            name=name, kind=kind, source=source)
+        packages = {'rtdb-tx': {'dependencies': [
+            dep('sha2'), dep('prost-build', 'build'), dep('proptest', 'dev'), dep('rtdb-value', source=None),
+            dep('logkeeper-law', source='git+https://github.com/bijectionhq/logkeeper.git?rev=1'),
+        ]}, 'rtdb-value': {'dependencies': []}}
+        self.assertEqual(third_party.declared(packages), {'rtdb-tx': {'sha2', 'prost-build'}, 'rtdb-value': set()})
 
 
 if __name__ == '__main__':

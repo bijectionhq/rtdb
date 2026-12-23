@@ -430,7 +430,8 @@ def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
     found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO)
-    problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed)
+    import third_party  # it reads the deciding crates of `purity`, which imports this module
+    problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed) + third_party.check(packages)
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

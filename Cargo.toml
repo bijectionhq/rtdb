@@ -111,13 +111,13 @@ rtdb-database = { path = "rust/crates/database" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-text = { path = "rust/crates/text" }
-arrow-array = { version = "=58.4.1", features = ["ffi"] }
+arrow-array = "=58.4.1"
 arrow-buffer = "=58.4.1"
-arrow-data = { version = "=58.4.1", features = ["ffi"] }
-arrow-schema = { version = "=58.4.1", features = ["ffi", "serde"] }
+arrow-data = "=58.4.1"
+arrow-schema = { version = "=58.4.1", features = ["serde"] }
 arrow-select = "=58.4.1"
 arrow-ipc = { version = "=58.4.1", features = ["lz4", "zstd"] }
-parquet = { version = "=58.4.1", default-features = false, features = ["arrow", "zstd", "lz4", "snap"] }
+parquet = { version = "=58.4.1", default-features = false, features = ["arrow", "zstd"] }
 async-trait = "0.1"
 memmap2 = "=0.9.12"
 async-stream = "=0.3.6"

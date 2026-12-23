@@ -825,6 +825,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(crate-graph): deciding crates use only approved third-party crates.
+  By reading only; the check and its controls have not run, and each library was placed by its purpose without an audit of its source.
+  Run `python3 -I -B tools/crate-graph/tools/test_ideal.py` and `python3 -I -B tools/crate-graph/ideal.py --check`.
+  Parquet lost its `snap` and `lz4` codecs, because every file RTDB writes is ZSTD or uncompressed, and Arrow's `ffi` is on only for `rtdb-ffi`.
+  Run `cargo metadata --locked` in the root and in `bench`, then the tests of `rtdb-format` and `rtdb-ffi`.
 - feat(verify): rank and drain this ledger (`debt.py`), and record each Lean module that a build reached.
   No line of `debt.py`, `debt_estate.py` or `debt_selftest.py` has run, and nothing was drained.
   Run `python3 -B verification/rtdb/debt_selftest.py`, `python3 verification/rtdb/link/run.py --selftest` (the texts and the key of an area moved into `area_texts` and `area_key`), then `python3 verification/rtdb/debt.py --limit 0` and compare its queue with this file.

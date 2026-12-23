@@ -1,0 +1,132 @@
+{
+ "X-1": {
+  "aes-siv": ["crypto"],
+  "argon2": ["auth"],
+  "aws-lc-rs": ["crypto"],
+  "bcrypt": ["auth"],
+  "hmac": [],
+  "rand_core": ["auth"],
+  "sha2": "*",
+  "subtle": ["auth", "crypto", "seal"]
+ },
+ "X-6": {
+  "zeroize": ["auth", "crypto", "index", "seal", "writer"]
+ },
+ "L-shape": {
+  "anyhow": "*",
+  "async-stream": ["query"],
+  "async-trait": "*",
+  "prost-build": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "protoc-bin-vendored": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "thiserror": "*",
+  "tonic-prost": []
+ },
+ "L-codec": {
+  "arrow-ipc": ["columnar", "fold-persisted", "format", "query-operators"],
+  "base64": ["auth", "format", "session", "value"],
+  "bincode": ["fold-persisted", "index-witness", "tx", "typed"],
+  "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "writer"],
+  "flatbuffers": ["format"],
+  "lz4_flex": ["format"],
+  "minicbor": ["crypto"],
+  "parquet": ["format"],
+  "prost": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "prost-types": ["fold-persisted", "format", "history", "wire"],
+  "quick-xml": [],
+  "serde": "*",
+  "serde_json": "*",
+  "serde_yaml": [],
+  "time": [],
+  "url": ["auth"],
+  "uuid": "*",
+  "zstd": ["format"]
+ },
+ "L-token": {
+  "aws-sigv4": [],
+  "jsonwebtoken": ["auth"],
+  "rcgen": [],
+  "rustls-webpki": [],
+  "x509-parser": []
+ },
+ "L-answer": {
+  "arrow-arith": ["eval"],
+  "arrow-cast": ["eval"],
+  "arrow-ord": ["eval", "typed"],
+  "arrow-select": ["columnar", "format", "typed"],
+  "bigdecimal": ["lang", "value", "xtql"],
+  "chrono": [],
+  "crc32fast": [],
+  "half": ["columnar", "value"],
+  "libm": ["geometry"],
+  "num-bigint": ["lang", "pg-codec", "value", "xtql"],
+  "num-rational": ["geometry", "value", "xtql"],
+  "num-traits": ["geometry", "lang", "pg-codec", "value", "xtql"],
+  "regex": ["eval", "lang"],
+  "regex-syntax": ["lang"],
+  "rust-stemmers": ["text"],
+  "unicode-normalization": ["text", "value"],
+  "unicode-segmentation": ["text"]
+ },
+ "L-held": {
+  "allocator-api2": ["budget"],
+  "arrow-array": ["catalog", "columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value", "writer"],
+  "arrow-buffer": ["columnar", "eval", "fold-persisted", "format", "index", "index-witness", "maintenance", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "text-epochs", "tx", "typed", "value"],
+  "arrow-data": ["columnar", "format", "query-scan"],
+  "arrow-schema": ["columnar", "eval", "fold-persisted", "format", "lang", "maintenance", "pg-codec", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "typed", "value"],
+  "bytes": "*",
+  "imbl": ["catalog", "fold-persisted", "history", "index", "text-epochs", "typed"],
+  "indexmap": ["value"],
+  "memmap2": [],
+  "roaring": ["format"]
+ },
+ "L-sync": {
+  "async-lock": ["query", "query-operators"],
+  "event-listener": ["fold-persisted"],
+  "futures": ["cell-due", "erasure", "fold-persisted", "maintenance", "query", "query-scan", "reclaim-ledger", "session", "sql-indexes", "tx", "writer"],
+  "futures-util": [],
+  "parking_lot": ["catalog", "cell-due", "cow-tree", "delivery", "domain", "eval", "fold-persisted", "query", "query-scan", "session"],
+  "tokio": ["auth", "cell-due", "delivery", "erasure", "fold-persisted", "lineage", "maintenance", "query-operators", "session", "tx", "writer"],
+  "tokio-stream": [],
+  "tokio-util": ["auth", "catalog", "cell-due", "erasure", "fold-persisted", "maintenance", "query", "query-operators", "query-scan", "resolve", "session", "writer"]
+ },
+ "L-transport": {
+  "arrow-flight": [],
+  "http": [],
+  "http-body": [],
+  "http-body-util": [],
+  "hyper": [],
+  "hyper-util": [],
+  "reqwest": [],
+  "rustls": [],
+  "rustls-pki-types": [],
+  "socket2": [],
+  "tokio-rustls": [],
+  "tonic": ["wire"],
+  "tower": []
+ },
+ "L-client": {
+  "aws-config": [],
+  "aws-credential-types": [],
+  "aws-sdk-acmpca": [],
+  "aws-sdk-cloudwatch": [],
+  "aws-sdk-dynamodb": [],
+  "aws-sdk-kms": [],
+  "aws-sdk-s3": [],
+  "aws-sdk-sts": [],
+  "aws-smithy-runtime-api": [],
+  "aws-smithy-types": []
+ },
+ "L-host": {
+  "fs2": [],
+  "libc": [],
+  "mimalloc": [],
+  "stacker": ["columnar", "plan", "query", "query-operators", "session", "sql", "sql-syntax"],
+  "tempfile": []
+ },
+ "L-observe": {
+  "tracing": ["cell-due", "delivery", "erasure", "fold-persisted", "maintenance", "query", "reclaim-ledger", "session", "writer"]
+ },
+ "L-fixture": {
+  "ts-rs": ["geometry"]
+ }
+}
