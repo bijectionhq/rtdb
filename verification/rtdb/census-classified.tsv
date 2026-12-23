@@ -2450,7 +2450,6 @@ rust/crates/tx/src/transact/candidate.rs	history	shell	reads the stored versions
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
 rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of the request to retry_receipt_at; open callees: retry_receipt_at (this file)
 rust/crates/tx/src/transaction_api/request.rs	place	shell	asks the lineage keys for the place of its group and locality; open callees: place (tx/src/transact/candidate.rs)
-rust/crates/tx/src/transaction_api/submission.rs	erasure_unit	shell	asks MetadataErasureUnit::parse about its value; open callees: parse (this file)
 rust/crates/tx/src/transaction_result.rs	tx_id	shell	names the transaction of the result; open callees: tx_key (this file)
 rust/crates/tx/src/typed/placer.rs	place_in	shell	asks the lineage keys for the place of the name in its class
 rust/crates/tx/src/typed/routers.rs	router_row_id	shell	names the key that router_key answers
