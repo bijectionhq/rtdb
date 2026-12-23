@@ -13,10 +13,19 @@ pub enum Dml {
     Update { table: QualifiedTable, input: Arc<Relation>, assignments: Vec<(String, Expr)>, valid_time: TemporalFilter, returning: Option<Returning> },
     Delete { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, returning: Option<Returning> },
     Erase { table: QualifiedTable, input: Arc<Relation> },
-    /// `absent` holds, for each row of `input` in order, the columns that its record does not name. The row holds null
-    /// there, and the patch leaves the stored value.
-    Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, absent: Vec<BTreeSet<String>> },
+    /// `records` says for each row of `input`, in order, which fields its record names. The row holds null in every other
+    /// column, and the patch leaves the stored value there.
+    Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, records: Vec<RecordFields> },
     Assert { input: Arc<Relation>, message: Option<String> },
+}
+
+/// Which fields a record names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordFields {
+    Literal(BTreeSet<String>),
+    /// Those of the value that the argument at this position holds. Its type can cover the arguments of other rows, so
+    /// the plan does not know them.
+    Argument(usize),
 }
 
 /// The projected response fields and the row image used to stage the mutation.

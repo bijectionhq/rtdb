@@ -25,6 +25,7 @@ use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
 mod mutation_encoding;
 mod mutation_plans;
 use mutation_plans::MutationPlans;
+mod patch_groups;
 mod transaction_documents;
 use transaction_documents::{DocumentWrite, TransactionDocuments, validate_document_operation};
 mod transaction_sql;
@@ -165,7 +166,7 @@ impl<'a> OpenTransaction<'a> {
                 ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, false).await,
                 ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => {
-                    let documents = documents.to_rows(false, &self.reads.context.memory)?;
+                    let documents = transaction_sql::named_documents(documents, &self.reads.context.memory)?;
                     self.sql().patch_documents(table, &documents, *valid_from, *valid_to).await
                 }
             },
@@ -228,7 +229,7 @@ pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use rtdb_value::{id::Iid, position::TxId};
+    use rtdb_value::{id::Iid, ordered::StructFields, position::TxId};
     use rtdb_fold_persisted::read::over_bare_snapshot;
     use super::*;
 
@@ -389,6 +390,82 @@ mod tests {
             vec![Value::I64(11), Value::I64(1), Value::I64(30)],
             vec![Value::Null, Value::I64(20), Value::I64(2)],
         ]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_patch_argument_names_the_fields_of_its_own_record() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let record = |fields: &[(&str, Value)]| vec![Value::Struct(fields.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect())];
+        let arrow = |rows: &[[Option<i64>; 3]]| {
+            use arrow_array::{ArrayRef, Int64Array, RecordBatch, StructArray};
+            use arrow_schema::{DataType, Field, Fields, Schema};
+            let named = (0..3).filter(|column| rows.iter().any(|row| row[*column].is_some())).collect::<Vec<_>>();
+            let fields: Fields = named.iter().map(|column| Field::new(["_id", "a", "b"][*column], DataType::Int64, true)).collect();
+            let columns = named.iter().map(|column| Arc::new(Int64Array::from_iter(rows.iter().map(|row| row[*column]))) as ArrayRef).collect();
+            let documents = StructArray::new(fields.clone(), columns, None);
+            let schema = Arc::new(Schema::new(vec![Field::new("record", DataType::Struct(fields), false)]));
+            let batch = RecordBatch::try_new(schema, vec![Arc::new(documents)]).unwrap();
+            rtdb_tx::SqlArguments::from_arrow(rtdb_columnar::FundedBatch::admit_raw(batch, &memory).unwrap(), &memory)
+        };
+        let patch = "PATCH INTO docs RECORDS ?";
+        let stored = "SELECT a, b FROM docs ORDER BY _id";
+        tx.sql().execute_sql("INSERT INTO docs RECORDS {_id: 1, a: 1, b: 1}, {_id: 2, a: 2, b: 2}", None).await?;
+
+        let rows = rtdb_tx::SqlArguments::from_rows(vec![
+            record(&[("_id", Value::I64(1)), ("a", Value::I64(10))]),
+            record(&[("_id", Value::I64(2)), ("b", Value::Null)]),
+        ], &memory)?;
+        tx.sql().execute_sql_arguments(patch, &rows).await?;
+        assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(10), Value::I64(1)], vec![Value::I64(2), Value::Null]]);
+
+        let mut executions = arrow(&[[Some(1), Some(11), None]])?;
+        executions.append(arrow(&[[Some(2), None, Some(22)]])?)?;
+        tx.sql().execute_sql_arguments(patch, &executions).await?;
+        assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(11), Value::I64(1)], vec![Value::I64(2), Value::I64(22)]]);
+
+        let mixed = arrow(&[[Some(1), Some(12), None], [Some(2), None, Some(23)]])?;
+        let error = tx.sql().execute_sql_arguments(patch, &mixed).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.tx/patch-null");
+        assert_eq!(query_rows(&tx, stored).await?, [vec![Value::I64(11), Value::I64(1)], vec![Value::I64(2), Value::I64(22)]]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_patch_bounds_the_sets_of_fields_that_its_records_name() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            database: "xtdb".into(),
+            storage: Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            side_indexes: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let table = TableRef::new("public", "docs");
+        let documents = |same_row: bool| rtdb_columnar::documents::Documents::new((0..257).map(|at| StructFields::from([
+            ("_id".to_owned(), Value::I64(if same_row { 1 } else { at })), (format!("f{at}"), Value::I64(at)),
+        ])).collect(), &memory);
+        let error = tx.sql().patch_documents(&table, &documents(false)?, None, None).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.tx/patch-field-sets");
+        tx.sql().patch_documents(&table, &documents(true)?, None, None).await?;
+        assert_eq!(query_rows(&tx, "SELECT f0, f256 FROM docs").await?, [vec![Value::I64(0), Value::I64(256)]]);
         Ok(())
     }
 }

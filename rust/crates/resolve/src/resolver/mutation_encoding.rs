@@ -218,7 +218,7 @@ fn assemble_mutation_put_batch(
 
 fn no_document() -> Anomaly { Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document") }
 
-fn mutation_document(array: &dyn Array, row: usize) -> Option<(&arrow_array::StructArray, usize)> {
+pub(super) fn mutation_document(array: &dyn Array, row: usize) -> Option<(&arrow_array::StructArray, usize)> {
     if let Some(document) = array.as_struct_opt() {
         return document.is_valid(row).then_some((document, row));
     }

@@ -1,0 +1,50 @@
+{
+  "summary": "Each document of a patch lies in exactly one group, the group of its label, and a group holds its documents in the order they came in. A patch groups its documents by row, to merge them in order, and then by the fields they name, to run one query for each set.",
+  "caller_sources": [
+    "rust/crates/resolve/src/resolver/transaction_sql.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::patch_groups::grouped": "rust/crates/resolve/src/resolver/patch_groups.rs",
+    "proof::laws::a_group_is_its_label": "verification/verus/patch_groups/laws.rs",
+    "proof::laws::every_document_has_one_place": "verification/verus/patch_groups/laws.rs"
+  },
+  "controls": {
+    "a_document_is_dropped": {
+      "defect": "A document lands in no group, so its patch is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/patch_groups.rs",
+          "find": "taken[label].push(at);",
+          "replace": "if at > 0 { taken[label].push(at); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/patch_groups.rs",
+          "function": "grouped",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_document_takes_the_place": {
+      "defect": "A group names the label and not the document, so one document lands twice and another never.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/patch_groups.rs",
+          "find": "taken[label].push(at);",
+          "replace": "taken[label].push(label);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/patch_groups.rs",
+          "function": "grouped",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

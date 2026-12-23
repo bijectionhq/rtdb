@@ -92,6 +92,8 @@ Typed columns contribute their nullable native shape to the catalog even before 
 Declarations contribute types to the existing row-derived union and do not coerce or constrain writes.
 GROUP BY accepts and ignores an ALL or DISTINCT set quantifier before its grouping elements, as the pinned visitor does.
 A PATCH leaves the fields that a record omits as they are stored, also where another record of the statement names them.
+A PATCH refuses a null in an Arrow page of several records, because the page does not say whether the record names the field.
+The records of one PATCH name at most 256 different sets of fields.
 A RECORDS query's columns are the union of its record keys in first-appearance order, with null where a record omits a key; the pinned planner orders them by hash-set iteration instead.
 An explicit column list on INSERT INTO … RECORDS selects fields by name in the declared order.
 Records can omit selected fields, which appear as null in the input projection.

@@ -1,6 +1,6 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use arrow_array::Array;
+use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
@@ -9,12 +9,12 @@ use rtdb_tx::{SqlArguments, resolution::ReturnedRows, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
-use rtdb_plan::Ddl;
+use rtdb_plan::{Ddl, RecordFields};
 
 use super::{
     check_table, interval,
     mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
-    overflow, time_value, transaction_reads::TransactionReads,
+    overflow, patch_groups::grouped, time_value, transaction_reads::TransactionReads,
     transaction_writes::TransactionWrites,
 };
 
@@ -139,7 +139,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         };
         // A put has no tombstone.
         let tombstone = match kind {
-            RowKind::Patch { absent } => return Box::pin(self.patch_sql_documents(&table.table, &absent, cursor)).await,
+            RowKind::Patch { records } => return Box::pin(self.patch_sql_documents(&table.table, &records, arguments, cursor)).await,
             RowKind::Put { .. } => None,
             RowKind::Delete => Some(Tombstone::Delete),
             RowKind::Erase => Some(Tombstone::Erase),
@@ -308,11 +308,13 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
-    async fn patch_sql_documents(&mut self, table: &TableRef, absent: &[BTreeSet<String>], mut cursor: QueryCursor) -> Result<()> {
+    async fn patch_sql_documents(
+        &mut self, table: &TableRef, records: &[RecordFields], arguments: Option<BoundArgumentRow<'_>>, mut cursor: QueryCursor,
+    ) -> Result<()> {
         let memory = &self.reads.context.memory;
         let mut rows = DocumentBuilder::new(memory)?;
         let mut valid = None;
-        let mut absent = absent.iter();
+        let mut records = records.iter();
         while let Some(page) = cursor.next_batch().await? {
             let batch = page.as_record_batch();
             let schema = batch.schema_ref();
@@ -323,9 +325,9 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             let to = mutation_column(batch, "_valid_to")?;
             for row in 0..batch.num_rows() {
                 if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
-                let absent = absent.next()
+                let record = records.next()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has more rows than records"))?;
-                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, absent)? {
+                if !rows.push_cell(&documents, batch.column(doc).as_ref(), row, &named_fields(record, arguments)?)? {
                     return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
                 }
             }
@@ -333,18 +335,25 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
         let documents = rows.finish()?;
-        let rounds = patch_rounds(&documents, memory)?;
+        let rounds = patch_rounds(&documents, self.writes.row_iids(table).locality_column(), memory)?;
         drop(documents);
-        for round in &rounds { self.patch_round(table, round, Some(from), Some(to)).await?; }
-        Ok(())
+        self.patch_in_rounds(table, &rounds, Some(from), Some(to)).await
     }
 
     pub(super) async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        for round in &patch_rounds(documents, &self.reads.context.memory)? { self.patch_round(table, round, from, to).await?; }
+        let rounds = patch_rounds(documents, self.writes.row_iids(table).locality_column(), &self.reads.context.memory)?;
+        self.patch_in_rounds(table, &rounds, from, to).await
+    }
+
+    async fn patch_in_rounds(&mut self, table: &TableRef, rounds: &[ArrowDocuments], from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+        for round in rounds {
+            self.reads.context.check_cancelled()?;
+            self.patch_round(table, round, from, to).await?;
+        }
         Ok(())
     }
 
-    /// Patches one round of [`patch_rounds`], which reads the rounds before it.
+    /// Patches one round of [`patch_rounds`] in one query.
     async fn patch_round(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
         let valid = interval(from.unwrap_or(self.writes.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
@@ -393,28 +402,119 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 }
 
-/// `documents` in the rounds that a patch takes them in. The documents of a round name one set of fields and no `_id`
-/// twice: a column holds null where a document lacks the field, and a patch would store that null, and two documents of
-/// one row would each start from the row before the patch, so the second would undo the first. The documents of one `_id`
-/// keep their order.
-fn patch_rounds(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<Vec<ArrowDocuments>> {
+/// How many different sets of fields the documents of one patch may name. Each set takes a query of its own.
+const PATCH_FIELD_SETS: usize = 256;
+
+/// `documents` in the rounds that a patch takes them in, where `locality` is the column that places the table's rows. The
+/// documents of a round name one set of fields: a column holds null where a document lacks the field, and a patch would
+/// store that null. Documents of one row become one document first, each over the ones before it, because each document of
+/// a round starts from the row as it was before the patch.
+fn patch_rounds(documents: &Documents, locality: Option<&str>, memory: &Arc<MemoryBudget>) -> Result<Vec<ArrowDocuments>> {
     let rows = documents.rows();
-    let mut turns = BTreeMap::<EntityId, usize>::new();
-    let mut rounds = BTreeMap::<(usize, BTreeSet<&str>), Vec<&StructFields<Value>>>::new();
-    for row in rows {
-        // A document without a valid `_id` is refused where its round is keyed.
-        let turn = match row.get("_id").and_then(|id| id.entity_id().ok()) {
-            Some(id) => { let turn = turns.entry(id).or_default(); *turn += 1; *turn }
-            None => 0,
-        };
-        rounds.entry((turn, row.keys().map(String::as_str).collect())).or_default().push(row);
+    let mut keys = BTreeMap::new();
+    let mut count = 0;
+    let labels = rows.iter().map(|row| {
+        // A document without a valid `_id` stays alone, and its round refuses it.
+        let id = row.get("_id").and_then(|id| id.entity_id().ok());
+        let placed = locality.and_then(|column| row.get(column)?.entity_id().ok());
+        let label = id.map_or(count, |id| *keys.entry((id, placed)).or_insert(count));
+        if label == count { count += 1; }
+        label
+    }).collect::<Vec<_>>();
+    let bytes = rows.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
+    let _merged = if count < rows.len() { Some(memory.reserve(bytes)?) } else { None };
+    let entities = grouped(&labels, count).into_iter().filter_map(|group| {
+        let mut documents = group.into_iter().filter_map(|at| rows.get(at));
+        let first = documents.next()?;
+        Some(documents.fold(Cow::Borrowed(first), |mut merged, document| {
+            for (name, value) in document { merged.to_mut().insert(name.clone(), value.clone()); }
+            merged
+        }))
+    }).collect::<Vec<_>>();
+    let mut sets = BTreeMap::<BTreeSet<&str>, usize>::new();
+    let labels = entities.iter().map(|document| {
+        let next = sets.len();
+        *sets.entry(document.keys().map(String::as_str).collect()).or_insert(next)
+    }).collect::<Vec<_>>();
+    if sets.len() > PATCH_FIELD_SETS {
+        return Err(Anomaly::from_code(crate::errors::PATCH_FIELD_SETS, format!(
+            "The records of one PATCH name {} different sets of fields, and at most {PATCH_FIELD_SETS} are allowed: use several statements", sets.len())));
     }
-    if rounds.len() < 2 { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
-    rounds.into_values().map(|round| {
-        let bytes = round.iter().try_fold(0usize, |bytes, row| bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow))?;
-        let _copy = memory.reserve(bytes)?;
-        ArrowDocuments::from_rows(&Documents::new(round.into_iter().cloned().collect(), memory)?, memory)
+    if sets.len() < 2 && entities.len() == rows.len() { return Ok(vec![ArrowDocuments::from_rows(documents, memory)?]); }
+    let _copies = memory.reserve(bytes)?;
+    grouped(&labels, sets.len()).into_iter().map(|round| {
+        let round = round.into_iter().filter_map(|at| entities.get(at)).map(|document| (**document).clone()).collect();
+        ArrowDocuments::from_rows(&Documents::new(round, memory)?, memory)
     }).collect()
+}
+
+/// The fields that `record` names under `arguments`.
+fn named_fields<'a>(record: &'a RecordFields, arguments: Option<BoundArgumentRow<'_>>) -> Result<Cow<'a, BTreeSet<String>>> {
+    let index = match record {
+        RecordFields::Literal(names) => return Ok(Cow::Borrowed(names)),
+        RecordFields::Argument(index) => *index,
+    };
+    match arguments {
+        Some(BoundArgumentRow::Values { values, .. }) => Ok(Cow::Owned(match values.get(index) {
+            Some(Value::Struct(fields)) => fields.keys().cloned().collect(),
+            _ => BTreeSet::new(),
+        })),
+        Some(BoundArgumentRow::Arrow { batch, row, .. }) => argument_fields(batch.as_record_batch(), index, row).map(Cow::Owned),
+        None => Ok(Cow::Owned(BTreeSet::new())),
+    }
+}
+
+fn argument_fields(page: &RecordBatch, index: usize, row: usize) -> Result<BTreeSet<String>> {
+    match page.columns().get(index).and_then(|column| mutation_encoding::mutation_document(column.as_ref(), row)) {
+        Some((document, row)) => document_fields(document, row, page.num_rows()),
+        None => Ok(BTreeSet::new()),
+    }
+}
+
+/// The rows of submitted Arrow documents, each with the fields that it names.
+pub(super) fn named_documents(documents: &ArrowDocuments, memory: &Arc<MemoryBudget>) -> Result<Documents> {
+    let array = documents.array();
+    let rows = documents.to_rows(false, memory)?;
+    let _copy = memory.reserve(rows.rows().iter().try_fold(0usize, |bytes, row| {
+        bytes.checked_add(Value::document_retained_bytes(row)?).ok_or_else(overflow)
+    })?)?;
+    let rows = rows.rows().iter().enumerate().map(|(at, row)| {
+        let names = document_fields(array, at, array.len())?;
+        Ok(row.iter().filter(|(name, _)| names.contains(*name)).map(|(name, value)| (name.clone(), value.clone())).collect())
+    }).collect::<Result<Vec<_>>>()?;
+    Documents::new(rows, memory)
+}
+
+/// The fields that the document in `row` names, where its page holds `rows` documents. A page of one document holds a
+/// column only for a field that the document names. In a longer page a null also stands for a field that only another
+/// document names, so it is refused.
+fn document_fields(document: &StructArray, row: usize, rows: usize) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for (field, column) in document.fields().iter().zip(document.columns()) {
+        match cell_state(field, column.as_ref(), row) {
+            CellState::Undefined => {}
+            CellState::Null if rows > 1 => return Err(Anomaly::from_code(crate::errors::PATCH_NULL, format!(
+                "Field {} of a PATCH record is null in a batch of several rows, which does not say whether the record names it: \
+                 leave the column out, or send the record in a batch of its own", field.name()))),
+            CellState::Null | CellState::Value => { names.insert(field.name().clone()); }
+        }
+    }
+    Ok(names)
+}
+
+enum CellState { Undefined, Null, Value }
+
+fn cell_state(field: &arrow_schema::Field, column: &dyn Array, row: usize) -> CellState {
+    if let (Some(union), arrow_schema::DataType::Union(legs, _)) = (column.as_union_opt(), field.data_type()) {
+        let tag = union.type_id(row);
+        return legs.iter().find(|(leg, _)| *leg == tag)
+            .map_or(CellState::Null, |(_, leg)| cell_state(leg, union.child(tag).as_ref(), union.value_offset(row)));
+    }
+    if field.data_type() == &arrow_schema::DataType::Null {
+        return if field.is_nullable() { CellState::Null } else { CellState::Undefined };
+    }
+    // An encoded column holds its nulls in its values.
+    if column.logical_nulls().is_some_and(|nulls| nulls.is_null(row)) { CellState::Null } else { CellState::Value }
 }
 
 /// A statement planned and lowered for one argument row, and what its planning read from the catalog.

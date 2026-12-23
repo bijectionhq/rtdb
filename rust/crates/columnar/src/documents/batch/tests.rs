@@ -41,16 +41,17 @@ fn document_builder_funds_selected_rows_through_arrow_conversion() {
     let (second, second_field) = page("second", "b", None);
     let first_reader = crate::ColumnReader::new(&first_field).unwrap();
     let second_reader = crate::ColumnReader::new(&second_field).unwrap();
+    let named = BTreeSet::from(["z", "a", "b"].map(str::to_owned));
     let mut builder = DocumentBuilder::new(&memory).unwrap();
-    assert!(builder.push_cell(&first_reader, &first, 0, &BTreeSet::new()).unwrap());
+    assert!(builder.push_cell(&first_reader, &first, 0, &named).unwrap());
     let retained = memory.used_bytes();
     assert!(retained > 0);
     let remaining = memory.reserve(memory.available_bytes()).unwrap();
-    assert!(builder.push_cell(&second_reader, &second, 0, &BTreeSet::new()).is_err());
+    assert!(builder.push_cell(&second_reader, &second, 0, &named).is_err());
     drop(remaining);
     assert_eq!(memory.used_bytes(), retained);
 
-    assert!(builder.push_cell(&second_reader, &second, 0, &BTreeSet::new()).unwrap());
+    assert!(builder.push_cell(&second_reader, &second, 0, &named).unwrap());
     let documents = builder.finish().unwrap();
     assert_eq!(documents.columns(), ["z", "a", "b"]);
     assert_eq!(documents.rows()[0].get("z"), Some(&Value::Utf8("first".into())));

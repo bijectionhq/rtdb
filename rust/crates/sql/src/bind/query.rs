@@ -214,17 +214,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .map_err(|err| inline.error(err))
     }
 
-    /// The rows of `records`, and for each row the columns that its record does not name.
+    /// The rows of `records`, and for each row the fields that its record names.
     pub(super) fn record_values(
         &mut self, records: &[ast::Expr], columns: Vec<String>,
-    ) -> Result<(Arc<Relation>, Vec<BTreeSet<String>>)> {
+    ) -> Result<(Arc<Relation>, Vec<RecordFields>)> {
         let records = self.bind_records(records)?;
-        let named: Vec<BTreeSet<String>> = records.iter().map(record_names).collect();
-        let input = self.records(records, columns)?;
-        let absent = named.iter()
-            .map(|named| input.schema().fields().iter().map(|field| &field.name).filter(|name| !named.contains(*name)).cloned().collect())
-            .collect();
-        Ok((input, absent))
+        let fields = records.iter().map(record_fields).collect::<Result<_>>()?;
+        Ok((self.records(records, columns)?, fields))
     }
 
     fn bind_records(&mut self, records: &[ast::Expr]) -> Result<Vec<Expr>> {
@@ -1921,12 +1917,12 @@ fn rename_source(input: Arc<Relation>, prefix: String) -> Result<Arc<Relation>> 
     Ok(Arc::new(Relation::new(schema, RelationNode::Rename { input, prefix, expressions })?))
 }
 
-/// The fields that `record` can name: those that a literal states, or those of a record's type.
-fn record_names(record: &Expr) -> BTreeSet<String> {
-    if let Expr::Struct(entries) = record { return entries.iter().map(|(name, _)| name.clone()).collect(); }
-    record.data_type().legs().into_iter()
-        .filter_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields.into_iter().map(|(name, _)| name)), _ => None })
-        .flatten().collect()
+fn record_fields(record: &Expr) -> Result<RecordFields> {
+    match record {
+        Expr::Struct(entries) => Ok(RecordFields::Literal(entries.iter().map(|(name, _)| name.clone()).collect())),
+        Expr::Parameter { index, .. } => Ok(RecordFields::Argument(*index)),
+        _ => Err(error("RECORDS requires document values")),
+    }
 }
 
 fn implicit_expression_label(mut syntax: &ast::Expr, expression: &Expr, schema: &Schema) -> Option<String> {

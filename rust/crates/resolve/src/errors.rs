@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, NotFoundKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
 
 pub const INDEX_DECLARATION: Code = Code::new(
     "rtdb.multi/index-declaration",
@@ -85,6 +85,14 @@ pub const INSERT_TABLE: Code = Code::new(
 pub const MUTATION_DOCUMENT: Code = Code::new(
     "rtdb.tx/mutation-document",
     Kind::Fault(FaultKind::Internal),
+);
+pub const PATCH_FIELD_SETS: Code = Code::new(
+    "rtdb.tx/patch-field-sets",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const PATCH_NULL: Code = Code::new(
+    "rtdb.tx/patch-null",
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const PATCH_PARAMETERS: Code = Code::new(
     "rtdb.tx/patch-parameters",

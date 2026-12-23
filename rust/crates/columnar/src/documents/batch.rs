@@ -37,12 +37,13 @@ impl DocumentBuilder {
         Ok(Self { rows: Vec::new(), reservation: memory.reserve(0)? })
     }
 
-    /// Appends a document without its undefined fields and those in `absent`, returning false for a non-document cell.
-    pub fn push_cell(&mut self, reader: &ColumnReader<'_>, array: &dyn Array, row: usize, absent: &BTreeSet<String>) -> Result<bool> {
+    /// Appends the fields of a document that `named` holds, without the undefined ones. Returns false for a non-document
+    /// cell.
+    pub fn push_cell(&mut self, reader: &ColumnReader<'_>, array: &dyn Array, row: usize, named: &BTreeSet<String>) -> Result<bool> {
         if array.data_type() == &DataType::Null { return Ok(false); }
         let mut cell = self.reservation.budget().reserve(reader.read_allocation_bound(array, row)?)?;
         let Value::Struct(mut document) = reader.read(array, row)? else { return Ok(false); };
-        document.retain(|name, value| !matches!(value, Value::Undefined) && !absent.contains(name));
+        document.retain(|name, value| !matches!(value, Value::Undefined) && named.contains(name));
         let cell = sole_charge(&mut cell)?;
         cell.shrink_to(Value::document_retained_bytes(&document)?)?;
 
