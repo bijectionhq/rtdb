@@ -23,6 +23,8 @@ use rtdb_cell_membership::outcome::Outcome;
 
 use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, loss_waits_fit, stand};
 use crate::lifecycle::tenure::Permit;
+use crate::lifecycle::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, wake_step};
+pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 
 mod continued;
 pub use continued::Continued;
@@ -148,6 +150,18 @@ pub enum Place {
     Parked { version: HeadVersion, root: Bytes },
 }
 
+impl Place {
+    fn at(&self) -> HeadAt {
+        match self {
+            Self::Ended { moved: None } => HeadAt::Ended,
+            Self::Ended { moved: Some(_) } => HeadAt::OtherPool,
+            Self::Writer(_) => HeadAt::OtherWriter,
+            Self::Here => HeadAt::Here,
+            Self::Parked { .. } => HeadAt::Parked,
+        }
+    }
+}
+
 pub(crate) fn stage(head: &Head) -> Stage {
     match head {
         Head::Hot { .. } => Stage::Hot,
@@ -236,18 +250,15 @@ pub enum Wake {
 /// `permit` is what the wake's basis establishes about the writer of the head at `version`. The seat judges it again
 /// (`tenure::SealOver::admit`) against the head it replaces.
 pub fn wake(place: &Place, version: u64, permit: Permit) -> Wake {
-    match place {
-        Place::Ended { moved: Some(pool) } => Wake::Answer(Outcome::Elsewhere { pool: pool.clone() }),
+    let reached = matches!(place, Place::Writer(writer) if permit.reaches(version, writer));
+    match (wake_step(place.at(), reached), place) {
+        (WakeStep::Elsewhere, Place::Ended { moved: Some(pool) }) => Wake::Answer(Outcome::Elsewhere { pool: pool.clone() }),
         // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
-        Place::Ended { moved: None } => Wake::Answer(Outcome::Gone),
-        Place::Writer(writer) if !permit.reaches(version, writer) => Wake::Answer(Outcome::Redirect { writer: *writer }),
-        _ => Wake::Seal,
+        (WakeStep::Gone | WakeStep::Elsewhere, _) => Wake::Answer(Outcome::Gone),
+        (WakeStep::Redirect, Place::Writer(writer)) => Wake::Answer(Outcome::Redirect { writer: *writer }),
+        (WakeStep::Redirect | WakeStep::Seal, _) => Wake::Seal,
     }
 }
-
-/// Whether a wake keeps the writer this node holds. A takeover or the `awake` timer drops one storage withdrew on its
-/// own (an adapter handoff whose successor never sealed), and seals the head onward like any `Hot{me}` with no writer.
-pub fn keeps_writer(drops_withdrawn: bool, withdrawn: bool) -> bool { !(drops_withdrawn && withdrawn) }
 
 /// How many times a wake of this node's own `Hot` head waits out the keepers' `NotSilent` and seals again before it
 /// answers the refusal (N-Q): one wait covers a predecessor process of this node that stopped within `q`, and a second
@@ -275,46 +286,19 @@ pub enum WakeRefused {
 /// the seat re-reads the head and settles it by Logkeeper's `Next::settle_unknown`.
 pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> WakeRefused {
     let not_silent = error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT;
-    if !not_silent && !error.is_not_here() {
-        return WakeRefused::Fail;
-    }
-    match place {
-        Place::Writer(writer) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
-        Place::Here if not_silent => match error.retry_after() {
-            Some(wait) if silence_waits < SILENCE_WAITS => WakeRefused::Wait(wait),
-            _ => WakeRefused::Fail,
-        },
-        Place::Here | Place::Ended { .. } | Place::Parked { .. } => WakeRefused::Again,
+    let hint = error.retry_after();
+    match (refused_step(place.at(), not_silent, error.is_not_here(), hint.is_some(), silence_waits, SILENCE_WAITS), place, hint) {
+        (RefusedStep::Redirect, Place::Writer(writer), _) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
+        (RefusedStep::Wait, _, Some(wait)) => WakeRefused::Wait(wait),
+        (RefusedStep::Again, _, _) => WakeRefused::Again,
+        (RefusedStep::Fail | RefusedStep::Redirect | RefusedStep::Wait, _, _) => WakeRefused::Fail,
     }
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
 
 // -------------------------------------------------------------------------------------------------
-// Self-seal, park
-
-/// What the writer tick does with a writer of this node, by what storage reports of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reseal {
-    /// Its segment needs no reseal.
-    Keep,
-    /// Its seat no longer holds it (`SeatOccupancy` is handed off or vacated: an adapter handoff, a fence, a failed roll
-    /// or recovery withdrew it) and its segment is fenced or owes a boundary cut: resealing would take the head back
-    /// from under a successor's seal or roll a writer that is gone. Drop it; if no successor seals, the `awake` timer
-    /// seals the head onward.
-    Drop,
-    /// Its segment must roll: in place when it is unfenced, else by a teardown onto fresh members with this node as
-    /// writer.
-    Reseal,
-}
-
-pub fn reseal(needs_reseal: bool, withdrawn: bool) -> Reseal {
-    match (needs_reseal, withdrawn) {
-        (false, _) => Reseal::Keep,
-        (true, true) => Reseal::Drop,
-        (true, false) => Reseal::Reseal,
-    }
-}
+// Park
 
 /// What a park does after it was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

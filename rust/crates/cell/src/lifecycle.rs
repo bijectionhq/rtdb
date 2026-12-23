@@ -26,6 +26,7 @@ pub mod region_recovery;
 pub mod seats;
 pub mod succession;
 pub mod tenure;
+pub(crate) mod wake_step;
 
 pub(crate) use incident::report_contradicted_fence;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};

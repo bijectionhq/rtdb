@@ -1,0 +1,91 @@
+{
+  "summary": "What a wake and the writer tick do with a writer. A wake answers with another node's writer unless it holds evidence for that writer, a refused seal is never answered by a redirect to the node itself, the waits for silence end, and a withdrawn writer is dropped and never rolled. That the evidence is the seat's own is area `seat_ownership`; how the loop of a wake counts its waits is read from the source.",
+  "caller_sources": [
+    "rust/crates/cell/src/decide.rs",
+    "rust/crates/cell/src/lifecycle/acts/wake.rs",
+    "rust/crates/cell/src/lifecycle/seats/wake.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::wake_step::wake_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
+    "proof::wake_step::refused_step": "rust/crates/cell/src/lifecycle/wake_step.rs",
+    "proof::wake_step::keeps_writer": "rust/crates/cell/src/lifecycle/wake_step.rs",
+    "proof::wake_step::reseal": "rust/crates/cell/src/lifecycle/wake_step.rs",
+    "proof::laws::a_foreign_writer_is_not_sealed_over_without_evidence": "verification/verus/wake_step/laws.rs",
+    "proof::laws::a_wake_never_redirects_to_its_own_node": "verification/verus/wake_step/laws.rs",
+    "proof::laws::the_waits_end": "verification/verus/wake_step/laws.rs",
+    "proof::laws::a_withdrawn_writer_is_never_rolled": "verification/verus/wake_step/laws.rs"
+  },
+  "controls": {
+    "a_wake_takes_a_foreign_writer": {
+      "defect": "A wake seals over another node's writer without evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "if reached { WakeStep::Seal } else { WakeStep::Redirect }",
+          "replace": "WakeStep::Seal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "function": "wake_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_duplicate_is_waited_on_forever": {
+      "defect": "A wake waits for silence as often as the keepers say.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "} else if hinted && waited < limit {",
+          "replace": "} else if hinted {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "function": "refused_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawn_writer_is_rolled": {
+      "defect": "The writer tick rolls a writer that its seat no longer holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "(true, true) => Reseal::Drop,",
+          "replace": "(true, true) => Reseal::Reseal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "function": "reseal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_takeover_keeps_a_withdrawn_writer": {
+      "defect": "A takeover keeps a writer that storage withdrew.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "find": "-> bool { !(drops_withdrawn && withdrawn) }",
+          "replace": "-> bool { !drops_withdrawn || withdrawn }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/wake_step.rs",
+          "function": "keeps_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
