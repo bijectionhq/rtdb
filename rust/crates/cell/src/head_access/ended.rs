@@ -25,7 +25,8 @@ pub enum EndAnswer {
     Unknown,
     /// The head, or the order that its End selected, could not be read, or no head stands yet.
     AskAgain(Option<Anomaly>),
-    NotEnded,
+    /// `pool` holds the database, which lives.
+    NotEnded { pool: Pool },
     /// The head has an End that names no kind.
     Unexplained,
     /// The head and a record contradict each other. The text names no database and no person.
@@ -37,6 +38,8 @@ pub enum EndAnswer {
 /// when the end was recorded, and for a loss the cut that its record keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatedEnd {
+    /// The pool that holds the head.
+    pub pool: Pool,
     pub end: DatabaseEnd,
     pub head_version: u64,
     pub position: u64,
@@ -49,16 +52,16 @@ pub struct StatedEnd {
 }
 
 impl StatedEnd {
-    fn of(end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&DropRecord>) -> Self {
+    fn of(pool: &Pool, end: DatabaseEnd, head: &Versioned<Head>, drop: Option<&DropRecord>) -> Self {
         let EndedAt { head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: _ } =
             EndedAt::of(head.version.0, head.value.recorded().0, drop, 0);
-        Self { end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None }
+        Self { pool: pool.clone(), end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis: None }
     }
 
     /// Whether `kept` tells the same of this end. A fact that an older build did not record is no contradiction.
-    fn same_facts(&self, pool: &Pool, kept: &EndedDatabase) -> bool {
+    fn same_facts(&self, kept: &EndedDatabase) -> bool {
         fn same<T: PartialEq>(kept: Option<T>, read: Option<T>) -> bool { kept.is_none() || kept == read }
-        kept.access.as_ref().is_none_or(|access| access.pool == *pool) && kept.at.as_ref().is_none_or(|at| {
+        kept.access.as_ref().is_none_or(|access| access.pool == self.pool) && kept.at.as_ref().is_none_or(|at| {
             at.head_version == self.head_version && at.position == self.position
                 && same(at.unreadable_by_micros, self.unreadable_by_micros)
                 && same(at.dropped_at_micros, self.dropped_at_micros) && same(at.ordered, self.ordered)
@@ -89,11 +92,11 @@ fn kind_of(end: &DatabaseEnd) -> EndRead {
     }
 }
 
-/// What the records beside the head of `pool` say. A pending loss proves nothing before its seal.
-fn kept_end(kept: Option<&EndedDatabase>, loss: Option<&LossRecord>, pool: &Pool, read: Option<&StatedEnd>) -> KeptEnd {
+/// What the records beside the head say. A pending loss proves nothing before its seal.
+fn kept_end(kept: Option<&EndedDatabase>, loss: Option<&LossRecord>, read: Option<&StatedEnd>) -> KeptEnd {
     match (kept, loss) {
         (Some(kept), _) =>
-            KeptEnd::Recorded { kind: kind_of(&kept.end), same_facts: read.is_some_and(|read| read.same_facts(pool, kept)) },
+            KeptEnd::Recorded { kind: kind_of(&kept.end), same_facts: read.is_some_and(|read| read.same_facts(kept)) },
         (None, Some(loss)) if loss.stage == LossStage::Decided => {
             let named = |read: &StatedEnd| matches!(&read.end, DatabaseEnd::Lost(ended) if ended.successor == loss.successor);
             KeptEnd::Recorded { kind: EndRead::Lost, same_facts: read.is_some_and(named) }
@@ -224,23 +227,23 @@ impl HeadAccess {
                 let look = match head_evidence::end_of(&head.value) {
                     EndRead::Dropped => match selected_drop(settled).await {
                         Ok(drop) => {
-                            stated = Some(StatedEnd::of(DatabaseEnd::Dropped, head, drop.as_ref()));
+                            stated = Some(StatedEnd::of(pool, DatabaseEnd::Dropped, head, drop.as_ref()));
                             HeadLook::Read(EndRead::Dropped)
                         }
                         Err(error) => { unread = Some(error); HeadLook::Unread }
                     },
                     end => {
-                        stated = continued_end(&head.value, loss.as_ref()).map(|end| StatedEnd::of(end, head, None));
+                        stated = continued_end(&head.value, loss.as_ref()).map(|end| StatedEnd::of(pool, end, head, None));
                         HeadLook::Read(end)
                     }
                 };
                 (look, pool)
             }
         };
-        let recorded = kept_end(kept.as_ref(), loss.as_ref(), pool, stated.as_ref());
+        let recorded = kept_end(kept.as_ref(), loss.as_ref(), stated.as_ref());
         Ok(match (state_end(heard, look, recorded), stated) {
             (EndStatement::Unknown, _) => EndAnswer::Unknown,
-            (EndStatement::NotEnded, _) => EndAnswer::NotEnded,
+            (EndStatement::NotEnded, _) => EndAnswer::NotEnded { pool: pool.clone() },
             (EndStatement::Unexplained, _) => EndAnswer::Unexplained,
             (EndStatement::Disagreement, _) => EndAnswer::Disagreement(format!("The head reads {look:?} and the record says {recorded:?}")),
             (EndStatement::Sign(_), Some(stated)) => EndAnswer::Ended(Box::new(StatedEnd {
@@ -285,14 +288,14 @@ mod tests {
     }
 
     fn answer(read: &StatedEnd, kept: Option<&EndedDatabase>, loss: Option<&LossRecord>) -> EndStatement {
-        state_end(true, HeadLook::Read(kind_of(&read.end)), kept_end(kept, loss, &Pool::new("pool"), Some(read)))
+        state_end(true, HeadLook::Read(kind_of(&read.end)), kept_end(kept, loss, Some(read)))
     }
 
     #[test]
     fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
         let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), origin: DropOrigin::default(), holds: DropHolds::Unbound };
         let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
-        let read = StatedEnd::of(DatabaseEnd::Dropped, &head, Some(&drop));
+        let read = StatedEnd::of(&Pool::new("pool"), DatabaseEnd::Dropped, &head, Some(&drop));
         assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(false)));
         let at = EndedAt::of(4, 9, Some(&drop), 80);
         let sign = EndStatement::Sign(SignedCause::Dropped);
@@ -316,12 +319,12 @@ mod tests {
         let heir = Db(Uuid::from_u128(8));
         let head = end(EndCause::Lost { successor: Some((logkeeper_testkit::test_pool("pool"), DbId(heir.0.as_u128()))) });
         let loss = LossRecord::decided(heir, Some(SurvivingCut::at(6, Some(60))));
-        let read = StatedEnd::of(continued_end(&head.value, Some(&loss)).unwrap(), &head, None);
+        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&head.value, Some(&loss)).unwrap(), &head, None);
         assert_eq!(read.end, DatabaseEnd::Lost(loss.clone()));
         assert_eq!(answer(&read, None, Some(&loss)), EndStatement::Sign(SignedCause::Lost));
 
         let other = LossRecord { successor: Db(Uuid::from_u128(9)), ..loss };
-        let read = StatedEnd::of(continued_end(&head.value, Some(&other)).unwrap(), &head, None);
+        let read = StatedEnd::of(&Pool::new("pool"), continued_end(&head.value, Some(&other)).unwrap(), &head, None);
         assert_eq!(read.end, DatabaseEnd::Lost(LossRecord::decided(heir, None)), "the cut of another successor is not told");
         assert_eq!(answer(&read, None, Some(&other)), EndStatement::Disagreement);
         assert_eq!(continued_end(&end(EndCause::Lost { successor: None }).value, None), None);
@@ -331,8 +334,8 @@ mod tests {
     fn a_record_of_an_end_contradicts_a_head_that_lives_or_is_missing() {
         let record = kept(DatabaseEnd::Dropped, "pool", EndedAt::default());
         for look in [HeadLook::Read(EndRead::Silent), HeadLook::Absent, HeadLook::Unborn] {
-            assert_eq!(state_end(true, look, kept_end(Some(&record), None, &Pool::new("pool"), None)), EndStatement::Disagreement);
+            assert_eq!(state_end(true, look, kept_end(Some(&record), None, None)), EndStatement::Disagreement);
         }
-        assert_eq!(state_end(true, HeadLook::Unread, kept_end(Some(&record), None, &Pool::new("pool"), None)), EndStatement::AskAgain);
+        assert_eq!(state_end(true, HeadLook::Unread, kept_end(Some(&record), None, None)), EndStatement::AskAgain);
     }
 }

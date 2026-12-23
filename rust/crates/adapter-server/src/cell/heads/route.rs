@@ -34,6 +34,7 @@ mod pool_envelope;
 mod pool_watch;
 pub use pool_watch::PoolWatch;
 use super::collaborators::CellHeadsCollaborators;
+mod database_end;
 mod footprint;
 pub use footprint::FloorsSealer;
 mod route_feed;
@@ -60,6 +61,7 @@ pub struct NodeHeads {
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: Option<rtdb_cell_membership::pool_envelope::PoolEnvelopeSource>,
+    incidents: Option<Arc<dyn rtdb_observe::IncidentSink>>,
 
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
@@ -86,6 +88,7 @@ impl NodeHeads {
             sealed_changes_reader: collaborators.sealed_changes_reader,
             footprint_inventory: collaborators.footprint_inventory,
             pool_envelope: collaborators.pool_envelope,
+            incidents: collaborators.incidents,
             frame_facts,
         })
     }

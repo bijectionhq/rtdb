@@ -127,7 +127,7 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         | Verb::DisposeFenceRebuildMember | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
         | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch
         | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines
-        | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::RetirePool | Verb::RouteChanges
+        | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::DatabaseEnd | Verb::RetirePool | Verb::RouteChanges
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
         | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
         | Verb::ReadSuspension | Verb::ListForks | Verb::Resume | Verb::ReadLossHolds | Verb::DecideLossHolds

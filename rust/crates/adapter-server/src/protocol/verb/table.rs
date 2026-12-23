@@ -80,6 +80,7 @@ pub enum Verb {
     ServingScope,
     WriterContinuation,
     Route,
+    DatabaseEnd,
     RetirePool,
     RouteChanges,
     RouteSnapshot,
@@ -141,7 +142,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::FeedPosition | Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines
         | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines | Verb::ServingScope | Verb::WriterContinuation
-        | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
+        | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
         | Verb::ReadSuspension | Verb::ListForks | Verb::ReadLossHolds | Verb::ReadGrantRoots => Work::Reads,
     }
 }

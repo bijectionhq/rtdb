@@ -111,6 +111,72 @@ message RouteReply {
   }
 }
 
+// DatabaseEnd: what the pool that answers states of how a database ended, under
+// its own signature. It says no more than Route, to the same callers: a
+// capability of the cell with Read on the database, which names the id and the
+// birth key once the database was disposed of. A configured principal has no
+// pool key to check it with and is refused Unauthorized. So is a caller that
+// Route would not tell, and an id that never existed.
+//
+// The statement is no permission to delete. Before a system deletes anything
+// because a database ended, it MUST also read the End on the head of that
+// database itself, in the register bucket, with credentials of its own and
+// without asking a pool or a node. It deletes only if the head holds an End at
+// the head version and the position that the statement names. That look finds a
+// false statement under a leaked pool key, a node that reads wrongly, and a
+// wrong decision, which no signature shows. The node that signs reads the head
+// as well. That does not replace the look of the caller.
+//
+// No signed answer exists for "unknown", "not found" or "not yet": a caller
+// without a statement knows nothing.
+
+message DatabaseEndRequest {
+  bytes database_id = 1;
+  // The feed key that the database was born with. Empty means the 16 bytes of
+  // its id, as at the birth. It is no secret and admits nobody.
+  bytes birth_key = 2;
+  // Exactly 32 fresh random bytes, for this request alone. Any other length is
+  // refused.
+  bytes challenge = 3;
+}
+
+message DatabaseEndReply {
+  bytes database_id = 100;
+  oneof outcome {
+    // A COSE_Sign1 envelope (EdDSA) with the content type
+    // "rtdb.cell.v1/database-end/v1", signed by the pool signer of the pool
+    // that answers. Its payload is a deterministic CBOR array of 16 fields,
+    // null where a fact is not known:
+    //    0 cell, text
+    //    1 the pool that answers, text
+    //    2 version of its signer
+    //    3 database id, 16 bytes
+    //    4 birth key: SHA-256 of the text "rtdb.cell.v1/database-end/birth-key/v1",
+    //      one zero byte, the database id and the birth key
+    //    5 kind: 1 dropped, 2 ended (others carry the data on), 3 lost
+    //    6 version of the head that holds the End
+    //    7 last position of the database
+    //    8 by when the data of a drop is unreadable
+    //    9 a lower bound for the time of a drop
+    //   10 whether somebody ordered the drop
+    //   11 when the end was recorded, null before the disposal
+    //   12 successor of a lost database, 16 bytes
+    //   13 what both share: array of the position and the time of the last
+    //      batch, or null
+    //   14 the challenge, 32 bytes
+    //   15 the clock of the node, read before anything of the database
+    // Every time is in microseconds since the Unix epoch. The published vectors
+    // are rust/crates/adapter-api/testdata/database-end-v1.json.
+    bytes statement = 1;
+    // The database lives. This is not signed.
+    rtdb.data.v1.Empty not_ended = 2;
+    // Unavailable: the head could not be read, or it contradicts a record of
+    // the cell, which the operator of the cell is told of. Ask again.
+    // Gone without a cause: the head has an End and names no kind.
+    rtdb.data.v1.Refusal refusal = 3;
+  }
+}
+
 // The route feed (wave 46 R14): every change of the cell's route register, in
 // the order the register took them, so a client keeps a complete table of
 // where each database of the cell lives (database -> pool, route generation)

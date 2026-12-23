@@ -23,6 +23,9 @@ use rtdb_log::{PoolLog, append_capacity::AppendKind, seat::Seat, scoped_head::{R
 use rtdb_log::writer_seal::WriterSeal;
 use uuid::Uuid;
 
+use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, StatedCause};
+use crate::protocol::decode::cell::DecodedDatabaseEnd;
+
 use super::*;
 use super::test_fixtures::{
     EmptyAdvanceSource, Fixture, Q, SeedCustody, address, cell_id, configured_reader, empty_root, evidence_record,
@@ -1399,6 +1402,112 @@ async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent
     }
 }
 
+fn end_asked(db: Uuid, birth_key: &[u8]) -> DecodedDatabaseEnd {
+    DecodedDatabaseEnd { database: DatabaseId::from(db), birth_key: birth_key.to_vec(), challenge: [5; 32] }
+}
+
+/// `signed` as the asker of [`end_asked`] checks it.
+fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
+    use rtdb_adapter_api::evidence::{database_end::{AskedDatabase, verify_end_stated_by_pool}, observation::Asked};
+    use rtdb_trust::capability::PoolSigner;
+
+    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let asked = Asked {
+        challenge: [5; 32], now: Timestamp(rtdb_effects::system::wall().now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000,
+    };
+    verify_end_stated_by_pool(signed, "cell", "pool", &signer, control.key(), AskedDatabase { database: db, birth_key }, &asked).unwrap()
+}
+
+#[tokio::test]
+async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
+    use rtdb_cell_records::records::{DatabaseEnd, DropHolds, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase};
+    use rtdb_database::serving::AttachmentAccess;
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
+        incidents: Some(incidents.clone()), ..Default::default()
+    });
+    let issue = route_feed_chains(&fixture, store).await;
+    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+    let db = fixture.create("orders", 81).await;
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
+    let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+    let record = DropRecord {
+        unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), origin: DropOrigin::default(), holds: DropHolds::Unbound,
+    };
+    let order = serde_json::json!({
+        "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null, "evidence": { "Unbound": { "record": &record } },
+    });
+    log.seal_terminal_at(hot.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }), Bytes::from(order.to_string())).await.unwrap();
+
+    let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let ask = async |coverage: Coverage, rights: Right, asked: DecodedDatabaseEnd| {
+        Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(rights)), None).database_end(asked).await.map(|(statement, _)| statement)
+    };
+    let mut expected = EndStatedByPool {
+        cell: "cell".into(), pool: "pool".into(), database: db.0,
+        birth_key_digest: rtdb_adapter_api::evidence::database_end::birth_key_digest(db.0, db.0.as_bytes()),
+        cause: StatedCause::Dropped { unreadable_by: Some(Timestamp(9_000_000)), dropped_at: Some(Timestamp(2_000_000)), ordered: Some(false) },
+        head_version: hot.version.0 + 1, position: 0, recorded_at: None, challenge: [5; 32], observed_at: Timestamp(0),
+    };
+    let told = async |coverage: Coverage| {
+        let signed = ask(coverage, Right::Read, end_asked(db.0, db.0.as_bytes())).await.unwrap().unwrap();
+        let stated = verified_end(&signed, db.0, db.0.as_bytes());
+        EndStatedByPool { observed_at: Timestamp(0), ..stated }
+    };
+    assert_eq!(told(Coverage::Cell).await, expected);
+    assert_eq!(told(own(db.0.as_bytes())).await, expected);
+
+    let unknown = || Err(Reason::Unauthorized(Default::default()));
+    let refused = async |asked: Uuid| {
+        for (coverage, rights, birth_key) in [
+            (own(b"other"), Right::Read, asked.as_bytes().to_vec()), (Coverage::Cell, Right::Read, b"other".to_vec()),
+            (Coverage::Cell, Right::ReadFootprint, asked.as_bytes().to_vec()),
+        ] {
+            assert_eq!(ask(coverage, rights, end_asked(asked, &birth_key)).await, unknown());
+        }
+    };
+    refused(db.0).await;
+    let configured = Arc::clone(&fixture.heads).bind(reader(&["orders"]).await, None);
+    assert_eq!(configured.database_end(end_asked(db.0, db.0.as_bytes())).await.map(|(statement, _)| statement), unknown());
+
+    // The record of the disposal adds its time, and from then on only a grant that names the birth is told.
+    let records = fixture.registers.control_records();
+    let birth = records.named(&cell, db).await.unwrap().unwrap().value;
+    let kept = |database: Db, kind: DatabaseEnd| EndedDatabase::of(
+        database, &birth, kind, EndedAt::of(hot.version.0 + 1, 0, Some(&record), 7), EndedAccess::of(database, &pool, &AttachmentAccess::Open),
+    );
+    records.record_end(&cell, db, &kept(db, DatabaseEnd::Dropped)).await.unwrap();
+    records.forget_named(&cell, db).await.unwrap();
+    expected.recorded_at = Some(Timestamp(7_000));
+    assert_eq!(told(own(db.0.as_bytes())).await, expected);
+    assert_eq!(ask(Coverage::Cell, Right::Read, end_asked(db.0, db.0.as_bytes())).await, unknown());
+    refused(db.0).await;
+    assert!(incidents.take().is_empty());
+
+    // The record says dropped, and the head lives.
+    let live = fixture.create("live", 82).await;
+    records.record_end(&cell, live, &kept(live, DatabaseEnd::Dropped)).await.unwrap();
+    assert_eq!(ask(Coverage::Cell, Right::Read, end_asked(live.0, live.0.as_bytes())).await, Err(Reason::Unavailable(Empty {})));
+    let raised = incidents.take();
+    assert_eq!(raised.iter().map(|incident| (incident.kind, incident.database.clone())).collect::<Vec<_>>(),
+        [(rtdb_cell::head_access::ended::END_DISAGREES_TOTAL, Some(live.0.to_string()))]);
+}
+
+#[tokio::test]
+async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
+    use rtdb_trust::capability::Coverage;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let live = fixture.create("live", 82).await;
+    let bound = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
+    assert_eq!(bound.database_end(end_asked(live.0, live.0.as_bytes())).await.map(|(statement, _)| statement), Err(Reason::Unavailable(Empty {})));
+}
+
 #[tokio::test]
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_contract::{Ending, LossEvidence};
@@ -1407,7 +1516,10 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     use rtdb_value::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+    let fixture = Fixture::with_root_fetch(DueStore::new(store.clone()), None, CellHeadsCollaborators {
+        incidents: Some(incidents.clone()), ..Default::default()
+    });
     let issue = route_feed_chains(&fixture, store).await;
     let (pool, successor) = (Pool::new("pool"), Uuid::from_u128(90));
     let logs = fixture.logs.of(&pool).await.unwrap();
@@ -1489,6 +1601,21 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     for (coverage, rights) in [(named(lost.0, b"other"), read), (Coverage::Cell, RightSet::only(Right::ReadFootprint))] {
         assert_eq!(ask(coverage, rights, lost.0).await, (Err(unknown.clone()), Err(unknown.clone())));
     }
+
+    // The pool signs the loss with the successor that the head names. A living database gets no statement, and one whose drop
+    // order cannot be read has to be asked for again.
+    let signed = async |coverage: Coverage, db: Uuid| {
+        Arc::clone(&fixture.heads).bind(issue(coverage, read), None).database_end(end_asked(db, db.as_bytes())).await.map(|(statement, _)| statement)
+    };
+    let statement = verified_end(&signed(Coverage::Cell, lost.0).await.unwrap().unwrap(), lost.0, lost.0.as_bytes());
+    assert_eq!(statement.cause, StatedCause::Lost { successor, shared: None });
+    assert_eq!((statement.head_version, statement.recorded_at), (hot.version.0 + 1, None));
+    assert_eq!(signed(Coverage::Cell, live.0).await, Ok(None));
+    assert_eq!(signed(Coverage::Cell, dropped.0).await, Err(Reason::Unavailable(Empty {})));
+    for db in [closed.0, Uuid::from_u128(85)] {
+        assert_eq!(signed(named(db, db.as_bytes()), db).await, Err(unknown.clone()));
+    }
+    assert!(incidents.take().is_empty());
 
     // While its birth record stands, a database that is closed to the caller answers as one that was never born, also to a
     // grant that names it.

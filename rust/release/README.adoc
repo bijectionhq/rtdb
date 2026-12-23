@@ -88,6 +88,7 @@ A member read delegated by a family scan or a descendant probe carries no client
 
 | `admission.current-revision` | A node whose compiled commit is not in the cell's recorded store admission writes nothing more, whatever a caller accepts, and once `floor` reaches a generation the keepers refuse every new append such a node began under an older one.
 | `admission.served-revision` | Every Data RPC that carries a set of accepted RTDB commits is judged in each process that relays or serves it, before that process does the work.
+| `cell.database-end` | `rtdb.cell.v1.Cell/DatabaseEnd` states how a database ended under the signature of the pool that answers. It is no permission to delete: the caller also reads the End on the head itself.
 | `cell.pool-roots` | The cell deploys as one `aws/terraform/rtdb-cell` root and one `aws/terraform/rtdb-pool` root per pool, applied over the cell's `pool_contract`.
 | `cell.pool-agnostic-policy` | No cell-wide bucket policy, role policy or resource policy enumerates pools, so the cell's policies keep one size whatever the pool count.
 | `identity.cell-grant-roots` | Grant roots are the cell's: registered once at Control’s operator listener (`rtdb grant-root`, no pool), admitted by every pool, rotated in-band; a chain names no pool, and only a pool signer's chain is bound to its pool.

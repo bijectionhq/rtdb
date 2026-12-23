@@ -919,6 +919,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
                     settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
                 ));
+                let incidents = crate::resources::reclaim_incidents(metrics)?;
                 let NodeDomain { opener, collection, jobs, units, families, qos: _, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
@@ -927,7 +928,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
                     },
                     parent_roots,
-                    crate::resources::reclaim_incidents(metrics)?,
+                    Arc::clone(&incidents),
                     Arc::new(KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
                     firing,
@@ -975,6 +976,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     sealed_changes_reader: Some(reader),
                     footprint_inventory: Some(footprint_inventory),
                     pool_envelope: Some(pool_envelope),
+                    incidents: Some(incidents),
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));
                 configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
@@ -1478,11 +1480,12 @@ async fn stateless_analytical_node(
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
+                let incidents = crate::resources::reclaim_incidents(metrics)?;
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
                     PoolSeat { replication: own_log.verifier.replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
                     parent_roots,
-                    crate::resources::reclaim_incidents(metrics)?,
+                    Arc::clone(&incidents),
                     &settings.runtime,
                 )?;
                 let cache_bytes = opener.settings().cache_bytes;
@@ -1508,6 +1511,7 @@ async fn stateless_analytical_node(
                     pool_watch: Some(PoolWatch::new(
                         pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness(),
                     )),
+                    incidents: Some(incidents),
                     ..Default::default()
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));

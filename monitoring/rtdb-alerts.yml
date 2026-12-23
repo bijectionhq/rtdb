@@ -72,6 +72,10 @@ groups:
         expr: increase(rtdb_seat_moved_often_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A database moved several times within a day because its nodes cannot use its segment keys, so their access to the key home has to be checked
+      - alert: RtdbDatabaseEndDisagrees
+        expr: increase(rtdb_database_end_disagrees_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: The head of a database contradicts the record of its end, so no pool signs how it ended. Nothing may be deleted because of that database until it is known which of the two is wrong
       - alert: RtdbRestoreUnfinished
         expr: increase(rtdb_restore_unfinished_total{job="rtdb"}[15m]) > 0
         annotations:

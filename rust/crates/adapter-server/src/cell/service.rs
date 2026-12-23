@@ -110,6 +110,7 @@ fn cell_call(path: &str) -> Option<CellCall> {
         cell_paths::SERVING_SCOPE => CellCall::ServingScope,
         cell_paths::WRITER_CONTINUATION => CellCall::WriterContinuation,
         cell_paths::ROUTE => CellCall::Route,
+        cell_paths::DATABASE_END => CellCall::DatabaseEnd,
         cell_paths::ROUTE_CHANGES => CellCall::RouteChanges,
         cell_paths::ROUTE_SNAPSHOT => CellCall::RouteSnapshot,
         cell_paths::POOL_ENVELOPE => CellCall::PoolEnvelope,
@@ -350,6 +351,16 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         self.released(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??)
+    }
+
+    /// What this pool states of how a database ended, under its own signature.
+    async fn database_end(&self, request: Request<proto::DatabaseEndRequest>) -> Result<Response<proto::DatabaseEndReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, CellCall::DatabaseEnd)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        self.released(run(&admitted, verbs::database_end(&backend, body), RefusalEffect::NotApplied).await??)
     }
 
     /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
@@ -604,6 +615,9 @@ impl CellService {
                 service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply
             ),
             CellCall::Route => unary_route!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            CellCall::DatabaseEnd => {
+                unary_route!(service, request, database_end, proto::DatabaseEndRequest, proto::DatabaseEndReply)
+            }
             CellCall::RouteChanges => {
                 unary_route!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
             }
@@ -645,12 +659,12 @@ impl CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 17] = [
+    const DIRECTORY: [&str; 18] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
         cell_paths::ARMED_DEADLINES, cell_paths::PENDING_OWNER_COUNTER_WAKES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
-        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION,
+        cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
     ];
     const LIFECYCLE: [&str; 13] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,

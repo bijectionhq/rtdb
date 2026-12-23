@@ -23,7 +23,7 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::decode::cell::{
-    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
@@ -1168,6 +1168,24 @@ pub async fn database_route(
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
         };
         proto::RouteReply { database_id, outcome: Some(outcome) }
+    }))
+}
+
+/// What the pool that answers states of how a database ended.
+pub async fn database_end(
+    backend: &BoundHeads,
+    request: proto::DatabaseEndRequest,
+) -> Result<UnaryAnswer<proto::DatabaseEndReply>, Status> {
+    use proto::database_end_reply::Outcome;
+    let asked = DecodedDatabaseEnd::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&asked.database.0);
+    Ok(UnaryAnswer::from_unerasable(backend.database_end(asked).await, NoErasable::Directory, |answer| {
+        let outcome = match answer {
+            Ok(Some(statement)) => Outcome::Statement(statement),
+            Ok(None) => Outcome::NotEnded(proto::Empty {}),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::DatabaseEnd, reason, true)),
+        };
+        proto::DatabaseEndReply { database_id, outcome: Some(outcome) }
     }))
 }
 

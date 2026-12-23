@@ -140,6 +140,27 @@ impl TryFrom<proto::RouteRequest> for DecodedDirectoryDatabase {
     }
 }
 
+/// A question for the end of a database, which was born with `birth_key`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedDatabaseEnd {
+    pub database: DatabaseId,
+    pub birth_key: Vec<u8>,
+    pub challenge: [u8; 32],
+}
+
+impl TryFrom<proto::DatabaseEndRequest> for DecodedDatabaseEnd {
+    type Error = Status;
+
+    fn try_from(request: proto::DatabaseEndRequest) -> Result<Self, Status> {
+        let database = decode_database_id(&request.database_id)?;
+        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
+        require_at_most(request.birth_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "the birth key is too long")?;
+        let challenge = <[u8; 32]>::try_from(request.challenge.as_ref())
+            .map_err(|_| invalid_request_status("The challenge of a question for the end of a database has 32 bytes"))?;
+        Ok(Self { database, birth_key: rtdb_log::feed_key::at_birth(&request.birth_key, database.uuid()), challenge })
+    }
+}
+
 /// The writer that a caller knew, in the incarnation that the restore at `restored_at` opened. Absent means the birth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodedWriterContinuation {
@@ -1530,6 +1551,21 @@ mod tests {
             [DatabaseId([9; 16]), DatabaseId([1; 16])],
         );
         assert!(DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err());
+    }
+
+    #[test]
+    fn a_question_for_the_end_of_a_database_needs_a_challenge_and_means_the_id_by_an_empty_birth_key() {
+        let decode = |birth_key: Vec<u8>, challenge: usize| DecodedDatabaseEnd::try_from(proto::DatabaseEndRequest {
+            database_id: Bytes::from(vec![1; 16]), birth_key: birth_key.into(), challenge: Bytes::from(vec![7; challenge]),
+        });
+        let asked = decode(Vec::new(), 32).unwrap();
+        assert_eq!((asked.birth_key, asked.challenge), (vec![1; 16], [7; 32]));
+        assert_eq!(decode(b"birth-key".to_vec(), 32).unwrap().birth_key, b"birth-key");
+        for length in [0, 31, 33] {
+            assert_eq!(decode(Vec::new(), length).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
+        assert!(decode(vec![0; rtdb_log::feed_key::MAX_FEED_KEY], 32).is_ok());
+        decode(vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1], 32).unwrap_err();
     }
 
     #[test]

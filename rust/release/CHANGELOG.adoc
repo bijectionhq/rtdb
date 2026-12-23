@@ -48,6 +48,11 @@ An earlier node still tells it to every capability that names the id and the bir
 A lost database whose name has passed on to its successor is told to a capability as lost, with the successor.
 An earlier node answers `Unauthorized` for it.
 
+`Cell/DatabaseEnd` (`cell.database-end`) states how a database ended under the signature of the pool that answers: dropped, ended or lost, with the version and position of the End.
+It tells no more than `Cell/Route`, and only to a capability.
+It is no permission to delete: before a system deletes anything because of it, it also reads the End on the head of the database, with credentials of its own.
+`rtdb_adapter_api::evidence::database_end` checks a statement, and `rtdb_conformance::DATABASE_END_VECTORS` has vectors for other languages.
+
 IAM accepts 10,240 characters of inline policy for one role, and by an estimate the node role of earlier modules was above that.
 Its rights to the key home and to the registers are now managed policies.
 On the first apply of a cell the length is known only while it runs, so a refusal comes there and not in the plan.

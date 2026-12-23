@@ -3,6 +3,7 @@
   "features": [
     "admission.current-revision",
     "admission.served-revision",
+    "cell.database-end",
     "cell.genesis-databases",
     "cell.pool-agnostic-policy",
     "cell.pool-envelope",

@@ -29,6 +29,7 @@ pub(super) enum CellCall {
     ServingScope,
     WriterContinuation,
     Route,
+    DatabaseEnd,
     RouteChanges,
     RouteSnapshot,
     PoolEnvelope,
@@ -95,7 +96,7 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::ForkFilterOpening
         | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
-        | CellCall::WriterContinuation | CellCall::Route | CellCall::RouteChanges | CellCall::RouteSnapshot
+        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
         | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume
@@ -114,7 +115,7 @@ pub(super) fn open_to(call: CellCall) -> OpenTo {
         CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::ForkFilterOpening
         | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
-        | CellCall::WriterContinuation | CellCall::Route | CellCall::RouteChanges | CellCall::RouteSnapshot
+        | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::RouteChanges | CellCall::RouteSnapshot
         | CellCall::ConfirmScopes => OpenTo::Readers,
         CellCall::Create | CellCall::Drop | CellCall::Fork | CellCall::DiscardFork | CellCall::Attach | CellCall::Restore
         | CellCall::SealTerminal | CellCall::Suspend | CellCall::ReadSuspension | CellCall::ListForks | CellCall::Resume

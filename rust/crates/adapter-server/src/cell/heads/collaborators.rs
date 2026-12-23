@@ -14,4 +14,6 @@ pub struct CellHeadsCollaborators {
     pub sealed_changes_reader: Option<SealedChangesReader>,
     pub footprint_inventory: Option<FootprintInventory>,
     pub pool_envelope: Option<PoolEnvelopeSource>,
+    /// Where a head that contradicts the record of an end is reported. A node without it signs no end.
+    pub incidents: Option<std::sync::Arc<dyn rtdb_observe::IncidentSink>>,
 }

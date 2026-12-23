@@ -1,0 +1,72 @@
+//! The signed answer to how a database ended.
+
+use bytes::Bytes;
+use rtdb_adapter_api::evidence::database_end::{EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end};
+use rtdb_auth::AnswerRelease;
+use rtdb_cell::head_access::ended::{END_DISAGREES_TOTAL, EndAnswer, StatedEnd};
+use rtdb_cell_records::{errors::TERMINAL_EVIDENCE_UNSETTLED, records::DatabaseEnd};
+use rtdb_trust::authorization::DirectoryRead;
+use rtdb_value::timestamp::Timestamp;
+
+use super::{BoundHeads, covers};
+use crate::protocol::{Outcome as Reply, decode::cell::DecodedDatabaseEnd, gone, lifecycle::refusal};
+use crate::protocol::proto::{Empty, refusal::{GoneCause, Reason}};
+
+impl BoundHeads {
+    /// What this pool states of how the database ended, as a signed envelope, and `None` while it lives. A capability hears
+    /// it where a route question would tell it the end. A node that cannot report a contradiction signs nothing.
+    pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<(Option<Bytes>, AnswerRelease)> {
+        let DecodedDatabaseEnd { database, birth_key, challenge } = asked;
+        let access = &self.heads.access;
+        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
+        if capability.cell().as_str() != access.cell() { return Err(Reason::Unauthorized(Default::default())); }
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let incidents = self.heads.incidents.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+        // The clock is read first, so nothing that the statement says is older than its time.
+        let now = watch.wall.now();
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let db = database.uuid();
+        let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key)
+            .await.map_err(|error| refusal(&error))?;
+        let (pool, statement) = match answer {
+            EndAnswer::Unknown => return Err(Reason::Unauthorized(Default::default())),
+            EndAnswer::AskAgain(error) => {
+                if let Some(error) = error { tracing::warn!(database = %db, %error, "The head of a database could not be read for a signed end"); }
+                return Err(Reason::Unavailable(Empty {}));
+            }
+            EndAnswer::Unexplained => return Err(gone(GoneCause::Unspecified)),
+            EndAnswer::Disagreement(detail) => {
+                incidents.record(rtdb_observe::Incident::new(END_DISAGREES_TOTAL, TERMINAL_EVIDENCE_UNSETTLED.name, detail).with_database(db.to_string()));
+                return Err(Reason::Unavailable(Empty {}));
+            }
+            EndAnswer::NotEnded { pool } => (pool, None),
+            EndAnswer::Ended(stated) => {
+                let StatedEnd {
+                    pool, end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis,
+                } = *stated;
+                let stated = EndStatedByPool {
+                    cell: access.cell().to_owned(), pool: watch.serving_pool().to_owned(), database: db,
+                    birth_key_digest: birth_key_digest(db, &birth_key),
+                    cause: match end {
+                        DatabaseEnd::Dropped => StatedCause::Dropped {
+                            unreadable_by: unreadable_by_micros.map(Timestamp), dropped_at: dropped_at_micros.map(Timestamp), ordered,
+                        },
+                        DatabaseEnd::Ended => StatedCause::Ended,
+                        DatabaseEnd::Lost(loss) => StatedCause::Lost {
+                            successor: loss.successor.0,
+                            shared: loss.surviving.map(|cut| SharedCut { position: cut.position, time: cut.time_micros.map(Timestamp) }),
+                        },
+                    },
+                    head_version, position, recorded_at: recorded_at_millis.map(|millis| Timestamp(millis.saturating_mul(1000))),
+                    challenge, observed_at: Timestamp(now.as_micros()),
+                };
+                (pool, Some(sign_database_end(stated, &signer).map_err(|error| refusal(&error))?.into()))
+            }
+        };
+        let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
+            .map_err(|_| Reason::Unauthorized(Default::default()))?;
+        let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
+        Ok((statement, release))
+    }
+}

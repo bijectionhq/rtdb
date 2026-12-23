@@ -95,6 +95,7 @@ verbs! {
     ServingScope,
     WriterContinuation,
     Route,
+    DatabaseEnd,
     RetirePool,
     RouteChanges,
     RouteSnapshot,

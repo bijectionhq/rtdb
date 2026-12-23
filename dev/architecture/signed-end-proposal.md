@@ -4,7 +4,7 @@
 
 One pool signs what it read of the end, and the system that deletes on it also looks at the End on the head by a way of its own.
 Both halves are required, and neither replaces the other.
-The owner approved this form.
+The owner approved this form, and `Cell/DatabaseEnd` serves the signed half. A tool of RTDB for the look at the head is still to come.
 "Disposal settled", further down, is not part of it and is not built.
 
 **The statement says what pool P states. It is no permission to delete.**
