@@ -4872,19 +4872,20 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_awake_recovery_acts_only_on_a_certified_quorum_fence(self):
         recovered = "the awake timer recovers a writer neither live nor settled absent only over a certified quorum fence of its own segment and retries an unknown round (PC-D37 quorum fence)"
+        evidence = "the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence)"
         exact = "a certified awake recovery seats only the exact Hot revision it confirmed (PC-D37 quorum fence)"
         verified = "a quorum fence is certified only when its certificate verifies again where it is read, and an unknown round stays unknown (PC-D37 quorum fence)"
         for law, original, mutant in (
-            (recovered, "QuorumFenced::Unknown => Ok(None),",
+            (evidence, "QuorumFenced::Unknown => Ok(None),",
              "QuorumFenced::Unknown => Ok(Some(ConfirmedSegmentFence { database: db, predecessor: Handed { version: subject.version(), last_writer: subject.writer() } })),"),
-            (recovered, "QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {",
+            (evidence, "QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {",
              "QuorumFenced::Certified { segment, end, chain } => {"),
-            (recovered, "QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),",
+            (evidence, "QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),",
              "QuorumFenced::Certified { .. } => Ok(None),"),
             (recovered, "certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)",
              "Some(AwakeAct::Wake(WakeBasis::Reevaluate))"),
-            (exact, "Some(AwakeAct::Recover(certified)) => match self.acts.handoff(certified.database, certified.predecessor).await {",
-             "Some(AwakeAct::Recover(certified)) => match self.acts.wake(certified.database, WakeBasis::Reevaluate, SeatKind::Serving).await {"),
+            (exact, "match self.acts.handoff(database, predecessor).await {",
+             "match self.acts.wake(database, WakeBasis::Reevaluate, SeatKind::Serving).await {"),
             (verified, "let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;",
              "let (end, chain) = (segment.genesis.predecessor_end(), [0; 32]);"),
             (verified, "QuorumFenceOutcome::Unknown { .. } => Ok(None),",

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, Refusal};
 use logkeeper_contract::effects::WallClock;
-use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error};
+use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
@@ -29,13 +29,16 @@ use rtdb_row_deadlines::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
+use crate::lifecycle::acts::{LifecycleActs, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
 use crate::residency::TenancyState;
 use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+
+mod segment_fence;
+use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 
 /// Failures of the due of a restore, counted from [`RESTORE_UNFINISHED_AFTER`] on. The restore hides the head, so its
 /// database does not open. The due comes again within a minute or so, and each failure counts once.
@@ -104,13 +107,6 @@ pub trait PoolDueWork: Send + Sync {
     }
 }
 
-/// A keeper-confirmed fence of the segment in one checked Hot revision.
-#[derive(Debug, PartialEq, Eq)]
-pub struct ConfirmedSegmentFence {
-    database: Db,
-    predecessor: Handed,
-}
-
 /// What the awake timer does with a `Hot` head another node's writer holds.
 #[derive(Debug, PartialEq, Eq)]
 enum AwakeAct {
@@ -148,27 +144,6 @@ fn woken(outcome: Outcome) -> FireOutcome {
     match outcome {
         Outcome::Writing { .. } | Outcome::Redirect { .. } | Outcome::Done | Outcome::Created { .. } => FireOutcome::Done,
         Outcome::Gone | Outcome::Elsewhere { .. } => FireOutcome::Superseded,
-    }
-}
-
-/// The exact `Hot` revision `subject` names, recoverable once a read-only quorum-fence round of its own segment
-/// certified, and verified again where it was read, that no position above its fenced end ever commits. An unknown
-/// round is neither "the writer is live" nor a fence, so it recovers nothing and the due retries. A certificate for
-/// another segment contradicts the checked head: it is `Corrupted`, never a basis.
-fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> Result<Option<ConfirmedSegmentFence>> {
-    match fenced {
-        QuorumFenced::Certified { segment, end, chain } if segment == subject.segment() => {
-            tracing::info!(
-                %db, version = subject.version(), segment = %segment.0, end = end.0, chain = ?chain,
-                "A quorum of the unresolved writer's segment is fenced; recovering its exact Hot predecessor",
-            );
-            Ok(Some(ConfirmedSegmentFence {
-                database: db,
-                predecessor: Handed { version: subject.version(), last_writer: subject.writer() },
-            }))
-        }
-        QuorumFenced::Certified { .. } => Err(log_error(Refusal::Corrupted)),
-        QuorumFenced::Unknown => Ok(None),
     }
 }
 
@@ -1185,13 +1160,16 @@ impl DueExecutor for NodeDueExecutor {
                 HeadFireState::Hot => match self.awake_basis(db).await? {
                     None => Ok(FireOutcome::NotYet),
                     Some(AwakeAct::Wake(basis)) => Ok(woken(self.acts.wake(db, basis, SeatKind::Serving).await?)),
-                    Some(AwakeAct::Recover(certified)) => match self.acts.handoff(certified.database, certified.predecessor).await {
-                        Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
-                        Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
-                        Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
-                        Ok(_) => Ok(FireOutcome::Done),
-                        Err(error) => Err(error),
-                    },
+                    Some(AwakeAct::Recover(certified)) => {
+                        let (database, predecessor) = certified.into_handoff();
+                        match self.acts.handoff(database, predecessor).await {
+                            Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(FireOutcome::NotYet),
+                            Ok(Outcome::Redirect { .. }) => Ok(FireOutcome::NotYet),
+                            Ok(Outcome::Gone | Outcome::Elsewhere { .. }) => Ok(FireOutcome::Superseded),
+                            Ok(_) => Ok(FireOutcome::Done),
+                            Err(error) => Err(error),
+                        }
+                    }
                 },
                 HeadFireState::Cold
                 | HeadFireState::Suspended
@@ -1431,20 +1409,6 @@ mod tests {
         assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
     }
 
-    fn unresolved_writer(segment: u128) -> (Db, HotWriter) {
-        let db = logkeeper_contract::DbRef {
-            cell: logkeeper_contract::CellId::new("c1").unwrap(),
-            pool: logkeeper_contract::PoolId::new(
-                logkeeper_contract::DomainId::new("d1").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap(),
-            ),
-            db: logkeeper_contract::DbId(101),
-        };
-        let subject = HotWriter::named(
-            db, 6, SegmentId(segment), [4; 32], rtdb_store::register::NodeId::new("unresolved-writer"),
-        );
-        (Db(Uuid::from_u128(101)), subject)
-    }
-
     #[test]
     fn a_live_writer_redirects_and_the_awake_due_is_done_without_a_quorum_round() {
         assert_eq!(awake_standing(NamedWriter::Live), AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Reevaluate)));
@@ -1454,30 +1418,6 @@ mod tests {
     #[test]
     fn an_unresolved_writer_is_recovered_only_by_proving_its_segment_fence() {
         assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
-    }
-
-    #[test]
-    fn a_not_live_writer_under_a_certified_quorum_fence_is_seated_over_its_exact_revision() {
-        let (db, subject) = unresolved_writer(9);
-        assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
-        let certified = QuorumFenced::Certified { segment: SegmentId(9), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
-        let Some(recovered) = certified_predecessor(db, &subject, certified).unwrap() else { panic!("a certified fence seats") };
-        assert_eq!(recovered, ConfirmedSegmentFence { database: db, predecessor: Handed { version: 6, last_writer: [4; 32] } });
-    }
-
-    #[test]
-    fn a_not_live_writer_under_an_unknown_quorum_fence_leaves_the_awake_due_to_retry() {
-        let (db, subject) = unresolved_writer(9);
-        assert_eq!(awake_standing(NamedWriter::Unknown), AwakeStanding::ProveFence);
-        assert_eq!(certified_predecessor(db, &subject, QuorumFenced::Unknown).unwrap(), None);
-    }
-
-    #[test]
-    fn a_certificate_for_another_segment_is_corrupted_never_a_basis() {
-        let (db, subject) = unresolved_writer(9);
-        let foreign = QuorumFenced::Certified { segment: SegmentId(10), end: logkeeper_contract::Lsn(12), chain: [5; 32] };
-        let error = certified_predecessor(db, &subject, foreign).unwrap_err();
-        assert_eq!(error, log_error(Refusal::Corrupted));
     }
 
     #[test]
