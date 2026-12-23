@@ -453,6 +453,7 @@ rule ImageDigestHidesItsObject {
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that lacks any of them.
 -- The mark counts the entries that the ledger ever had through it, and the retirement head those that it retired. The rest has to be listed, so a reader opens no entry to find one missing (RTDB.Erase.LedgerCount.an_admitted_listing_is_whole).
+-- Entries retire in order. One that still stands after its windows and its deadline is shown to an operator with its age, because every later one waits behind it.
 -- Retired entries and the resolutions of a member are counted like any other, so neither makes a read refuse (RTDB.Erase.LedgerCount.a_whole_ledger_is_read).
 -- Each entry carries its number in the ledger. The mark and the retirement take only the next one, so neither passes over a gap.
 -- A wake, a takeover and a Resume check that the ledgers they will read hold each entry their marks count before they move the head. A lost entry refuses them and leaves the head as it was. A lost mark, or a read that fails, does not: the writer that opens decides.

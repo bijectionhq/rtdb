@@ -3124,10 +3124,14 @@ mod erase_retirement {
         end_images(&cell, DATABASE, 8).await;
         cell.world.lock().unwrap().set_time(EXPIRED);
         let restart = || cell.reclamation(DATABASE);
+        cell.wall.store(ERASE_BY.0 + 5, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        let waiting = || cell.erasure.pending_retirements().reading();
+        assert_eq!(waiting(), crate::PendingRetirementsReading { databases: 1, oldest_age: Duration::from_micros(5) });
         settle_disposal(&cell, CHILD, 1).await;
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
+        assert_eq!(waiting(), crate::PendingRetirementsReading::default());
     }
 
     #[tokio::test]

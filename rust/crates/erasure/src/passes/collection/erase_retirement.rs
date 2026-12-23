@@ -6,8 +6,52 @@ use uuid::Uuid;
 
 use super::{Collected, CollectionRecords, Reclamation};
 
+/// What the next erase in the order waits for.
+#[derive(Clone, Copy, Debug)]
+enum HeldBy {
+    /// Its purge receipt is not archived, or a review after it does not pass.
+    Receipt,
+    /// It was recorded for another recovery region.
+    RecoveryRegion,
+    /// An erase that it resolves, or that it is a part of, is not retired.
+    NamedErase,
+    /// A job or a member of the family that the receipt counts has changed since.
+    Sources,
+    /// A window of the policy is not over, or the receipt does not cover the entry.
+    Window,
+    /// A fork or another relative is neither fenced nor disposed.
+    Family,
+    /// A database of the family stores an image, a page or an upload that the erase covers.
+    Images,
+}
+
 impl Reclamation<'_> {
+    /// Retires the erases of `issuer` in their order, and tells the metrics of the first one that has to wait.
     pub(super) async fn retire_erases(&self, issuer: Uuid) -> Result<Collected> {
+        let mut held = None;
+        let retired = self.retire_in_order(issuer, &mut held).await;
+        match held {
+            Some((position, by)) => self.retirement_waits(issuer, position, by).await,
+            None if retired.is_ok() => self.storage.pending_retirements().settled(issuer),
+            None => {}
+        }
+        retired
+    }
+
+    async fn retirement_waits(&self, issuer: Uuid, position: u64, by: HeldBy) {
+        let Some(enabled) = self.storage.retirement_windows() else { return };
+        match erase_ledger::entry(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position).await {
+            Ok(entry) => {
+                if self.storage.pending_retirements().waits(issuer, position, enabled.windows().due(&entry)) {
+                    tracing::warn!(%issuer, position, held_by = ?by, "An erase stays in its ledger a day after it should have been retired");
+                }
+            }
+            Err(error) => tracing::warn!(%issuer, position, held_by = ?by, code = %error.code.name,
+                "The ledger entry of an erase that waits for its retirement could not be read"),
+        }
+    }
+
+    async fn retire_in_order(&self, issuer: Uuid, held: &mut Option<(u64, HeldBy)>) -> Result<Collected> {
         let Some(archive) = self.storage.purge_archive() else { return Ok(Collected::default()) };
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
@@ -26,16 +70,19 @@ impl Reclamation<'_> {
         let collector = crate::Collector::over(self.storage, self.time.clone());
         // Exact invitations review later cuts independently of this ordered prefix.
         'positions: for position in positions {
+            *held = Some((position, HeldBy::Receipt));
             let archived = archive.read(issuer, position).await?;
             if let Some(receipt) = &archived && !collector.settle_archived(receipt, 0).await? {
                 result.pending += 1;
                 break;
             }
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
+            *held = Some((position, HeldBy::RecoveryRegion));
             if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
                 result.pending += 1;
                 break;
             }
+            *held = Some((position, HeldBy::NamedErase));
             // The entry of an erase and its parts are found through each other, so none goes before the erase they name.
             for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
                 if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
@@ -44,16 +91,20 @@ impl Reclamation<'_> {
                 }
             }
             let now = self.time.witness_scope().await?;
+            *held = Some((position, HeldBy::Receipt));
             let Some(receipt) = &archived else { result.pending += 1; break };
             let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
+            *held = Some((position, HeldBy::Sources));
             let Some(images) = records.sources_current(receipt, &entry, &scope, now.lower().0).await? else {
                 result.pending += 1;
                 break;
             };
+            *held = Some((position, HeldBy::Window));
             let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
                 result.pending += 1;
                 break;
             };
+            *held = Some((position, HeldBy::Family));
             // A racing birth either acquired permanent custody before its parent's
             // CAS (so the rescan must cover it), or inherited the new floor.
             let mut origins = BTreeMap::from([(issuer, position)]);
@@ -81,6 +132,7 @@ impl Reclamation<'_> {
                     break 'positions;
                 }
             }
+            *held = Some((position, HeldBy::Images));
             // A duplicate can finish between archive review and the staging
             // scan without changing a name. Read staging before the live image
             // inventory, bypassing review_member_images' historical fast path.
@@ -106,6 +158,7 @@ impl Reclamation<'_> {
                     }
                 }
             }
+            *held = Some((position, HeldBy::Family));
             // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved.
             if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?.unproven.is_empty() {
                 result.pending += 1;
@@ -114,6 +167,7 @@ impl Reclamation<'_> {
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);
+            *held = None;
             result.deleted += 1;
         }
         Ok(result)

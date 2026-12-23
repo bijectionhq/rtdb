@@ -21,7 +21,7 @@ use rtdb_lineage::{lineage, lineage_secrets::KeyHomeLineageSecrets};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
-use crate::passes::erasure::ErasureIncident;
+use crate::{passes::erasure::ErasureIncident, pending_retirements::PendingRetirements};
 
 /// What one disposal step reported to the cell's due runner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,6 +71,7 @@ pub struct ErasureStorage {
     reclaim_registers: Registers,
     masking_marks: Option<MaskingMarks>,
     retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
+    pending_retirements: Arc<PendingRetirements>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
@@ -102,6 +103,7 @@ impl ErasureStorage {
         parked_floor: Arc<dyn ParkedFloorReader>,
         object_retirement: ObjectRetirement,
     ) -> Self {
+        let pending_retirements = Arc::new(PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
             head_codec: &BaseHead,
@@ -114,6 +116,7 @@ impl ErasureStorage {
             reclaim_registers,
             masking_marks: None,
             retirement_windows: None,
+            pending_retirements,
             incidents,
             parked_floor,
             object_retirement,
@@ -184,6 +187,14 @@ impl ErasureStorage {
     pub(crate) fn retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::EnabledRetirement> {
         self.retirement_windows
     }
+
+    /// Where the node's metrics read which erases wait for their retirement. Without it each storage counts for itself.
+    pub fn with_pending_retirements(mut self, pending: Arc<PendingRetirements>) -> Self {
+        self.pending_retirements = pending;
+        self
+    }
+
+    pub(crate) fn pending_retirements(&self) -> &PendingRetirements { &self.pending_retirements }
 
     pub(crate) fn masking_marks(&self) -> Option<&MaskingMarks> {
         self.masking_marks.as_ref()

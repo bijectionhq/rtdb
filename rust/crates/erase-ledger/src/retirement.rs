@@ -112,6 +112,14 @@ impl Windows {
             age > self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()
         }) && entry.inflight().is_ok_and(|inflight| lower > inflight.deadline(entry.t_e))
     }
+
+    /// From when an entry that still stands waits too long: every window is over, and so is the deadline of the erase, by
+    /// which its receipt has to settle.
+    pub fn due(self, entry: &Entry) -> Timestamp {
+        let after = |window: Duration| Timestamp(entry.t_e.0.saturating_add(i64::try_from(window.as_micros()).unwrap_or(i64::MAX)));
+        let inflight = entry.inflight().map_or(entry.t_e, |inflight| inflight.deadline(entry.t_e));
+        after(self.witness).max(after(self.decision.saturating_add(self.skew))).max(inflight).max(entry.erase_by)
+    }
 }
 
 /// Checked startup authority for both retirement setters.
@@ -372,6 +380,20 @@ pub(crate) mod tests {
             issuer, previous, record, generations: PurgedGenerations::default(), windows: WINDOWS, keeper_lower: Timestamp(100),
         };
         assert_eq!(publish(store, domain, eligible).await.unwrap(), record);
+    }
+
+    #[test]
+    fn a_retirement_is_due_after_its_windows_its_captures_and_its_deadline() {
+        let (mut entry, _) = archived(Uuid::from_u128(1), 8);
+        let hours = |hours: u64| Duration::from_secs(hours * 3_600);
+        let windows = |witness, decision| Windows { witness: hours(witness), decision: hours(decision), skew: hours(1) };
+        let after = |hours: i64| Timestamp(entry.t_e.0 + hours * 3_600_000_000);
+        let [captures, witness, decision, deadline] = [1, 3, 5, 9].map(after);
+        assert_eq!(windows(0, 0).due(&entry), captures);
+        assert_eq!(windows(3, 0).due(&entry), witness);
+        assert_eq!(windows(3, 4).due(&entry), decision);
+        entry.erase_by = deadline;
+        assert_eq!(windows(3, 4).due(&entry), deadline);
     }
 
     fn archived(issuer: Uuid, position: u64) -> (Entry, ArchivedPurge) {

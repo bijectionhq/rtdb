@@ -242,6 +242,8 @@ The graph cost includes enumerating each visited loss index and validating its c
 The per-issuer timer register, provider calls, retries, ordered retirement, and each member's own log, root, claim and lease inventories are separate costs.
 Erase retries skip rebuilding that position and join the same closure and image review as collection.
 Ordered retirement independently stops at the first held candidate.
+Each pass tells `PendingRetirements` which candidate that is, and the node exports how many databases wait and the oldest age.
+The age runs from `Windows::due`, the later of the policy's windows and the deadline of the erase, so an ordinary wait reads as none.
 Each retirement commits the issuer, erase cut, family mask and sorted closed-unit digests to a SHA-256 chain.
 A create-only record and a compare-and-swap on the issuer's retirement head precede deletion of the ledger entry and its selector pages.
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.

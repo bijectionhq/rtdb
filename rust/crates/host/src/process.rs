@@ -1227,6 +1227,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         demand_registration,
         crate::metrics::register_due_failures(server.metric_registry(), Arc::clone(agent.due_runner()))?,
         crate::metrics::register_awaited_births(server.metric_registry(), Arc::clone(agent.awaited_births()))?,
+        crate::metrics::register_pending_retirements(server.metric_registry(), Arc::clone(agent.pending_retirements()))?,
         crate::metrics::register_untaken_jobs(server.metric_registry(), Arc::clone(agent.untaken_jobs()))?,
     ));
     let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));

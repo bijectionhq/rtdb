@@ -62,6 +62,7 @@ pub struct DomainCollection {
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
     retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
+    pending_retirements: Arc<rtdb_erasure::PendingRetirements>,
 }
 
 /// The erase and collection settings of a domain whose databases are opened with `settings`.
@@ -85,10 +86,12 @@ impl DomainCollection {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
+        let pending_retirements = Arc::new(rtdb_erasure::PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
             #[cfg(feature = "test-support")]
             last_live: Default::default(),
             reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None,
+            pending_retirements,
         }
     }
 
@@ -96,6 +99,9 @@ impl DomainCollection {
         self.retirement_windows = windows;
         self
     }
+
+    /// The erases that this node's collection passes found waiting for their retirement.
+    pub fn pending_retirements(&self) -> &Arc<rtdb_erasure::PendingRetirements> { &self.pending_retirements }
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
     pub fn erasure(&self, opener: &DatabaseOpener) -> ErasureStorage {
@@ -118,6 +124,7 @@ impl DomainCollection {
         ).with_deadline_copies(floor.due_reporter().map(|reporter| -> Arc<dyn rtdb_erasure::DeadlineCopies> {
             Arc::new(PoolDeadlineCopies { reporter: Arc::clone(reporter), memory: Arc::clone(&self.options.memory) })
         })).with_masking_marks(floor.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
+            .with_pending_retirements(Arc::clone(&self.pending_retirements))
             .with_frame_facts(floor.frame_facts())
             .with_head_codec(floor.head_codec())
     }

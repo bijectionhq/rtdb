@@ -215,6 +215,11 @@ groups:
         expr: increase(rtdb_erasure_ledger_short_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An erase ledger lost an entry or its masking mark, so an erase can be owed that nothing names, and the files its jobs claimed are kept until an operator acts
+      - alert: RtdbEraseRetirementPending
+        expr: max(rtdb_erase_retirement_pending_oldest_age_seconds{job="rtdb"}) > 86400
+        for: 1h
+        annotations:
+          summary: An erase stands in its ledger a day after it should have been retired, and every later erase of its database waits behind it. The ledger grows, and at its bound new erases are refused. The log line names the database, the position and what holds it. monitoring/README.adoc says what to do for each
       - alert: RtdbRegionCoverageStale
         # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
         expr: time() - max by (rtdb_cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800

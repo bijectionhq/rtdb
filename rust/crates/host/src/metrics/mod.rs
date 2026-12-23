@@ -6,6 +6,8 @@ mod awaited_births;
 pub(crate) use awaited_births::register_awaited_births;
 mod due_failures;
 pub(crate) use due_failures::register_due_failures;
+mod pending_retirements;
+pub(crate) use pending_retirements::register_pending_retirements;
 mod untaken_jobs;
 pub(crate) use untaken_jobs::register_untaken_jobs;
 mod key_home;
