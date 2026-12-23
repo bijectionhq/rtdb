@@ -94,11 +94,11 @@ theorem the_events_of_a_commit_sum_to_its_change (live : V → Bool) (weight : V
     have below := the_events_of_a_commit_sum_to_its_change live weight before t older rest
     by_cases covers : e.write.defines t = true
     · rw [a_write_shows_its_image covers]
-      simp only [moved, Event.moves, if_pos covers]
+      simp only [moved, Event.moves, ite_eq_left covers]
       rw [own t covers, below]
       omega
     · rw [a_write_leaves_the_rest covers]
-      simp only [moved, Event.moves, if_neg covers]
+      simp only [moved, Event.moves, ite_eq_right covers]
       rw [below]
       omega
 

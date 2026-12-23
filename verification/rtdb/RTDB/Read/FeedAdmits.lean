@@ -190,6 +190,7 @@ inductive Ends (r : Reader V) (log : List (Entry K V)) (names : Bool) (maybe : N
 
 variable {names : Bool} {maybe : Nat → Prop} {floor after through : Nat} {undone : Nat → Nat → Prop}
 
+omit [DecidableEq K] in
 /-- **No erase ends the feed of a reader of every row**, where the feed names the rows of its table. -/
 theorem no_erase_ends_the_feed_of_a_whole_reader (whole : ∀ g, r.whole g = true)
     (ended : Ends r log true maybe floor after through undone) :
