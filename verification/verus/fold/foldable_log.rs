@@ -1,4 +1,4 @@
-// The checkpoint-replay square, the Verus form of Lean `RTDB.Recovery.FoldableLog`.
+// The checkpoint-replay square, the Verus form of Lean `Logkeeper.Recovery.FoldableLog`.
 //
 // A log owes two local equations: a checkpoint opens to a state that agrees with the one it was taken of, and one record
 // keeps agreeing states agreeing. `commutes` gives the square over every prefix and suffix, and `visited_checkpoint` over

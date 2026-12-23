@@ -1607,7 +1607,7 @@ guarantee ExactRecovery {
     -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
     -- class: safety.
     -- law: C1 + C2; history, catalog, log.
-    -- Recovery/FoldableLog states the replay law once, for a base that stands for the prefix without being its fold; Install, Tail and CheckpointReadback use it.
+    -- Logkeeper's FoldableLog states the replay law once, for a base that stands for the prefix without being its fold; Install, Tail and CheckpointReadback use it.
     -- Open: Recovery/Install rests on the oracle field VerifiedCut.certifiedBase, that the installed base stands for the log through its cut (formal owners).
     for r in Recovery:
         r.suffix_from == r.image_through + 1 implies

@@ -9,6 +9,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 **Read the shared lemmas first.** `python3 verification/rtdb/proof_index.py --lemmas [WORD ...]` lists the one proved copy of each fact about sequences, bytes, order and arithmetic that several proofs use.
 When a second proof needs a local lemma, move it into a file of `LEMMAS` there and call it from both.
+Shared proofs flow from Logkeeper to RTDB to Bijection (owner, 2026-12-23): when Logkeeper already proves a fact, import it from the pinned `Logkeeper` package and keep no copy here.
 
 **Then search.** Bijection keeps one index of the Lean theorems and Verus contracts of all three repositories.
 From a current Bijection worktree, run `python3 verification/inventory/lemmas.py find '|- _ <= max _ _' --repo rtdb` for a conclusion, or `lemmas.py same '(a b : Nat) : a + b = b + a'` for a whole statement.

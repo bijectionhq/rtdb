@@ -93,7 +93,7 @@ theorem same_live_observe {left right : State A} (same : SameLive left right) (q
   | false => simp [observe, sameFloor, passed, rows q.slot passed]
 
 /-- The receipt log over an image that lost any of its expired rows. -/
-def receiptLog (dropped : Slot → Bool) : RTDB.Recovery.FoldableLog (Event A) (State A) (State A) where
+def receiptLog (dropped : Slot → Bool) : _root_.Logkeeper.Recovery.FoldableLog (Event A) (State A) (State A) where
   init := ⟨none, (fun _ => none), none⟩
   step := step
   checkpoint := reclaim dropped

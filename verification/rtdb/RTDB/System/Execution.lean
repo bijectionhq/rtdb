@@ -182,11 +182,11 @@ private theorem fold_slots {Value Output : Type} (fold : Core.Machine Output (Ba
 theorem install_from_retained_page {Value Output : Type} {view : Log.View (Option (Framed Value))}
     (page : Log.Page view) (fold : Core.Machine Output (Batch Value)) (image : Output)
     (certified : image = Core.fold fold ((view.history.take page.after).filterMap frameEntry)) :
-    ∃ cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)),
+    ∃ cut : Recovery.Install.VerifiedCut (_root_.Logkeeper.Recovery.Resumable.plain fold.init (applySlot fold)),
       cut.source = view.history ∧ cut.through = page.after ∧ cut.target = page.through ∧
       cut.suffix = page.records ∧
       Recovery.Install.install cut = Core.fold fold ((view.history.take page.through).filterMap frameEntry) := by
-  let cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)) := {
+  let cut : Recovery.Install.VerifiedCut (_root_.Logkeeper.Recovery.Resumable.plain fold.init (applySlot fold)) := {
     source := view.history
     through := page.after
     target := page.through
@@ -229,7 +229,7 @@ theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.V
     (imageHashed : hashed image)
     (certifiedHashed : hashed (codec.checkpoint announced.codec
       (Core.fold fold ((view.history.take announced.through).filterMap frameEntry)))) :
-    ∃ cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)),
+    ∃ cut : Recovery.Install.VerifiedCut (_root_.Logkeeper.Recovery.Resumable.plain fold.init (applySlot fold)),
       view.floor < base.position ∧
       (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) ∧
       frame.stored.entry = .announce announced ∧ announced.keys = base.edges.keys ∧

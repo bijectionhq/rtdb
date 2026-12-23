@@ -151,7 +151,6 @@ import RTDB.Recovery.CheckpointReadback
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
 import RTDB.Recovery.CoverLedger
-import RTDB.Recovery.FoldableLog
 import RTDB.Recovery.ForkLineage
 import RTDB.Recovery.FrameIndex
 import RTDB.Recovery.Framing
