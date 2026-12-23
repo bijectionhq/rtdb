@@ -1,0 +1,69 @@
+{
+  "summary": "The runs of a serialized bitmap (bloom). Runs are admitted exactly where they ascend, stand apart, end within the low values and hold as many values as their header says, and then a probe answers for a value exactly when a run covers it. So a Bloom filter that is probed in its stored bytes denies no value of a run.",
+  "caller_sources": [
+    "rust/crates/format/src/bloom.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_step::bounds": "rust/crates/format/src/bloom/run_step.rs",
+    "proof::run_step::are_apart": "rust/crates/format/src/bloom/run_step.rs",
+    "proof::run_step::Runs::admit": "rust/crates/format/src/bloom/run_step.rs",
+    "proof::run_step::Runs::holds": "rust/crates/format/src/bloom/run_step.rs",
+    "proof::laws::no_value_of_a_run_is_denied": "verification/verus/run_container/laws.rs"
+  },
+  "controls": {
+    "touching_runs_are_admitted": {
+      "defect": "A run may start right behind the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "free = end + 2;",
+          "replace": "free = end + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "function": "are_apart",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_value_of_a_run_is_denied": {
+      "defect": "A run ends before its last value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "low as u32 <= bounds(&runs[at - 1]).1",
+          "replace": "(low as u32) < bounds(&runs[at - 1]).1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_count_is_admitted": {
+      "defect": "The count of the header is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "held as usize == cardinality",
+          "replace": "held as usize <= cardinality"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "function": "are_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

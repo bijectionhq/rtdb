@@ -3997,6 +3997,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/format/src/bloom/run_step.rs	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/area.json	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/area.json	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/laws.rs	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/laws.rs	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/proof.rs	-	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
+verification/verus/run_container/proof.rs	run_container	verus	keep	r-w1-core	Runs of a serialized bitmap: a probe finds exactly the values that a run covers (run_container)	design	active
 rust/crates/log/src/segment_log/page_step.rs	page_end	verus	keep	r-w1-core	End of a log page (no Lean rule): a short page hides no row, and no committed record past the cursor reads as nothing more (page_end)	design	active
 verification/verus/page_end/area.json	-	verus	keep	r-w1-core	End of a log page (no Lean rule): a short page hides no row, and no committed record past the cursor reads as nothing more (page_end)	design	active
 verification/verus/page_end/area.json	page_end	verus	keep	r-w1-core	End of a log page (no Lean rule): a short page hides no row, and no committed record past the cursor reads as nothing more (page_end)	design	active

@@ -10,8 +10,11 @@ use crate::field::{self, take};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod probe_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod run_step;
 
 use probe_step::{Marks, all_marked, mark_all};
+use run_step::Runs;
 
 impl Marks for RoaringBitmap {
     fn mark(&mut self, place: u32) { self.insert(place); }
@@ -206,29 +209,14 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
 enum SerializedContainer<'a> {
     Array(&'a [[u8; 2]]),
     Bitmap(&'a [u8]),
-    Run(&'a [[u8; 4]]),
+    Run(Runs<'a>),
 }
 
 impl<'a> SerializedContainer<'a> {
     fn read(body: &mut &'a [u8], cardinality: usize, is_run: bool) -> Option<Self> {
         if is_run {
             let count = usize::from(field::u16_le(body)?);
-            if count == 0 {
-                return None;
-            }
-            let runs = take(body, 4 * count)?.as_chunks::<4>().0;
-            let mut previous_end: Option<u16> = None;
-            let mut bits = 0;
-            for &[start_lo, start_hi, len_lo, len_hi] in runs {
-                let start = u16::from_le_bytes([start_lo, start_hi]);
-                let length_minus_one = u16::from_le_bytes([len_lo, len_hi]);
-                let end = start.checked_add(length_minus_one)?;
-                if previous_end.replace(end).is_some_and(|previous| start <= previous.saturating_add(1)) {
-                    return None;
-                }
-                bits += usize::from(length_minus_one) + 1;
-            }
-            (bits == cardinality).then_some(Self::Run(runs))
+            Runs::admit(take(body, 4 * count)?.as_chunks::<4>().0, cardinality).map(Self::Run)
         } else if cardinality <= 4096 {
             let values = take(body, 2 * cardinality)?.as_chunks::<2>().0;
             values.is_sorted_by(|low, high| u16::from_le_bytes(*low) < u16::from_le_bytes(*high))
@@ -247,13 +235,7 @@ impl<'a> SerializedContainer<'a> {
             Self::Array(values) => crate::probe::contains_low(values, low),
             // `parse` took all 8192 bytes. A filter may never deny a value on a doubt.
             Self::Bitmap(bytes) => bytes.get(usize::from(low) / 8).is_none_or(|byte| byte & (1 << (low % 8)) != 0),
-            Self::Run(runs) => {
-                let index = runs.partition_point(|&[lo, hi, _, _]| u16::from_le_bytes([lo, hi]) <= low);
-                let Some(&[start_lo, start_hi, len_lo, len_hi]) = index.checked_sub(1).and_then(|at| runs.get(at)) else {
-                    return false;
-                };
-                low - u16::from_le_bytes([start_lo, start_hi]) <= u16::from_le_bytes([len_lo, len_hi])
-            }
+            Self::Run(runs) => runs.holds(low),
         }
     }
 }
