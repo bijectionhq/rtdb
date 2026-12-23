@@ -7,8 +7,8 @@ use crate::{count::count, cover::{contains, is_separated, merged, paired, sharin
 
 /// Open ranges in ascending order with a gap between two of them.
 ///
-/// Every writer stored this form. A decode takes a list in it as it is, and brings any other list into it without the loss of
-/// a key, so no stored footprint is refused and none is read wrong.
+/// No writer is known that stored another form. A decode takes a list in it as it is, and brings any other list into it
+/// without the loss of a key, so no stored footprint is refused and none is read wrong.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Vec<KeyRange>")]
 pub(crate) struct Spans(Vec<KeyRange>);
