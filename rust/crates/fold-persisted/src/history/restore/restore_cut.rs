@@ -60,6 +60,7 @@ fn commits_after(commit: Option<Timestamp>, than: Option<Timestamp>) -> bool {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RestoreCut {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.back(head)))]
     pub fn goes_back(self, head: Folded) -> bool {

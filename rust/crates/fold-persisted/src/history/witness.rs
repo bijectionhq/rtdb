@@ -39,6 +39,7 @@ pub open spec fn covering(next: Option<Timestamp>, held: Option<Timestamp>) -> b
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeadWitness {
     /// A frame supplies a safe lower bound. Keep the strongest such bound.
     #[cfg_attr(verus_keep_ghost, verus_spec(

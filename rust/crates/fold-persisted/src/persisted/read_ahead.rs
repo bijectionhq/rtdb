@@ -73,6 +73,7 @@ impl ReadAhead {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadAhead {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.holds(Seq::empty()), out.most() == most_bytes))]
     pub(crate) fn new(most_bytes: usize) -> Self { Self { most_bytes, pages: 0, bytes: 0 } }

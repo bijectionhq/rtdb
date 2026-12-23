@@ -56,6 +56,7 @@ pub open spec fn within(after: Option<u64>, time: Timestamp, position: u64, cap:
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RaisedFloor {
     /// This floor in the place of `held`, which it must lie above.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

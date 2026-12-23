@@ -22,6 +22,7 @@ pub(super) enum Standing {
     Released,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Standing {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Held <==> holds,
@@ -118,6 +119,7 @@ pub(super) fn newest_owned(owned: &[OwnedRoot]) -> Option<OwnedRoot> {
     newest
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K, I, E> RootSearch<K, I, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.best() is None, out.damage() is None))]
     pub(super) fn new() -> Self { Self { best: None, damaged: None } }
@@ -185,6 +187,7 @@ impl<K, I, E> RootSearch<K, I, E> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<I, E> Found<I, E> {
     /// The image, whatever was passed over for it. Without one the damage is the answer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match (self.image(), self.damage()) {

@@ -57,7 +57,7 @@ pub(super) enum Look {
 verus! {
 
 impl Gaps {
-    pub open spec fn may_miss(self, after: u64) -> bool {
+    pub(super) open spec fn may_miss(self, after: u64) -> bool {
         self.erased || self.restored || after < self.floor || !self.signed
     }
 }

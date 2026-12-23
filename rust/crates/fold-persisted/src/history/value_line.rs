@@ -238,6 +238,7 @@ impl<T> ValueLine<T> {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> ValueLine<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out.view().len() == 0))]
     pub fn new() -> Self { Self { entries: Vec::new() } }
@@ -496,6 +497,7 @@ impl<T> ValueLine<T> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValueLine<u64> {
     /// What `value` at `at` does to a line whose values rise with their versions.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rise_of(self.view(), at.0, value)))]

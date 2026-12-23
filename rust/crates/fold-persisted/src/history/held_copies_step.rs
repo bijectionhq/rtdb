@@ -63,6 +63,7 @@ pub open spec fn removal(parts: u64, part: u64, more: bool) -> Option<HeldCopies
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeldCopies {
     /// Whether a new writer has to remove it, and a reader is not shown it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.stands_open()))]

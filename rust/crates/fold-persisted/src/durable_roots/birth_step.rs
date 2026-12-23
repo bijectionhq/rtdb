@@ -44,7 +44,7 @@ verus! {
 
 impl<P, F> Named<P, F> {
     /// The database that this root follows: the lost one before the one whose files it reads.
-    pub open spec fn predecessor(self) -> Option<P> {
+    pub(super) open spec fn predecessor(self) -> Option<P> {
         match self {
             Named::Stated { lost, .. } => lost,
             Named::Selected { parent, lost, .. } => if lost is Some { lost } else { Some(parent) },
@@ -53,7 +53,7 @@ impl<P, F> Named<P, F> {
 }
 
 impl<P, F> Birth<P, F> {
-    pub open spec fn admits(self) -> Option<P> {
+    pub(super) open spec fn admits(self) -> Option<P> {
         match self {
             Birth::Founder => None,
             Birth::Successor { lost, .. } => Some(lost),
@@ -64,6 +64,7 @@ impl<P, F> Birth<P, F> {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<P: Copy, F: Copy> Birth<P, F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.admits() == named.predecessor(),

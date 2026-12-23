@@ -137,6 +137,7 @@ proof fn undone_is_covered(history: Seq<UndoneSpan>, version: u64)
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Asked {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.picks(span)))]
     pub fn holds(self, span: UndoneSpan) -> bool {

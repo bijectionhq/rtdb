@@ -45,6 +45,7 @@ impl CatalogFloor {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CatalogFloor {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.time()))]
     pub(super) fn at(&self) -> i64 {

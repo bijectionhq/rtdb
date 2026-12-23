@@ -70,6 +70,7 @@ impl<T> DeclaredLine<T> {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> DeclaredLine<T> {
     /// The value in force from `at` on, and at every cut before it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

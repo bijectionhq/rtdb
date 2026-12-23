@@ -61,6 +61,7 @@ pub(super) fn begin(bytes: u64) -> Pages {
     Pages { remaining: bytes, index: 0 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Pages {
     /// Reject a short interior page, wrong final length or any trailing page.
     #[cfg_attr(verus_keep_ghost, verus_spec(ok =>

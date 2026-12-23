@@ -187,6 +187,7 @@ proof fn selected(before: Seq<usize>, tables: Seq<Extent>, i: usize, cut: u64)
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Covered {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(self) -> u64 { self.through }
@@ -195,6 +196,7 @@ impl Covered {
     pub fn database(self) -> DatabaseId { self.database }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Leaving {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
     pub fn database(&self) -> DatabaseId { self.database }
@@ -259,6 +261,7 @@ impl Leaving {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Extent {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.live(cut)))]
     fn has_row(self, cut: u64) -> bool {

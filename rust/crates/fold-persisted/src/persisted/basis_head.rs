@@ -83,6 +83,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BasisHead {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.position()))]
     pub(crate) fn version(self) -> Version {

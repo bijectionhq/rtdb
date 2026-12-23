@@ -101,6 +101,7 @@ impl<C, const N: usize> SteppedLine<C, N> {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, const N: usize> SteppedLine<C, N> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires 0 < N,

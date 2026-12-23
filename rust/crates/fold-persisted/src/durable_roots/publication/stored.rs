@@ -89,6 +89,7 @@ pub fn claim_outlasts(expires: u64, needed: i64) -> bool {
     expires == 0 || (expires <= i64::MAX as u64 && needed < expires as i64)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Name {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
     fn same(self, other: Self) -> bool {
@@ -177,6 +178,7 @@ pub fn names_agree(named: &[Name], stored: &[Name]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.object() == named, out.terms() == claim))]
 pub(super) fn stored<T>(named: T, claim: Claim) -> Stored<T> { Stored { named, claim } }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Stored<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.object()))]
     pub fn named(&self) -> &T { &self.named }
@@ -201,6 +203,7 @@ impl<T> Stored<T> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> PublishableNow<T> {
     /// Opens the object for one append by the writer of `database` at `epoch`, with the time by which the record must be
     /// ordered. Only the writer whose claim protects the object gets it: another epoch's claim can end at any time, and

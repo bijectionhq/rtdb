@@ -25,6 +25,7 @@ pub enum FlushCut {
     Boundary { end: Lsn, through_tx: Option<Version> },
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FlushCut {
     /// The newest transaction the cut freezes, if any.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

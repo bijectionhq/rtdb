@@ -109,8 +109,8 @@ pub fn a_skipped_page_has_no_match<T, C, E, R, S, M>(
             && call_ensures(meets, (&column, seen.column->0), Ok::<bool, E>(false)) && 0 <= i < rows@.len()
             ==> !(meaning@.accepts)(column, #[trigger] rows@[i]),
     ensures
-        out matches Ok(may) && !may ==> forall|i: int| 0 <= i < rows@.len()
-            ==> !satisfies(*test, meaning@, #[trigger] rows@[i]),
+        out matches Ok(may) ==> (!may ==> forall|i: int| 0 <= i < rows@.len()
+            ==> !satisfies(*test, meaning@, #[trigger] rows@[i])),
 {
     let out = may_match(test, sees, meets);
     proof {

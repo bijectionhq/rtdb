@@ -51,6 +51,7 @@ impl ReadCaps {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadCaps {
     /// Whether the read shows `change`. `staged` says whether the read's own writes hold it, and is asked only of a change
     /// that the caps hide.

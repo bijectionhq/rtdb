@@ -39,7 +39,7 @@ pub(super) struct Window {
 verus! {
 
 impl Window {
-    pub open spec fn holds(self, version: u64) -> bool { self.after < version && version <= self.through }
+    pub(super) open spec fn holds(self, version: u64) -> bool { self.after < version && version <= self.through }
 }
 
 impl FeedWait {
@@ -47,7 +47,7 @@ impl FeedWait {
     pub closed spec fn looked_through(self) -> u64 { self.looked }
 
     /// The earlier of the feed's two cursors.
-    pub open spec fn start(observed: u64, witnessed: Option<u64>) -> u64 {
+    pub(super) open spec fn start(observed: u64, witnessed: Option<u64>) -> u64 {
         match witnessed {
             Some(at) => if at < observed { at } else { observed },
             None => observed,
@@ -59,12 +59,12 @@ impl FeedWait {
     }
 
     /// The witnesses of the feed have to be judged again: their history went back, or is not on one log.
-    pub open spec fn judges(self, found: Found) -> bool {
+    pub(super) open spec fn judges(self, found: Found) -> bool {
         self.asks().1 matches Some(after) && (found.applied < after || found.placed)
     }
 
     /// The feed has something to report whatever the new versions wrote.
-    pub open spec fn crosses(self, found: Found) -> bool {
+    pub(super) open spec fn crosses(self, found: Found) -> bool {
         &&& self.asks().0 < found.applied
         &&& self.asks().3 || found.restored
             || (self.asks().2 matches Some(end) && end <= found.applied)

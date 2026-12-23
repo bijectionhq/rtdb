@@ -50,6 +50,7 @@ pub(super) fn stage(previous: Option<TransactionKey>, key: TransactionKey) -> Op
     Some(BatchOrder { previous, key })
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BatchOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().0))]
     pub(super) fn previous(self) -> Option<TransactionKey> { self.previous }
@@ -145,6 +146,7 @@ pub(super) fn opened(flushed: Option<TransactionKey>) -> BatchClock {
     BatchClock { flushed, latest: flushed }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BatchClock {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.marks().0))]
     pub(super) fn flushed(self) -> Option<TransactionKey> { self.flushed }
@@ -259,6 +261,7 @@ impl BatchClock {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Boundary {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.frozen() { None => None, Some(key) => Some(Version(key.tx_id.0 as u64)) },

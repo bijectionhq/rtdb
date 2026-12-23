@@ -78,11 +78,13 @@ impl Settled {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Settled {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.marker()))]
     pub fn at(&self) -> u64 { self.at }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Held {
     /// Whether this still needs the highest cap or the birth edge.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.waits(cap, edge)))]
