@@ -382,7 +382,7 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     row.publication_intent = Some([1; 32]);
     assert_eq!(publication_step(Some(Retained::Body(row.clone())), intent), ReceiptStep::KeyConflict);
     assert!(row.consumed_publication());
-    let cause = rtdb_typed::submit::Refusal::RowAbsent { mutation: 3 };
+    let cause = rtdb_typed::submit::Refusal::ClockExhausted;
     row.receipt.outcome = Outcome::Refused { error: super::adapter_resolve::recorded_refusal(&cause) };
     row.receipt.adapter = Some(rtdb_typed::submit::Evidence::Refused(cause));
     assert!(!row.consumed_publication());

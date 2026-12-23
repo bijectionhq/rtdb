@@ -37,7 +37,7 @@
 //! | Code | Why no remedy is told |
 //! |---|---|
 //! | `rtdb.multi/loss-refuted` | Nothing was lost, and the database stands. Go on with it. |
-//! | `rtdb.adapter/clock-refused` | The refusal can be recorded under the retry key, and a repeat then answers it again. The code also stands for recorded refusals that have none of their own, so it does not say what to change. |
+//! | `rtdb.adapter/clock-refused` | The time of the batch was outside the window that the request named, or the clock was at its end. The refusal is recorded under the retry key, and a repeat answers it again. |
 //! | `rtdb/fence-rebuild-conflict` | The rebuild or the member is bound to other coordinates for good. Another value could take over the work of someone else, so look at the census first. |
 //! | `rtdb/fenced` | Another holder has the fence. Only a new claim can go on, and the holder decides that. |
 //! | `rtdb.multi/standing-state` | The database has ended, or is not in the state that the order needs. A resume whose epoch has retired is refused the same way until the head moves. |

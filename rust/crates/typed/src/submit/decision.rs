@@ -27,7 +27,22 @@ impl RefusalClass {
             Refusal::Fence(_) => Some(Self::Fence),
             Refusal::Reaction(error) if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired)) => Some(Self::SourcesRetired),
             refusal if refusal.bound_denial().is_some() => Some(Self::Capacity),
-            _ => None,
+            Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
+            | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
+            | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
+            | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
+            | Refusal::InvalidMutation { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::RetryUnverifiable { .. }
+            | Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::Erased { .. }
+            | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
+            | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired | Refusal::BindingUnread { .. }
+            | Refusal::BindingParked | Refusal::GenerationBelowFloor { .. } | Refusal::HistoryRegressed { .. }
+            | Refusal::EvidenceUnavailable | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable
+            | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField | Refusal::InvalidPredicate { .. }
+            | Refusal::At { .. } | Refusal::ReservationDeferred { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
+            | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. } | Refusal::HoldDestinationsUnread(_)
+            | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
+            | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_)
+            | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort => None,
         }
     }
 }
