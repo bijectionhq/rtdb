@@ -417,8 +417,10 @@ class WriterShellTests(ShellCase):
         stage = "stage_decided takes only a decided append and marks its key as deciding at its position"
         for law, original, mutant in (
             (window, "DEFAULT_MAX_RETRY_WINDOW.min(history_window)", "DEFAULT_MAX_RETRY_WINDOW"),
-            (window, "key.check_window(witnessed_lower, folded, max_window.as_micros())",
-             "key.check_window(witnessed_lower, None, max_window.as_micros())"),
+            (window, "key, witnessed_lower, folded, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),",
+             "key, witnessed_lower, None, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),"),
+            (window, "DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),",
+             "DEFAULT_MAX_RETRY_WINDOW.as_micros(), u128::MAX,"),
             (window, "RetryWindow::Expired(not_after) => Err(SubmitRefusal::KeyExpired { not_after }),",
              "RetryWindow::Expired(_) => Ok(()),"),
             (window, "RetryWindow::TooLong(not_after) => Err(SubmitRefusal::KeyWindowTooLong { not_after, max_window }),",

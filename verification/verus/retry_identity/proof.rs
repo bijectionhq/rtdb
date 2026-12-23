@@ -17,6 +17,9 @@ mod ledger;
 
 use ledger as retry_identity;
 
+#[path = "../../../rust/crates/tx/src/ledger/key_admission.rs"]
+mod key_admission;
+
 #[path = "../../../rust/crates/tx/src/publication/address.rs"]
 mod address;
 
@@ -628,6 +631,29 @@ fn fresh_window_is_exact(bytes: &[u8], sample: Timestamp, floor: Option<Timestam
             assert((verdict == RetryWindow::TooLong(t)) <==> (!expired && !in_range));
         } else {
             assert(verdict == RetryWindow::Open);
+        }
+    }
+}
+
+/// The horizon of an admitted key lies past both lower bounds, and past the stronger one by at most each of the two limits. Once
+/// a folded bound reaches it, no sample and no limit admits the key again.
+fn an_admitted_key_is_inside_both_limits(
+    bytes: &[u8], sample: Timestamp, folded: Option<Timestamp>, longest: u128, history: u128, later: Timestamp, reached: Timestamp,
+) {
+    if let Ok(key) = decode(bytes) {
+        let verdict = key_admission::judge_key(&key, sample, folded, longest, history);
+        let Some(h) = key.horizon() else {
+            assert(verdict == RetryWindow::Open);
+            return;
+        };
+        let ghost lower = if folded matches Some(w) && sample.0 < w.0 { folded->0.0 } else { sample.0 };
+        if let RetryWindow::Open = verdict {
+            assert(sample.0 < h.0 && (folded matches Some(w) ==> w.0 < h.0));
+            assert(h.0 - lower <= longest && h.0 - lower <= history);
+        }
+        if h.0 <= reached.0 {
+            let again = key_admission::judge_key(&key, later, Some(reached), longest, history);
+            assert(again == RetryWindow::Expired(h));
         }
     }
 }

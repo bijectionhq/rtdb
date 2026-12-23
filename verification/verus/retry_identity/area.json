@@ -130,7 +130,9 @@
     "proof::custody::staging_range": "rust/crates/fold-persisted/src/history/staging/custody.rs",
     "proof::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs",
     "proof::custody_charge": "verification/verus/retry_identity/proof.rs",
-    "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
+    "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs",
+    "proof::key_admission::judge_key": "rust/crates/tx/src/ledger/key_admission.rs",
+    "proof::an_admitted_key_is_inside_both_limits": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
     "replacement_forgets_floor": {
@@ -1501,6 +1503,40 @@
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_window_forgotten": {
+      "defect": "A key is admitted past the history window that a database keeps from before the policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "find": "let cap = if history_micros < longest_micros { history_micros } else { longest_micros };",
+          "replace": "let cap = longest_micros;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "function": "judge_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hour_forgotten": {
+      "defect": "A long history window admits a horizon of days, and its row stays that long.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "find": "let cap = if history_micros < longest_micros { history_micros } else { longest_micros };",
+          "replace": "let cap = history_micros;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/ledger/key_admission.rs",
+          "function": "judge_key",
           "category": "postcondition not satisfied"
         }
       ]

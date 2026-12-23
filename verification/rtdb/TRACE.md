@@ -1672,6 +1672,9 @@ The map proof uses the standard Verus ordered-collection invariants and equality
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.
+`ledger::admit_key` cuts it at one hour and at the history window through `judge_key`, and link area `key_admission` binds that contract to `KeyHorizon.admission`, which is `checkWindow` of the ordering turn (`admission_is_the_check`).
+A key without a horizon always passes there. Its row is never dropped, so the lookup before it answers each repeat, and `KeyHorizon.an_occupied_key_is_never_decided` needs no horizon.
+Its answer lapses (`Retained::at_deadline`): from then on a repeat is refused `KeyExpired`, which hides what was decided (`an_expired_key_hides_its_decision`).
 `fresh_window_is_exact` separates the sample and folded bounds and `fresh_sample_does_not_change_the_prior_lookup` distinguishes a fresh refusal from prior expiry.
 `compaction_and_retry_agree` needs no row at lookup and takes a nondecreasing witnessed bound.
 It binds the reported expiry and the fresh refusal to the same original horizon at every sample and cap.

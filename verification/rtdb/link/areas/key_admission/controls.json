@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_history_window_is_forgotten",
+    "file": "rust/crates/tx/src/ledger/key_admission.rs",
+    "find": "    window(horizon, sample, folded, if history < longest { history } else { longest })",
+    "replace": "    window(horizon, sample, folded, longest)",
+    "theorem": "link_admission"
+  },
+  {
+    "name": "a_weaker_folded_bound_wins",
+    "file": "rust/crates/value/src/retry_identity/ledger.rs",
+    "find": "Some(t) => if sample.0 < t.0 { t.0 } else { sample.0 },",
+    "replace": "Some(t) => t.0,",
+    "theorem": "link_admission"
+  }
+]
