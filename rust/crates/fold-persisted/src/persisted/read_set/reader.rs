@@ -173,7 +173,7 @@ impl<'a> Reader<'a> {
         self.snapshot.trie_entries(table)
     }
 
-    async fn open_history_files(
+    pub(super) async fn open_history_files(
         &self, table: &TableRef, tries: &[&CatalogTrie],
     ) -> Result<Vec<super::super::page_reader::KeyedTrie>> {
         let mut keyed = Vec::with_capacity(tries.len());

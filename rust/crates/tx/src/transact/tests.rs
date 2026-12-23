@@ -1340,6 +1340,55 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
     crate::typed::bound_places::check_replay_bounds(&head, &tx(placed)?)
 }
 
+#[tokio::test]
+async fn bounds_that_outgrow_the_memory_of_the_node_open_and_a_legacy_row_among_them_refuses() -> Result<()> {
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_fold_persisted::{live::TransactionBuffer, persisted::ReadKey};
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+
+    const ROWS: u64 = 6000;
+    let store = rtdb_unit_store::memory::writer();
+    let building = MemoryBudget::new(1 << 27);
+    let empty = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([7; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&building)), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    let table = rtdb_typed::bound::bounds_table().table.table_ref();
+    let bound = rtdb_typed::bound::BoundKey {
+        table: rtdb_typed::model::TableName::new("app", "seats").unwrap(), index: "by_label".into(), scope: Vec::new(),
+    };
+    let cells = |key: Vec<u8>| StructFields::from([("_id".into(), Value::Binary(key))]);
+    let at = Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(10) };
+    let head_with = |legacy: Option<Vec<u8>>| -> Result<HeadState> {
+        let mut tx = TransactionBuffer::new(empty.snapshot().clone(), db_writer::tx_key(at)?, Arc::clone(&building))?;
+        for generation in 1..=ROWS {
+            tx.put_byte_key(table.clone(), cells(bound.clone().begun(generation).parent_key()), Interval::ALL)?;
+        }
+        if let Some(key) = legacy {
+            let iid = empty.snapshot().lineage_keys().table(&table).of(&EntityId::Binary(key.clone()));
+            tx.append(table.clone(), StoredEvent {
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid,
+                system_from: at.system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(cells(key)), recency: None,
+            })?;
+        }
+        HeadState::from_parts((**empty.catalog()).clone(), Arc::new(empty.meta.advance(at)?),
+            empty.live().apply(&tx.stage()?)?, empty.snapshot().lineage_keys().clone())
+    };
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+    let node = MemoryBudget::new(512 << 10);
+
+    let head = head_with(None)?;
+    let whole = [ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }].into();
+    let mut admission = rtdb_catalog::Admission::read(&node)?;
+    assert!(rtdb_fold_persisted::persisted::prefetch(&head, &buffers, &whole, at, &mut admission).await.is_err(),
+        "the node cannot hold the bounds at once");
+    drop(admission);
+    crate::typed::bound_places::check_opening_bounds(&head, &buffers, &node).await?;
+
+    let head = head_with(Some(bound.clone().begun(ROWS + 1).parent_key()))?;
+    let refused = crate::typed::bound_places::check_opening_bounds(&head, &buffers, &node).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::FORMAT_UNSUPPORTED);
+    Ok(())
+}
+
 
 
 

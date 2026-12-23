@@ -358,7 +358,6 @@ pub async fn seek_iid_window<T: Send>(
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
-    let Some(entry) = reader.snapshot.table_entry(table) else { return Ok(IidWindow { histories: Vec::new(), next: None }); };
     let lo = Iid((u128::from(cells.start) << 64).to_be_bytes());
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
     let selection = EventSelection::Span(lo, hi);
@@ -369,10 +368,7 @@ pub async fn seek_iid_window<T: Send>(
             selection.meets(lo, hi)
         })
     }).collect();
-    let mut keyed = Vec::with_capacity(tries.len());
-    for trie in &tries {
-        keyed.push(super::super::page_reader::KeyedTrie::open(storage, &reader.memory, &entry.slug, trie).await?);
-    }
+    let mut keyed = reader.open_history_files(table, &tries).await?;
 
     let wanted = target.get() + 1;
     let mut iids = reader.iid_prefix(table, (lo, hi), &tries, &mut keyed, wanted).await?;
