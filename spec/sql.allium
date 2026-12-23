@@ -182,6 +182,7 @@
 -- GROUP BY, DISTINCT, set operations, window partitions and distinct aggregates put two values together when SQL equality does and both are of one kind.
 -- A timestamp with a time zone is of another kind than a local timestamp or a date, at any depth inside a value.
 -- The groups of a column that mixes the kinds therefore do not depend on row order, batches, spilling or partitions.
+-- Grouping by parallel workers changes nothing before the merge has its memory, and a batch that the workers have no memory for goes to the serial pass, which can spill.
 -- A filter, a join or a membership test on such a column still compares instants in the session zone.
 -- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
 -- MIN and MAX refuse a column that mixes the kinds when the statement is bound.

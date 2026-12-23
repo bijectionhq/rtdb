@@ -932,6 +932,17 @@ impl WorkerAggState {
     }
 }
 
+/// The states of the workers, or `None` where the serial pass takes the batch.
+/// Workers hold states that the serial pass does not build, so it alone decides whether the memory is enough.
+fn worker_states<T>(outcome: Result<MorselOutcome<T>>) -> Result<Option<T>> {
+    match outcome {
+        Ok(MorselOutcome::Done(states)) => Ok(Some(states)),
+        Ok(MorselOutcome::Fallback) => Ok(None),
+        Err(error) if error.is_memory_exhausted() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 enum TargetSpec<'a> {
     Counts { all: bool, argument: Option<usize>, filter: Option<&'a rtdb_eval::Program> },
     Vectorized { template: &'a VectorizedAccumulator, argument: Option<usize>, filter: Option<&'a rtdb_eval::Program> },
@@ -1050,11 +1061,8 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
             }
             Ok(MorselOutcome::Done(()))
         },
-    )?;
-
-    let MorselOutcome::Done(worker_states) = outcome else {
-        return Ok(false);
-    };
+    );
+    let Some(workers) = worker_states(outcome)? else { return Ok(false); };
 
     // Phase 2: Deterministic merge into the global target accumulators.
     // Track per-target best row for F64 extremum NaN tie-breaking (earlier batches
@@ -1080,7 +1088,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
         }
     }
 
-    for worker_aggs in worker_states {
+    for worker_aggs in workers {
         for ((target, agg), dst_tie) in targets
             .iter_mut()
             .zip(worker_aggs)
@@ -1130,9 +1138,8 @@ struct WorkerGroupState {
 /// workers so global group assignment preserves **100% exact first-seen order**,
 /// then merges all partial accumulators into `targets`.
 ///
-/// Respects `spill_allowance`: if memory/spill headroom is insufficient, aborts
-/// cleanly with zero partial mutation and returns `Ok(false)` so the caller runs
-/// the exact serial `GroupSpill` path.
+/// Returns `Ok(false)` with nothing changed where the workers or the merge maps do not fit into the memory,
+/// or where the new groups may exceed `spill_allowance`. The caller then runs the serial path, which can spill.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     batch: &ColumnBatch,
@@ -1173,18 +1180,9 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let Some(table) = global_table.new_empty_like() else {
                 return Ok(MorselOutcome::Fallback);
             };
-            let Some(mapping_res) = memory.try_reserve(morsel_cap.saturating_mul(size_of::<i32>())) else {
-                return Ok(MorselOutcome::Fallback);
-            };
-            let first_row_res = match memory.try_reserve(0) {
-                Some(r) => r,
-                None => return Ok(MorselOutcome::Fallback),
-            };
-            let aggs = match init_worker_aggs(&specs, memory) {
-                Ok(a) => a,
-                Err(e) if e.is_memory_exhausted() => return Ok(MorselOutcome::Fallback),
-                Err(e) => return Err(e),
-            };
+            let mapping_res = memory.reserve(morsel_cap.saturating_mul(size_of::<i32>()))?;
+            let first_row_res = memory.reserve(0)?;
+            let aggs = init_worker_aggs(&specs, memory)?;
             Ok(MorselOutcome::Done(WorkerGroupState {
                 table,
                 first_row: Vec::new(),
@@ -1196,40 +1194,25 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
         },
         |state, _, range, aborted| -> Result<MorselOutcome<()>> {
             let work = ScopedMorselWork::new(execution, aborted);
-            let view = match slice_arrow_batch_readonly(batch, range.clone(), memory) {
-                Ok(Some(v)) => v,
-                Ok(None) => return Ok(MorselOutcome::Fallback),
-                Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
-                    return Ok(MorselOutcome::Fallback);
-                }
-                Err(e) => return Err(e),
+            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
+                return Ok(MorselOutcome::Fallback);
             };
             state.mapping.clear();
             let row_offset = range.start;
-            let admit_res = state.table.try_admit_batch(&view, group_positions, &work, |row, lgid, is_new| {
+            let admitted = state.table.try_admit_batch(&view, group_positions, &work, |row, lgid, is_new| {
                 if is_new {
                     state.first_row.push(row_offset + row);
                 }
                 state.mapping.push(lgid as i32);
                 Ok(true)
-            });
-            match admit_res {
-                Ok(true) => {}
-                Ok(false) => return Ok(MorselOutcome::Fallback),
-                Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
-                    return Ok(MorselOutcome::Fallback);
-                }
-                Err(e) => return Err(e),
+            })?;
+            if !admitted {
+                return Ok(MorselOutcome::Fallback);
             }
             let first_row_bytes = state.first_row.capacity().saturating_mul(size_of::<usize>());
             let lease = crate::sole(&mut state.first_row_res)?;
             if first_row_bytes > lease.bytes() {
-                if let Err(e) = lease.grow_to(first_row_bytes) {
-                    if e.is_memory_exhausted() && spill_allowance.is_some() {
-                        return Ok(MorselOutcome::Fallback);
-                    }
-                    return Err(e);
-                }
+                lease.grow_to(first_row_bytes)?;
             }
             if let Some(cap) = per_worker_spill_cap
                 && state.table.retained_bytes() > cap
@@ -1239,12 +1222,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let local_groups = state.table.len();
             let mapping = GroupMapping::Grouped(&state.mapping);
             for (agg, spec) in state.aggs.iter_mut().zip(&specs) {
-                if let Err(e) = agg.ensure(local_groups) {
-                    if e.is_memory_exhausted() && spill_allowance.is_some() {
-                        return Ok(MorselOutcome::Fallback);
-                    }
-                    return Err(e);
-                }
+                agg.ensure(local_groups)?;
                 match (agg, spec) {
                     (
                         WorkerAggState::Counts { values, .. },
@@ -1261,14 +1239,8 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                     ) => {
                         let sel = filter.map(|f| execution.filter_selection(&view, f)).transpose()?;
                         let winners = f64_best_rows.as_mut().map(|rows| (rows, row_offset));
-                        let res = acc.try_accumulate_placed(&view, *argument, mapping, sel.as_ref(), local_groups, winners, &work);
-                        match res {
-                            Ok(true) => {}
-                            Ok(false) => return Ok(MorselOutcome::Fallback),
-                            Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
-                                return Ok(MorselOutcome::Fallback);
-                            }
-                            Err(e) => return Err(e),
+                        if !acc.try_accumulate_placed(&view, *argument, mapping, sel.as_ref(), local_groups, winners, &work)? {
+                            return Ok(MorselOutcome::Fallback);
                         }
                     }
                     _ => return Err(storage_mismatch()),
@@ -1276,11 +1248,8 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             }
             Ok(MorselOutcome::Done(()))
         },
-    )?;
-
-    let MorselOutcome::Done(workers) = outcome else {
-        return Ok(false);
-    };
+    );
+    let Some(workers) = worker_states(outcome)? else { return Ok(false); };
     if workers.is_empty() {
         return Ok(true);
     }
@@ -1290,7 +1259,8 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     if let Some(allow) = spill_allowance {
         let est_per_group = 192usize.saturating_add(64usize.saturating_mul(num_aggs))
             .saturating_add(group_positions.len().saturating_mul(32));
-        let est_new = total_local_groups.saturating_mul(est_per_group);
+        let keys = workers.iter().map(|worker| worker.table.retained_bytes()).fold(0, usize::saturating_add);
+        let est_new = total_local_groups.saturating_mul(est_per_group).saturating_add(keys);
         if est_new > allow {
             return Ok(false);
         }
@@ -1299,11 +1269,14 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     // Phase 2: Deterministic P-way merge in exact global `first_row` order!
     // Each worker's `first_row` vector is strictly increasing because morsel
     // indices were claimed monotonically via `AtomicUsize::fetch_add`.
-    let map_bytes = total_local_groups
-        .checked_mul(size_of::<u32>())
-        .and_then(|b| b.checked_add(workers.len().saturating_mul(size_of::<Vec<u32>>())))
-        .ok_or_else(agg_size_error)?;
-    let _map_res = memory.reserve(map_bytes)?;
+    let extrema = targets.iter()
+        .filter(|target| matches!(target, ParallelAggTarget::Vectorized { acc, .. } if acc.is_f64_extremum()))
+        .count();
+    let best_rows = global_table.len().saturating_add(total_local_groups).saturating_mul(extrema);
+    let merge_bytes = total_local_groups.saturating_mul(size_of::<u32>())
+        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<usize>()))
+        .saturating_add(best_rows.saturating_mul(size_of::<usize>()));
+    let Some(_merge) = memory.try_reserve(merge_bytes) else { return Ok(false); };
     let mut id_maps: Vec<Vec<u32>> = workers
         .iter()
         .map(|w| Vec::with_capacity(w.table.len()))
