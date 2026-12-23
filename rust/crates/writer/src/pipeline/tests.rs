@@ -755,7 +755,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     // The parent goes, and only the child's registered roots name the inherited pages.
     let parked = parent.seat_lifecycle().park_cold().await.unwrap();
     parent.seat_lifecycle().seal_parked(parked).await.unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
@@ -857,8 +857,8 @@ async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reach
     grandchild.apply_transaction(&put(3, 3, "grandchild")).await.unwrap();
     grandchild.forks().retained_root(None).await.unwrap();
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     for step in 0..3 {
         cell.at(10 + step * 60_000_005);
         collect_all(&cell).await;
@@ -867,7 +867,7 @@ async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reach
     let mut reader = cell.reader(GRANDCHILD).await;
     assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the grandchild still reads the files sealed under its ancestor's keyrings");
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(GRANDCHILD), cell.end(GRANDCHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(GRANDCHILD), cell.end(GRANDCHILD).await).await.unwrap();
     for step in 3..6 {
         cell.at(10 + step * 60_000_005);
         collect_all(&cell).await;
@@ -893,15 +893,15 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     ).try_collect().await.unwrap();
     assert!(!pinned.is_empty());
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     for key in pinned {
         cell.store.head_fresh(&key).await.unwrap();
     }
 
     cell.child(DATABASE, at, root).await;
     rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
@@ -1105,7 +1105,7 @@ async fn the_parent_files_go_once_the_child_has_published() {
         async move { store.list(Some(&rtdb_blob::key::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
     };
     let before = pages(&cell).await;
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, at, root).await.unwrap(), "no fork keeps the parent's roots registered");
     collect_all(&cell).await;
     assert!(pages(&cell).await < before, "the parent's own pages go in the next pass");
@@ -1121,7 +1121,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
     let pages = |cell: &Cell| {
         let store = cell.store.clone();
@@ -1935,7 +1935,7 @@ async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
     let log = cell.logs.database_log(Arc::clone(&fault), DATABASE);
     let before = log.head().await.unwrap();
     let roots = root_objects(&cell, DATABASE).await;
-    let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     fault.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
     assert!(reclaim.collect_db(&log).await.is_err());
     assert_eq!(fault.pending(LogCall::SetAnnex), 0);
@@ -1951,14 +1951,14 @@ async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
     cell.set_keeper_interval(expires.0 - 1, expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
     cell.time.store(expires.0 + 1_000_000, std::sync::atomic::Ordering::SeqCst);
     assert!(root_objects(&cell, DATABASE).await.len() == held.len(), "a node's clock past the expiry expires nothing");
     cell.set_keeper_interval(expires.0, expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "a witness past its expiry lets the pin's roots go");
     assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
@@ -1974,11 +1974,11 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
     let committed = cell.committed(DATABASE).await;
 
     cell.logs.set_time(expires.0 - 1);
-    Reclamation::over(&cell.passes, time.clone()).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, time.clone()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await.len(), held.len(), "the keepers have not passed the expiry");
 
     cell.logs.set_time(expires.0);
-    Reclamation::over(&cell.passes, time).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, time).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "the log's witness past the expiry lets the pin's roots go");
     assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
 }
@@ -2072,18 +2072,18 @@ async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() 
     let committed = cell.committed(DATABASE).await;
 
     cell.set_keeper_interval(early_expires.0 - 1, early_expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let both_live = root_objects(&cell, DATABASE).await;
     assert!(both_live.len() >= 6);
 
     cell.set_keeper_interval(early_expires.0, early_expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let one_live = root_objects(&cell, DATABASE).await;
     assert!(one_live.len() < both_live.len());
     assert!(one_live.iter().any(|(_, at, _)| *at <= third.basis.position()));
 
     cell.set_keeper_interval(late_expires.0, late_expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let all_expired = root_objects(&cell, DATABASE).await;
     assert!(all_expired.len() < one_live.len());
     assert_eq!(cell.committed(DATABASE).await, committed);
@@ -2104,7 +2104,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let files = catalog_files(head.catalog()).await;
 
     cell.set_keeper_interval(expires.0, expires.0 + 1_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     let mut gone = false;
     for file in &files {
         gone |= !cell.stored(file).await;
@@ -3892,7 +3892,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     let mut reader = cell.reader(CHILD).await;
     assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child still reads what it inherited");
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     for file in &inherited {
         assert!(!cell.stored(file).await, "once the child goes, nothing current reaches {file}");
     }
@@ -3920,7 +3920,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     for key in 1..=4 {
         publish_root(&mut writer, key).await;
     }
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let log = cell.logs.observer(DATABASE);
     let (first, second) = logkeeper_contract::effects::join2(reclamation.collect_db(&log), reclamation.collect_db(&log)).await;
     first.unwrap();
@@ -4106,7 +4106,7 @@ async fn a_disposed_database_ids_files_go_in_the_next_pass() {
     cell.create(DATABASE).await;
     let (_writer, root, files) = flushed(&cell).await;
     collect_all(&cell).await;
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.0, root.1).await.unwrap());
 
     collect_all(&cell).await;
@@ -4126,7 +4126,7 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
     publication.keys.publish().await.unwrap();
     collect_all(&cell).await;
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(cell.store.as_ref(), "test", DATABASE, &retry).await.unwrap().is_some());
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(cell.store.as_ref(), "test", DATABASE, &retry).await.unwrap().is_none(),
         "disposal sweeps the kept seals with the database's other prefixes");
@@ -4135,7 +4135,7 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
 async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collection::DisposalSettled {
     let log = cell.logs.observer(db);
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(db));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement);
     let progress = reclamation.collect_disposed(&log).await.unwrap();
     let Some(receipt) = records.disposal_settled(db).await.unwrap() else {
         let retirements = records.segment_retirements(db).await.unwrap();
@@ -4143,7 +4143,7 @@ async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collect
         panic!("disposal of {db} has no receipt after {progress:?}; tombstones {tombstones:?}; retired segments {retirements:?}");
     };
     cell.reach(receipt.lease_deadline.as_micros());
-    let progress = Reclamation::over(&cell.passes, cell.keeper_time(db)).collect_disposed(&log).await.unwrap();
+    let progress = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
     assert_eq!(progress, DisposalProgress::Gone(receipt));
     receipt
 }
@@ -4179,12 +4179,12 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
         let store = cell.store.clone();
         async move { store.list(Some(&rtdb_blob::key::ObjectKey::new("family").unwrap())).await.unwrap().len() }
     };
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(births(&cell).await, 2, "the child still walks through its disposed parent's birth record");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads what it inherited and its own row");
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     settled_disposal(&cell, DATABASE).await;
     assert_eq!(births(&cell).await, 0, "with no descendant left, both records go");
@@ -4202,12 +4202,12 @@ async fn a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_chi
     child.apply_transaction(&put(2, 2, "child")).await.unwrap();
     child.flush_writer().park().await.unwrap();
     drop(parent);
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
     cell.time.store(i64::MAX / 2, Ordering::SeqCst);
     for _ in 0..3 {
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(CHILD)).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(CHILD)).await.unwrap();
     }
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads what it inherited and its own row");
 }
@@ -4229,10 +4229,10 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
     let secret = || cell.passes.families().of(*CHILD.as_bytes());
     secret().lineage_secret().await.expect("a live family has its secret");
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap();
     secret().lineage_secret().await.expect("the child still lives, so the family's secret stays");
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     settled_disposal(&cell, DATABASE).await;
 
@@ -4246,10 +4246,10 @@ async fn collecting_a_disposed_database_id_is_gone_once_no_child_needs_its_pins(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, _root, _files) = flushed(&cell).await;
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err().code.name, "rtdb/not-disposed");
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err().code.name, "rtdb/not-disposed");
     assert!(!database_id_objects(&cell, DATABASE).await.is_empty());
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     settled_disposal(&cell, DATABASE).await;
@@ -4266,7 +4266,7 @@ async fn a_database_reads_as_disposed_once_disposed_while_a_live_fork_child_keep
     cell.writer(CHILD, 1).await.flush_writer().park().await.unwrap();
     drop(parent);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     assert!(cell.storage.disposed(DATABASE).await.unwrap(), "the tombstone stays while the child keeps its parent in the lineage");
 }
 
@@ -4287,14 +4287,14 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let ended = cell.end(DATABASE).await;
 
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let unused = log.sibling(Uuid::new_v4());
     assert!(matches!(reclamation.collect_disposed(&unused).await.unwrap(), DisposalProgress::Remaining { .. }));
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none());
     assert!(keys.get(last.db(), last.id).await.is_ok());
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&log, ended).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &log, ended).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&log).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
     assert_eq!(receipt.end, ended.end().0);
@@ -4308,16 +4308,16 @@ async fn a_finished_disposal_keeps_its_receipt_and_a_repeat_writes_no_tombstone(
     cell.create(DATABASE).await;
     let (_writer, _root, _files) = flushed(&cell).await;
     let ended = cell.end(DATABASE).await;
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
     assert!(listed(&cell, "disposed").await.is_empty(), "the tombstone goes last");
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     let receipt = records.disposal_settled(DATABASE).await.unwrap().unwrap();
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap(), Collected::default());
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap(), Collected::default());
     assert!(listed(&cell, "disposed").await.is_empty(), "a repeat after the disposal finished writes no tombstone");
     assert_eq!(records.disposal_settled(DATABASE).await.unwrap(), Some(receipt));
 }
@@ -4332,7 +4332,7 @@ async fn a_disposed_leaf_releases_its_birth_reference_and_keeps_its_parents_rows
     cell.child(DATABASE, at, root).await;
 
     let end = cell.end(CHILD).await;
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), end).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), end).await.unwrap();
     let receipt = settled_disposal(&cell, CHILD).await;
     assert_eq!(receipt.end, end.end().0);
     assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the leaf tombstone has been removed");
@@ -4360,11 +4360,11 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     let ended = cell.end(DATABASE).await;
     // Ending a hot database parks a second root that retires the pre-park catalog page; settle that pre-disposal
     // retirement while the key home is up so the outage hits the disposal record that retires `files`.
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(present(&cell, &files).await, "the pre-disposal pass keeps the live data files");
     assert!(records.retirements(DATABASE).await.unwrap().is_empty(), "the pre-park catalog retirement settled");
     failing.store(true, Ordering::SeqCst);
-    assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.is_err(), "the pass fails once the key home refuses its punctures");
+    assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.is_err(), "the pass fails once the key home refuses its punctures");
     assert!(!present(&cell, &files).await, "the failed pass deleted what the record retires");
     let retained = records.final_retirement(DATABASE).await.unwrap().expect("the record stays until its punctures are done");
     assert!(retained.retired_keys().contains(&unit));
@@ -4397,13 +4397,13 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok());
     failing.store(true, Ordering::SeqCst);
-    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.is_err(), "the pass fails once the key home refuses its punctures");
+    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.is_err(), "the pass fails once the key home refuses its punctures");
     assert!(cell.stored(&orphan).await, "the failed pass deleted nothing it had not punctured");
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok(), "nothing was punctured");
 
     failing.store(false, Ordering::SeqCst);
     cell.at(10 + 60_000_005);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_err(), "the next pass punctured the orphan's entry");
     assert!(!cell.stored(&orphan).await, "and deleted it");
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
@@ -4427,7 +4427,7 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(!cell.stored(&orphan).await, "the orphan goes");
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the live unit's entry was not punctured");
     assert!(cell.stored(&unit).await);
@@ -4448,17 +4448,17 @@ async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_thir
 
     let ended = cell.end(DATABASE).await;
     failing.store(true, Ordering::SeqCst);
-    assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.is_err(), "the pass fails once the key home refuses its punctures");
+    assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.is_err(), "the pass fails once the key home refuses its punctures");
     assert!(!database_id_objects(&cell, DATABASE).await.is_empty(), "the failed pass left the database id's prefixes unswept");
 
     failing.store(false, Ordering::SeqCst);
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
     assert!(!present(&cell, &files).await);
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
 
     let settled = all(&cell).await;
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
     assert_eq!(all(&cell).await, settled, "a third dispose writes and deletes nothing");
 }
@@ -4515,7 +4515,7 @@ async fn root_the_successor(cell: &Cell) {
     successor.forks().retained_root(None).await.unwrap();
     let parked = successor.seat_lifecycle().park_cold().await.unwrap();
     successor.seat_lifecycle().seal_parked(parked).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 }
 
 /// A name can move to the successor of a declared loss. A key bound to the lost birth then asks that birth's receipts, and
@@ -4579,7 +4579,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     assert!(!reached.is_empty(), "the successor is born on the lost database's published files");
 
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
+    let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).release_lost(witness).await.unwrap_err();
     assert_eq!(
         refused,
         LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
@@ -4588,7 +4588,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
 
     root_the_successor(&cell).await;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the lost database's roots are deregistered");
     let tail: std::collections::BTreeSet<_> = collection.log_tail_claims(DATABASE).await.unwrap().into_iter()
         .filter(|claim| matches!(claim.claimant, rtdb_unit_store::publication::claims::Claimant::LogTail { position, .. } if position > at))
@@ -4620,7 +4620,7 @@ async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     root_the_successor(&cell).await;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).release_lost(witness).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
     assert!(!records.has_registered_root(DATABASE).await.unwrap(), "no root of the lost database is left to open");
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none(), "and its disposal still waits");
@@ -4676,7 +4676,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     cell.logs.free_loss(witness).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
     reclamation.release_lost(witness).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
@@ -4685,7 +4685,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_some());
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_none());
@@ -4712,7 +4712,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let (pending, late, attempt) = (Uuid::from_u128(42), Uuid::from_u128(43), Uuid::from_u128(1));
     lineage::open_birth_edge(store, DATABASE, pending, 0, attempt, i64::MAX, None).await.unwrap();
 
@@ -4729,7 +4729,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
         && matches!(owed.unreadable.as_slice(), [range] if range.from == at + 1
             && range.proof == lineage::unread::UnreadableProof::DeclaredLost { successor: CHILD })), "{owed:?}");
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
 }
@@ -4739,11 +4739,11 @@ async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecess
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     cell.logs.free_loss(witness).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
     assert!(!collection.has_registered_root(CHILD).await.unwrap());
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     cell.create(OTHER).await;
     reclamation.release_lost_to_dropped(witness, cell.end(OTHER).await).await.unwrap();
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
@@ -4751,7 +4751,7 @@ async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecess
     let dropped = cell.end(CHILD).await;
     reclamation.release_lost_to_dropped(witness, dropped).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(dropped.db()), dropped).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(dropped.db()), dropped).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
@@ -4767,7 +4767,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     collection.write_final_retirement(&rtdb_reclaim_ledger::collection::FinalRetirement::new(DATABASE, rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), Default::default())).await.unwrap();
     assert!(collection.has_registered_root(DATABASE).await.unwrap(), "the stop left its roots registered");
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the retry finishes the release");
 }
 
@@ -5220,7 +5220,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         reached.extend(pages);
     }
     for (db_id, _) in secrets {
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(db_id)).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db_id)).await.unwrap();
     }
     for key in tops.iter().chain(&reached) {
         assert!(cell.stored(key).await, "{key}, which a registered root reaches under its own lineage, survives collection");
@@ -5264,7 +5264,7 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     let before = root_objects(&cell, DATABASE).await;
     assert!(before.len() >= 5, "one root object per flush");
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     let after = root_objects(&cell, DATABASE).await;
     let superseded = &before[2..before.len() - 2];
@@ -5283,7 +5283,7 @@ async fn root_objects_inside_the_restorable_range_survive_collection() {
     }
     let before = root_objects(&cell, DATABASE).await;
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     assert_eq!(root_objects(&cell, DATABASE).await, before, "a restore anywhere above the default floor finds its root");
 }
@@ -5303,7 +5303,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
         publish_root(&mut parent, key).await;
     }
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     assert!(cell.stored(&old).await, "the child's birth root names it");
     let mut child = cell.reader(CHILD).await;
@@ -5337,7 +5337,7 @@ async fn one_databases_collection_touches_no_other_databases_objects() {
     }
     let other = own_objects(&cell, OTHER).await;
 
-    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap().deleted > 0, "the database that cut roots collects its own");
+    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap().deleted > 0, "the database that cut roots collects its own");
     assert_eq!(root_objects(&cell, DATABASE).await.len(), 2, "the newest published root and the one before it");
     assert_eq!(own_objects(&cell, OTHER).await, other, "no other database's objects are retired");
     for file in &files[&OTHER] {
@@ -5402,7 +5402,7 @@ async fn a_released_root_holds_only_the_files_it_names() {
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(publish.through.0 + 1, [9; 32], [top.clone(), unrelated.clone()], []).unwrap();
     records.write_retirement(DATABASE, &record).await.unwrap();
 
-    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(collected.pending > 0, "the named file is still owed");
     assert!(cell.stored(&top).await && cell.stored(&object).await);
     assert!(!cell.stored(&unrelated).await, "a file no released root names does not wait");
@@ -5417,10 +5417,10 @@ async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
         publish_root(&mut writer, key).await;
     }
     let pending = |audit: Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
-    let before = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap());
+    let before = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).audit_for_test(DATABASE).await.unwrap());
     assert!(before >= 2, "a record per root cut");
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
-    let after = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap());
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    let after = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).audit_for_test(DATABASE).await.unwrap());
     assert_eq!(after, 0, "only the newest root is current, so a pass carries out every record");
 }
 
@@ -5441,11 +5441,11 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.expect("the pass reads only its own database's lineage");
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.expect("the pass reads only its own database's lineage");
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).audit_for_test(DATABASE).await.unwrap();
     assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
     assert!(audit.unreadable.is_empty() && audit.retirements.keys().all(|db| *db == DATABASE));
-    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(Uuid::from_u128(0x9000))).await.is_err(), "while a pass over an idle database reads its own");
+    assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(Uuid::from_u128(0x9000))).await.is_err(), "while a pass over an idle database reads its own");
 }
 
 #[tokio::test]
@@ -5459,7 +5459,7 @@ async fn the_audit_leaves_a_fork_child_and_its_retirement_records_unread() {
     let bad_record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", CHILD.simple(), 1)).unwrap();
     cell.plant(&bad_record, bytes::Bytes::from_static(b"not a record")).await;
 
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).audit_for_test(DATABASE).await.unwrap();
     assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
     assert!(audit.unreadable.is_empty());
 }
@@ -5479,7 +5479,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
         .claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, tagged.clone()).await.unwrap();
     cell.plant(&tagged, bytes::Bytes::from_static(b"tagged")).await;
 
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).audit_for_test(DATABASE).await.unwrap();
     assert!(audit.unreadable.is_empty());
     assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
     assert!(cell.stored(&stray).await, "the audit deletes nothing");

@@ -122,6 +122,12 @@ impl DomainCollection {
             .with_head_codec(floor.head_codec())
     }
 
+    /// The collection passes that a test runs by hand over `erasure`, with the capability of the domain.
+    #[cfg(feature = "test-support")]
+    pub fn reclamation<'a>(&'a self, erasure: &'a ErasureStorage, time: KeeperTime) -> rtdb_erasure::Reclamation<'a> {
+        self.reach.reclamation(erasure, time)
+    }
+
     /// The incident sink shared with the domain's writers.
     pub fn incidents(&self) -> &Arc<dyn IncidentSink> { &self.incidents }
 

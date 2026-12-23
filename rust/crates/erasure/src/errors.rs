@@ -5,6 +5,8 @@ use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, Unavaila
 pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database", Kind::Fault(FaultKind::Internal));
 pub const DISPOSAL_AWAIT: Code = Code::new("rtdb.reclaim/disposal-await", Kind::Busy(BusyKind::Busy));
 pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained", Kind::Busy(BusyKind::Busy));
+/// A disposal without the capability that destroys the key series of its database.
+pub const DISPOSAL_WITHOUT_RETIREMENT: Code = Code::new("rtdb.erasure/disposal-without-retirement", Kind::Fault(FaultKind::Internal));
 pub const DISPOSED_MARK_LOST: Code = Code::new("rtdb.erasure/disposed-mark-lost", Kind::Fault(FaultKind::DisposedMarkLost));
 pub const ERASE_AUDIT_FAILED: Code = Code::new("rtdb.multi/erase-audit-failed", Kind::Fault(FaultKind::Internal));
 pub const ERASE_AUDIT_UNFINISHED: Code = Code::new("rtdb.multi/erase-audit-unfinished", Kind::Busy(BusyKind::Busy));

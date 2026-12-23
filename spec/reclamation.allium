@@ -18,6 +18,7 @@
 -- A disposed leaf therefore keeps an object its sibling still reads through the parent's birth catalogs, and the last member to release it collects it.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
 -- Only a Gone disposal verdict over an observed disposal tombstone and complete sweep yields the CondemnedSeries required to destroy a database's generation series.
+-- A process that cannot destroy that series refuses to dispose of the database and leaves its tombstone.
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
 -- A retry reads the terminal, unborn, or declared-loss ending from its durable admission record.
 -- An unsealed fork can skip initial coverage only when its checked end agrees with the cut in its lineage birth.

@@ -1873,7 +1873,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
         (b"left/a".to_vec(), b"at cut".to_vec()),
@@ -1914,7 +1914,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
         assert!(matches!(cell.raw(&file).await, Err(rtdb_blob::error::Error::MissingObject(_))));
@@ -2257,7 +2257,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![
         (b"a/1".to_vec(), b"in-first-start".to_vec()),
@@ -2276,7 +2276,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     let registry = stored_table_rows_at(&child, rtdb_tx::typed::cells::definitions(), child_head.cut()).await;
     assert_eq!(aggregate.ungrouped(), recount(rows.iter().chain(&registry).chain(&all_index_entries(&child).await)));
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(adapter_rows(&writer).await, expected);
@@ -2964,7 +2964,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     let log = cell.logs.observer(DATABASE);
     let collect = async || for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     };
     collect().await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) > grant.lapse.0);
@@ -3102,7 +3102,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     let log = cell.logs.observer(DATABASE);
     for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
@@ -3132,7 +3132,7 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     let log = cell.logs.observer(DATABASE);
     let collect = async || for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     };
     collect().await;
     let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
@@ -3175,7 +3175,7 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
     let log = cell.logs.observer(DATABASE);
     let collect = async || for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     };
     collect().await;
     let ImageStanding::Owed { held, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
@@ -3216,7 +3216,7 @@ async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_pass
     let log = cell.logs.observer(DATABASE);
     let collect = async || for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     };
 
     writer.edit_census_register(CensusRegister::with_counters(3, Vec::new(), Vec::new()).unwrap()).await.unwrap();
@@ -3281,7 +3281,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
     assert_eq!(position, erased);
     for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) < grant.lapse.0);
     assert!(!writer.head().meta.reservation_register().holds_turn_from(position));

@@ -86,17 +86,19 @@ impl Collector {
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
     /// It knows no order, so a drop whose generations are not all certified is kept.
-    pub async fn dispose(&self, log: &DatabaseLog, ended: LogEnded) -> Result<()> {
-        self.dispose_ordered(log, ended, DropOrder::unknown()).await
+    pub async fn dispose(&self, retirement: &KeyRetirement, log: &DatabaseLog, ended: LogEnded) -> Result<()> {
+        self.dispose_ordered(retirement, log, ended, DropOrder::unknown()).await
     }
 
     /// [`Self::dispose`] on what `order` decided about legal holds.
-    pub async fn dispose_ordered(&self, log: &DatabaseLog, ended: LogEnded, order: DropOrder<'_>) -> Result<()> {
+    pub async fn dispose_ordered(
+        &self, retirement: &KeyRetirement, log: &DatabaseLog, ended: LogEnded, order: DropOrder<'_>,
+    ) -> Result<()> {
         if self.retained_disposal_until(ended).await.is_some() {
             return Err(Anomaly::from_code(crate::errors::DISPOSAL_RETAINED,
                 "The database's terminal retention hold has not expired"));
         }
-        self.drive_disposal(log, ended, order, None).await.map(drop)
+        self.drive_disposal(log, ended, order, retirement).await.map(drop)
     }
 
     pub(super) async fn drive_disposal(
@@ -104,14 +106,14 @@ impl Collector {
         log: &DatabaseLog,
         ended: LogEnded,
         order: DropOrder<'_>,
-        retirement: Option<&KeyRetirement>,
+        retirement: &KeyRetirement,
     ) -> Result<DisposalProgress> {
         let database = ended.db();
         if log.database() != database {
             return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The disposal witness names another database"));
         }
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement);
+        let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement(retirement);
         // A Dispose timer can be the only remaining visitor of the parent.
         reclamation.prune_settled_disposing_children(database).await?;
         if records.finish_disposal(database).await?.is_some() {

@@ -127,6 +127,8 @@ pub struct Cell {
     pub passes: ErasureStorage,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
+    /// What destroys the key series of a disposed database.
+    pub key_retirement: rtdb_keys::KeyRetirement,
 }
 
 /// The units a provider `leaf` holds, opened under `keyrings` and `tier` as another node would open them.
@@ -271,6 +273,8 @@ impl Cell {
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));
+        // Each is another handle on the same keys.
+        let key_retirement = || LocalKeyService::clone(&keys).with_retirement().1;
         let domain = StorageDomain::new("test").unwrap();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let masking_marks = || rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
@@ -287,7 +291,7 @@ impl Cell {
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: incidents.clone(),
             reclaim: Arc::new(DomainCollection {
-                reach: ByReachability::without_retirement(), objects: objects.clone(), registers: registers.clone(),
+                reach: ByReachability::new(key_retirement()), objects: objects.clone(), registers: registers.clone(),
             }),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::isolated() },
         }).expect("fresh root cache");
@@ -301,7 +305,7 @@ impl Cell {
             settings,
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: incidents.clone(),
-            reclaim: Arc::new(FixtureCollection(passes.clone())),
+            reclaim: Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_row_deadlines::DeadlineStore::in_memory()),
@@ -310,7 +314,7 @@ impl Cell {
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
-            Arc::new(FixtureCollection(passes.clone())),
+            Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
             rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
             Arc::clone(&storage.settings().memory),
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
@@ -319,7 +323,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, passes }
+        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, key_retirement: key_retirement(), passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
@@ -494,52 +498,55 @@ impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
 
 /// The cell's passes, whichever opener asks: a writer's collection and erasures run over the unfaulted store, retiring
 /// objects through the leaf's retirement.
-struct FixtureCollection(ErasureStorage);
+struct FixtureCollection {
+    passes: ErasureStorage,
+    reach: ByReachability,
+}
 
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
     async fn admit_pending(&self, _: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
-        ByReachability::without_retirement().admit_pending(&self.0, db, through, digest).await
+        self.reach.admit_pending(&self.passes, db, through, digest).await
     }
 
     async fn collect(
         &self, _: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
-        ByReachability::without_retirement().collect(&self.0, log, head).await
+        self.reach.collect(&self.passes, log, head).await
     }
 
 
     async fn run_erasures(&self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
-        ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
+        self.reach.run_erasures(&self.passes, time, issuer).await
     }
 
     async fn owe_root(
         &self, _: &crate::ParkedFloor, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>,
     ) -> Result<()> {
-        self.0.owe_root(issuer, database, root, masked).await
+        self.passes.owe_root(issuer, database, root, masked).await
     }
 
     async fn page_kept_suspension(
         &self, _: &crate::ParkedFloor, time: &rtdb_log::KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
     ) {
-        ByReachability::without_retirement().page_kept_suspension(&self.0, time, database, end, erase_by).await;
+        self.reach.page_kept_suspension(&self.passes, time, database, end, erase_by).await;
     }
 
     async fn dispose_ended(
         &self, _: &crate::ParkedFloor, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
-        Ok(disposal_progress(ByReachability::without_retirement().dispose(&self.0, pool, ended).await?))
+        Ok(disposal_progress(self.reach.dispose(&self.passes, pool, ended).await?))
     }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
     fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid) -> Arc<dyn FollowedSuccessors> {
-        ByReachability::without_retirement().followed_successors(store, units, db)
+        self.reach.followed_successors(store, units, db)
     }
 
     fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, db: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        ByReachability::without_retirement().successors_through(store, units, db, chain)
+        self.reach.successors_through(store, units, db, chain)
     }
 }
 
@@ -547,7 +554,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for FixtureCollection {
 pub async fn collect_all(cell: &Cell) -> Collected {
     let mut collected = Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(&cell.passes, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

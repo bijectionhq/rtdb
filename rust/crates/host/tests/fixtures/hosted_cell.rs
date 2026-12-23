@@ -382,7 +382,7 @@ impl HostedCell {
     /// observer's log: what the reclamation liveness oracle runs to quiescence.
     pub async fn collect(&self, db_id: Uuid) -> Result<rtdb_erasure::Collected> {
         let storage = self.collection.erasure(self.logs.storage());
-        rtdb_erasure::Reclamation::over(&storage, self.logs.keeper_time(db_id)).collect_db(&self.logs.observer(db_id)).await
+        self.collection.reclamation(&storage, self.logs.keeper_time(db_id)).collect_db(&self.logs.observer(db_id)).await
     }
 
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a

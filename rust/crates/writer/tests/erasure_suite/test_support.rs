@@ -249,6 +249,8 @@ pub struct Cell {
     marks_space: rtdb_blob::RegisterSpace,
     /// The clock the cell's keyrings and masking marks are leased on.
     pub lease: Arc<ManualLeaseClock>,
+    /// What destroys the key series of a disposed database.
+    pub key_retirement: rtdb_keys::KeyRetirement,
 }
 
 /// Keyrings in memory, leased on `clock`.
@@ -406,12 +408,14 @@ impl Cell {
         };
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));
+        // Each is another handle on the same keys.
+        let key_retirement = || LocalKeyService::clone(&keys).with_retirement().1;
         let domain = StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(
-            rtdb_erasure::ByReachability::without_retirement(), objects, &units,
+            rtdb_erasure::ByReachability::new(key_retirement()), objects, &units,
             rtdb_log::terminal_register::Registers::new(spaces.registers),
         ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -440,7 +444,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, incidents, jobs, collection, marks, marks_space, lease }
+        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, incidents, jobs, collection, marks, marks_space, lease, key_retirement: key_retirement() }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
@@ -524,7 +528,7 @@ pub async fn collect_all(cell: &Cell) -> rtdb_erasure::Collected {
     let mut collected = rtdb_erasure::Collected::default();
     let storage = cell.erasure();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = rtdb_erasure::Reclamation::over(&storage, cell.keeper_time(db)).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = rtdb_erasure::Reclamation::over(&storage, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

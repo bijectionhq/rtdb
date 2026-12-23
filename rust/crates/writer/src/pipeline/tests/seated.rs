@@ -464,7 +464,7 @@ async fn park_after_a_roll(after: bool) {
 
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
         rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }, logkeeper_contract::Lsn(next_base)).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
 
@@ -534,7 +534,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     assert!(matches!(raised.value, Head::Hot { .. }));
     assert_eq!(log.head().await.unwrap(), raised);
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
 
     let (hot, capability) = seal_hot(&log, raised.version).await;
@@ -605,7 +605,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_some());
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(old)).await.unwrap().is_none());
     assert!(read_kept_cut(&cell, Lsn(floor.position)).await.unwrap().is_some());
 
@@ -1884,7 +1884,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].0, Uuid::from_u128(segment.id.0));
         assert!(matches!(pending[0].1.state, SegmentRetirementState::First(_)));
-        let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
         let after = records.segment_retirements(DATABASE).await.unwrap();
         assert_eq!(after, pending);
         assert!(collected.pending > 0);
@@ -2017,7 +2017,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     reopened.maintenance.drop_segment(&segment, &named).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(matches!(reopened.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&reopened).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&reopened).await.unwrap();
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
@@ -2451,7 +2451,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let store = cell.store.as_ref();
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", CHILD, logkeeper_contract::Replication::Standard);
-    let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let floor = RestorableFloor { position: through, time_micros: None };
     let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     reclaim.collect_db(&child).await.unwrap();
@@ -2481,7 +2481,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let ended = rtdb_log::ended::LogEnded::checked(
         CHILD, rtdb_log::ended::EndWitness::Drop(&ended.value),
     ).unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(archive.cut(Lsn(later)).await.unwrap().is_none());
 }
 
@@ -3082,10 +3082,10 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     assert_eq!(edges[&rtdb_lineage::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
     assert!(!rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "the copy may still be born");
     let rtdb_lineage::lineage::EdgeOwner::BirthAttempt { attempt, .. } = edges[&rtdb_lineage::lineage::edge_key(COPY)].owner;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
     assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -3537,7 +3537,7 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 /// the grace has passed, and wakes the child.
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
-    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let mut forks = parent.forks();
     let (forked, pass) = logkeeper_contract::effects::join2(
         forks.fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)),
@@ -3592,7 +3592,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, CHILD).await;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     // The parent moves on and nothing of its own names the root the child was born on.
     let mut writer = wake(&cell, &handle, sealed).await;
@@ -3600,7 +3600,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     writer.flush_writer().flush().await.unwrap();
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle.sibling(db)).await.unwrap();
     }
 
     use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
@@ -7640,7 +7640,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     for replaced in [false, true] {
         if replaced {
             drop(serving.take());
-            Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
+            Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
             serving = Some(n1_idle_floor_failover(&cell, &handle).await);
         }
         let writer = serving.as_mut().unwrap();
@@ -7657,7 +7657,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let later = passed.system_time.0 + 2 * rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
     cell.at(later);
     log.set_time(later);
-    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle).await.unwrap();
+    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
     assert_eq!(collected.revisit, None, "no retry holds a pack any longer");
     let mut last = n1_idle_floor_failover(&cell, &handle).await;
     let epoch = last.writes().adapter_writer().await.unwrap().epoch;
@@ -8131,7 +8131,7 @@ async fn the_archive_keeps_the_pack_of_an_undropped_segment_and_reports_it() {
         assert_eq!(log.segment_key_state(&log.db, lost).await.is_tombstoned(), dropped);
         cell.at(3 * i64::from(pass) * day);
         let before = undropped();
-        let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
         assert_eq!(archive.cut(first).await.unwrap().is_none(), dropped, "pass {pass}");
         assert_eq!(undropped() > before, !dropped, "pass {pass}");
         assert_eq!(collected.revisit.is_some(), !dropped, "pass {pass}");

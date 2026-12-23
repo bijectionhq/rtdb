@@ -787,7 +787,7 @@ async fn collection_never_collects_imported_objects_while_they_are_reachable() {
     let before = rows_at(&reader, docs(), reader.head().cut()).await;
     // Collection walks the replacement's imported catalog as its current root, so none of its objects goes.
     for _ in 0..2 {
-        rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(REPLACEMENT))
+        rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(REPLACEMENT)).with_retirement(&cell.key_retirement)
             .collect_db(&cell.logs.observer(REPLACEMENT)).await.unwrap();
     }
     let replacement = cell.reader(REPLACEMENT).await;

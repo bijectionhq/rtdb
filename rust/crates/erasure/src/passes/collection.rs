@@ -250,6 +250,13 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
     Ok(if rooted || records.has_final_retirement(db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
 }
 
+/// The capability a disposal needs. Without it the tombstone would go and leave the keys of the series behind it, which
+/// nothing would look for again.
+fn series_retirement(retirement: Option<&rtdb_keys::KeyRetirement>) -> Result<&rtdb_keys::KeyRetirement> {
+    retirement.ok_or_else(|| Anomaly::from_code(crate::errors::DISPOSAL_WITHOUT_RETIREMENT,
+        "This process cannot destroy the key series of a database, so it cannot dispose of one"))
+}
+
 pub struct Reclamation<'a> {
     storage: &'a ErasureStorage,
     time: KeeperTime,
@@ -272,9 +279,14 @@ impl ByReachability {
         Self { retirement: Some(retirement), behind: Arc::default() }
     }
 
-    /// An executor that destroys no database key series: a compaction worker's successor source, or a test fixture.
+    /// An executor that can destroy no key series, for a process that only reads. It refuses to dispose of a database.
     pub fn without_retirement() -> Self {
         Self { retirement: None, behind: Arc::default() }
+    }
+
+    /// The collection passes over `storage`, with the capability of this executor.
+    pub fn reclamation<'a>(&'a self, storage: &'a ErasureStorage, time: KeeperTime) -> Reclamation<'a> {
+        Reclamation::over(storage, time).with_retirement_opt(self.retirement.as_ref())
     }
 
     /// The standing of every database's physical removal, shared with the domain's removal job (SHARD-v2 §5.1 K11).
@@ -290,9 +302,10 @@ impl ByReachability {
     pub async fn dispose_ordered(
         &self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded, order: crate::DropOrder<'_>,
     ) -> Result<DisposalStep> {
+        let retirement = series_retirement(self.retirement.as_ref())?;
         let log = pool.database(ended.db());
         let time = KeeperTime::new(&log);
-        let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
+        let reclamation = Reclamation::over(storage, time.clone()).with_retirement(retirement);
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
             // The hold keeps the data of this database. An erase that its log owes the living relatives does not wait for it.
@@ -311,7 +324,7 @@ impl ByReachability {
             {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
-            collector.drive_disposal(&log, ended, order, self.retirement.as_ref()).await
+            collector.drive_disposal(&log, ended, order, retirement).await
         }.await;
         match disposed {
             Ok(progress) => Ok(match progress {
@@ -3288,6 +3301,8 @@ impl Reclamation<'_> {
             DisposalVerdict::Await(_) | DisposalVerdict::RecordUnread(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep =>
                 return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() })),
         };
+        // Asked before the first step that a later pass could not repeat with the keys.
+        let retirement = series_retirement(self.retirement)?;
         refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
@@ -3315,14 +3330,12 @@ impl Reclamation<'_> {
         if let Some((owner, _)) = reference {
             lineage::release_birth_root(store, owner, db_id).await?;
         }
-        if let Some(retirement) = self.retirement {
-            let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
-                Arc::clone(self.storage.keys()),
-                db_id,
-                rtdb_fold_persisted::catalog::database_id(db_id),
-            );
-            db_keys.destroy_series(retirement, condemned).await?;
-        }
+        let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
+            Arc::clone(self.storage.keys()),
+            db_id,
+            rtdb_fold_persisted::catalog::database_id(db_id),
+        );
+        db_keys.destroy_series(retirement, condemned).await?;
         let mut deleted = 0;
         let lost_predecessor = self.lost_predecessor(db_id).await?;
         if let Some(parent) = lost_predecessor

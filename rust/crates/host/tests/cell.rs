@@ -24,7 +24,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
-use rtdb_erasure::{Collector, LossReleaseRefusal, Reclamation};
+use rtdb_erasure::{Collector, LossReleaseRefusal};
 use rtdb_reclaim::AwaitReason;
 use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords, keeper_release::KEEPER_CHECKPOINT_INTERVAL};
 use rtdb_cell::decide::LossEvidence;
@@ -1098,7 +1098,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     drop(session);
 
     let erasure = node.collection().erasure(node.storage());
-    let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
+    let collector = node.collection().reclamation(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
     let mut collected = false;
     let mut last_release = String::new();
     for round in 0..60 {
@@ -1218,7 +1218,7 @@ async fn a_loss_of_two_segments_keeps_both_keys_until_the_decision_about_it() {
     assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap(), docs(&[(1, "kept")]));
 
     let erasure = node.collection().erasure(node.storage());
-    let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&log));
+    let collector = node.collection().reclamation(&erasure, rtdb_log::KeeperTime::new(&log));
     let heads = node.acts().heads();
     let both_kept = async |when: &str| {
         for segment in [older.id, last.id] {

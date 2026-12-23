@@ -342,7 +342,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
 
     let parked = child.park_cold().await.unwrap();
     child.seal_parked(parked).await.unwrap();
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
@@ -910,7 +910,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(3_000);
@@ -942,9 +942,9 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let erase_by = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
     drop(parent);
     drop(child);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
-    match Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap() {
+    match Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap() {
         rtdb_erasure::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
         rtdb_erasure::DisposalProgress::Gone(_) => panic!("the live child still reaches the inherited files"),
     }
@@ -952,10 +952,10 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let before = cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL);
     cell.time.store(erase_by.0 + 1, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 - 10, erase_by.0 - 5);
-    assert!(Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
+    assert!(Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
     cell.time.store(erase_by.0 - 1_000, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
-    let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err();
+    let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL) > before, "and is counted");
@@ -1820,7 +1820,7 @@ async fn an_outage_over_a_lagging_recovery_copy_keeps_the_patch_and_the_erase_ow
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
-    let collect = async || Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await;
+    let collect = async || Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await;
     *refused.lock().unwrap() = Some(ring_name(&data));
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
         .expect_err("the swap lands in the serving region and not in the recovery region");
@@ -1915,8 +1915,8 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
 
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
-    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
-    collector.dispose(&cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
+    let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    collector.dispose(&cell.key_retirement, &cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
@@ -2013,13 +2013,13 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parent.cold_fork_point(CHILD, ForkFrom::Head).await.unwrap();
     cell.child(DATABASE, origin.point.at, origin.point.root).await;
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&pool.database(DATABASE), CHILD).await.unwrap();
     let (position, erase) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert!(erase.punctured > 0);
     assert!(erase.reached.contains(&CHILD));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
-    assert_eq!(collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
+    assert_eq!(collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
 
     let [due]: [rtdb_erasure::RewriteCondemned; 1] = dues.0.lock().unwrap().clone().try_into().unwrap();
     assert_eq!((due.issuer, due.reader, due.position), (DATABASE, CHILD, position));
@@ -2037,7 +2037,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     assert!(opening_pages(&cell, &original).await.contains(&false));
 
     cell.set_keeper_interval(until.0, until.0 + 1);
-    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(cell.storage.disposed(DATABASE).await.unwrap());
     assert!(!cell.stored(&original.key).await);
     assert_eq!(cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL), incidents);
@@ -2353,12 +2353,12 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     assert!(alert.to_string().contains(&CHILD.simple().to_string()), "the alert names the fork: {alert}");
     assert!(!recorded().await);
 
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
     assert!(recorded().await);
@@ -2390,7 +2390,7 @@ async fn an_unrooted_upload_holds_the_evidence_only_if_its_content_can_predate_t
     let log = cell.logs.observer(DATABASE);
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
 
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -2430,7 +2430,7 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
     let log = cell.logs.observer(DATABASE);
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     let space: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let stray = rtdb_blob::key::ObjectKey::new(format!("catalog/{space}/census-stray")).unwrap();
@@ -2493,7 +2493,7 @@ async fn an_ancestors_stopped_erase_job_holds_a_childs_image_evidence() {
     child.seal_parked(parked).await.unwrap();
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     let review = || async { Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).review_images(&log, CHILD, position).await.unwrap() };
 
@@ -2561,7 +2561,7 @@ async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_rea
     }
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     }
 
     assert!(!cell.stored(&unread).await, "collection ran and deleted the upload nothing reads");
@@ -2600,10 +2600,10 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     assert!(patches().await > 0, "the successor's erase wrote patches");
     let before = visible_docs(&cell.reader(SIBLING).await).await;
 
-    Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     for _ in 0..4 {
         cell.advance_by(60_000_000);
-        let progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&cell.logs.observer(CHILD)).await.unwrap();
+        let progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&cell.logs.observer(CHILD)).await.unwrap();
         assert!(matches!(progress, rtdb_erasure::DisposalProgress::Remaining { .. }), "the fork still reads the successor's patches");
     }
     assert!(patches().await > 0);
@@ -2662,10 +2662,10 @@ async fn a_patch_that_a_fork_beside_a_loss_takes_up_after_the_first_walk_stays()
         });
 
         let log = cell.logs.observer(CHILD);
-        Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&log, cell.end(CHILD).await).await.unwrap();
+        Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.key_retirement, &log, cell.end(CHILD).await).await.unwrap();
         for _ in 0..4 {
             cell.advance_by(60_000_000);
-            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&log).await.unwrap();
+            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
         }
         assert!(!cell.awaits_create(), "the sweep found no reader of a patch and probed its name");
         assert_eq!(patches(&cell, CHILD).await, if taken_up { stored } else { 0 }, "taken up: {taken_up}");
@@ -2712,7 +2712,7 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, Some(until));
     cell.erasure().families().destroy(DATABASE).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, None);
-    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
 }
 
 #[tokio::test]
@@ -3360,7 +3360,7 @@ async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
     let (private_at, private_digest) = parent.retained_root(None).await.unwrap();
     assert!(at < private_at);
     drop(parent);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     (cell, private_at, private_digest)
 }
 
@@ -3519,12 +3519,12 @@ async fn a_fork_born_during_the_disposal_of_its_parent_gets_the_owed_erase() {
         lineage::open_birth_edge(store, DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
 
         let birth = BirthDuringPublication { cell: &cell, at, root };
-        let kept = collector.dispose_ordered(&log, ended, DropOrder { owed: &birth, ..DropOrder::unknown() }).await.unwrap_err();
+        let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &birth, ..DropOrder::unknown() }).await.unwrap_err();
         assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
 
         let publisher = OpenerPublisher(&cell.storage);
-        let _uncertified = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
+        let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_some()));
         cell.past_lease();
         assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0, "the fork inherits the erase");
@@ -3549,7 +3549,7 @@ async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed()
     cell.at(3_000);
     lineage::settle_expired_edges(store, DATABASE, rtdb_value::timestamp::Timestamp(3_000)).await.unwrap();
 
-    let _uncertified = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await;
+    let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await;
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_none()));
 
     let edge = lineage::open_birth_edge(store, DATABASE, SIBLING, 3_000, attempt, i64::MAX, Some((at, root))).await.unwrap_err();
@@ -3569,13 +3569,13 @@ async fn the_owed_erase_is_published_before_the_mark_closes(quarantined: bool) {
     let marks = cell.storage.masking_marks().cloned().unwrap();
     let storage = cell.erasure();
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
-    let kept = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await.unwrap_err();
+    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
     assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
     let standing = || async { marks.standing(cell.store.as_ref(), ended).await.unwrap() };
     assert!(matches!(standing().await, MarkStanding::Open(mark) if mark.erase.is_none()), "the mark cannot close over an owed erase");
 
     let publisher = OpenerPublisher(&cell.storage);
-    let _uncertified = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
+    let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
     let MarkStanding::Closed(mark) = standing().await else { panic!("nothing is owed, so the mark closes") };
     assert!(mark.erase().is_some(), "the closed mark covers the erase");
     assert_eq!(rtdb_lineage::lineage::owed_erase::OwedErase::of(cell.store.as_ref(), DATABASE).await.unwrap(), None);
@@ -3630,7 +3630,7 @@ async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
     for pass in 1..=2 {
         // The statement about the keepers changes nothing while they answer and the log opens.
         let order = DropOrder { owed: &RefusingPublisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
-        let kept = collector.dispose_ordered(&log, ended, order).await.unwrap_err();
+        let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
         assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
         assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
         assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
@@ -3639,7 +3639,7 @@ async fn a_refused_publication_over_a_whole_log_only_makes_the_disposal_wait() {
     }
 
     let publisher = OpenerPublisher(&cell.storage);
-    let _uncertified = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
+    let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_some()));
 }
 
@@ -3666,14 +3666,14 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     cell.logs.replace_keepers(2_000);
 
     let publisher = OpenerPublisher(&cell.storage);
-    let kept = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await.unwrap_err();
+    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await.unwrap_err();
     assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(_)), "a store that may return proves no loss");
     assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
 
     let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
     // The order says nothing about legal holds, so the disposal goes no further than the mark.
-    let _uncertified = collector.dispose_ordered(&log, ended, order).await;
+    let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await;
     let owed = OwedErase::of(store, DATABASE).await.unwrap().expect("the erase can never be published");
     assert_eq!(OwedErase::flagged(store, CHILD).await.unwrap(), std::slice::from_ref(&owed));
     assert_eq!((owed.end, owed.erased_through, &owed.relatives), (ended.end().0, None, &BTreeSet::from([CHILD])));
@@ -3698,6 +3698,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
 /// reads after that is a refusal over a lost range, which on its own means a lost erase.
 struct RacedPublisher<'a> {
     collector: &'a Collector,
+    retirement: &'a rtdb_keys::KeyRetirement,
     winner: OpenerPublisher<'a>,
     logs: &'a cell_logs::CellLogs,
 }
@@ -3708,7 +3709,7 @@ impl rtdb_erasure::OwedErases for RacedPublisher<'_> {
     {
         Box::pin(async move {
             let order = rtdb_erasure::DropOrder { owed: &self.winner, ..rtdb_erasure::DropOrder::unknown() };
-            let _uncertified = self.collector.dispose_ordered(log, ended, order).await;
+            let _uncertified = self.collector.dispose_ordered(self.retirement, log, ended, order).await;
             self.logs.replace_keepers(2_000);
             Err(Anomaly::gone("The log is gone"))
         })
@@ -3724,9 +3725,9 @@ async fn a_pass_that_loses_the_race_for_the_mark_records_no_lost_erase() {
     let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
     let (store, storage) = (cell.store.as_ref(), cell.erasure());
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
-    let raced = RacedPublisher { collector: &collector, winner: OpenerPublisher(&cell.storage), logs: &cell.logs };
+    let raced = RacedPublisher { collector: &collector, retirement: &cell.key_retirement, winner: OpenerPublisher(&cell.storage), logs: &cell.logs };
     let order = DropOrder { owed: &raced, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
-    let kept = collector.dispose_ordered(&log, ended, order).await.unwrap_err();
+    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap_err();
     assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
     assert!(kept.message.as_deref().is_some_and(|message| message.contains("Another disposal pass closed it meanwhile")), "{kept:?}");
 
@@ -3975,7 +3976,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
     let log = cell.logs.observer(DATABASE);
-    let kept = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await.unwrap_err();
+    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(kept.message.as_deref().is_some_and(|message| message.contains("legal holds")), "the wait names its cause: {kept:?}");
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
@@ -3986,13 +3987,13 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     let order = |writer_epoch| DropOrder {
         holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch }, ..DropOrder::unknown()
     };
-    let kept = collector.dispose_ordered(&log, ended, order(None)).await.unwrap_err();
+    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order(None)).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(kept.message.as_deref().is_some_and(|message| message.contains("writer epoch")), "the wait names its cause: {kept:?}");
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
-    collector.dispose_ordered(&log, ended, order(Some(1))).await.unwrap();
+    collector.dispose_ordered(&cell.key_retirement, &log, ended, order(Some(1))).await.unwrap();
     let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
     assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));
     assert_eq!(incident.uncertified.last().map(|range| range.1), Some(end));
@@ -4058,12 +4059,12 @@ async fn a_disposal_over_damaged_root_objects_waits_for_certification_and_then_r
 
         let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
         let log = cell.logs.observer(DATABASE);
-        assert_eq!(collector.dispose(&log, ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
+        assert_eq!(collector.dispose(&cell.key_retirement, &log, ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
         assert!(!cell.storage.disposed(DATABASE).await.unwrap());
         for key in &damaged { assert!(cell.stored(key).await, "a damaged object certifies nothing and stays: {key}"); }
 
         cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
-        collector.dispose(&log, ended).await.unwrap();
+        collector.dispose(&cell.key_retirement, &log, ended).await.unwrap();
         let record = CollectionRecords::new(store).final_retirement(DATABASE).await.unwrap();
         for key in &damaged {
             let named = record.as_ref().is_some_and(|record| record.retired_keys().contains(key));
@@ -4103,7 +4104,7 @@ async fn an_erase_does_not_wait_for_a_damaged_root_object_that_a_later_root_repl
     let log = cell.logs.observer(DATABASE);
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
@@ -4132,7 +4133,7 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
 
     let log = cell.logs.observer(DATABASE);
     cell.advance_by(60_000_000);
-    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     assert_eq!(collected.deleted, 0);
     assert!(collected.pending > 0, "the pass stays owed");
     let ImageStanding::Owed { held: held @ ImagesHeld::Root, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
@@ -4146,7 +4147,7 @@ async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_wit
     woken.seal_parked(parked).await.unwrap();
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
@@ -4182,7 +4183,7 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
 
     let log = cell.logs.observer(DATABASE);
     cell.advance_by(60_000_000);
-    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     assert!(collected.pending > 0, "the pass stays owed");
     let head = log.head().await.unwrap();
     let needed = || async {
@@ -4201,7 +4202,7 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
 
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
@@ -4312,7 +4313,7 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
 
         let log = cell.logs.observer(CHILD);
         let head = log.head().await.unwrap();
-        let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_db(&log).await.unwrap();
+        let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
         if let Some(child) = &child {
             assert!(collected.pending > 0, "the pass stays owed");
             assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head, &rtdb_log::unread::NoneDestroyed).await.unwrap(), HistoryWriter::ReplaceRoot(None));
@@ -4372,14 +4373,14 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     let before = stored(store).await;
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
-    assert_eq!(collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!cell.storage.disposed(DATABASE).await.unwrap(), "no tombstone is written over an uncertified gap");
     assert!(!CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
     assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");
 
     // Once the archive seals every generation past the newest root through the end, the disposal goes ahead.
     cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
-    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(
         cell.storage.disposed(DATABASE).await.unwrap() || durable_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
         "the certified drop is tombstoned, or already swept whole",
@@ -4411,7 +4412,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
 
     drop(writer);
     let ended = cell.end(CHILD).await;
-    Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(!cell.stored(&object).await);
 }
 
@@ -4442,7 +4443,7 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
 
     let ended = cell.end(CHILD).await;
     let end = ended.end().0;
-    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
     let settlement = rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
         .disposal_settled(CHILD).await.unwrap().expect("disposal settled");
     assert_eq!(settlement.end, end);
@@ -4474,7 +4475,7 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
     }
     for (import, kept) in [(CHILD, true), (SIBLING, false)] {
         let ended = cell.end(import).await;
-        Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+        Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
         assert_eq!(families.holds(FOUNDER).await.unwrap(), kept, "{import}");
     }
 }
@@ -4497,7 +4498,7 @@ async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_
         lineage::reference_birth_root(store, DATABASE, child, at, digest).await.unwrap();
     }
 
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(lineage::birth_root_reference(store, DATABASE, SIBLING).await.unwrap(), Some((at, root)));
     assert_eq!(lineage::birth_root_reference(store, DATABASE, OTHER).await.unwrap(), None);
     let birth = lineage::Birth::fork(at, None, None);
@@ -4539,10 +4540,10 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     let before = visible_docs(&cell.reader(SIBLING).await).await;
 
     let child_log = cell.logs.observer(CHILD);
-    Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&child_log, cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.key_retirement, &child_log, cell.end(CHILD).await).await.unwrap();
     for _ in 0..3 {
         cell.advance_by(60_000_000);
-        let progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&child_log).await.unwrap();
+        let progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&child_log).await.unwrap();
         assert!(matches!(progress, rtdb_erasure::DisposalProgress::Remaining { .. }),
             "disposal stays in Sweep while the older fork still reads its patches");
     }
@@ -4565,14 +4566,14 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     // Full completion history: once the older fork ends and settles, the dropped successor reaches Gone.
     drop(fork);
     let sibling_log = cell.logs.observer(SIBLING);
-    Collector::over(&cell.erasure(), cell.keeper_time(SIBLING)).dispose(&sibling_log, cell.end(SIBLING).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(SIBLING)).dispose(&cell.key_retirement, &sibling_log, cell.end(SIBLING).await).await.unwrap();
     for _ in 0..4 {
         cell.advance_by(100_000_000_000);
-        let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(SIBLING)).collect_disposed(&sibling_log).await;
-        let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&child_log).await;
+        let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(SIBLING)).with_retirement(&cell.key_retirement).collect_disposed(&sibling_log).await;
+        let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&child_log).await;
     }
     cell.past_lease();
-    let final_progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&child_log).await.unwrap();
+    let final_progress = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&child_log).await.unwrap();
     assert!(matches!(final_progress, rtdb_erasure::DisposalProgress::Gone(_)),
         "successor completes disposal once the last fork reading its patches is gone");
 }
@@ -4622,14 +4623,14 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
 
     // Control 1: before lease expires (and with unwitnessed keeper time), both claims and objects stay intact.
     cell.at(50_000_000);
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
-    Reclamation::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(cell.stored(&unlanded).await, "live attempt lease must not be collected early");
     assert!(records.claims(DATABASE).await.unwrap().contains_key(&live_object));
 
     // Once keeper lower bound passes expires, collection reconciles both claims without operator intervention.
     cell.at(120_000_000);
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(!cell.stored(&unlanded).await, "unlanded patch is punctured and deleted once attempt lease lapses");
     assert!(cell.stored(&live_object).await, "landed patch read by the fork is preserved");
     assert!(!records.claims(DATABASE).await.unwrap().contains_key(&live_object), "claim on live patch is released");
@@ -4639,7 +4640,7 @@ async fn a_lapsed_erase_job_claim_keeps_a_landed_patch_and_reclaims_an_unlanded_
     let db_log = cell.logs.observer(DATABASE);
     let parked = parent.park_cold().await.unwrap();
     parent.seal_parked(parked).await.unwrap();
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
     assert!(matches!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },
@@ -4698,7 +4699,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     records.claim(DATABASE, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 0 }, Some(live_ring), missing_on_live.clone()).await.unwrap();
 
     cell.at(10_000);
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
 
     // Absent keyring was tombstoned in both buckets so a late writer can never create it.
     assert_eq!(cell.storage.units().keys().settle(absent_ring).await.unwrap(), rtdb_unit_store::keyrings::KeyringRegions::Retired);
@@ -4770,7 +4771,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
     // Nobody decided about legal holds yet, so the payload key and the erase wait.
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(records.staged_payload_page(DATABASE, None).await.unwrap().0.len(), 1);
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
@@ -4783,7 +4784,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
         },
     };
     cell.logs.free_loss(rtdb_log::lost_end::LostEnd::checked(DATABASE, &end).unwrap()).await.unwrap();
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(records.staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
     assert!(records.retired_key_leases(DATABASE).await.unwrap().max_deadline().is_some());
 
@@ -4828,7 +4829,7 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     lineage::record_child(store, DATABASE, won_here, birth, None).await.unwrap();
 
     cell.at(6_000);
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE))
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)
         .collect_db(&cell.logs.observer(DATABASE))
         .await
         .unwrap();
@@ -4893,7 +4894,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
 
     let db_log = cell.logs.observer(DATABASE);
     // Before lease lapse: abandoned upload holds ImagesHeld::Upload and survives collection.
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
     assert!(cell.stored(&abandoned).await);
     assert!(matches!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
@@ -4902,7 +4903,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
 
     // After keeper time passes abandoned lease expiry (still in the SAME live writer epoch):
     cell.at(5_000_000);
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
     assert!(!cell.stored(&abandoned).await, "abandoned live-epoch upload must be reclaimed once its lease lapses");
     assert!(cell.stored(&active).await, "active leased upload in the same live epoch must stay");
     assert!(matches!(
@@ -4983,7 +4984,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     ));
 
     // Collection in the SAME live writer epoch reclaims both the superseded census snapshot and the dead late catalog page.
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&db_log).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
     assert!(!cell.stored(&census_page).await, "superseded census snapshot reclaimed in live writer epoch");
     assert!(!cell.stored(&late_page).await, "late-completed retired-keyring catalog page swept by collection");
 
@@ -5025,7 +5026,7 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
     // Supersede parent's root; collection must keep the birth catalog pages and shared data for live children.
     parent.transact(put_many(10, 4..=6)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE))
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)
         .collect_db(&cell.logs.observer(DATABASE))
         .await
         .unwrap();

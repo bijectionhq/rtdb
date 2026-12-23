@@ -473,11 +473,11 @@ async fn collection_reaps_the_roots_below_a_raised_floor() {
         publish_root(&mut writer, key).await;
     }
     let before = root_objects(&cell, DATABASE).await;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await, before, "under the default window every root is restorable");
 
     let raised = writer.raise_floor(writer.head().cut().basis.position()).await.unwrap();
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
 
     let after = root_objects(&cell, DATABASE).await;
     assert!(after.len() < before.len(), "the roots below the raised floor are collected");
@@ -619,13 +619,13 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, 0);
 
     cell.at(200_000_000_000);
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     assert_eq!(read().await.collected_before, 0);
     let roots = root_objects(&cell, DATABASE).await;
     assert!(roots.iter().all(|(_, through, _)| *through >= raised.floor.position));
 
     cell.at(200_060_000_000);
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap().pending, 0);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap().pending, 0);
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
@@ -671,7 +671,7 @@ async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected()
         let mut pending = 0;
         for later in [200_000_000_000, 200_060_000_000] {
             cell.at(40 * DAY + later);
-            pending = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap().pending;
+            pending = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap().pending;
         }
         let history = RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap();
         assert_eq!(history.in_force, raised.floor);
