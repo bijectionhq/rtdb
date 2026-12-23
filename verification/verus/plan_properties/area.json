@@ -1,5 +1,5 @@
 {
-  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did. A plan receipt keeps what depends on data only for a read whose input every reader may see, and statistics steer a plan only where they describe exactly the rows of the read.",
+  "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did. A plan receipt keeps what depends on data only for a read whose input every reader may see, and statistics steer a plan only where they describe exactly the rows of the read. A join order is taken from a planner only where it runs each step once and after its prerequisites, and a receipt lists fitting alternatives, few and each once.",
   "caller_sources": [
     "rust/crates/typed/src/algebra.rs",
     "rust/crates/typed/src/planning.rs"
@@ -76,7 +76,10 @@
     "proof::disclosed::RejectionReason::is_shown": "rust/crates/typed/src/planning/disclosed.rs",
     "proof::disclosed::StatsProvenance::is_admissible": "rust/crates/typed/src/planning/disclosed.rs",
     "proof::disclosed::StatsProvenance::is_stale_for": "rust/crates/typed/src/planning/disclosed.rs",
-    "proof::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs"
+    "proof::disclosed::admissible_statistics_are_not_stale": "rust/crates/typed/src/planning/disclosed.rs",
+    "proof::checked::asks": "rust/crates/typed/src/planning/checked.rs",
+    "proof::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
+    "proof::checked::may_list": "rust/crates/typed/src/planning/checked.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -331,6 +334,57 @@
           "file": "rust/crates/typed/src/planning/disclosed.rs",
           "function": "is_admissible",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_a_step_twice": {
+      "defect": "A join order that names a step twice is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "find": "        if seen[step] {",
+          "replace": "        if false && seen[step] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "function": "order_fault",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "run_a_step_before_its_parent": {
+      "defect": "The last bit of a prerequisite mask is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "find": "        while wanted < NAMED {",
+          "replace": "        while wanted < NAMED - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "function": "order_fault",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "list_an_alternative_twice": {
+      "defect": "A receipt lists one alternative twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "find": "            if same(&items[earlier], &items[at]) {",
+          "replace": "            if false && same(&items[earlier], &items[at]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "function": "may_list",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

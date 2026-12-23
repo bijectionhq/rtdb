@@ -27,9 +27,12 @@ use crate::{
     read::{AccessPath, ExactFallback},
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod checked;
 mod disclosed;
 
 pub use disclosed::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
+use checked::{OrderFault, may_list, order_fault};
 use disclosed::{is_public_clear, is_public_clear_atemporal};
 
 /// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
@@ -364,31 +367,20 @@ impl PlanReceipt {
     /// Validate structural, bound, domain-compatibility, uniqueness, and non-contradiction
     /// invariants of a [`PlanReceipt`] (used by wire codecs and strict admission checks).
     pub fn is_well_formed(&self) -> bool {
-        if self.rejected.len() > MAX_REJECTED_ALTERNATIVES {
-            return false;
-        }
-        if self.chosen.domain() != self.domain {
-            return false;
-        }
-        for (index, candidate) in self.rejected.iter().enumerate() {
-            if !candidate.strategy.is_rejected_compatible_with(self.domain) {
-                return false;
-            }
-            if candidate.strategy == self.chosen
-                && !(self.chosen == PhysicalStrategy::OrderedIndexSeek
+        self.chosen.domain() == self.domain
+            && may_list(&self.rejected, MAX_REJECTED_ALTERNATIVES, |candidate| self.may_reject(candidate), |a, b| a == b)
+    }
+
+    /// Whether an alternative fits the domain and does not contradict the choice. An ordered seek alone can be chosen over
+    /// another ordered seek, by its cost or its budget.
+    fn may_reject(&self, candidate: &RejectedCandidate) -> bool {
+        candidate.strategy.is_rejected_compatible_with(self.domain)
+            && (candidate.strategy != self.chosen
+                || (self.chosen == PhysicalStrategy::OrderedIndexSeek
                     && matches!(
                         candidate.reason,
-                        RejectionReason::HigherEstimatedCost
-                            | RejectionReason::SpeculationBudgetExhausted
-                    ))
-            {
-                return false;
-            }
-            if self.rejected.iter().take(index).any(|earlier| earlier == candidate) {
-                return false;
-            }
-        }
-        true
+                        RejectionReason::HigherEstimatedCost | RejectionReason::SpeculationBudgetExhausted
+                    )))
     }
 }
 
@@ -1758,27 +1750,15 @@ pub fn validate_join_order_choice(
 ) -> Result<()> {
     let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     let valid = validate_join_order_skeleton(request)?;
-    let n = valid.n;
-
-    if choice.plan.len() != n {
-        return Err(invalid("Join order plan length does not match requested relationships"));
-    }
-    let mut seen_mask = 0u8;
-    for &step in &choice.plan {
-        if step >= n {
-            return Err(invalid("Join order plan references an out-of-range relationship"));
-        }
-        let bit = 1u8 << step;
-        if (seen_mask & bit) != 0 {
-            return Err(invalid("Join order plan repeats a relationship"));
-        }
-        let Some(&prereq) = valid.prereq_mask.get(step) else {
-            return Err(invalid("Join order plan references an out-of-range relationship"));
-        };
-        if (seen_mask & prereq) != prereq {
-            return Err(invalid("Join order plan violates parent or barrier precedence"));
-        }
-        seen_mask |= bit;
+    let prerequisites = valid.prereq_mask.get(..valid.n)
+        .ok_or_else(|| invalid("A join names 1 to 7 relationships"))?;
+    if let Some(fault) = order_fault(&choice.plan, prerequisites) {
+        return Err(invalid(match fault {
+            OrderFault::Length => "Join order plan length does not match requested relationships",
+            OrderFault::OutOfRange => "Join order plan references an out-of-range relationship",
+            OrderFault::Repeated => "Join order plan repeats a relationship",
+            OrderFault::Precedence => "Join order plan violates parent or barrier precedence",
+        }));
     }
 
     let receipt = &choice.receipt;

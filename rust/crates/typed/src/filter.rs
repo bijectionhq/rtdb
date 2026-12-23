@@ -28,6 +28,7 @@ mod meaning;
 mod valid;
 
 pub(crate) use {kernels::Page, mask::masked};
+use meaning::{Address, may_hold};
 pub use valid::ValidSelect;
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
@@ -735,21 +736,25 @@ enum Pinned<'p> {
 impl ErasedAddresses<'_> {
     /// Whether an erased address may lie in the guard's selection. A key that names no place is evidence of nothing, so
     /// it is admitted wherever the predicate does not pin keys (N13): an `Unchanged` guard then sees the erase, as
-    /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged. A pinned key is
-    /// always well formed, so the pinned set still excludes it.
+    /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
-        if !self.predicate.valid.admits(valid) { return false; }
-        match rtdb_value::place::split_key(key) {
-            Some((place, id)) => self.admits_identity(place, id),
-            None => matches!(self.pinned, Pinned::Any) || self.predicate.closed_places().is_none(),
-        }
+        let address = rtdb_value::place::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(place, id));
+        let keyed = !matches!(self.pinned, Pinned::Any) && self.predicate.closed_places().is_some();
+        may_hold(self.predicate.valid.admits(valid), address, keyed)
     }
 
-    pub(crate) fn admits_identity(&self, place: &[u8], id: &[u8]) -> bool {
-        self.predicate.admits_place(place) && match &self.pinned {
-            Pinned::Any => true,
-            Pinned::One(one) => *one == id,
-            Pinned::Set(ids) => ids.contains(id),
+    pub(crate) fn admits_row(&self, row: &Row) -> bool {
+        may_hold(self.predicate.valid.admits(&row.valid), self.address(&row.place, &row.id), false)
+    }
+
+    fn address(&self, place: &[u8], id: &[u8]) -> Address {
+        Address::At {
+            placed: self.predicate.admits_place(place),
+            named: match &self.pinned {
+                Pinned::Any => true,
+                Pinned::One(one) => *one == id,
+                Pinned::Set(ids) => ids.contains(id),
+            },
         }
     }
 }

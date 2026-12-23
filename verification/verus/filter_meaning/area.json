@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -39,7 +39,9 @@
     "proof::meaning::begun": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::each_may": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::one_may": "rust/crates/typed/src/filter/meaning.rs",
-    "proof::meaning::may_select": "rust/crates/typed/src/filter/meaning.rs"
+    "proof::meaning::may_select": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::a_lost_row_is_admitted": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::may_hold": "rust/crates/typed/src/filter/meaning.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -174,6 +176,23 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "one_may",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreadable_key_is_ignored": {
+      "defect": "An erase whose key cannot be read is no evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Address::Unreadable => valid && !keyed,\n        Address::At { placed, named } => valid",
+          "replace": "Address::Unreadable => false,\n        Address::At { placed, named } => valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "may_hold",
           "category": "postcondition not satisfied"
         }
       ]

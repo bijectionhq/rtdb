@@ -213,6 +213,54 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
 
 }
 
+/// What an erase leaves of a row, beside a predicate.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub(crate) enum Address {
+    /// The key names no place and no id.
+    Unreadable,
+    /// `placed`: the predicate selects the place. `named`: the filter pins no id, or the id is among those it pins.
+    At { placed: bool, named: bool },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `id` is among the ids that `filter` pins, or `filter` pins none.
+pub open spec fn keeps_id(filter: Filter, id: Seq<u8>) -> bool {
+    &&& pins(filter) ==> names(filter, id)
+    &&& filter matches Filter::And(terms) ==> forall|i: int| 0 <= i < terms@.len() && pins(#[trigger] terms@[i])
+        ==> names(terms@[i], id)
+}
+
+/// An erase of a row that the predicate selected is evidence for its guard: the address of the row is admitted.
+pub(crate) proof fn a_lost_row_is_admitted(filter: Filter, row: spec_fn(Column) -> Value, id: Vec<u8>, keyed: bool)
+    requires truth(filter, row) == Some(true), row(Column::Id) == Value::Id(id),
+    ensures may_have_held(true, Address::At { placed: true, named: keeps_id(filter, id@) }, keyed),
+{
+    a_selected_row_has_a_named_id(filter, row, id);
+}
+
+/// A row at this address may have been in the selection.
+pub(crate) open spec fn may_have_held(valid: bool, address: Address, keyed: bool) -> bool {
+    valid && match address {
+        Address::Unreadable => !keyed,
+        Address::At { placed, named } => placed && named,
+    }
+}
+
+}
+
+/// Whether an erased address may lie in a guard's selection. `valid` says that the selection takes its valid slice, and
+/// `keyed` that the selection is a closed set of keys. An unreadable key says nothing about where its row was, so it is
+/// admitted unless the selection is such a set, whose keys are all readable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_have_held(valid, address, keyed)))]
+pub(super) fn may_hold(valid: bool, address: Address, keyed: bool) -> bool {
+    match address {
+        Address::Unreadable => valid && !keyed,
+        Address::At { placed, named } => valid && placed && named,
+    }
+}
+
 /// The ids that `term` names, where it pins `_id` to them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

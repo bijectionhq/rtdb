@@ -24,4 +24,7 @@ pub mod algebra {
 #[path = "../../../rust/crates/typed/src/planning/disclosed.rs"]
 pub mod disclosed;
 
+#[path = "../../../rust/crates/typed/src/planning/checked.rs"]
+pub mod checked;
+
 fn main() {}

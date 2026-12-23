@@ -250,7 +250,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn guard_matcher<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
         let addresses = predicate.erased_addresses();
         move |row| {
-            if !addresses.admits_identity(&row.place, &row.id) || !predicate.valid.admits(&row.valid) {
+            if !addresses.admits_row(row) {
                 return Ok(false);
             }
             self.require_visible(&predicate.table, row)?;
