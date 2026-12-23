@@ -776,7 +776,8 @@ impl ControlPlane {
         Ok(())
     }
 
-    /// Records a terminal revocation at Control and returns its stable register identity.
+    /// Records a terminal revocation at Control and returns its stable register identity. It ends no chain, read or watch: see
+    /// "What a revocation stops" in `dev/architecture/trust.md`.
     pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
         let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
         self.carry_terminal_revocations().await?;

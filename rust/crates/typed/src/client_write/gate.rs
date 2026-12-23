@@ -179,3 +179,9 @@ pub fn may_name(used: UnitUse, unit: UnitName) -> bool {
         UnitName::Free => true,
     }
 }
+
+/// Whether a submission may hold an operation of the writer's own maintenance: a sweep of expired rows, a page of a bound's
+/// ledger, or the end of an index stage. `writer` says that the writer submits it itself, and `page` that it is one
+/// well-formed page and nothing else.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (writer && page)))]
+pub fn may_maintain(writer: bool, page: bool) -> bool { writer && page }

@@ -76,6 +76,12 @@ A refused renewal ends the answer at once.
 A provider that gives no answer is not a withdrawal: a read is refused as unavailable, and a watch keeps its page back and asks once a second for up to two minutes, then ends as unavailable.
 No page leaves in that time on any path, a retry or a new connection included.
 A chain without an account behind it depends on its own expiry and on the roots alone.
+No link names an account, so whoever holds a chain and its key can present it with an account or without one, and an issuer cannot require one.
+Without the account the caller is another member: the audience is asked for the first delegated key, and receipts and fence lineages are those of that key.
+So a caller whose account was withdrawn can come back with the chain alone where the audience is open, where it names that key too, and in the calls that ask no audience.
+A held leaf then lasts at most five minutes.
+The holder of a delegated key signs new leaves until the earliest delegation of the chain ends, and RTDB sets no upper limit for a delegation.
+[Chains that need their account](account-bound-chains-proposal.md) is a proposal to close this, and nothing in it is built.
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
@@ -98,8 +104,8 @@ Client admission also checks the database attachment's tenant policy.
 The immutable birth or ordered first publication owns the tenant audience.
 An attachment holds the resolved tenant fact as an immutable value for its lifetime.
 A missing or hidden tenant fact denies admission.
-A key-only chain matches its cell and the stable member key proved by chain verification.
-An account-bound chain matches its proved account.
+A chain presented without an account matches its cell and the stable member key proved by chain verification.
+A chain presented with a proved account matches that account. The caller chooses which, because no chain is bound to an account.
 The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
 Trust checks database capability uses against the attachment's exact birth key, database id and logical pool, with all requested rights required together.
 Session admission and Data binding use that same check.
@@ -331,6 +337,26 @@ The control process's operator listener admits only operator certificates of its
 The receipt and audit principal is `operator.<cell>.<name>`.
 The terminal revocation digest is SHA-256 over `rtdb.authz/operator/v1`, one zero byte, the eight-byte big-endian cell length, the cell bytes and the name bytes.
 Revocation follows the name across key changes and certificate renewals.
+
+### What a revocation stops
+
+`RevokePrincipal` is no switch that shuts a caller out.
+It records one digest for good, and each check compares its own kind of digest:
+
+| Digest | Made by | What is refused |
+|---|---|---|
+| Submit principal ID | `receipt_namespace::of` | Typed submissions that write or claim a fence |
+| Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the reactions to events that it wrote |
+| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the reactions to events written under it |
+| Operator | `OperatorActor::revocation_principal` | Every call of that operator |
+
+It never refuses a login, a read, a watch or a submission without a fence.
+No call tells an operator these digests, except that of a fence actor, which is none of them, and the reply does not say whether the digest names anybody.
+
+What works at once against the holder of a chain is `RemoveGrantRoot`, or a rotation of the root.
+Every node follows within 30 seconds, and an answer that was already released has 30 seconds more.
+It ends every chain of that root, whoever holds it.
+Against an account it is the identity provider, within `maxProofAgeSeconds`, and only where the account is presented.
 Control members stop being operators: a control-pool certificate reaches only the peer plane.
 The `rtdb` operator verbs present an operator certificate and call `rtdb.operator.v1`.
 

@@ -2,7 +2,7 @@
 // `rtdb_typed::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
 // nothing that these functions refuse. `owner_of` gives the owner from what the name says. That each name says it is tested
 // by name and is not proved here.
-use crate::gate::{may_name, may_touch, owner_of, posts_units, Act, Caller, Named, Owner, UnitName, UnitUse};
+use crate::gate::{may_maintain, may_name, may_touch, owner_of, posts_units, Act, Caller, Named, Owner, UnitName, UnitUse};
 use vstd::prelude::*;
 
 verus! {
@@ -79,6 +79,12 @@ pub fn an_untyped_write_reaches_no_posted_unit(owner: Owner, act: Act) {
     let may = may_touch(Caller::Untyped, owner, act);
     let posted = posts_units(owner);
     assert(may ==> !posted);
+}
+
+/// Sweeps, the pages of a bound's ledger and the end of an index stage.
+pub fn no_client_runs_the_writer_s_maintenance(page: bool) {
+    let may = may_maintain(false, page);
+    assert(!may);
 }
 
 /// Bound units in `_units`.
