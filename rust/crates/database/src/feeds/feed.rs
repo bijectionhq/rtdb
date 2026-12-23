@@ -7,7 +7,7 @@ use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
-use super::adapter_changes::{generation_at, of_generation, recorded_position, visibility_at_change};
+use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Span, superseded};
 use super::page_end::{PageEnd, first_stop, page_end};
 use rtdb_fold_core::temporal::time_map;
@@ -481,8 +481,8 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         let order = BatchOrder::of(writes.iter().copied());
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
-            let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous)
-                .filter(|event| source.exposes_table(scope, &write.table, event.system_from, recorded_position(event))).cloned().collect();
+            // The declaration of this commit judges the images that it replaces too, and it admitted the write.
+            let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous).cloned().collect();
             let mut written = write.event.clone();
             crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);
             append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, request.images)?;
