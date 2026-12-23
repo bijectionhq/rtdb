@@ -316,6 +316,7 @@
     "proof::coverage::position": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::past": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::newest": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::newest_within": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::unique": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::find": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::contains": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -4193,6 +4194,23 @@
           "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
           "function": "newest",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_no_limit": {
+      "defect": "A reader without a limit finds only a root at the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "None => u64::MAX };",
+          "replace": "None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "newest_within",
+          "category": "assertion failed"
         }
       ]
     },

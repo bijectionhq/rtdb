@@ -235,6 +235,31 @@ pub(super) fn newest(entries: &[CoveredRoot], cut: u64) -> Option<RegisteredRoot
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// No limit admits every cut.
+pub(super) open spec fn admits(limit: Option<u64>, at: u64) -> bool {
+    match limit { Some(limit) => at <= limit, None => true }
+}
+}
+
+/// [`newest`] under a limit that a caller may not have.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(entries@),
+    ensures
+        out.is_none() == (forall|i: int| 0 <= i < entries@.len() ==> !admits(limit, #[trigger] entries@[i].root.0)),
+        out matches Some(root) ==> admits(limit, root.0)
+            && (exists|i: int| 0 <= i < entries@.len() && entries@[i].root == root)
+            && (forall|i: int| 0 <= i < entries@.len() && admits(limit, #[trigger] entries@[i].root.0) ==>
+                entries@[i].root.0 <= root.0),
+))]
+pub(super) fn newest_within(entries: &[CoveredRoot], limit: Option<u64>) -> Option<RegisteredRoot> {
+    let cut = match limit { Some(limit) => limit, None => u64::MAX };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(forall|at: u64| #[trigger] admits(limit, at) == (at <= cut)); }
+    newest(entries, cut)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
 pub(super) open spec fn gap(s: Seq<CoveredRoot>, at: u64, n: int) -> bool {
     &&& 0 <= n <= s.len()
     &&& forall|i: int| 0 <= i < n ==> #[trigger] s[i].root.0 < at
