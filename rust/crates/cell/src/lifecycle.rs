@@ -18,6 +18,8 @@ pub mod dispute;
 mod drop_park_step;
 pub mod equivocation;
 mod incident;
+mod key_answer;
+pub mod key_holder;
 mod ledger_loss;
 pub(crate) mod move_fence;
 pub mod node_heads;

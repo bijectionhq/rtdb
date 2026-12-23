@@ -107,6 +107,11 @@
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
 -- Control's internal receipt birth directory opens only the authenticated actor's own full retry key.
+-- A node that asks for the holder of a capability chain sends the chain. Control verifies it under the current roots and takes the actor from it, so the node cannot name another one.
+-- Control binds the key of such a holder only to a database that the chain covers.
+-- An account proves itself to the node alone, so its name is the word of the node. For an account Control answers a binding only where the bound database is served by the node's pool, or ended in it.
+-- A binding of another pool answers such a node like one that cannot be established, with prior use unknown, and never as an unused key.
+-- A node that has served the holder of a chain can use the chain for these two calls until its leaf expires.
 -- Directory lookup and binding require the exact actor to be current under Control's complete accepted terminal observation.
 -- Control claims a prepared directory answer, including absence, under that observation lock before returning it.
 -- Revocation or an incomplete observation leaves prior use unknown and preserves an existing binding.

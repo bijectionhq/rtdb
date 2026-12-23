@@ -38,7 +38,9 @@ Authenticated root streams preserve their succession and versions, and complete 
 The placement and keeper owners authenticate the logical pool, database birth, active generation and exact deciding predecessor.
 Carried folds preserve their predecessor's revocations and receipt bindings.
 The original-scope model additionally assumes each observed binding and slot is authenticated and owned by the principal and issued key for the call.
-Control accepts a receipt birth request only from a live certified data node, whose authenticated ingress supplies the exact actor and issued key over the protected peer channel.
+Control accepts a receipt birth request only from a live certified data node.
+The actor of a capability chain is taken from the chain, which Control verifies.
+The actor of an account, and the issued key, are supplied by the authenticated ingress of that node over the protected peer channel.
 The register provider supplies authoritative point reads and atomic create-if-absent, including across simultaneous Control replicas.
 The same Control row selects the exact birth and immutable Native key horizon.
 A later request body supplies no evidence for retiring that row.

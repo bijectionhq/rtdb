@@ -53,7 +53,7 @@ mod principal_receipt_births;
 pub use principal_receipt_births::{
     BirthFloorAdvance, BirthFloorAdvanceEvidence, MAX_RECEIPT_BIRTH_SWEEP_PAGE, ReceiptBirth,
     ReceiptBirthOwner, ReceiptBirthSnapshot, ReceiptBirthSweepLease, ReceiptBirthSweepOutcome, ReceiptBirthSweepPass,
-    ReceiptBirthSweepTenure,
+    ReceiptBirthSweepTenure, not_admitted as birth_not_admitted, unknown_birth,
 };
 mod receipt_clock;
 pub use receipt_clock::ReceiptLeader;

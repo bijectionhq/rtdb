@@ -1,0 +1,51 @@
+{
+  "summary": "What Control answers a node about the binding of a retry key: a used key is never answered as unused, the holder of a verified chain is told of its own binding, and a node that only states its caller is told of the bindings of its own pool and learns of the others that the key can have been used. Premises: the owner of the key is the member of the verified chain or the stated account, and the records say which pool serves a database or held its End.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/key_holder.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "proof::laws::a_used_key_is_never_unused": "verification/verus/key_answer/laws.rs",
+    "proof::laws::a_stated_caller_opens_only_the_nodes_pool": "verification/verus/key_answer/laws.rs",
+    "proof::laws::a_proved_caller_is_told": "verification/verus/key_answer/laws.rs"
+  },
+  "controls": {
+    "a_stated_caller_opens_every_pool": {
+      "defect": "A node names somebody else's account and learns where its key is bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Unknown,",
+          "replace": "(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "function": "key_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_binding_is_unused": {
+      "defect": "A binding that the node may not hear of is answered as an unused key, and its write runs again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "find": "(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Unknown,",
+          "replace": "(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Unbound,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/key_answer.rs",
+          "function": "key_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

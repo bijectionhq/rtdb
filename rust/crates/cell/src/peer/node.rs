@@ -291,7 +291,7 @@ impl Handler for NodeHandler {
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
+            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -421,7 +421,7 @@ impl Handler for FollowerHandler {
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
+            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -450,7 +450,7 @@ impl Handler for AnalyticalReaderHandler {
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
+            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };

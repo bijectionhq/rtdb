@@ -26,7 +26,7 @@ use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, Retry}};
+use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -40,6 +40,7 @@ use rtdb_cell_records::extension::unsupported;
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
+use crate::lifecycle::key_holder::KeyCaller;
 use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder};
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
@@ -55,8 +56,8 @@ use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     ControlRecords, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
-    ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
-    ScopeRef, ServingScope,
+    ReceiptBirth, RetryId, RouteAppender, RouteAppends,
+    ScopeRef, ServingScope, unknown_birth,
 };
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_store::DueStore};
 use rtdb_cell_records::registers::Registers;
@@ -1309,22 +1310,30 @@ impl ControlHandler {
         request.admit(&self.plane.desk, pool, NodeId::new(peer.node.to_string()), &order, now).await
     }
 
-    async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
+    async fn receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity) -> Result<Option<ReceiptBirth>> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-        records.receipt_birth(cell, &owner).await
+        let desk = &self.plane.desk;
+        let holder = desk.key_holder(caller, key, self.plane.chain_judge(&pool)).await.map_err(Anomaly::with_prior_use_unknown)?;
+        let birth = records.receipt_birth(cell, holder.owner()).await?;
+        desk.told_birth(&holder, &pool, birth).await.map_err(Anomaly::with_prior_use_unknown)
     }
 
-    async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {
+    async fn bind_receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity, birth: ReceiptBirth) -> Result<ReceiptBirth> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let cell = self.plane.desk.cell();
         let records = self.plane.desk.records();
         records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-        records.bind_receipt_birth(cell, owner, birth, &pool, rtdb_value::timestamp::Timestamp(self.plane.wall.now().as_micros())).await
+        let desk = &self.plane.desk;
+        let holder = desk.key_holder(caller, key, self.plane.chain_judge(&pool)).await.map_err(Anomaly::with_prior_use_unknown)?;
+        holder.require_covered(&birth)?;
+        let now = rtdb_value::timestamp::Timestamp(self.plane.wall.now().as_micros());
+        let bound = records.bind_receipt_birth(cell, holder.owner().clone(), birth, &pool, now).await?;
+        desk.told_birth(&holder, &pool, Some(bound)).await.map_err(Anomaly::with_prior_use_unknown)?.ok_or_else(unknown_birth)
     }
 
     /// The bindings deleted by this step, and the bound through which every expired one is gone.
@@ -1460,11 +1469,11 @@ impl Handler for ControlHandler {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::ReadReceiptBirth(owner) => match self.receipt_birth(peer, owner).await {
+            peer::Request::ReadReceiptBirth { caller, key } => match self.receipt_birth(peer, caller, key).await {
                 Ok(birth) => Answer::ReceiptBirth(birth),
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::BindReceiptBirth { owner, birth } => match self.bind_receipt_birth(peer, owner, birth).await {
+            peer::Request::BindReceiptBirth { caller, key, birth } => match self.bind_receipt_birth(peer, caller, key, birth).await {
                 Ok(birth) => Answer::ReceiptBirth(Some(birth)),
                 Err(error) => Answer::refused(&error),
             },

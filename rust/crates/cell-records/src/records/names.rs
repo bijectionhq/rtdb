@@ -19,6 +19,9 @@ use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
 
+/// How many losses in a row are followed from a lost database to the pool of its history.
+const MAX_FOLLOWED_LOSSES: usize = 64;
+
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RouteClaim {
@@ -602,6 +605,20 @@ impl ControlRecords {
     pub async fn loss_record(&self, cell: &Cell, lost: Db) -> Result<Option<super::LossRecord>> {
         let key = self.declared_loss_key(cell, lost)?;
         Ok(self.declared_losses().read(&key).await?.map(|record| record.value))
+    }
+
+    /// The pool that serves `db`, or the one whose head held its End. The history of a lost database is in the pool of its
+    /// successor. `None` where nothing recorded shows a pool, as between the end of a route and the record of the end.
+    pub async fn last_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
+        let mut at = db;
+        for _ in 0..MAX_FOLLOWED_LOSSES {
+            if let Some(route) = self.read_route(cell, at).await? { return Ok(Some(route.value.pool)); }
+            match self.loss_record(cell, at).await? {
+                Some(loss) => at = loss.successor,
+                None => return Ok(self.ended(cell, at).await?.and_then(|ended| ended.access).map(|access| access.pool)),
+            }
+        }
+        Ok(None)
     }
 
     /// Records the successor and surviving cut picked by the loss seal. A late caller that can no longer tell the cut

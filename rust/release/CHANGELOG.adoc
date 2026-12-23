@@ -773,6 +773,9 @@ A `Create` or `Attach` whose chain expired is repeated under the same retry key 
 A client of an earlier build reads the new refusal as one without a reason.
 
 A data node of an earlier build sends no chain, and Control of this release refuses its births and attaches. An earlier Control process does not understand the order of a new node. Clients see `Unavailable` until both are replaced.
+The questions about the retry key of a caller (`ReadReceiptBirth`, `BindReceiptBirth`) changed in the same way: a node sends the chain of the caller.
+Until Control and the nodes are replaced, a commit under a client's retry key is refused with `prior use unknown`, nothing is written, and the caller repeats it under the same key.
+An account without a chain that uses a key again, which it first used at a database of another pool, still gets that answer, and Control no longer tells the node which database it was.
 A process of an earlier build refuses the receipt of such an order, because the receipt names the node that brought it.
 
 === A node takes orders only from a registered Control process

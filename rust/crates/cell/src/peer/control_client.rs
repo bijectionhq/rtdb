@@ -9,16 +9,15 @@ use rtdb_cell_membership::{
     membership::{ControlQuery, ControlRank, Membership},
 };
 use rtdb_cell_records::{
-    records::{ControlRecords, LifecycleOutcome, ReceiptBirth, ReceiptBirthOwner},
+    records::{ControlRecords, LifecycleOutcome, ReceiptBirth},
     standing::ReceiptKey,
     timing::{ForkTimeWitness, ValidatedClockBounds},
 };
-use rtdb_domain::tenant::{TenantMember, TenantSelector};
 use logkeeper_contract::effects::WallClock;
-use rtdb_store::register::{Cell, Db};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_store::register::Db;
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
-use crate::lifecycle::{dispatch_unavailable, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer};
 
 /// A pool's passive forwarding port to the control lifecycle desk.
@@ -55,19 +54,19 @@ impl ControlLifecycleClient {
         }
     }
 
-    pub async fn original_receipt_birth(&self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<ReceiptBirth>> {
-        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
-        match self.ask(key.as_str(), peer::Request::ReadReceiptBirth(owner)).await.map_err(Anomaly::with_prior_use_unknown)? {
+    pub async fn original_receipt_birth(&self, caller: KeyCaller, issued_key: &RetryIdentity) -> Result<Option<ReceiptBirth>> {
+        let key = birth_key(issued_key)?;
+        match self.ask(&hex_bytes(key.as_bytes()), peer::Request::ReadReceiptBirth { caller, key }).await.map_err(Anomaly::with_prior_use_unknown)? {
             Answer::ReceiptBirth(birth) => Ok(birth),
             other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
         }
     }
 
     pub async fn bind_original_receipt_birth(
-        &self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity, birth: ReceiptBirth,
+        &self, caller: KeyCaller, issued_key: &RetryIdentity, birth: ReceiptBirth,
     ) -> Result<ReceiptBirth> {
-        let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
-        match self.ask(key.as_str(), peer::Request::BindReceiptBirth { owner, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
+        let key = birth_key(issued_key)?;
+        match self.ask(&hex_bytes(key.as_bytes()), peer::Request::BindReceiptBirth { caller, key, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
             Answer::ReceiptBirth(Some(birth)) => Ok(birth),
             other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
         }
@@ -132,18 +131,6 @@ impl ControlLifecycleClient {
         std::time::Duration::from_micros(u64::try_from(self.wall.now().as_micros() - *self.births_swept.lock()).unwrap_or(0))
     }
 
-    fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
-        let realm = &self.dialer.identity().scope().cell;
-        let actor = TenantSelector::from_member(realm, actor).ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
-        })?;
-        let rtdb_value::retry_identity::RetryIdentity::Bounded(issued_key) = issued_key else {
-            return Err(Anomaly::from_code(rtdb_value::retry_identity::INVALID_RETRY_IDENTITY, "A key birth needs a retry key with a horizon"));
-        };
-        let owner = ReceiptBirthOwner::new(actor, issued_key.clone());
-        Ok((owner.key(&Cell::new(realm.as_str()))?, owner))
-    }
-
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
         self.ask_ranked(ControlRank::Lifecycle(key), request).await
     }
@@ -197,6 +184,14 @@ impl BirthPlacement for ControlLifecycleClient {
             other => Err(unexpected_control_answer(&other)),
         }
     }
+}
+
+/// The key as Control binds it. It also ranks the Control processes, so both calls about one key go to the same one first.
+fn birth_key(issued_key: &RetryIdentity) -> Result<BoundedIdentity> {
+    let RetryIdentity::Bounded(key) = issued_key else {
+        return Err(Anomaly::from_code(rtdb_value::retry_identity::INVALID_RETRY_IDENTITY, "A key birth needs a retry key with a horizon"));
+    };
+    Ok(key.clone())
 }
 
 fn unexpected_control_answer(answer: &Answer) -> Anomaly {

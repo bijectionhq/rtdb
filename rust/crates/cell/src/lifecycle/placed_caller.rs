@@ -50,20 +50,42 @@ pub(crate) struct ChainJudge<'a> {
     pub(crate) proof_clock: &'a Arc<CapabilityProofClock>,
 }
 
+impl ChainJudge<'_> {
+    /// The grant of a relayed chain under the current roots. The chain must name `subject_key`, the key that the caller
+    /// proved to the node.
+    pub(crate) async fn admit(&self, signed_chain: &[u8], subject_key: [u8; 32]) -> Result<AdmittedCapability> {
+        let chain = Chain::decode_cbor(signed_chain).map_err(|_| not_admitted())?;
+        let observed_at = rtdb_effects::HeldSince::now(self.monotonic);
+        let roots = self.grant_roots.for_pool(self.pool.clone()).current().await?;
+        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(self.proof_clock)));
+        current.install(roots, observed_at);
+        current.admit(&chain, subject_key, self.wall.now())
+    }
+}
+
 impl LifecycleDesk {
+    /// Refuses a grant whose actor or authority was revoked for good, and one that no longer stands.
+    pub(crate) async fn require_unrevoked(
+        &self, grant: &AdmittedCapability, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
+    ) -> Result<()> {
+        let realm = CellName::try_from(self.cell().as_str().to_owned())?;
+        let revocations = [
+            actor::digest(Purpose::TerminalRevocation, actor),
+            actor::authority_revocation(&realm, &PermitOrigin::Capability { actor: actor.clone(), member }),
+        ];
+        self.records().claim_with_terminal_revocations(self.cell(), |revoked| {
+            if revocations.iter().any(|digest| revoked.get(digest).is_some()) { return Err(not_admitted()); }
+            grant.check(wall.now())
+        }).await
+    }
+
     /// Refuses an order that the relayed chain does not admit under the current roots: an expired chain, one of another
     /// cell or pool, and one whose caller, database or name is not the order's.
     pub(crate) async fn require_placed_caller(
         &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof, judge: ChainJudge<'_>,
     ) -> Result<()> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
-        let chain = Chain::decode_cbor(&proof.signed_chain).map_err(|_| not_admitted())?;
-        let observed_at = rtdb_effects::HeldSince::now(judge.monotonic);
-        let roots = judge.grant_roots.for_pool(judge.pool.clone()).current().await?;
-        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(judge.proof_clock)));
-        current.install(roots, observed_at);
-        let now = judge.wall.now();
-        let capability = current.admit(&chain, proof.subject_key, now)?;
+        let capability = judge.admit(&proof.signed_chain, proof.subject_key).await?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
         let member = proof.actor.member_in(&realm);
         let (verb, database, name) = match order {
@@ -81,7 +103,7 @@ impl LifecycleDesk {
                 None => Actor::AnotherCell,
             },
             receipt: key.principal == actor::lifecycle_principal(assigned, &proof.actor),
-            ordered: capability.admits_lifecycle(verb, now)?,
+            ordered: capability.admits_lifecycle(verb, judge.wall.now())?,
             database,
             name: name.is_none_or(|name| capability.binds_name(name.as_str())),
             audience: member.is_some_and(|member| audience.admits(&realm, member)),
@@ -90,14 +112,7 @@ impl LifecycleDesk {
             PlacedStep::Admitted => {}
             PlacedStep::AnotherCaller | PlacedStep::NotGranted => return Err(not_admitted()),
         }
-        let revocations = [
-            actor::digest(Purpose::TerminalRevocation, &proof.actor),
-            actor::authority_revocation(&realm, &PermitOrigin::Capability { actor: proof.actor.clone(), member: assigned }),
-        ];
-        self.records().claim_with_terminal_revocations(self.cell(), |revoked| {
-            if revocations.iter().any(|digest| revoked.get(digest).is_some()) { return Err(not_admitted()); }
-            capability.check(judge.wall.now())
-        }).await
+        self.require_unrevoked(&capability, &proof.actor, assigned, judge.wall).await
     }
 
     /// Whether the grant covers the parent that the prepared `child` records.
@@ -119,4 +134,4 @@ fn not_admitted() -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

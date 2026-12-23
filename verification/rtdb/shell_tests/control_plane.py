@@ -122,7 +122,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a rebound always settles the original receipt and never admits fresh work",
              "KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),", "KeyOrigin::Current | KeyOrigin::Unbound | KeyOrigin::Rebound { .. } => Ok(None),"),
             ("a pool node binds the exact Control birth of the named database for its principal's stable actor",
-             "let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;",
+             "let original = self.control.bind_original_receipt_birth(self.caller(principal)?, key, current.clone()).await?;",
              "let original = current.clone();"),
             ("a binding at another database or birth key is rebound",
              "Some(original) if original.database() == database && feed_key",
@@ -195,14 +195,14 @@ class ControlPlaneShellTests(ShellCase):
             ("unreadable or mismatched Control rows give no evidence of vacancy",
              "return Err(unknown_birth());\n    }\n    Ok(Some(row.value.birth))", "return Ok(None);\n    }\n    Ok(Some(row.value.birth))"),
             ("the protected peer checks the live data node before reading or binding",
-             "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
+             "async fn receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity) -> Result<Option<ReceiptBirth>> {\n"
              "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
-             "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
+             "async fn receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity) -> Result<Option<ReceiptBirth>> {\n"
              "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;"),
             ("the protected peer checks the live data node before reading or binding",
-             "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
+             "async fn bind_receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
              "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
-             "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
+             "async fn bind_receipt_birth(&self, peer: Certified, caller: KeyCaller, key: BoundedIdentity, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
              "        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;"),
             ("only Control has direct access to private cell registers",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
@@ -871,12 +871,23 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("cell-health-work-classes", law, original, (mutant,))
 
     def test_authority_cut_mutants(self):
-        for call in ("receipt_birth(cell, &owner)", "bind_receipt_birth(cell, owner, birth, &pool, rtdb_value::timestamp::Timestamp(self.plane.wall.now().as_micros()))"):
-            reply = f"records.{call}.await"
+        holder = ("let holder = desk.key_holder(caller, key, self.plane.chain_judge(&pool)).await"
+                  ".map_err(Anomaly::with_prior_use_unknown)?;\n        ")
+        for call in (holder + "let birth = records.receipt_birth(", holder + "holder.require_covered(&birth)?;\n"):
+            guarded = ("records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;\n"
+                       "        let desk = &self.plane.desk;\n        " + call)
             self.check_rejected_replacements(
                 "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
-                f"records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;\n        {reply}",
-                (reply,),
+                guarded, ("let desk = &self.plane.desk;\n        " + call,),
+            )
+        for original, mutant in (
+            ("desk.told_birth(&holder, &pool, birth).await", "Ok(birth)"),
+            ("holder.require_covered(&birth)?;\n", "\n"),
+            ("desk.told_birth(&holder, &pool, Some(bound)).await", "Ok(Some(bound))"),
+        ):
+            self.check_rejected_replacements(
+                "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
+                original, (mutant,),
             )
         for law, original, mutant in (
             ("Control-only register keys are cell scoped",

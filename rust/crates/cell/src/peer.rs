@@ -21,7 +21,7 @@ use logkeeper_contract::effects::WallClock;
 #[cfg(test)]
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
 use rtdb_identity::{Certified, NodeIdentity, NodePool, PoolAddress, Usage, PeerPolicy, PoolRole};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use rustls::{ClientConfig, pki_types::ServerName};
@@ -38,6 +38,7 @@ pub mod node;
 pub mod pool_dues;
 pub mod served_claims;
 
+use crate::lifecycle::key_holder::KeyCaller;
 use ask_step::{Asks, PoolOf, may_ask};
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
@@ -146,8 +147,10 @@ pub enum Request {
     RefreshParkRecovery { db: Db, expected_version: u64 },
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
-    ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
-    BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
+    /// A pool node asks which database its caller's retry key is bound to.
+    ReadReceiptBirth { caller: KeyCaller, key: BoundedIdentity },
+    /// A pool node binds its caller's retry key to a database of its pool.
+    BindReceiptBirth { caller: KeyCaller, key: BoundedIdentity, birth: rtdb_cell_records::records::ReceiptBirth },
     /// A starting read follower or analytical reader asks whether this node of its pool can keep its served claims.
     OpenServedClaims,
     /// A read follower or analytical reader is about to serve `db` from the unended `segment` through `position`, and asks
@@ -303,7 +306,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
+        | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
         | Request::ReclaimReceiptBirths { .. } => Asks::Records,
         Request::ArmDues(_) => Asks::Dues,
         Request::AppendRoutes { .. } => Asks::Routes,
@@ -738,16 +741,18 @@ mod tests {
 
     #[test]
     fn receipt_birth_binding_is_only_a_live_pool_to_control_request() {
-        use rtdb_cell_records::records::{ReceiptBirth, ReceiptBirthOwner};
+        use rtdb_cell_records::records::ReceiptBirth;
         use rtdb_domain::{names::CellName, tenant::TenantSelector};
         use rtdb_value::id::Place;
 
-        let owner = ReceiptBirthOwner::new(TenantSelector::Local {
+        let account = KeyCaller::Account(TenantSelector::Local {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
-        }, rtdb_value::retry_identity::BoundedIdentity::new(rtdb_value::timestamp::Timestamp(1), [1; 32]).unwrap());
+        });
+        let member = KeyCaller::Member { subject_key: [3; 32], signed_chain: vec![4; 40] };
+        let key = BoundedIdentity::new(rtdb_value::timestamp::Timestamp(1), [1; 32]).unwrap();
         let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], 3, [2; 32], Place::Home).unwrap();
-        let request = Request::BindReceiptBirth { owner, birth };
+        let request = Request::BindReceiptBirth { caller: member.clone(), key: key.clone(), birth };
         let pool = certified("pool-a");
         let control = certified(CONTROL_POOL);
         assert!(admits(&control.scope, &pool, &request));
@@ -755,7 +760,10 @@ mod tests {
         assert!(!admits(&control.scope, &certified(INGRESS_POOL), &request));
         let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..pool };
         assert!(!admits(&control.scope, &follower, &request));
-        assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&request).unwrap()).unwrap(), request);
+        let reads = [account, member].map(|caller| Request::ReadReceiptBirth { caller, key: key.clone() });
+        for request in reads.into_iter().chain([request]) {
+            assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&request).unwrap()).unwrap(), request);
+        }
     }
 
     #[test]

@@ -31,9 +31,9 @@ impl ActDispatcher for Births {
     }
 }
 
-struct Fixture {
-    desk: LifecycleDesk,
-    pool: Pool,
+pub(in crate::lifecycle) struct Fixture {
+    pub(in crate::lifecycle) desk: LifecycleDesk,
+    pub(in crate::lifecycle) pool: Pool,
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
     grant_roots: GrantRoots,
@@ -42,10 +42,10 @@ struct Fixture {
 }
 
 const DATABASE: Db = Db(Uuid::from_u128(42));
-const HOLDER: [u8; 32] = [8; 32];
+pub(in crate::lifecycle) const HOLDER: [u8; 32] = [8; 32];
 
 impl Fixture {
-    async fn new() -> Self {
+    pub(in crate::lifecycle) async fn new() -> Self {
         let store = RegisterStore::in_memory();
         let signer = PoolSigner::new(1, &[19; 32]);
         let grant_roots = GrantRoots::new(store.space().clone(), Cell::new("c1"));
@@ -63,11 +63,11 @@ impl Fixture {
         }
     }
 
-    fn realm(&self) -> CellName { CellName::try_from("c1".to_owned()).unwrap() }
+    pub(in crate::lifecycle) fn realm(&self) -> CellName { CellName::try_from("c1".to_owned()).unwrap() }
 
-    fn actor(&self, key_digest: [u8; 32]) -> TenantSelector { TenantSelector::CapabilityKey { cell: self.realm(), key_digest } }
+    pub(in crate::lifecycle) fn actor(&self, key_digest: [u8; 32]) -> TenantSelector { TenantSelector::CapabilityKey { cell: self.realm(), key_digest } }
 
-    fn proof(&self, holder: [u8; 32], coverage: Coverage, access: Access, lives_micros: i64) -> CallerProof {
+    pub(in crate::lifecycle) fn proof(&self, holder: [u8; 32], coverage: Coverage, access: Access, lives_micros: i64) -> CallerProof {
         let leaf = Leaf {
             pool_ceiling: PoolCeiling::CellWide, cell: self.realm(),
             root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()), root_version: 1,
@@ -86,16 +86,20 @@ impl Fixture {
     }
 
     async fn judge(&self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof) -> Result<()> {
-        self.desk.require_placed_caller(order, key, audience, proof, ChainJudge {
-            pool: &self.pool, wall: self.wall.as_ref(), monotonic: &self.monotonic, grant_roots: &self.grant_roots,
-            proof_clock: &self.proof_clock,
-        }).await
+        self.desk.require_placed_caller(order, key, audience, proof, self.judge_of(&self.pool)).await
     }
 
-    fn audience(&self) -> TenantSelectors { TenantSelectors::provision(self.actor(HOLDER), None).unwrap() }
+    pub(in crate::lifecycle) fn judge_of<'a>(&'a self, pool: &'a Pool) -> ChainJudge<'a> {
+        ChainJudge {
+            pool, wall: self.wall.as_ref(), monotonic: &self.monotonic, grant_roots: &self.grant_roots,
+            proof_clock: &self.proof_clock,
+        }
+    }
+
+    pub(in crate::lifecycle) fn audience(&self) -> TenantSelectors { TenantSelectors::provision(self.actor(HOLDER), None).unwrap() }
 }
 
-fn over(database: Db, birth_key: &[u8]) -> Coverage {
+pub(in crate::lifecycle) fn over(database: Db, birth_key: &[u8]) -> Coverage {
     Coverage::Database { id: database.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All }
 }
 

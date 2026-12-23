@@ -8,7 +8,8 @@ use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
-use rtdb_cell::peer::control_client::ControlLifecycleClient;
+use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::ControlLifecycleClient};
+use rtdb_domain::names::CellName;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
 use rtdb_session::key_births::{History, KeyBirths, KeyOrigin, Original, OriginalReceipt, another_place, history_read};
 use rtdb_store::register::{Cell, Db};
@@ -64,12 +65,17 @@ impl ControlKeyBirths {
         ReceiptBirth::new(database, feed, position, namespace.into_bytes(), place)
     }
 
+    /// The principal as Control is to know it.
+    fn caller(&self, principal: &Principal) -> Result<KeyCaller> {
+        let realm = CellName::try_from(self.cell.as_str().to_owned())?;
+        principal.tenant_member().and_then(|member| KeyCaller::of(&realm, member, principal.capability())).ok_or_else(unbindable)
+    }
+
     /// The binding of `key` that this principal made. Control keys it by the whole stable actor, so a local name given to
     /// another person meets no binding of its predecessor's. A key past its horizon keeps its binding, and the bound
     /// database refuses it.
     async fn bound(&self, principal: &Principal, key: &RetryIdentity) -> Result<Option<ReceiptBirth>> {
-        let actor = principal.tenant_member().ok_or_else(unbindable)?;
-        let birth = self.control.original_receipt_birth(actor, key).await?;
+        let birth = self.control.original_receipt_birth(self.caller(principal)?, key).await?;
         if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
         Ok(birth)
     }
@@ -153,7 +159,6 @@ fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>
 #[async_trait::async_trait]
 impl KeyBirths for ControlKeyBirths {
     async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
-        let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let database = Db(Uuid::from_bytes(database));
         let existing = self.bound(principal, key).await?;
         if existing.as_ref().is_some_and(|birth| birth.database() != database) {
@@ -164,7 +169,7 @@ impl KeyBirths for ControlKeyBirths {
             rtdb_tx::ledger::admit_binding(horizon, rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))?;
         }
         let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
-        let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
+        let original = self.control.bind_original_receipt_birth(self.caller(principal)?, key, current.clone()).await?;
         require_incarnation(&original, current.namespace())?;
         if original.database() == database && original.feed_key() == current.feed_key() {
             require_anchor(&original, current.anchor())?;
@@ -191,8 +196,7 @@ impl KeyBirths for ControlKeyBirths {
     }
 
     async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: DatabaseId) -> Result<OriginalReceipt> {
-        let actor = principal.tenant_member().ok_or_else(unbindable)?;
-        let birth = self.control.original_receipt_birth(actor, key).await?.ok_or_else(unknown)?;
+        let birth = self.control.original_receipt_birth(self.caller(principal)?, key).await?.ok_or_else(unknown)?;
         require_incarnation(&birth, principal.receipt_namespace().into_bytes())?;
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
@@ -219,7 +223,7 @@ impl KeyBirths for ControlKeyBirths {
             let history = require_history(original, directory.position(), &birth)?;
             (history, directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?)
         };
-        if self.control.original_receipt_birth(actor, key).await?.as_ref() != Some(&birth)
+        if self.control.original_receipt_birth(self.caller(principal)?, key).await?.as_ref() != Some(&birth)
             || self.disclosure(principal, &birth).await? != scope
         {
             return Err(unknown());

@@ -102,9 +102,8 @@ impl ReceiptBirth {
     }
 }
 
-/// A claim attributable to the node's authenticated actor, never taken from a client envelope.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The actor whose key it is, and the key. Control knows the actor from its chain, or by the word of the node that asks.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiptBirthOwner {
     actor: TenantSelector,
     issued_key: BoundedIdentity,
@@ -901,11 +900,13 @@ async fn read_birth(
     Ok(Some(row.value.birth))
 }
 
-fn not_admitted() -> Anomaly {
+/// The refusal of an actor that owns no key here, or may not bind it.
+pub fn not_admitted() -> Anomaly {
     Anomaly::from_code(crate::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
 }
 
-fn unknown_birth() -> Anomaly {
+/// A binding that nobody can establish now, and one that the asker may not hear of.
+pub fn unknown_birth() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The original receipt birth cannot be established").with_prior_use_unknown()
 }
 
