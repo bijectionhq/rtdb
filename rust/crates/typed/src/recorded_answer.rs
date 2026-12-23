@@ -335,6 +335,12 @@ impl RecordedAnswer {
         Ok(Some(recorded))
     }
 
+    /// The observation of `answer` alone, without the rows whose erase ends it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn observed(
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
+    ) -> Result<Option<Self>> { Self::capture(cut, incarnation, scope, query, answer) }
+
     pub(crate) fn capture(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {

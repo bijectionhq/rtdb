@@ -2329,6 +2329,13 @@ impl BoundedSeats {
         }, visibility)
     }
 
+    /// `owner` once its ledger retired every erase through `through`.
+    fn retired(owner: &TransactState, through: u64) -> TransactState {
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        masks.retire_through(Self::DATABASE.0, through);
+        TransactState::new(owner.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(owner.memory()))
+    }
+
     /// Decides `request` at `position` and has the author adopt it and the follower replay the entry it appends.
     async fn adopt_and_replay(&mut self, request: &GuardedWrite, position: u64) -> Result<Receipt> {
         let append = prepare_typed(&self.author, &self.buffers, request, position, None).await?;
@@ -2453,11 +2460,6 @@ async fn a_replay_waits_for_its_turn_beyond_the_memory_of_the_node_and_gives_it_
 async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() -> Result<()> {
     use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, Guard, Refusal}};
 
-    let retire = |owner: &TransactState, through| {
-        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
-        masks.retire_through(BoundedSeats::DATABASE.0, through);
-        TransactState::new(owner.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(owner.memory()))
-    };
     let guarded = |key: u8, since| {
         let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
         request.adapter.as_mut().unwrap().submit.guards = vec![Guard::Unchanged { since, predicate: Predicate {
@@ -2471,11 +2473,11 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
         let put = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
         seats.adopt_and_replay(&put, u64::from(key)).await?;
     }
-    seats.follower = retire(&seats.follower, 3);
+    seats.follower = BoundedSeats::retired(&seats.follower, 3);
     let first = seats.adopt_and_replay(&guarded(4, 2), 4).await?;
     assert_eq!(first.outcome, Outcome::Then);
 
-    seats.author = retire(&seats.author, 3);
+    seats.author = BoundedSeats::retired(&seats.author, 3);
     let Resolved::Answered(retry) = resolve_typed(&seats.author, &seats.buffers, &guarded(4, 2), 5, None).await? else {
         panic!("a retry decides nothing")
     };
@@ -2485,6 +2487,62 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
     };
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BasisRetired { guard: 0, floor: rtdb_value::coord::Version(4) })));
     assert_eq!(seats.adopt_and_replay(&guarded(5, 3), 5).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+/// A recorded answer from before a retired erase is no witness any more, also where nothing changed at its places. One recorded
+/// since the erase stands.
+#[tokio::test]
+async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result<()> {
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect}, model::TableDef, query::{Answer, Query, Shape}, read::TypedAnswer,
+        recorded_answer::{RecordedAnswer, recipe_digest}, submit::{Evidence, Guard, Refusal},
+    };
+
+    let count = Query {
+        predicate: Predicate {
+            table: BoundedSeats::table(), places: [b"elsewhere".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::Count, staged: Default::default(), section_after: None,
+    };
+    let none = TypedAnswer {
+        def: Arc::new(TableDef {
+            table: BoundedSeats::table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
+            place_by: None, domain: None,
+        }),
+        visibility_column: None, uncovered_fields: Default::default(), answer: Answer::Count(0), section_footprint: None,
+        series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
+    };
+    let recorded = |owner: &TransactState| {
+        let cut = owner.cut();
+        RecordedAnswer::observed(
+            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::labels::ReaderScope::Unrestricted, &count, &none,
+        ).unwrap().expect("a count is recorded")
+    };
+    let guarded = |key: u8, answer: &RecordedAnswer| {
+        let (sealed, recipe) = (vec![7; 24], vec![2; 48]);
+        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        let adapter = request.adapter.as_mut().unwrap();
+        adapter.answers.insert((sealed.clone(), recipe_digest(&recipe)), Ok(answer.clone()));
+        adapter.submit.guards = vec![Guard::Answer { sealed, recipe }];
+        request
+    };
+    let put = |key: u8| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+
+    let mut seats = BoundedSeats::new().await?;
+    seats.adopt_and_replay(&put(2), 2).await?;
+    let before = recorded(&seats.author);
+    seats.adopt_and_replay(&put(3), 3).await?;
+    let since = recorded(&seats.author);
+    assert_eq!(seats.adopt_and_replay(&guarded(4, &before), 4).await?.outcome, Outcome::Then, "nothing changed at its places");
+
+    seats.author = BoundedSeats::retired(&seats.author, 3);
+    let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &guarded(5, &before), 5, None).await? else {
+        panic!("an invalid witness records nothing")
+    };
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness)));
+    assert_eq!(seats.adopt_and_replay(&guarded(5, &since), 5).await?.outcome, Outcome::Then);
     Ok(())
 }
 

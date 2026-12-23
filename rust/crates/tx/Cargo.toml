@@ -55,6 +55,7 @@ rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
+rtdb-typed = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
