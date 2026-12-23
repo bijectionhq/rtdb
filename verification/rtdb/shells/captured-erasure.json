@@ -235,7 +235,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
+        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(\\s*&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+\\|stored\\|\\s+units\\.hold_to_page\\(site\\.table,\\s+stored,\\s+closes,\\s+memory\\),\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory,?\\s*\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
       }
     },
     {

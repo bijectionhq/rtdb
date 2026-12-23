@@ -656,7 +656,7 @@ impl<'a> EraseSwap<'a> {
                             overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
                         };
                         written.push(patcher.patch_file(
-                            &site, file_subjects, source, &retracted, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
+                            &site, file_subjects, erased.closed_units, source, &retracted, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
                         ).await?);
                     }
                 }

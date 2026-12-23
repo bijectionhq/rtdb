@@ -2866,7 +2866,8 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         evidence.finish()
     };
     let flushed = TrieKey::l0(Version(3))?;
-    let stored = stored_file(&store, &memory, database, 1, &flushed, &[row(1, b"closed", "secret"), row(2, b"open", "kept")]).await?;
+    let rows = [row(1, b"closed", "secret"), row(2, b"open", "kept")];
+    let stored = stored_file(&store, &memory, database, 1, &flushed, &rows).await?;
     let state = PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let missed = Arc::new(Missed::default());
@@ -2889,6 +2890,11 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         };
         let searched = crate::unit_purge::may_hold_units(&file, &[closed.0], &store, &memory).await?;
         assert_eq!(searched, left_closed.is_empty(), "an erase of the unit passes the file over exactly where its evidence leaves it out");
+        let mut patched = crate::HeldUnits::of(rtdb_catalog::RecordedUnits::filter_of(&table, &CatalogTrie::published(&file)?, &memory)?);
+        patched.hold_to_page(&table, &stored_page(&rows, None)?, |unit| *unit == closed, &memory);
+        let told = patched.missed(database, &table, &input_key_of(database, 1), EvidenceRewrite::Erase);
+        assert_eq!(told.map(|told| (told.rows, told.closed, told.open)),
+            (!filter.contains(&closed)).then(|| (1, [closed].into(), Default::default())), "a patch compares the filter alone");
         let input = crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?;
         let job = CompactionJob {
             table: table.clone(), base: Version(4), inputs: vec![input], part: Vec::new(),

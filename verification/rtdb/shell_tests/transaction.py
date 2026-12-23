@@ -615,7 +615,8 @@ class TransactionShellTests(ShellCase):
             ("K11 persists the shared operation using the held attachment selection",
              "erasure_units_of(&job.table, event, &self.memory)", "event_units(event, &self.memory)"),
             ("R53 patches each retained file using that file's held attachment selection",
-             "&site, file_subjects, source, &retracted, &routers", "&site, &subjects, source, &retracted, &routers"),
+             "&site, file_subjects, erased.closed_units, source, &retracted, &routers",
+             "&site, &subjects, erased.closed_units, source, &retracted, &routers"),
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 

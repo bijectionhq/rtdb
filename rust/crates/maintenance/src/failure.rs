@@ -281,8 +281,18 @@ impl std::fmt::Display for OutsideBounds {
 }
 
 /// Reports of a file whose unit filter or unit set leaves out a unit of one of its rows, one for each time a rewrite reads such
-/// a file. The merge that finds one writes a file with right evidence, so a file is reported until its merge is published.
+/// a file. The merge that finds one writes a file with right evidence, so a file is reported until its merge is published. The
+/// patch of an erase keeps the evidence.
 pub const UNITS_MISSED_TOTAL: &str = "rtdb_units_missed_total";
+
+/// Which rewrite read the rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceRewrite {
+    /// A merge reads every row, leaves out what an erase on record closes, and writes new evidence.
+    Merge,
+    /// The patch of an erase reads the pages that the erase reached, compares the filter alone, and keeps the evidence.
+    Erase,
+}
 
 /// Units that a file's rows carry and its unit evidence leaves out. An erase of such a unit may have passed the file over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -293,7 +303,8 @@ pub struct MissedUnits {
     pub file: String,
     /// The rows that carry such a unit.
     pub rows: u64,
-    /// Every such unit that an erase on record closes. The rewrite leaves its content out.
+    pub by: EvidenceRewrite,
+    /// Every such unit that an erase on record closes, whose content a merge leaves out. For a patch, those that its own erase closes.
     pub closed: BTreeSet<UnitDigest>,
     /// The others, at most [`Self::MOST_OPEN`] of them.
     pub open: BTreeSet<UnitDigest>,
@@ -312,14 +323,23 @@ impl std::fmt::Display for MissedUnits {
         write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \
             have passed the file over, and a purge receipt for it may have been false. ",
             self.file, self.table.schema_and_table(), self.rows)?;
-        if !self.closed.is_empty() {
-            write!(formatter, "Erases on record close these units, and this rewrite leaves out their content: {}. ", named(&self.closed))?;
-        }
-        if !self.open.is_empty() {
-            write!(formatter, "No erase on record closes these, at most {} of them named, and their content stays. A retired erase is not \
-                on record, so erase again each one that has a receipt: {}. ", Self::MOST_OPEN, named(&self.open))?;
-        }
-        write!(formatter, "This rewrite writes a right filter and set")
+        let (closed, open, end) = match self.by {
+            EvidenceRewrite::Merge => (
+                "Erases on record close these units, and this rewrite leaves out their content",
+                "No erase on record closes these. Their content stays. A retired erase is not on record, so erase again each one that has \
+                    a receipt",
+                "This rewrite writes a right filter and set",
+            ),
+            EvidenceRewrite::Erase => (
+                "The erase that reads this closes these units, and its search for them passed the file over, so their content can stay",
+                "This erase does not close these. Erase again each one that has a receipt",
+                "The patch of an erase keeps the filter and the set. The next merge of the file writes right ones and leaves out what an \
+                    erase on record closes",
+            ),
+        };
+        if !self.closed.is_empty() { write!(formatter, "{closed}: {}. ", named(&self.closed))?; }
+        if !self.open.is_empty() { write!(formatter, "{open}, at most {} of them named: {}. ", Self::MOST_OPEN, named(&self.open))?; }
+        formatter.write_str(end)
     }
 }
 

@@ -9,6 +9,7 @@ pub mod derived_lane;
 mod driver;
 pub mod errors;
 mod failure;
+mod held_units;
 mod job;
 pub mod jobs;
 mod key_tables;
@@ -29,7 +30,8 @@ pub use derived_lane::{
     DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,
 };
 pub use driver::{CycleDriver, CycleHandle, CycleWorker};
-pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, RemovalBehind, RemovalState, UnaccountedFile};
+pub use failure::{CompactionFailure, CompactionObserver, EvidenceRewrite, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, RemovalBehind, RemovalState, UnaccountedFile};
+pub use held_units::HeldUnits;
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, MASK_REWRITES_PER_PLAN,
     RECEIPT_RECLAMATION_REWRITES_PER_PLAN, RecencyMode, available_jobs, available_jobs_erasing, available_jobs_purging,

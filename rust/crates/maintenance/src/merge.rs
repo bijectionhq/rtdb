@@ -19,12 +19,12 @@ use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{BusyKind, Kind,
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
-use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
+use crate::{CompactionJob, EvidenceRewrite, HeldUnits, RecencyMode, SnapshotSource, UnaccountedFile};
 use rtdb_catalog::account::{Accounted, Grants, Tally};
 use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
-use input_io::{HeldUnits, InputMetadata, InputSegment, decoded_bound};
+use input_io::{InputMetadata, InputSegment, decoded_bound};
 use schema::{OutputSchema, merged_put_schema};
 
 #[derive(Clone, Debug)]
@@ -633,7 +633,7 @@ impl SegmentCompactor {
             self.monotonic.yield_now().await;
         }
         for input in inputs.iter() {
-            if let Some(missed) = input.units.missed(self.database.uuid(), &job.table, &input.data_key) { self.observer.units_missed(&missed); }
+            if let Some(missed) = input.units.missed(self.database.uuid(), &job.table, &input.data_key, EvidenceRewrite::Merge) { self.observer.units_missed(&missed); }
         }
         // Every input is judged, so that one refusal names each file the next plan must leave out.
         let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());

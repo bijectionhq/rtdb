@@ -176,13 +176,13 @@ pub fn patch_block(
     decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
-    patch_block_slots(decoder, block, bytes, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+    patch_block_slots(decoder, block, bytes, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), |_| (), calculate_blooms, seed, memory)
 }
 
-/// [`patch_block`] with every version `slot` names replaced by the slot it names ([`slot_event_page`]).
+/// [`patch_block`] with every version `slot` names replaced by the slot it names ([`slot_event_page`]). `read` sees the page as stored.
 pub fn patch_block_slots(
-    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
-    memory: &Arc<MemoryBudget>,
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>,
+    read: impl FnOnce(&RecordBatch), calculate_blooms: bool, seed: StatsSeed, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
     if u64::try_from(bytes.len()).map_err(invalid)? != range.end - range.start {
@@ -191,6 +191,7 @@ pub fn patch_block_slots(
     let metadata_length = i32::try_from(metadata.end - metadata.start).map_err(invalid)?;
     let body_length = i64::try_from(range.end - metadata.end).map_err(invalid)?;
     let batch = decoder.decode_page(block, Buffer::from_vec(bytes))?;
+    read(&batch);
     let Some(redaction) = slot_event_page(&batch, slot, calculate_blooms, seed, memory)? else { return Ok(None) };
     let schema = redaction.batch.schema();
     let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
