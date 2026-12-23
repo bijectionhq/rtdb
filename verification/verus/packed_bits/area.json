@@ -310,6 +310,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "new_sets_a_bit": {
+      "defect": "A new bit set holds a set bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "words.push(0);",
+          "replace": "words.push(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "new",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "packedbits_all_omits_holds_at": {
+      "defect": "`all` omits the check `!self.holds(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "if !self.holds(at) { return false; }",
+          "replace": "if false && !self.holds(at) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "all",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "write_filter_leaves_out_a_word": {
+      "defect": "`write_filter` passes over a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "find": "        field::put_u64(&mut out, words[at]);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_frame.rs",
+          "function": "write_filter",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admits_entry_omits_marks_holds_at": {
+      "defect": "`admits_entry` omits the check `!marks.holds(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "if !marks.holds(at) {",
+          "replace": "if false && !marks.holds(at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "admits_entry",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

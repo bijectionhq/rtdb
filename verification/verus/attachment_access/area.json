@@ -89,6 +89,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tenantaccess_audience_confuses_hidden": {
+      "defect": "`audience` answers `Audience::Open` where it must answer `Audience::Closed` for `Self::Hidden`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "find": "Self::Hidden => Audience::Closed,",
+          "replace": "Self::Hidden => Audience::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "function": "audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenantaccess_stored_confuses_some_access": {
+      "defect": "`stored` answers `Audience::Closed` where it must answer `access.audience()` for `Some(access)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "find": "Some(access) => access.audience(),",
+          "replace": "Some(access) => Audience::Closed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachmentaccess_audience_confuses_closed": {
+      "defect": "`audience` answers `Audience::Open` where it must answer `Audience::Closed` for `Self::Closed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "Self::Closed => Audience::Closed,",
+          "replace": "Self::Closed => Audience::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachmentaccess_contains_audience_answers_false_for_open": {
+      "defect": "`contains_audience` answers `false` where it must answer `true` for `Self::Open`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "Self::Open => true,",
+          "replace": "Self::Open => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "contains_audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

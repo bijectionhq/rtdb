@@ -179,6 +179,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "write_header_omits_header_retracted": {
+      "defect": "`write_header` never takes the branch of `header.retracted`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "find": "let kind = [header.tag, if header.retracted { 1u8 } else { 0u8 }];",
+          "replace": "let kind = [header.tag, if false && header.retracted { 1u8 } else { 0u8 }];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_frame.rs",
+          "function": "write_header",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

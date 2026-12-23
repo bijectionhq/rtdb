@@ -221,6 +221,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "order_keyed_run_omits_rows_sort_unstable": {
+      "defect": "`order_keyed_run` omits `rows.sort_unstable()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "rows.sort_unstable();",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "order_keyed_run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sort_rows_by_iid_always_ok_vec_new": {
+      "defect": "`sort_rows_by_iid` always ends with the answer `Ok(Vec::new())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "Ok(project_row_indices(keyed))",
+          "replace": "Ok(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "sort_rows_by_iid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -363,6 +363,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "framing_half_omits_fixed_n_24_u32_u8": {
+      "defect": "`half` omits `self.fixed(&[(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8])`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.fixed(&[(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "half",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

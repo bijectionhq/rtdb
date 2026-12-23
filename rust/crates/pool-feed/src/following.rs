@@ -172,7 +172,9 @@ impl Following {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures self.holds() ==> out.holds(), out.limit() == self.limit(), out.has_ended(), out.refused() == self.refused(),
+        ensures
+            self.holds() ==> out.holds(), out.limit() == self.limit(), out.ended_by() == Some(end),
+            out.refused() == self.refused(),
     ))]
     fn ending(self, end: End) -> Self {
         Self { phase: Phase::Ended(end), ..self }

@@ -440,6 +440,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "told_before_goes_back": {
+      "defect": "`told_before` answers the root where a later cut was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if after > root { after } else { root }",
+          "replace": "if after > root { root } else { after }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "told_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_accounted_omits_at_or_above_retired_at": {
+      "defect": "`is_accounted` omits the check `at_or_above(retired, at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if at_or_above(retired, at) { return true; }",
+          "replace": "if false && at_or_above(retired, at) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "is_accounted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "provedmark_finished_omits_is_at_owes_to": {
+      "defect": "`finished` omits the check `!is_at(self.owes, to)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if !is_at(self.owes, to) { return None; }",
+          "replace": "if false && !is_at(self.owes, to) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_digest_omits_issued_i_standing_i": {
+      "defect": "`same_digest` omits the check `issued[i] != standing[i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if issued[i] != standing[i] { return false; }",
+          "replace": "if false && issued[i] != standing[i] { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "same_digest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

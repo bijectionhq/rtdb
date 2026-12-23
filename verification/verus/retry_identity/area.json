@@ -1470,6 +1470,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "has_payload_omits_bytes_i_0": {
+      "defect": "`has_payload` omits the check `bytes[i] != 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if bytes[i] != 0 {",
+          "replace": "if false && bytes[i] != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "has_payload",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bounded_refuses_every_nonce": {
+      "defect": "`bounded` refuses a nonce that it has judged good.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    Ok(BoundedIdentity { bytes })\n",
+          "replace": "    Err(Invalid::ZeroNonce)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

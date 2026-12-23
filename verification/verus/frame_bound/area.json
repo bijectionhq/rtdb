@@ -108,6 +108,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "boundingroot_judge_omits_bounds_covered_time_erased_version_ordered": {
+      "defect": "`judge` never takes the branch of `bounds_covered(time, erased, version, ordered)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "if bounds_covered(time, erased, version, ordered) {",
+          "replace": "if false && bounds_covered(time, erased, version, ordered) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

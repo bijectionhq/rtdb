@@ -121,6 +121,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "hex_from_omits_is_hex_bytes_start_i": {
+      "defect": "`hex_from` omits the check `!is_hex(bytes[start + i])`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "if !is_hex(bytes[start + i]) {",
+          "replace": "if false && !is_hex(bytes[start + i]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "hex_from",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "zeros_from_omits_bytes_start_i_48": {
+      "defect": "`zeros_from` omits the check `bytes[start + i] != 48`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "if bytes[start + i] != 48 {",
+          "replace": "if false && bytes[start + i] != 48 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "zeros_from",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "same_from_omits_bytes_first_i_bytes_second": {
+      "defect": "`same_from` omits the check `bytes[first + i] != bytes[second + i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "if bytes[first + i] != bytes[second + i] {",
+          "replace": "if false && bytes[first + i] != bytes[second + i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "same_from",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

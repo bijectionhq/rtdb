@@ -109,6 +109,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "bitwriter_finish_always_vec_new": {
+      "defect": "`finish` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "self.bytes\n    }",
+          "replace": "Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "piece_reads_zero": {
+      "defect": "`BitReader::piece` answers no set bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "            self.used += take;\n        }\n        piece\n",
+          "replace": "            self.used += take;\n        }\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1842,6 +1842,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "latest_publication_omits_published_i": {
+      "defect": "`latest_publication` omits the check `published(i)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if published(i) {",
+          "replace": "if false && published(i) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "latest_publication",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "is_visited_omits_visited_index_id": {
+      "defect": "`is_visited` omits the check `visited[index] == id`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "if visited[index] == id {",
+          "replace": "if false && visited[index] == id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "is_visited",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

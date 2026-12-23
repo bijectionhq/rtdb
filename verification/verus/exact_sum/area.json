@@ -390,6 +390,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "exactsum_quotient_confuses_some_high": {
+      "defect": "`quotient` answers `0` where it must answer `{ #[cfg(verus_keep_ghost)] proof! { lemma_pow2_pos(high as nat); let whole = super::magnitude::va...` for `Some(high)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "Some(high) => {\n                #[cfg(verus_keep_ghost)]\n                proof! {\n                    lemma_pow2_pos(high as nat);\n                    let whole = super::magnitude::value(size);\n                    assert(whole * pow2(0) == whole) by (nonlinear_arith) requires pow2(0) == 1;\n                }\n                rounded_ratio(&of_limbs(&size), &of(count), 0)\n            }",
+          "replace": "Some(high) => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "quotient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mean_bits_of_an_exact_sum_is_none": {
+      "defect": "`LinearSum::mean_bits` answers no mean for an exact sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "                Some(bits)\n            }\n            Chosen::Integer(sum) => {",
+          "replace": "                None\n            }\n            Chosen::Integer(sum) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "mean_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "magnitude_keeps_the_complement": {
+      "defect": "`magnitude` answers the limbs of a negative number unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "(negative, if negative { negated(limbs) } else { limbs })",
+          "replace": "(negative, limbs)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "highest_finds_no_bit": {
+      "defect": "`highest` finds no bit in a number that has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "            return Some(i as u32 * 64 + high);",
+          "replace": "            return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "highest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_under_denies_a_bit": {
+      "defect": "`any_under` denies a bit in the limb of the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "if part != 0 { return true; }",
+          "replace": "if part != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "function": "any_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_sum_add_integer_adds_a_negative_number": {
+      "defect": "`ExactSum::add_integer` adds what it must take away.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.add_units(magnitude, UNIT, value < 0);",
+          "replace": "self.add_units(magnitude, UNIT, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

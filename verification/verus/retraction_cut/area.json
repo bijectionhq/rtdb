@@ -283,6 +283,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_delta_omits_input_rest": {
+      "defect": "`read_delta` omits `*input = rest`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "*input = rest;\n    Ok(DeltaFrame { version, bitmap })",
+          "replace": ";\n    Ok(DeltaFrame { version, bitmap })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "read_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

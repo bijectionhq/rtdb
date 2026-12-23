@@ -192,6 +192,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "placewalk_over_answers_true": {
+      "defect": "`over` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "find": "pub fn over(places: &'a [u32; K]) -> Self { Self { places, found: [false; K], last: None } }",
+          "replace": "pub fn over(places: &'a [u32; K]) -> Self { Self { places, found: [true; K], last: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/place_walk.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounds_ends_at_the_start": {
+      "defect": "`bounds` answers the first value of a run as its last.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "(start, start + u16::from_le_bytes(more) as u32)",
+          "replace": "(start, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_admit_omits_are_apart_runs_cardinality": {
+      "defect": "`admit` never takes the branch of `are_apart(runs, cardinality)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "find": "if are_apart(runs, cardinality) { Some(Self { runs }) } else { None }",
+          "replace": "if false && are_apart(runs, cardinality) { Some(Self { runs }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/run_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

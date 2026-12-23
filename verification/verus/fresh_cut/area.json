@@ -208,6 +208,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "turns_idle_answers_true": {
+      "defect": "`idle` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "pub(super) const fn idle() -> Self { Self { next_id: 0, running: false, waiting: None } }",
+          "replace": "pub(super) const fn idle() -> Self { Self { next_id: 0, running: true, waiting: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "turns_land_answers_true": {
+      "defect": "`land` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "pub(super) fn land(&mut self) { self.running = false; }",
+          "replace": "pub(super) fn land(&mut self) { self.running = true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "function": "land",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -140,6 +140,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "read_entry_leaves_the_input": {
+      "defect": "`read_entry` reads an entry and leaves the input where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "find": "    *input = rest;\n    Some(entry)",
+          "replace": "    Some(entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dod/directory.rs",
+          "function": "read_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

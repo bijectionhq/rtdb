@@ -283,6 +283,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "seek_stays": {
+      "defect": "`seek` does not leave its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    let at = cut::partition_within(keys, from, to, test);\n    at\n",
+          "replace": "    let _ = cut::partition_within(keys, from, to, test);\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_probe_stays": {
+      "defect": "`seek_probe` does not leave its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    let at = cut::partition_within(probes, from, to, test);\n    at\n",
+          "replace": "    let _ = cut::partition_within(probes, from, to, test);\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "seek_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -250,6 +250,176 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "fork_catalog_record_refuses_its_own_form": {
+      "defect": "`ForkCatalogRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { through, root, cap_time };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { through, root, cap_time };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_filter_opening_record_refuses_its_own_form": {
+      "defect": "`ForkFilterOpeningRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { salt, filter };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { salt, filter };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_pinned_record_refuses_its_own_form": {
+      "defect": "`ForkPinnedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { child, at, root };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { child, at, root };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_released_record_refuses_its_own_form": {
+      "defect": "`ForkReleasedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { child };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { child };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_materialized_record_refuses_its_own_form": {
+      "defect": "`ForkMaterializedRecord::decode` refuses the bytes of every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        end(rest)?;\n        let out = Self { at };\n",
+          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { at };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_bytes_omits_submessage_append_out_key_value": {
+      "defect": "`put_bytes` omits `submessage::append(out, key, value)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "submessage::append(out, key, value);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "append_omits_out_push_tag": {
+      "defect": "`append` omits `out.push(tag)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "out.push(tag);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_answers_nothing": {
+      "defect": "`split` finds no field in the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    Some((&data[..size as usize], &data[size as usize..]))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_leaves_out_a_value": {
+      "defect": "`pack` passes over a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "        append(&mut out, tag, &values[i]);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "pack",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "unpack_answers_nothing": {
+      "defect": "`unpack` refuses fields that it has read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    Some((values, rest))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "unpack",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

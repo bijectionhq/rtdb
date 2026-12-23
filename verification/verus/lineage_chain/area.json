@@ -161,6 +161,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "known_omits_id_database": {
+      "defect": "`known` omits the check `id == database`.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "if id == database { return true; }",
+          "replace": "if false && id == database { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "known",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "add_inverts_known_database_chain_as_slice_id": {
+      "defect": "`add` takes `!known(database, chain.as_slice(), id)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "if !known(database, chain.as_slice(), id) {",
+          "replace": "if known(database, chain.as_slice(), id) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

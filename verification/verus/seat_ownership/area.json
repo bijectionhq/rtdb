@@ -814,6 +814,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_key_omits_a_i_b_i": {
+      "defect": "`same_key` omits the check `a[i] != b[i]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if a[i] != b[i] {",
+          "replace": "if false && a[i] != b[i] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "same_key",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "serving_read_omits_serves_occupied_epoch_of_named": {
+      "defect": "`read` omits the check `!serves(occupied, epoch_of(named))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if !serves(occupied, epoch_of(named)) {",
+          "replace": "if false && !serves(occupied, epoch_of(named)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealedtenure_select_omits_admits_sealed_floor_pinned": {
+      "defect": "`select` never takes the branch of `admits(sealed, floor, pinned)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if admits(sealed, floor, pinned) {",
+          "replace": "if false && admits(sealed, floor, pinned) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_reseated_without_continues_epoch_opened_recorded": {
+      "defect": "`reseated` no longer asks for `continues(self.epoch, opened, recorded)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "if continues(self.epoch, opened, recorded) && serves {",
+          "replace": "if serves {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "reseated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

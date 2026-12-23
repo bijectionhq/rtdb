@@ -167,6 +167,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "names_omits_held_id": {
+      "defect": "`names` omits the check `held == *id`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "if held == *id {",
+          "replace": "if false && held == *id {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "names",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "joined_moves_the_bound_of_read_count": {
+      "defect": "`joined` compares `read < count` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "while read < count {\n        let id = held[read];",
+          "replace": "while read <= count {\n        let id = held[read];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "joined",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

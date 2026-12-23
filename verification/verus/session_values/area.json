@@ -442,6 +442,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "querycapture_claim_reads_confuses_transaction_tx": {
+      "defect": "`claim_reads` answers `None` where it must answer `Some(&tx.claim_reads)` for `Self::Transaction(tx)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "find": "Self::Transaction(tx) => Some(&tx.claim_reads),",
+          "replace": "Self::Transaction(tx) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/kind.rs",
+          "function": "claim_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_scope_confuses_reading_txn": {
+      "defect": "`scope` answers `None` where it must answer `Some(&txn.scope)` for `Self::Reading(txn)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "Self::Reading(txn) => Some(&txn.scope),",
+          "replace": "Self::Reading(txn) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_stands_asks_is_none_for_is_some": {
+      "defect": "`stands` calls `is_none` in place of `is_some` in `txn.key.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "None => Stands::Unopened { keyed: txn.key.is_some() },",
+          "replace": "None => Stands::Unopened { keyed: txn.key.is_none() },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sessionclock_fixed_confuses_fixed_instant": {
+      "defect": "`fixed` answers `None` where it must answer `Some(instant)` for `Self::Fixed(instant)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Self::Fixed(instant) => Some(instant),",
+          "replace": "Self::Fixed(instant) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

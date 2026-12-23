@@ -153,6 +153,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "after_drops_the_pause": {
+      "defect": "`after` answers the start of a pause that ends in range.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "        i64::MAX\n    } else {\n        at + pause\n    }",
+          "replace": "        i64::MAX\n    } else {\n        at\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

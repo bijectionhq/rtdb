@@ -1061,6 +1061,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pagestart_of_asks_is_none_for_is_some": {
+      "defect": "`of` calls `is_none` in place of `is_some` in `receipt.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "find": "pub(super) fn of(after: u64, receipt: Option<[u8; 32]>) -> Self { Self { after, inside: receipt.is_some() } }",
+          "replace": "pub(super) fn of(after: u64, receipt: Option<[u8; 32]>) -> Self { Self { after, inside: receipt.is_none() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

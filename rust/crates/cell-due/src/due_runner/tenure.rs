@@ -210,7 +210,7 @@ impl<T> Tenure<T> {
     /// Waits, or first merges the halves of a shard that may have nothing left.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.waits() || (out.phase is Merging && out.split && !out.open && !out.sweeping),
+            out.waits() || (out.phase is Merging && empty && out.split && !out.open && !out.sweeping),
             out.repair == self.repair, out.repair_first == self.repair_first,
             out.sweeping == self.sweeping, out.split == self.split, out.open == self.open, out.rescan == self.rescan,
     ))]

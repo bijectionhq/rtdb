@@ -127,6 +127,125 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "array_confuses_some_head": {
+      "defect": "`array` answers `None` where it must answer `{ let mut field = [0u8; N]; field.copy_from_slice(head); Some(field) }` for `Some(head)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "Some(head) => {\n            let mut field = [0u8; N];\n            field.copy_from_slice(head);\n            Some(field)\n        }",
+          "replace": "Some(head) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u16_le_moves_the_limit_2_of_array_2_input": {
+      "defect": "`u16_le` compares `array::<2>(input)` with 3 in place of 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "match array::<2>(input) { Some(b) => Some((b[0] as u16) | ((b[1] as u16) << 8u16)), None => None }",
+          "replace": "match array::<3>(input) { Some(b) => Some((b[0] as u16) | ((b[1] as u16) << 8u16)), None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "u16_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u32_le_moves_the_limit_4_of_array_4_input": {
+      "defect": "`u32_le` compares `array::<4>(input)` with 5 in place of 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "match array::<4>(input) {",
+          "replace": "match array::<5>(input) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "u32_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "u64_le_reads_zero": {
+      "defect": "`u64_le` answers zero for every field.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "Some(u64::from_le_bytes(field))",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "u64_le",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_omits_out_extend_from_slice_part": {
+      "defect": "`put` omits `out.extend_from_slice(part)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "out.extend_from_slice(part);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "put",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "put_u16_omits_put_out_bytes": {
+      "defect": "`put_u16` omits `put(out, &bytes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "proof! { assert(bytes@ =~= bytes16(n)); }\n    put(out, &bytes);",
+          "replace": "proof! { assert(bytes@ =~= bytes16(n)); }\n    ;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "put_u16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "put_u64_omits_put_out_bytes": {
+      "defect": "`put_u64` omits `put(out, &bytes)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "find": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    put(out, &bytes);",
+          "replace": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    ;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/field.rs",
+          "function": "put_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

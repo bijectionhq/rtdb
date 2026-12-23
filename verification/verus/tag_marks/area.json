@@ -67,6 +67,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "marks_of_leaves_out_a_tag": {
+      "defect": "`marks_of` passes over a tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "find": "        held = joined(held, tag_mark(&tags[at]));\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/tag_marks.rs",
+          "function": "marks_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

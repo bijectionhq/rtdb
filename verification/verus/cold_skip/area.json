@@ -150,6 +150,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "of_all_answers_nothing": {
+      "defect": "`Span::of_all` finds no bounds for the runs that it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "find": "            next += 1;\n        }\n        Some(all)",
+          "replace": "            next += 1;\n        }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/span.rs",
+          "function": "of_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

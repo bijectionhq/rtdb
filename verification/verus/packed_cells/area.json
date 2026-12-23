@@ -104,6 +104,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cuts_new_omits_offsets_push_0": {
+      "defect": "`new` omits `offsets.push(0)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "offsets.push(0);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "push_denies_the_cell": {
+      "defect": "`PackedCells::push` stores a cell and says that it did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "old(self).data@, cell@);\n        }\n        true\n",
+          "replace": "old(self).data@, cell@);\n        }\n        false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "get_answers_no_cell": {
+      "defect": "`PackedCells::get` finds no cell in range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "Some(&data[self.offsets[at] as usize..self.offsets[at + 1] as usize])",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedcells_data_always_empty": {
+      "defect": "`data` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn data(&self) -> &[u8] { self.data.as_slice() }",
+          "replace": "pub fn data(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "data",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

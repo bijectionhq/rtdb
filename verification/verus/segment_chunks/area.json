@@ -302,6 +302,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "chunks_started_moves_the_bound_of_chunk_start_word": {
+      "defect": "`started` compares `(*chunk).start() <= word` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "|chunk: &Chunk| -> bool { (*chunk).start() <= word }",
+          "replace": "|chunk: &Chunk| -> bool { (*chunk).start() < word }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "started",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "stretch_clears_a_word": {
+      "defect": "`Chunks::stretch` answers no bit for a stored word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Chunk::Word { bits, .. } => (bits, 1),",
+          "replace": "Chunk::Word { .. } => (0, 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "stretch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

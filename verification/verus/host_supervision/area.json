@@ -47,6 +47,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "supervising_cause_confuses_stopping_cause_stopped_cause": {
+      "defect": "`cause` answers `None` where it must answer `Some(*cause)` for `Self::Stopping(cause) | Self::Stopped(cause)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "find": "Self::Stopping(cause) | Self::Stopped(cause) => Some(*cause),",
+          "replace": "Self::Stopping(cause) | Self::Stopped(cause) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/driver/supervision.rs",
+          "function": "cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

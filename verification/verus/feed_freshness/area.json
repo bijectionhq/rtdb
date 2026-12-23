@@ -234,6 +234,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "headreads_new_answers_true": {
+      "defect": "`new` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "pub fn new() -> Self { Self { seen: None, unread: false } }",
+          "replace": "pub fn new() -> Self { Self { seen: None, unread: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "headsweeps_begin_forgets_some_sweep_at_us_pages_left": {
+      "defect": "`begin` answers `None` in place of `Some(Sweep { at_us, pages, left: followed })`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "self.running = Some(Sweep { at_us, pages, left: followed });",
+          "replace": "self.running = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

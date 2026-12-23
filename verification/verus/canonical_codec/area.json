@@ -187,6 +187,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "split_tag_answers_nothing": {
+      "defect": "`split_tag` finds no tag in the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    Some((head[0], rest))\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "split_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

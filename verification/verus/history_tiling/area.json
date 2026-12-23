@@ -65,6 +65,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "tiling_reaches_inverts_end_limit": {
+      "defect": "`reaches` compares `self.end == limit` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "pub fn reaches(&self, limit: u64) -> bool { self.end == limit }",
+          "replace": "pub fn reaches(&self, limit: u64) -> bool { self.end != limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

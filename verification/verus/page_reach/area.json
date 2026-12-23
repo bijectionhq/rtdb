@@ -2365,6 +2365,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "suffix_answers_nothing": {
+      "defect": "`ObjectKey::suffix` finds no suffix below the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "rest@));\n        }\n        Some(rest)",
+          "replace": "rest@));\n        }\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_takes_the_earlier": {
+      "defect": "`later` answers the earlier of two numbers.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "if one <= other { other } else { one }",
+          "replace": "if one <= other { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "component_omits_raw_i_b": {
+      "defect": "`component` omits the check `raw[i] == b'/'`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "if raw[i] == b'/' {",
+          "replace": "if false && raw[i] == b'/' {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "component",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "write_digit_moves_the_bound_of_digit_10": {
+      "defect": "`write_digit` compares `digit < 10` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }",
+          "replace": "if digit <= 10 { b'0' + digit } else { b'a' - 10 + digit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "write_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "push_digit_omits_out_push_code_char": {
+      "defect": "`push_digit` omits `out.push(code as char)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "out.push(code as char);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "push_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decode_bytes_omits_text_len_2_n_text": {
+      "defect": "`decode_bytes` omits the check `text.len() / 2 != N || text.len() % 2 != 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "find": "if text.len() / 2 != N || text.len() % 2 != 0 { return None; }",
+          "replace": "if false && (text.len() / 2 != N || text.len() % 2 != 0) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/ordered_hex/fixed.rs",
+          "function": "decode_bytes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
     }
   }
 }

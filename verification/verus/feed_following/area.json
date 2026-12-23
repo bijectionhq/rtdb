@@ -65,6 +65,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "following_end_confuses_phase_ended_end": {
+      "defect": "`end` answers `None` where it must answer `Some(end)` for `Phase::Ended(end)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "Phase::Ended(end) => Some(end),\n            _ => None,",
+          "replace": "Phase::Ended(end) => None,\n            _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ending_forgets_the_cause": {
+      "defect": "`Following::ending` ends every feed as cancelled.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "phase: Phase::Ended(end), ..self",
+          "replace": "phase: Phase::Ended(End::Cancelled), ..self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

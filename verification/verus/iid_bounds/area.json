@@ -330,6 +330,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "with_bucket_keeps_the_digit": {
+      "defect": "`with_bucket` answers the identifier unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "assert(out@[i / 4] == id@[i / 4]);\n            }\n        }\n    }\n    out\n",
+          "replace": "assert(out@[i / 4] == id@[i / 4]);\n            }\n        }\n    }\n    id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "with_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "padded_omits_out_0_prefix_0": {
+      "defect": "`padded` omits `out[0] = prefix[0]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[0] = prefix[0];",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "padded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_of_omits_out_0_id_0": {
+      "defect": "`prefix_of` omits `out[0] = id[0]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "out[0] = id[0];",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "prefix_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selected_on_inverts_iid_native_before_last_0_item": {
+      "defect": "`selected_on` takes `!iid_native::before(&last.0, &item.0)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "|item: &Iid| -> bool { !iid_native::before(&last.0, &item.0) }",
+          "replace": "|item: &Iid| -> bool { iid_native::before(&last.0, &item.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "selected_on",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
     }
   }
 }

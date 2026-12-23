@@ -1159,6 +1159,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tally_reading_confuses_some_sum": {
+      "defect": "`reading` answers `u64::MAX` where it must answer `sum` for `Some(sum)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.read = match out.read.checked_add(rows) { Some(sum) => sum, None => u64::MAX };",
+          "replace": "out.read = match out.read.checked_add(rows) { Some(sum) => u64::MAX, None => u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tally_parting_confuses_some_sum": {
+      "defect": "`parting` answers `u64::MAX` where it must answer `sum` for `Some(sum)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.split = match out.split.checked_add(rows) { Some(sum) => sum, None => u64::MAX };",
+          "replace": "out.split = match out.split.checked_add(rows) { Some(sum) => u64::MAX, None => u64::MAX };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "parting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tally_keeping_omits_out_kept_more_out_kept": {
+      "defect": "`keeping` omits `out.kept = more(out.kept)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "out.kept = more(out.kept);",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grants_none_answers_true": {
+      "defect": "`none` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: false, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,",
+          "replace": "cap: true, cells: false, level_zero: false, retry_floor: false, mask: false, marker: false, horizon: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grants_every_answers_false": {
+      "defect": "`every` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "cap: true, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,",
+          "replace": "cap: false, cells: true, level_zero: true, retry_floor: true, mask: true, marker: true, horizon: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accounted_settle_omits_agrees_tally_grants_held": {
+      "defect": "`settle` omits the check `!agrees(&tally, &grants, held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "if !agrees(&tally, &grants, held) { return None; }",
+          "replace": "if false && !agrees(&tally, &grants, held) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rebuildtally_keeping_omits_out_read_count_up_out_read": {
+      "defect": "`keeping` omits `out.read = count_up(out.read)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "out.read = count_up(out.read);\n        out.kept = count_up(out.kept);",
+          "replace": ";\n        out.kept = count_up(out.kept);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rebuildaccount_settle_omits_accounts_for_tally_scope_held": {
+      "defect": "`settle` omits the check `!accounts_for(tally, scope, held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "if !accounts_for(tally, scope, held) { return None; }",
+          "replace": "if false && !accounts_for(tally, scope, held) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cellsseen_none_asks_is_some_for_is_none": {
+      "defect": "`none` calls `is_some` in place of `is_none` in `last_prunable.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "find": "CellsSeen { last_prunable, readable: last_prunable.is_none(), end: i64::MIN }",
+          "replace": "CellsSeen { last_prunable, readable: last_prunable.is_some(), end: i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/fate_step.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judge_counts_a_part_too_many": {
+      "defect": "`judge` counts one parted row too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "tally.parting(parts - 1)",
+          "replace": "tally.parting(parts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

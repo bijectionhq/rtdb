@@ -288,6 +288,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "preparedresult_row_use_confuses_some_used": {
+      "defect": "`row_use` answers `None` where it must answer `Some(used)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Dml { used, .. } => Some(used),",
+          "replace": "Self::Dml { used, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "function": "row_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

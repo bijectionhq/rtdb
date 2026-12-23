@@ -65,6 +65,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "middle_of_no_candidate": {
+      "defect": "`Candidates::middle` finds a candidate where none is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "find": "if self.last <= self.first { return None; }\n        Some(self.first + ",
+          "replace": "if self.last < self.first { return None; }\n        Some(self.first + "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

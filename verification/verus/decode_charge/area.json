@@ -48,6 +48,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decodecharge_bytes_always_0": {
+      "defect": "`bytes` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "find": "pub fn bytes(self) -> u64 { self.bytes }",
+          "replace": "pub fn bytes(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/decode_charge.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

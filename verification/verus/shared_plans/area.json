@@ -111,6 +111,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "evict_oldest_hides_the_entry": {
+      "defect": "`evict_oldest` removes an entry and does not hand it out.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
+          "find": "else { Some(entries.remove(0)) }",
+          "replace": "else { let _ = entries.remove(0); None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
+          "function": "evict_oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

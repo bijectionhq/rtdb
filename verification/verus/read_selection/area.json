@@ -276,6 +276,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "source_followed_confuses_followed_followed": {
+      "defect": "`followed` answers `None` where it must answer `Some(followed)` for `Self::Followed(followed)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "Self::Followed(followed) => Some(followed),",
+          "replace": "Self::Followed(followed) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "followed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readselector_exact_basis_confuses_readpoint_exact_basis": {
+      "defect": "`exact_basis` answers `None` where it must answer `Some(basis)` for `ReadPoint::Exact(basis)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "ReadPoint::Exact(basis) => Some(basis),",
+          "replace": "ReadPoint::Exact(basis) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "exact_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

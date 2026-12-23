@@ -716,6 +716,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "entry_on_page_omits_listed_sections_i_family_names": {
+      "defect": "`on_page` omits the check `listed(self.sections[i].family(), names) != side`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if listed(self.sections[i].family(), names) != side { return false; }",
+          "replace": "if false && listed(self.sections[i].family(), names) != side { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "on_page",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

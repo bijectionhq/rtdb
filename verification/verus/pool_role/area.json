@@ -123,6 +123,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "of_pool_confuses_poolkind_data": {
+      "defect": "`of_pool` answers `PoolRole::Control` where it must answer `PoolRole::Member` for `PoolKind::Data`.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "find": "PoolKind::Data => PoolRole::Member,",
+          "replace": "PoolKind::Data => PoolRole::Control,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/pool_role.rs",
+          "function": "of_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

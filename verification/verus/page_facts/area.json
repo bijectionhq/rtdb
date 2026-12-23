@@ -131,6 +131,74 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "pagefold_new_answers_false": {
+      "defect": "`new` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "empty: true, first: i64::MAX, last: i64::MIN, labelled: true, marks: 0, labels: Vec::new(), bound: true,",
+          "replace": "empty: false, first: i64::MAX, last: i64::MIN, labelled: true, marks: 0, labels: Vec::new(), bound: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pagefold_is_empty_always_true": {
+      "defect": "`is_empty` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.empty }",
+          "replace": "pub fn is_empty(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pagefold_marks_always_0": {
+      "defect": "`marks` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "self.marks\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "marks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flags_of_asks_is_none_for_is_some": {
+      "defect": "`flags_of` calls `is_none` in place of `is_some` in `page.erased_before.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "let erased = if page.erased_before.is_some() { FLAG_HAS_ALL_ERASED_BEFORE_EPOCH } else { 0 };",
+          "replace": "let erased = if page.erased_before.is_none() { FLAG_HAS_ALL_ERASED_BEFORE_EPOCH } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "flags_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

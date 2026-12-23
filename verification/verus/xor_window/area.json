@@ -242,6 +242,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reader_next_value_forgets_some_value": {
+      "defect": "`next_value` answers `None` in place of `Some(value)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "self.previous = Some(value);",
+          "replace": "self.previous = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "next_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_values_forgets_the_last_value": {
+      "defect": "`write_values` does not keep the value before.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "        previous = Some(value);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "function": "write_values",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "step_loses_the_change": {
+      "defect": "`step` says that a changed value is the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "    Coded::Opened(window, xor >> window.trailing)\n",
+          "replace": "    Coded::Same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -394,6 +394,74 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "write_page_confuses_encoding_decimal": {
+      "defect": "`write_page` answers `1` where it must answer `0u8` for `Encoding::Decimal`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "let tag = match encoding { Encoding::Decimal => 0u8, Encoding::Xor => 1, Encoding::Raw => 2 };",
+          "replace": "let tag = match encoding { Encoding::Decimal => 1, Encoding::Xor => 1, Encoding::Raw => 2 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "write_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "write_decimal_leaves_out_the_bits": {
+      "defect": "`write_decimal` writes the row of an exception without its bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "find": "        field::put_u64(&mut out, bits);\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/float_frame.rs",
+          "function": "write_decimal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "above_always_0": {
+      "defect": "`above` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "pub(crate) fn above(low: i64, value: i64) -> u64 { (value as i128 - low as i128) as u64 }",
+          "replace": "pub(crate) fn above(low: i64, value: i64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_pages_leaves_out_a_page": {
+      "defect": "`write_pages` passes over a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "        write_page(out, page.0, page.1.as_slice());\n",
+          "replace": "        ;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "function": "write_pages",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

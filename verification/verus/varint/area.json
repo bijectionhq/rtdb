@@ -331,6 +331,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "append_u128_moves_the_bound_of_wide_128": {
+      "defect": "`append_u128` compares `wide >= 128` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "while wide >= 128 {",
+          "replace": "while wide > 128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/varint.rs",
+          "function": "append_u128",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
