@@ -49,7 +49,7 @@ use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors}};
 use rtdb_reclaim_ledger::collection::{
-    Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LossNamed, LossRemains, LostLog, PublishedRoot, RegisteredRoot,
+    Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LossRemains, LostLog, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::claims::Claimant;
@@ -3369,7 +3369,7 @@ impl Reclamation<'_> {
             LostLog::Settled(_) => Ok(true),
             LostLog::Unnamed => Ok(false),
             LostLog::Held if kept => {
-                records.retire_below_lost(log, &released, LossNamed::of(lost)?).await?;
+                records.retire_below_lost(log, &released, lost).await?;
                 Ok(false)
             }
             LostLog::Held => {
@@ -3402,7 +3402,10 @@ impl Reclamation<'_> {
         &self, records: &CollectionRecords<'_>, log: &DatabaseLog, head: &Versioned<Head>, lost: rtdb_log::lost_end::LostEnd,
     ) -> Result<bool> {
         let now = self.storage.options().wall.now().as_micros();
-        let holds = records.open_loss_holds(lost, now).await?;
+        let holds = match records.recorded_loss(lost).await? {
+            Some(holds) => holds,
+            None => records.open_loss_holds(lost, log.loss_line(head).await?, now).await?,
+        };
         if holds.settled() { return Ok(false); }
         if !records.loss_leaves_objects(lost).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await? {
             records.close_empty_loss(lost, now).await?;
@@ -3411,7 +3414,7 @@ impl Reclamation<'_> {
         if let Some(since_micros) = holds.overdue(now) {
             super::erasure::ErasureIncident::DisposalWaits {
                 database: lost.db(),
-                wait: disposal_evidence::UnreadWait::LossHolds { successor: holds.loss.successor, end: holds.loss.end, since_micros },
+                wait: disposal_evidence::UnreadWait::LossHolds { successor: holds.loss.successor, end_version: holds.loss.end_version, since_micros },
             }.raise(self.storage.incidents());
         }
         Ok(true)

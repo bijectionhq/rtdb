@@ -169,6 +169,9 @@ pub(super) enum PreparedTerminal {
         order: Box<super::acts::LossOrder>,
         /// What the collector destroys once the successor is rooted ([`rtdb_log::DatabaseLog::lost_segment`]).
         segment: rtdb_log::lost_end::LostSegment,
+        /// The version that the position of `survivor` has. Clients name versions, and the log counts positions
+        /// ([`rtdb_log::DatabaseLog::loss_line`]).
+        start_version: rtdb_value::coord::Version,
         /// Where the successor was born to start. The End alone does not show it when it has no root.
         survivor: rtdb_log::lost_end::Survivor,
         /// What is lost of the segment before the lost one, when it is given up as well.
@@ -565,7 +568,7 @@ impl PoolHeads {
         let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(|_| terminal_unsettled())?;
-        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, survivor: _, given_up: _ } =
+        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, start_version: _, survivor: _, given_up: _ } =
             serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
         else {
             return Err(terminal_unsettled());
@@ -1950,7 +1953,7 @@ mod tests {
         let bytes = encode_terminal(&PreparedTerminal::Loss {
             predecessor: 4, database: Db(uuid::Uuid::from_u128(1)),
             cut: ParkedCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
-            order: Box::new(order.clone()), segment, survivor, given_up: None,
+            order: Box::new(order.clone()), segment, start_version: Version(100), survivor, given_up: None,
         }).unwrap();
         assert!(matches!(serde_json::from_slice(&bytes), Ok(PreparedTerminal::Loss { order: kept, .. }) if *kept == order));
     }

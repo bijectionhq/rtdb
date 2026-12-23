@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, lost_end::LostEnd, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -1695,12 +1695,13 @@ impl<'a> CollectionRecords<'a> {
         self.retire_local_segments(log, &given_up).await
     }
 
-    /// Drops the keys of the segments of the released loss `named` that hold nothing above its end. A quorum sealed them, and
+    /// Drops the keys of the segments of the released loss `lost` that hold nothing above its end. A quorum sealed them, and
     /// the successor continues from them, so they need no decision about legal holds. The last segment stays, and so does the
     /// one before it where that was given up too, with the members its installation recorded and every other key that a
     /// listing would find.
-    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, named: LossNamed) -> Result<()> {
-        if named.database != log.database() { return Err(malformed_retirement()); }
+    pub async fn retire_below_lost(&self, log: &DatabaseLog, released: &HistoryGivenUp, lost: LostEnd) -> Result<()> {
+        let end = loss_holds::end_at(lost)?;
+        if lost.db() != log.database() { return Err(malformed_retirement()); }
         self.recover_segment_leases(log).await?;
         let (local, ended) = match log.terminal_segments(released).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(()),
@@ -1709,7 +1710,7 @@ impl<'a> CollectionRecords<'a> {
         let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
             .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
         // Newest first: the first is the lost segment. The oldest key goes first, as in a whole retirement.
-        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= named.end).collect();
+        let below: Vec<_> = local.into_iter().skip(1).filter(|segment| segment.end().0 <= end).collect();
         for candidate in below.into_iter().rev() {
             let id = Uuid::from_u128(candidate.id().0);
             if settled.contains(&id) { continue; }

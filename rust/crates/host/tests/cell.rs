@@ -1128,11 +1128,11 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     for keeper in &stopped { cell.keepers().restart(*keeper); }
     let log = node.log().database(db.0);
     let heads = node.acts().heads();
-    let named = LossNamed::of(lost).unwrap();
+    let named = LossNamed::of(lost, log.loss_line(&log.head().await.unwrap()).await.unwrap()).unwrap();
     let decision = LossHoldDecision::Released { statement: [7; 32] };
     collector.collect_db(&log).await.unwrap();
     assert!(matches!(heads.loss_holds(db).await.unwrap(), Some(LossHolds { loss, state: LossHoldState::Waiting { .. }, .. }) if loss == named));
-    let other = LossNamed { end: named.end + 1, ..named };
+    let other = LossNamed { end_version: rtdb_value::coord::Version(named.end_version.0 + 1), ..named };
     assert_eq!(heads.decide_loss_holds(other, decision).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
     assert!(collector.collect_db(&log).await.unwrap().pending > 0, "the pass over D stays owed");
     assert!(matches!(cell.segment_key(POOL, db, last).await.unwrap(), SegmentKey::Present(_)), "nobody decided about this loss");
@@ -1209,10 +1209,11 @@ async fn a_loss_of_two_segments_keeps_both_keys_until_the_decision_about_it() {
     let ended = log.head().await.unwrap();
     assert_eq!(ended.value.unrooted_segment().map(|header| header.id()), Some(older.id), "S1 was given up as well");
     let unread = LostEnd::checked(db.0, &ended.value).unwrap();
-    assert!(LossNamed::of(unread).is_err(), "the End alone does not say where D′ starts");
+    let line = log.loss_line(&ended).await.unwrap();
+    assert!(LossNamed::of(unread, line).is_err(), "the End alone does not say where D′ starts");
     let lost = log.surviving(&ended, unread).await.unwrap();
-    let named = LossNamed::of(lost).unwrap();
-    assert!(named.end < given_up && given_up <= lost.end(), "{named:?} lies below the lost write {given_up}, the End does not: {lost:?}");
+    let named = LossNamed::of(lost, line).unwrap();
+    assert!(named.end_version.0 < given_up && given_up <= lost.end(), "{named:?} lies below the lost write {given_up}, the End does not: {lost:?}");
     assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap(), docs(&[(1, "kept")]));
 
     let erasure = node.collection().erasure(node.storage());
@@ -1240,9 +1241,9 @@ async fn a_loss_of_two_segments_keeps_both_keys_until_the_decision_about_it() {
 
     for keeper in &stopped { cell.keepers().restart(*keeper); }
     let decision = LossHoldDecision::Released { statement: [7; 32] };
-    let read = LossHoldDecision::NoneStands { database: db.0, position: lost.end(), basis: NoneStandsBasis::ReadToEnd };
+    let read = LossHoldDecision::NoneStands { database: db.0, version: rtdb_value::coord::Version(lost.end()), basis: NoneStandsBasis::ReadToEnd };
     for (about, answer, refusal) in [
-        (LossNamed { end: lost.end(), ..named }, decision, LossDecisionRefusal::OtherLoss),
+        (LossNamed { end_version: rtdb_value::coord::Version(lost.end()), ..named }, decision, LossDecisionRefusal::OtherLoss),
         (named, read, LossDecisionRefusal::UnreadAboveEnd),
     ] {
         assert_eq!(heads.decide_loss_holds(about, answer).await.unwrap(), LossHoldsAnswer::Refused(refusal));

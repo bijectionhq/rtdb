@@ -2366,7 +2366,7 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
 
     let order = Bytes::from(serde_json::to_vec(&serde_json::json!({
         "predecessor": head.version.0, "segment": LostSegment::of(&hot),
-        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "given_up": given_up,
+        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "start_version": 100, "given_up": given_up,
     })).unwrap());
     let next = Next::End(Ending::Lost {
         evidence: LossEvidence {
@@ -2431,7 +2431,7 @@ async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are()
     let given_up = log.account_replaced(&hot, Lsn(1), &Shredded(before.to_vec())).await.unwrap().unwrap();
     let record = serde_json::json!({
         "predecessor": head.version.0, "segment": LostSegment::of(&hot),
-        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "given_up": given_up,
+        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "start_version": 100, "given_up": given_up,
     });
     let successor = uuid::Uuid::from_u128(92);
     log.seal_terminal_at(head.version, Next::End(Ending::Lost {
@@ -2445,6 +2445,8 @@ async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are()
     let lost = LostEnd::checked(log.database(), &ended.value).unwrap();
     assert_eq!((lost.end(), lost.durable(), lost.sealed_at_end()), (1, None, false), "the End alone shows no start");
     assert_eq!(log.surviving(&ended, lost).await.unwrap().durable(), Some(0), "the first commit is among what was given up");
+    let line = log.loss_line(&ended).await.unwrap();
+    assert_eq!(line.version(Lsn(0)).unwrap(), rtdb_value::coord::Version(100), "an imported database counts versions from its import on");
     assert_eq!(on(last, false).surviving(&ended, lost).await.unwrap().durable(), None, "without the record no start is made up");
 
     assert!(!log.lost_segments_stored_nowhere(&ended, &NoneDestroyed).await.unwrap(), "silence proves nothing");

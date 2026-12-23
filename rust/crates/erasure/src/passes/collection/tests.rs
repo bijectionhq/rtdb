@@ -2114,6 +2114,7 @@ fn a_root_past_the_checked_end_is_unknown() {
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
     use logkeeper_contract::{DurablePoint, Lsn, RootBasis};
+    use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossNamed};
     use rtdb_unit_store::publication::claims::Claimant;
@@ -2140,10 +2141,10 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     let release = async || { cell.reclamation(CHILD).release_lost(lost).await.unwrap(); };
     release().await;
     assert!(cell.raw.holds(&tail).await, "no wait is open, so the end is not known");
-    collection.open_loss_holds(lost, 10).await.unwrap();
+    collection.open_loss_holds(lost, FrameCoordinates::default(), 10).await.unwrap();
     release().await;
     assert!(cell.raw.holds(&tail).await, "nobody decided, and the End says nothing about what survived");
-    collection.decide_loss_holds(LossNamed::of(lost).unwrap(), LossHoldDecision::NoInstallation, 11).await.unwrap().unwrap().unwrap();
+    collection.decide_loss_holds(LossNamed::of(lost, FrameCoordinates::default()).unwrap(), LossHoldDecision::NoInstallation, 11).await.unwrap().unwrap().unwrap();
     release().await;
     assert!(collection.has_final_retirement(CHILD).await.unwrap() || !collection.is_disposed(CHILD).await.unwrap());
     assert!(!cell.raw.holds(&tail).await, "the dead tail's orphan is collected");
@@ -2238,8 +2239,10 @@ async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {
 async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     use logkeeper_contract::{DurablePoint, Lsn};
     use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
-    use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossNamed};
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_reclaim_ledger::collection::{LossDecisionRefusal, LossHoldDecision, LossNamed, NoneStandsBasis};
     use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::Version;
 
     const PARENT: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
     let (cell, store) = fixture();
@@ -2275,15 +2278,23 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
 
     // Only the walk from `replaced` leads the final retirement to the patch.
     named_at(&patch, 1).await;
-    records.open_loss_holds(lost, 10).await.unwrap();
+    // An imported database: its versions lie 100 above the positions of its log.
+    let line = FrameCoordinates::aligned(100);
+    records.open_loss_holds(lost, line, 10).await.unwrap();
     for _ in 0..2 {
         release().await;
         assert!(!cell.raw.holds(&at_end).await, "a record at the end names nothing that a hold needs");
         for key in [&above, &patch] { assert!(cell.raw.holds(key).await, "nobody decided: {key}"); }
     }
-    let named = LossNamed::of(lost).unwrap();
-    let decision = LossHoldDecision::NoInstallation;
-    assert!(records.decide_loss_holds(LossNamed { end: 1, ..named }, decision, 11).await.unwrap().unwrap().is_err());
+    let named = LossNamed::of(lost, line).unwrap();
+    assert_eq!(named.end_version, Version(100));
+    let read_at = |version| LossHoldDecision::NoneStands { database: DATABASE, version: Version(version), basis: NoneStandsBasis::ConfirmedByCustody };
+    for early in [1, 100] {
+        let refused = records.decide_loss_holds(named, read_at(early), 11).await.unwrap().unwrap();
+        assert_eq!(refused, Err(LossDecisionRefusal::ReadTooEarly), "version {early} lies above the position of the end, not above its version");
+    }
+    let decision = read_at(101);
+    assert!(records.decide_loss_holds(LossNamed { end_version: Version(0), ..named }, decision, 11).await.unwrap().unwrap().is_err());
     release().await;
     for key in [&above, &patch] { assert!(cell.raw.holds(key).await, "a decision about another loss frees nothing: {key}"); }
 
@@ -2297,6 +2308,7 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
 #[tokio::test]
 async fn a_loss_whose_start_is_unknown_keeps_everything_and_opens_no_wait() {
     use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, FenceCertificate, Lsn};
+    use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossNamed};
     use rtdb_unit_store::publication::claims::Claimant;
 
@@ -2328,18 +2340,18 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_opens_no_wait() {
     };
     let lost = LostEnd::checked(CHILD, &head).unwrap();
     assert_eq!((lost.end(), lost.durable()), (5, None));
-    assert!(LossNamed::of(lost).is_err(), "the End itself is no start");
+    assert!(LossNamed::of(lost, FrameCoordinates::default()).is_err(), "the End itself is no start");
 
     for _ in 0..2 {
         let released = cell.reclamation(CHILD).release_lost(lost).await;
         assert!(matches!(released, Err(super::LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::UncertifiedCoverage))));
-        assert!(records.open_loss_holds(lost, 10).await.is_err());
+        assert!(records.open_loss_holds(lost, FrameCoordinates::default(), 10).await.is_err());
         assert!(records.loss_leaves_objects(lost).await.is_err(), "nobody can say that nothing is left");
         for (position, object) in &objects { assert!(cell.raw.holds(object).await, "position {position}"); }
     }
     assert!(!records.has_final_retirement(CHILD).await.unwrap() && !records.is_disposed(CHILD).await.unwrap());
     assert_eq!(records.loss_holds(CHILD).await.unwrap(), None);
-    let made_up = LossNamed { database: CHILD, successor: DATABASE, end: 5 };
+    let made_up = LossNamed { database: CHILD, successor: DATABASE, end_version: rtdb_value::coord::Version(5) };
     assert!(records.decide_loss_holds(made_up, LossHoldDecision::NoInstallation, 11).await.unwrap().is_none(), "no decision is recorded");
 
     // Nothing else tells that this lasts, so each pass that cannot read the start does.
@@ -2384,7 +2396,7 @@ async fn a_pass_over_an_undecided_loss_keeps_its_tail_and_tells_the_operator_aft
         assert!(cell.raw.holds(&object).await);
         assert_eq!(records.log_tail_claims(CHILD).await.unwrap().len(), 1);
         let waiting = records.loss_holds(CHILD).await.unwrap().expect("the first pass opens the wait");
-        assert_eq!((waiting.loss.successor, waiting.loss.end, waiting.state), (DATABASE, 0, LossHoldState::Waiting { since_micros: 10 }));
+        assert_eq!((waiting.loss.successor, waiting.loss.end_version, waiting.state), (DATABASE, rtdb_value::coord::Version(0), LossHoldState::Waiting { since_micros: 10 }));
         assert_eq!(alerts(), raised, "at {now}");
     }
 

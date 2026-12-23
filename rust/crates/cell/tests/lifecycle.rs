@@ -903,10 +903,10 @@ async fn a_node_records_the_first_decision_about_a_waiting_loss_and_answers_it_a
     let lost = created(&registers, &x, "n").await;
     let heads = x.acts.heads();
     let successor = Db(uuid::Uuid::from_u128(0x5c));
-    let loss = LossNamed { database: lost.0, successor: successor.0, end: 9 };
-    let waiting = LossHolds { loss, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } };
+    let loss = LossNamed { database: lost.0, successor: successor.0, end_version: rtdb_value::coord::Version(109) };
+    let waiting = LossHolds { loss, end_at: 9, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } };
     let stored = serde_json::json!({
-        "format": 1, "successor": successor.0, "end": 9, "above_end": "unknown", "state": { "state": "waiting", "since_micros": 5 },
+        "format": 1, "successor": successor.0, "end_at": 9, "end_version": 109, "above_end": "unknown", "state": { "state": "waiting", "since_micros": 5 },
     });
     let at = rtdb_blob::key::ObjectKey::new(format!("collection/loss-holds/{}", lost.0.simple())).unwrap();
     let read = async |db: Db| match x.acts.read(LifecycleRead::LossHolds { db }).await.unwrap() {
@@ -920,7 +920,7 @@ async fn a_node_records_the_first_decision_about_a_waiting_loss_and_answers_it_a
     storage.unit_store().create(&at, serde_json::to_vec(&stored).unwrap().into()).await.unwrap();
     assert_eq!((read(lost).await, read(successor).await), (Some(waiting), None));
 
-    let other = LossNamed { end: 10, ..loss };
+    let other = LossNamed { end_version: rtdb_value::coord::Version(9), ..loss };
     assert_eq!(heads.decide_loss_holds(other, decision).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
     assert_eq!(read(lost).await, Some(waiting), "a decision about another loss decides nothing");
 

@@ -908,14 +908,16 @@ message ResumeReply {
 
 // One loss. A database is lost at most once.
 message LossNamed {
+  // 4 held a log position.
+  reserved 4;
   // The Cell's name. Another one is refused OTHER_LOSS.
   string cell = 1;
   bytes lost_database_id = 2;
   // The successor that the End of the lost log names. It stays this one when the successor is lost too.
   bytes successor_database_id = 3;
-  // Required: the position up to which the successor continues the lost history. The End of the lost log can name a higher
-  // one, where two segments were lost.
-  optional uint64 end = 4;
+  // Required: the version up to which the successor continues the lost history. The successor shares every version up to it with
+  // the lost database, and its own first commit lies above it.
+  optional uint64 end_version = 5;
 }
 
 message ReadLossHoldsRequest {
@@ -935,17 +937,20 @@ message LossHoldDecision {
   enum Basis {
     // Refused as an invalid request.
     BASIS_UNSPECIFIED = 0;
-    // It had read every commit up to `end`, and there was none above it. Refused while `above_end` is unknown.
+    // It had read every commit up to `end_version`, and there was none above it. Refused while `above_end` is unknown.
     READ_TO_END = 1;
     // Nobody was ever told of a hold that the owner's own record lacks. RTDB cannot check it.
     CONFIRMED_BY_CUSTODY = 2;
   }
-  // No hold stood at `position` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
-  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a position
-  // in the successor lies above `end`.
+  // No hold stood at `version` of `database_id`, the commit in which the owner read its holds and wrote that this loss is
+  // decided. No hold that covers the remains can be committed after it. RTDB records it, and checks only that a version
+  // of the successor lies above `end_version`.
   message NoneStands {
+    // 2 held a number that no one said how to count.
+    reserved 2;
     bytes database_id = 1;
-    optional uint64 position = 2;
+    // Required: the version of that commit.
+    optional uint64 version = 4;
     Basis basis = 3;
   }
   // The holds that stand were released for this loss by a signed statement, named by its 32-byte digest. RTDB checks no
@@ -978,9 +983,9 @@ message LossHoldState {
 message LossHolds {
   enum AboveEnd {
     ABOVE_END_UNSPECIFIED = 0;
-    // The lost segment was sealed at `end`.
+    // The lost segment was sealed at `end_version`.
     NOTHING_ACKNOWLEDGED = 1;
-    // A quorum can have acknowledged commits above `end` before it was lost.
+    // A quorum can have acknowledged commits above `end_version` before it was lost.
     UNKNOWN = 2;
   }
   LossNamed loss = 1;

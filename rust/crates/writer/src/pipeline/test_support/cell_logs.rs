@@ -274,8 +274,9 @@ impl CellLogs {
     pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
         use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
         let records = CollectionRecords::new(self.store.as_ref());
-        records.open_loss_holds(lost, 0).await?;
-        let decided = records.decide_loss_holds(LossNamed::of(lost)?, LossHoldDecision::NoInstallation, 0).await?;
+        let line = rtdb_history::frame_header::FrameCoordinates::default();
+        records.open_loss_holds(lost, line, 0).await?;
+        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?, LossHoldDecision::NoInstallation, 0).await?;
         assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
         Ok(())
     }

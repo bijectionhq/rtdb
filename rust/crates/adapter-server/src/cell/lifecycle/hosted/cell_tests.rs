@@ -529,8 +529,8 @@ async fn a_loss_is_decided_once_and_only_by_its_own_access_bit_over_the_lost_dat
         birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(custodian.creator.clone(), None).unwrap(), Default::default())),
         ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
-    let loss = LossNamed { database: lost, successor: Uuid::from_u128(2), end: 9 };
-    *dispatcher.loss.lock() = Some(LossHolds { loss, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } });
+    let loss = LossNamed { database: lost, successor: Uuid::from_u128(2), end_version: Version(109) };
+    *dispatcher.loss.lock() = Some(LossHolds { loss, end_at: 9, above_end: AboveEnd::Unknown, state: LossHoldState::Waiting { since_micros: 5 } });
 
     let question = |database: Uuid| LossHoldsQuestion::try_from(&proto::ReadLossHoldsRequest {
         cell: "cell-1".into(), lost_database_id: Bytes::copy_from_slice(database.as_bytes()),
@@ -538,7 +538,7 @@ async fn a_loss_is_decided_once_and_only_by_its_own_access_bit_over_the_lost_dat
     let order = |database: Uuid, decision| LossHoldsOrder::try_from(&proto::DecideLossHoldsRequest {
         loss: Some(proto::LossNamed {
             cell: "cell-1".into(), lost_database_id: Bytes::copy_from_slice(database.as_bytes()),
-            successor_database_id: Bytes::copy_from_slice(loss.successor.as_bytes()), end: Some(loss.end),
+            successor_database_id: Bytes::copy_from_slice(loss.successor.as_bytes()), end_version: Some(loss.end_version.0),
         }),
         decision: Some(proto::LossHoldDecision { decision: Some(decision) }),
     }).unwrap();

@@ -1,6 +1,8 @@
 use logkeeper_contract::{
     Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, Head, Lsn, Member, RootBasis, SegmentGenesis, SegmentId, SegmentRef,
 };
+use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -215,7 +217,28 @@ pub(crate) struct LossRecord {
     predecessor: u64,
     segment: LostSegment,
     survivor: Survivor,
+    /// The version that the survivor's position has, as the birth root of the successor states it.
+    start_version: Version,
     given_up: Option<GivenUp>,
+}
+
+impl crate::DatabaseLog {
+    /// How far the versions of this database lie above its log positions, from the record of the loss that `head` ended it with.
+    /// The loss kept both numbers of the place where its successor starts, and the distance never changes. A log without a
+    /// scoped register belongs to no cell, so nothing was imported into it.
+    pub async fn loss_line(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<FrameCoordinates> {
+        use logkeeper_contract::Refusal;
+
+        let Some(registers) = &self.scoped_heads else { return Ok(FrameCoordinates::default()) };
+        // This checks the record against the head.
+        if self.lost_segment(head).await.map_err(crate::log_error)?.is_none() {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let record = registers.read_control_record(&self.db, &head.annex, crate::head_annex::ControlKind::Terminal).await
+            .map_err(crate::log_error)?;
+        let record: LossRecord = serde_json::from_slice(&record).map_err(|_| crate::log_error(Refusal::Corrupted))?;
+        FrameCoordinates::aligned_at(Lsn(record.survivor.position), record.start_version)
+    }
 }
 
 impl LossRecord {
@@ -286,12 +309,15 @@ mod tests {
     #[test]
     fn a_loss_record_yields_only_the_segment_it_carries() {
         let record: LossRecord = serde_json::from_str(&format!(
-            r#"{{"predecessor":4,"order":{{}},"segment":[1,2],"survivor":{}}}"#,
+            r#"{{"predecessor":4,"order":{{}},"segment":[1,2],"start_version":0,"survivor":{}}}"#,
             serde_json::to_string(&Survivor::of(&RootBasis::Empty).unwrap()).unwrap(),
         )).unwrap();
         assert_eq!(record.segment, LostSegment(vec![1, 2]));
         assert!(record.segment.open().is_none());
         assert!(serde_json::from_str::<LossRecord>(r#"{"predecessor":4,"order":{}}"#).is_err());
+        let survivor = serde_json::to_string(&record.survivor).unwrap();
+        let unversioned = format!(r#"{{"predecessor":4,"segment":[1,2],"survivor":{survivor}}}"#);
+        assert!(serde_json::from_str::<LossRecord>(&unversioned).is_err(), "a record that tells no version is refused");
     }
 
     #[test]
@@ -312,16 +338,17 @@ mod tests {
             },
         };
         let survivor = Survivor::of(&RootBasis::Empty).unwrap();
-        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor, given_up: None };
+        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis), survivor, start_version: Version(0), given_up: None };
         let open = |record: &LossRecord, version, basis: &RootBasis| {
             record.checked_segment(&genesis.db, HeadVersion(version), Lsn(0), basis, &verifier)
         };
         assert_eq!(open(&record, 5, &basis).unwrap().id, segment.id);
         assert!(matches!(open(&record, 6, &basis), Err(Refusal::InvalidBasis)));
         let other = crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[2; 32]), Lsn(1));
-        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other), survivor, given_up: None };
+        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other), survivor, start_version: Version(0), given_up: None };
         let above = LossRecord {
-            predecessor: 4, segment: LostSegment::of(&genesis), survivor: Survivor { position: 1, ..survivor }, given_up: None,
+            predecessor: 4, segment: LostSegment::of(&genesis), survivor: Survivor { position: 1, ..survivor },
+            start_version: Version(1), given_up: None,
         };
         assert!(matches!(open(&above, 5, &basis), Err(Refusal::InvalidBasis)), "no successor starts above the End");
         assert!(matches!(open(&swapped, 5, &basis), Err(Refusal::InvalidBasis)));

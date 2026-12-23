@@ -26,13 +26,15 @@ Databases that a build before `3872593b5c` wrote were refused already, because t
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
 This comes from reading. Nobody opened an old database with the new build.
 
-Four records of the cell name the fence of a suspension by its version too, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
+Four records of the cell name the fence of a suspension by its version too, and two name the end of a declared loss by it, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
 
 | Record | What changed | What an operator sees if an earlier record is left |
 |---|---|---|
 | The standing in the annex of a head (`log`, `cell-records`) | `rtdb/standing/v3`: a cut of a suspension has `cut_version`, and the kept seals have the frame at their cut | A head that was ever suspended, resumed, moved or quarantined, or that ended, refuses `Suspend`, `Resume`, `Drop`, `Restore`, a census and each wake with `rtdb.directory/format-unsupported`. A head without a standing of its own opens |
 | The drop order of a database (`DropRecord`, with the hold decision) | `fence_version` in place of `fence` | The disposal of that database stops with an error on each attempt. An order that cannot be read is never taken for no order |
 | The receipt of a lifecycle order | the kept seals with their frames, and no `resumed_position` | A repeat of that `Suspend`, `Resume` or `Drop` is refused with an error, and nothing is ordered again |
+| The record of a declared loss in the End's annex (`log`, `cell`) | `start_version` beside the position where the successor starts | The collector refuses the lost log with an error on each pass, and everything of it stays |
+| The wait for the decision about a lost database (`collection/loss-holds`) | `end_at` and `end_version` in place of `end` | `ReadLossHolds`, `DecideLossHolds` and each pass over the lost log fail, and everything of it stays |
 | A frozen member of a fence census | `fence_version` in place of `fence` | `ReadFenceRebuild` and the disposal of that member fail |
 
 **No refusal here deletes anything.** The head stays as it is, and the build that wrote it still reads it. A cell never runs nodes of both builds across this step.
