@@ -24,7 +24,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/collection/root_objects.rs"],
       "require": {
-        "only an owed close can resume and errors are deferred": "(?s)fn resume_closed.*?for key in names.*?if let Err\\(error\\) = retirement\\.resume_if_owed\\(store, key\\)\\.await.*?first\\.get_or_insert\\(error\\).*?first\\.map_or"
+        "only an owed close can resume and errors are deferred": "(?s)fn resume_closed.*?for names in names\\.chunks\\(RESUMED_AT_ONCE\\).*?names\\.iter\\(\\)\\.map\\(\\|key\\| retirement\\.resume_if_owed\\(store, key\\)\\).*?for error in paid.*?first\\.get_or_insert\\(error\\).*?first\\.map_or"
       }
     },
     {
