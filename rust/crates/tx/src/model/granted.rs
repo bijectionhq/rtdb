@@ -29,6 +29,23 @@ impl GrantedTime {
     }
 }
 
+/// The time that a grant assigns at the head it was judged against. Only [`GrantedTime::at_head`] makes one, so no
+/// decision can take the time of a grant that its head has passed.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct AssignedTime {
+    grant: GrantedTime,
+    time: Timestamp,
+}
+
+/// Why a grant gives a decision no time.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub(crate) enum Ungranted {
+    /// The head already holds a decision later than the grant's predecessor.
+    Uncovered,
+    Refused(TimeRefusal),
+}
+
 /// The coordinates that change together when rebinding a prepared submit.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -84,6 +101,25 @@ verus! {
 
         pub(crate) open spec fn covers(self, prior: Option<Timestamp>) -> bool {
             covers_time(raw(self.predecessor), raw(prior))
+        }
+    }
+
+    /// The grant that a decision at `head` takes. A decision without one samples the clock at the head's own time.
+    pub(crate) open spec fn granted_at(head: TimedCut, now: Timestamp, supplied: Option<GrantedTime>) -> Option<GrantedTime> {
+        let prior = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
+        match supplied {
+            Some(g) => if g.covers(prior) { Some(g) } else { None },
+            None => Some(GrantedTime { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),
+        }
+    }
+
+    impl AssignedTime {
+        pub(crate) closed spec fn from(self) -> GrantedTime { self.grant }
+        pub(crate) closed spec fn at(self) -> Timestamp { self.time }
+
+        #[verifier::type_invariant]
+        closed spec fn assigned_by_its_grant(self) -> bool {
+            self.grant.result() == Ok::<Timestamp, TimeRefusal>(self.time)
         }
     }
 
@@ -143,15 +179,9 @@ impl GrantedTime {
     /// supplied grant instead has to cover that decision exactly as a
     /// replayed frame would, including any intervening clock bounds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == {
-            let prior = if head.basis.version.0 == 0 { None } else { Some(head.system_time) };
-            match supplied {
-                Some(g) => if g.covers(prior) { Some(g) } else { None },
-                None => Some(Self { predecessor: prior, request: TimeReq::Observed(now.0), lead: None }),
-            }
-        },
+        ensures out == granted_at(head, now, supplied),
     ))]
-    pub(crate) fn for_cut(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Option<Self> {
+    fn for_cut(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Option<Self> {
         let prior = head.predecessor_time();
         match supplied {
             Some(g) if g.follows(prior) => Some(g),
@@ -160,44 +190,25 @@ impl GrantedTime {
         }
     }
 
-    /// The retirement of a reaction source is a real decision even
-    /// without a Submit frame. Keep the clock refusal unrecorded and
-    /// subject every other candidate to the original replay order.
+    /// The time of a decision at `head`, under the grant it was `supplied` or, without one, a sample of the clock.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == match self.result() {
-            Err(e) => Err(e),
-            Ok(time) => {
-                let moment = match census {
-                    Some(t) => t,
-                    None => if time.0 >= floor.0 { time } else { floor },
-                };
-                if head.basis.version.0 < position && time.0 < i64::MAX
-                    && (head.basis.version.0 == 0 || head.system_time.0 <= time.0)
-                    && floor.0 <= moment.0 < i64::MAX {
-                    Ok(Some((TimedCut {
-                        basis: rtdb_value::coord::Cut { database: head.basis.database, version: Version(position) },
-                        system_time: time,
-                    }, moment)))
-                } else { Ok(None) }
-            }
+        ensures match granted_at(head, now, supplied) {
+            None => out == Err::<AssignedTime, Ungranted>(Ungranted::Uncovered),
+            Some(g) => match g.result() {
+                Ok(t) => out matches Ok(assigned) && assigned.from() == g && assigned.at() == t,
+                Err(e) => out == Err::<AssignedTime, Ungranted>(Ungranted::Refused(e)),
+            },
         },
     ))]
-    pub(crate) fn retirement(self, head: TimedCut, position: u64,
-        floor: Timestamp, census: Option<Timestamp>,
-    ) -> Result<Option<(TimedCut, Timestamp)>, TimeRefusal> {
-        let time = self.assigned()?;
-        let cut = TimedCut {
-            basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),
-            system_time: time,
+    pub(crate) fn at_head(head: TimedCut, now: Timestamp, supplied: Option<Self>) -> Result<AssignedTime, Ungranted> {
+        let grant = match Self::for_cut(head, now, supplied) {
+            Some(grant) => grant,
+            None => return Err(Ungranted::Uncovered),
         };
-        let moment = match census {
-            Some(t) => t,
-            None => Timestamp(time.0.max(floor.0)),
-        };
-        if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {
-            return Ok(None);
+        match grant.assigned() {
+            Ok(time) => Ok(AssignedTime { grant, time }),
+            Err(refusal) => Err(Ungranted::Refused(refusal)),
         }
-        Ok(Some((cut, moment)))
     }
 
     /// The adapter can reuse its work only at an adjacent cut, at or
@@ -237,6 +248,52 @@ impl GrantedTime {
             predecessor_position: previous, predecessor_time: prior, position,
             time, observed, assignment: Some(self),
         }))
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AssignedTime {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    pub(crate) fn time(self) -> Timestamp { self.time }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from()))]
+    pub(crate) fn grant(self) -> GrantedTime { self.grant }
+
+    /// The cut and the census moment of a retired reaction source, a real decision without a Submit frame. It is subject to
+    /// the order that a replay checks.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == {
+            let time = self.at();
+            let moment = match census {
+                Some(t) => t,
+                None => if time.0 >= floor.0 { time } else { floor },
+            };
+            if head.basis.version.0 < position && time.0 < i64::MAX
+                && (head.basis.version.0 == 0 || head.system_time.0 <= time.0)
+                && floor.0 <= moment.0 < i64::MAX {
+                Some((TimedCut {
+                    basis: rtdb_value::coord::Cut { database: head.basis.database, version: Version(position) },
+                    system_time: time,
+                }, moment))
+            } else { None }
+        },
+    ))]
+    pub(crate) fn retirement(self, head: TimedCut, position: u64,
+        floor: Timestamp, census: Option<Timestamp>,
+    ) -> Option<(TimedCut, Timestamp)> {
+        let time = self.time;
+        let cut = TimedCut {
+            basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),
+            system_time: time,
+        };
+        let moment = match census {
+            Some(t) => t,
+            None => Timestamp(time.0.max(floor.0)),
+        };
+        if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {
+            return None;
+        }
+        Some((cut, moment))
     }
 }
 
@@ -430,25 +487,23 @@ mod tests {
             predecessor: Some(Timestamp(i64::MAX - 1)),
             request: TimeReq::Observed(9), lead: None,
         };
-        let grant = GrantedTime::for_cut(head, Timestamp(9), Some(last)).unwrap();
-        assert_eq!(grant.retirement(head, 6, Timestamp(18), None), Err(TimeRefusal::Exhausted));
-        let open = GrantedTime::for_cut(head, Timestamp::MAX, None).unwrap();
-        assert_eq!(open.retirement(head, 6, Timestamp(18), None), Err(TimeRefusal::Exhausted));
+        assert_eq!(GrantedTime::at_head(head, Timestamp(9), Some(last)), Err(Ungranted::Refused(TimeRefusal::Exhausted)));
+        assert_eq!(GrantedTime::at_head(head, Timestamp::MAX, None), Err(Ungranted::Refused(TimeRefusal::Exhausted)));
         let stale = GrantedTime { predecessor: Some(Timestamp(16)), request: TimeReq::Observed(32), ..last };
-        assert!(GrantedTime::for_cut(head, Timestamp(32), Some(stale)).is_none());
+        assert_eq!(GrantedTime::at_head(head, Timestamp(32), Some(stale)), Err(Ungranted::Uncovered));
     }
 
     #[test]
     fn retirement_census_and_receipt_pass_the_same_check_on_replay() {
         let head = at(4, 17);
-        let grant = GrantedTime::for_cut(head, Timestamp(9), None).unwrap();
+        let grant = GrantedTime::at_head(head, Timestamp(9), None).unwrap();
         let floor = Timestamp(19);
-        let (receipt, census) = grant.retirement(head, 6, floor, None).unwrap().unwrap();
+        let (receipt, census) = grant.retirement(head, 6, floor, None).unwrap();
         assert_eq!((receipt, census), (at(6, 18), floor));
         assert!(RecordOrder::check(head, 6, receipt, false, floor, census).is_some());
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(22))), Ok(Some((receipt, Timestamp(22)))));
-        assert_eq!(grant.retirement(head, 4, floor, None), Ok(None));
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(18))), Ok(None));
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp::MAX)), Ok(None));
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(22))), Some((receipt, Timestamp(22))));
+        assert_eq!(grant.retirement(head, 4, floor, None), None);
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(18))), None);
+        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp::MAX)), None);
     }
 }

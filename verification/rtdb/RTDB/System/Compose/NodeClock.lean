@@ -27,7 +27,7 @@ node.
 | Premise | Where it comes from |
 | --- | --- |
 | `opened` | The journal of a new database is empty (`Run.opened`). A successor of a declared loss starts from a prefix (`Run.survives`). |
-| `granted` | Read: every decision passes its grant through `GrantedTime::for_cut` at its head and takes the time of `assigned`. No type says so. |
+| `granted` | By type: a decision that appends carries an `AssignedTime`, which only `GrantedTime::at_head` makes. Read: each caller names the head that it decides at, and a rebound Submit goes through `GrantedTime::rebound`. |
 | `HeadTimes.moves` | Read: a stored head is read back with the time that it was written with, and replay folds every slot after it. |
 -/
 

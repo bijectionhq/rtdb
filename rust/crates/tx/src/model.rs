@@ -67,7 +67,16 @@ pub enum Decision {
 
 mod granted;
 pub use granted::GrantedTime;
-pub(crate) use granted::{FrameOrder, OrderFields, RecordOrder};
+pub(crate) use granted::{AssignedTime, FrameOrder, OrderFields, RecordOrder, Ungranted};
+
+impl From<Ungranted> for Anomaly {
+    fn from(refusal: Ungranted) -> Self {
+        match refusal {
+            Ungranted::Uncovered => crate::errors::invalid_record(),
+            Ungranted::Refused(reason) => crate::system_time::time_refusal(reason),
+        }
+    }
+}
 
 /// The version and time one decision takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +101,12 @@ impl Frame {
     /// This frame with the time its grant assigned.
     pub fn granted(self, time: GrantedTime) -> Self {
         Self { time: Some(time), ..self }
+    }
+
+    /// The time of a decision at `head` that must be granted one.
+    pub(crate) fn assigned_at(&self, head: rtdb_value::coord::TimedCut) -> Result<AssignedTime> {
+        let grant = self.time.ok_or_else(crate::errors::invalid_record)?;
+        Ok(GrantedTime::at_head(head, Timestamp::MIN, Some(grant))?)
     }
 
     /// Records the census moment for this batch.

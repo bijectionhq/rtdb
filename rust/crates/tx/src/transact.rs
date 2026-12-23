@@ -25,7 +25,7 @@ pub use crate::model::{
     firing_sources_retired, recorded_admission, reservation_deferred,
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
 };
-pub(crate) use crate::model::{OpenedWitness, Span, open_layout_witness};
+pub(crate) use crate::model::{AssignedTime, OpenedWitness, Span, Ungranted, open_layout_witness};
 pub use crate::family::request::{CanonicalRequest, Recorded, RecordedRequest, RecordedSubmission};
 pub(crate) use crate::family::request::Answered;
 pub(crate) use crate::family::refusal::{adapter_refusal, adapter_refusal_of};

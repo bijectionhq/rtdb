@@ -15,7 +15,7 @@ time of the last batch in that history. Bijection takes both facts for its stora
 * `opened`: an empty history. A birth, a fork or the successor of a declared loss starts here with the time of the root
   it inherits, or none.
 * `wrote`: one more slot. A batch is granted over a predecessor that `covers` the head's time
-  (`GrantedTime::for_cut`, `GrantedTime::covers`) and takes the time that `assign` gives (`GrantedTime::assigned`). The
+  (`GrantedTime::at_head`, `GrantedTime::covers`) and takes the time that `assign` gives (`GrantedTime::assigned`). The
   head then has the batch's time. A slot of another kind leaves the head's time (`Held::replaced`,
   `Held::restored_to_its_end`). An in-place restore is such a slot: the log keeps the batches it undoes.
 * `reopened`: recovery and takeover. The head is the image of a prefix, and replay moves it to the time of each batch.
@@ -26,7 +26,7 @@ successor of a declared loss starts from it.
 
 Linked to production: `assign` (area `system_time`); `covers`, `later`, `readOrder` and `trailing` (area `batch_clock`).
 
-Read, not proved: that every batch frame is written through `for_cut` and `assigned`; that a stored head is read back
+Read, not proved: that every batch frame is written through `at_head` or `rebound`; that a stored head is read back
 with the time it was written with; that replay folds every slot after its image; and that `DbHead::read_order_time` hands
 `clock::order_time` the clocks of the head that serves the read.
 -/

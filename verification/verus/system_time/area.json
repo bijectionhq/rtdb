@@ -80,7 +80,11 @@
     "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::GrantedTime::follows": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::GrantedTime::for_cut": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::GrantedTime::retirement": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::GrantedTime::at_head": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::AssignedTime::time": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::AssignedTime::grant": "rust/crates/tx/src/model/granted.rs",
+    "proof::transact::AssignedTime::retirement": "rust/crates/tx/src/model/granted.rs",
+    "proof::laws::given": "verification/verus/system_time/laws.rs",
     "proof::laws::retirement_replay": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::FrameOrder::fields": "rust/crates/tx/src/model/granted.rs",
@@ -454,42 +458,37 @@
         }
       ]
     },
-    "retirement_after_exhaustion": {
-      "defect": "The writer replaces a clock refusal with the last decision time.",
+    "assigned_time_hides_refusal": {
+      "defect": "A clock refusal is reported as a grant that does not cover the head.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "let time = self.assigned()?;\n        let cut",
-          "replace": "let time = match self.assigned() { Ok(t) => t, Err(_) => head.system_time };\n        let cut"
+          "find": "Err(refusal) => Err(Ungranted::Refused(refusal)),",
+          "replace": "Err(_) => Err(Ungranted::Uncovered),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "retirement",
+          "function": "at_head",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "retirement_loss_of_refusal": {
-      "defect": "An invalid record masks clock exhaustion under a weakened contract.",
+    "assigned_time_ignores_head": {
+      "defect": "A decision takes the time of a grant that its head has passed.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "let time = self.assigned()?;\n        let cut",
-          "replace": "let time = match self.assigned() { Ok(t) => t, Err(_) => return Ok(None) };\n        let cut"
-        },
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "ensures out == match self.result() {\n            Err(e) => Err(e),",
-          "replace": "ensures out == match self.result() {\n            Err(_) => Ok(None),"
+          "find": "let grant = match Self::for_cut(head, now, supplied) {",
+          "replace": "let grant = match supplied {"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/system_time/laws.rs",
-          "function": "retirement_replay",
-          "category": "assertion failed"
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "at_head",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -824,8 +823,8 @@
       "mutate": [
         {
           "file": "verification/verus/system_time/laws.rs",
-          "find": "let assigned = selected.assigned();\n    let bare",
-          "replace": "let assigned = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None }.assigned();\n    let bare"
+          "find": "let assigned = given(cut, floor, Some(grant.time)).unwrap();",
+          "replace": "let assigned = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None }.assigned();"
         }
       ],
       "expect": [

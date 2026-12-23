@@ -161,7 +161,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let time = GrantedTime::for_cut\\(view\\.cut, now, time\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let assignment = time\\.assigned\\(\\);\\s*let assigned = assignment\\.ok\\(\\);\\s*let assign = \\|_\\| assignment\\.map_err\\(Refusal::from\\);[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, admitted, now, fingerprint, assign,"
+        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let assignment = match GrantedTime::at_head\\(view\\.cut, now, time\\) \\{\\s*Ok\\(assigned\\) => Ok\\(assigned\\),\\s*Err\\(Ungranted::Refused\\(refusal\\)\\) => Err\\(refusal\\),\\s*Err\\(Ungranted::Uncovered\\) => return Err\\(invalid_record\\(\\)\\),\\s*\\};\\s*let assigned = assignment\\.ok\\(\\)\\.map\\(AssignedTime::time\\);\\s*let assign = \\|_\\| assignment\\.map\\(AssignedTime::time\\)\\.map_err\\(Refusal::from\\);[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, admitted, now, fingerprint, assign,"
       }
     }
   ]

@@ -86,11 +86,10 @@ pub(crate) fn decide_held_copies<'v>(
     };
     let (key, fingerprint) = record.retry();
     let position = frame.position.0;
-    let grant = GrantedTime::for_cut(view.cut, now, Some(frame.time.ok_or_else(invalid_record)?)).ok_or_else(invalid_record)?;
-    let time = grant.assigned().map_err(crate::system_time::time_refusal)?;
-    crate::time_window::erase_stamp(time, frame.witnessed_upper)?;
+    let time = frame.assigned_at(view.cut)?;
+    crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
     let open = view.meta().open_held_copies();
     let mut candidate = Candidate::new(view, cut, None)?;
     let (step, dependency) = match &record.work {
@@ -131,7 +130,7 @@ pub(crate) fn decide_held_copies<'v>(
         request: Some(canonical(record.member, record.unit, record.part, record.removes(), dependency)),
         adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author, vacant })
+    Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
 
 /// The puts of the `copies` that an erase before this record did not take from every hold. The closing record judges each

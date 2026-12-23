@@ -3519,7 +3519,7 @@ class TransactionShellTests(ShellCase):
         answered = ("a judge refusal, an Expired among them, is an answer that writes nothing, so a cross-shard decision "
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
-            (judged, "assignment.map_err(Refusal::from)", "Ok(now)"),
+            (judged, "assignment.map(AssignedTime::time).map_err(Refusal::from)", "Ok(now)"),
             (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
              "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
@@ -4418,7 +4418,7 @@ class TransactionShellTests(ShellCase):
              "row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)",
              ("row_deadline_receipt(edit, mutation, identity.fingerprint, Timestamp(0), identity.position)",)),
             ("a granted write supplies the grant's time to the same Submit judge",
-             "assignment.map_err(Refusal::from)",
+             "assignment.map(AssignedTime::time).map_err(Refusal::from)",
              ("Ok(now)",)),
         ):
             self.check_rejected_replacements("adapter-window", law, original, mutants)
@@ -4439,7 +4439,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "adapter-judge-step",
             "the submission judge uses the ordered grant and assigns an observed time only for a validation",
-            "assignment.map_err(Refusal::from)",
+            "assignment.map(AssignedTime::time).map_err(Refusal::from)",
             ("Ok(now)",),
         )
 

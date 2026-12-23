@@ -890,12 +890,15 @@ impl RebindableAppend {
                         return Ok(None);
                     }
                 }
-                let Some(time) = frame.time.and_then(|time| GrantedTime::for_cut(predecessor, now, Some(time))) else { return Ok(None) };
-                if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
+                let Some(grant) = frame.time.filter(|grant| matches!(grant.request, TimeReq::Observed(_))) else { return Ok(None) };
+                let assigned = match GrantedTime::at_head(predecessor, now, Some(grant)) {
+                    Err(Ungranted::Uncovered) => return Ok(None),
+                    assigned => assigned,
+                };
                 let Some(census_moment) = frame.census_moment else { return Ok(None) };
                 let cut = Cut {
                     basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
-                    system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+                    system_time: assigned?.time(),
                 };
                 if cut.system_time < snapshot_cut.system_time { return Ok(None); }
                 // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
@@ -2249,7 +2252,8 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { mut tx, typed, author, vacant } => {
+        super::decide::Decision::Append { mut tx, typed, author, time, vacant } => {
+            if tx.receipt.system_time != time.time() { return Err(invalid_record()); }
             // The lookup was of this view (`'v`). It must also be of the slot this record writes.
             let looked_up = vacant.spend(&tx).ok_or_else(invalid_record)?;
             let cut = tx.receipt.timed_cut();

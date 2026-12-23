@@ -24,6 +24,8 @@ pub(crate) enum Decision<'v> {
         tx: ResolvedTransact,
         typed: Option<TypedArtifacts>,
         author: Author,
+        /// The time of the receipt, under the grant that covers the head the decision was made at.
+        time: AssignedTime,
         /// The lookup that found the record's own receipt slot empty in the view it was decided at.
         vacant: Vacant<'v>,
     },
@@ -106,16 +108,15 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
         return Err(feature_required(TIMED_TRANSACT));
     }
-    let cut = if validation {
-        head
+    let (cut, assigned) = if validation {
+        (head, None)
     } else {
         if position <= head.basis.position() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
         }
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
-        let grant = GrantedTime::for_cut(head, now, time).ok_or_else(invalid_record)?;
-        let system_time = grant.assigned().map_err(crate::system_time::time_refusal)?;
-        Cut { basis: Basis::new(head.basis.database_id(), position), system_time }
+        let assigned = GrantedTime::at_head(head, now, time)?;
+        (Cut { basis: Basis::new(head.basis.database_id(), position), system_time: assigned.time() }, Some(assigned))
     };
     let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };
     let scope = authority.and_then(|authority| authority.labels);
@@ -144,9 +145,9 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
         adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     };
-    if answer_only {
+    let Some(time) = assigned.filter(|_| !answer_only) else {
         return Ok(Decision::Answer(receipt));
-    }
+    };
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
     if receipt.erasure.is_some() {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
@@ -159,7 +160,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         adapter_frame: None, write_admission: None, reaction_retirements: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author, vacant })
+    Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

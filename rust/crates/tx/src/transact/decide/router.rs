@@ -191,13 +191,12 @@ pub(crate) fn decide_calibration<'v>(
 fn append_router<'v>(
     view: &View<'v>, vacant: Vacant<'v>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp,
 ) -> Result<Decision<'v>> {
-    let grant = GrantedTime::for_cut(view.cut, now, Some(frame.time.ok_or_else(invalid_record)?)).ok_or_else(invalid_record)?;
-    let time = grant.assigned().map_err(crate::system_time::time_refusal)?;
+    let time = frame.assigned_at(view.cut)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let fingerprint = router_fingerprint(&key.key)?;
     let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();
     let receipt = Receipt {
-        key: key.key, basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time, outcome: Outcome::Then, replayed: false,
+        key: key.key, basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time.time(), outcome: Outcome::Then, replayed: false,
         erasure: None, adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     };
     let tx = ResolvedTransact {
@@ -206,7 +205,7 @@ fn append_router<'v>(
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
         adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), vacant })
+    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), time, vacant })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

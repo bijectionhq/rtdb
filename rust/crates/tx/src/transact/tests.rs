@@ -1656,10 +1656,11 @@ fn ordered_erase_replay(
     };
     struct Recorded(ResolvedTransact);
     impl super::state::Decide for Recorded {
-        fn decide<'v>(self, _: &super::state::View<'v>) -> Result<super::decide::Decision<'v>> {
+        fn decide<'v>(self, view: &super::state::View<'v>) -> Result<super::decide::Decision<'v>> {
             let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
             let vacant = Vacant::assumed(&self.0);
-            Ok(super::decide::Decision::Append { tx: self.0, typed: None, author, vacant })
+            let time = GrantedTime::at_head(view.cut, self.0.receipt.system_time, None)?;
+            Ok(super::decide::Decision::Append { tx: self.0, typed: None, author, time, vacant })
         }
     }
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, Recorded(record))?;

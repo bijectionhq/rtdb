@@ -2,7 +2,7 @@ use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest
 use crate::{coord::{Cut, TimedCut, Version}, cursor, event_revision, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
-use crate::transact::{FrameOrder, GrantedTime, OrderFields, RecordOrder};
+use crate::transact::{FrameOrder, GrantedTime, OrderFields, RecordOrder, Ungranted, granted_at};
 use crate::position::TransactionKey;
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -456,38 +456,54 @@ pub fn retirement_replay(head: TimedCut, position: u64, supplied: Option<Granted
     observed: Timestamp, floor: Timestamp, census: Option<Timestamp>,
 ) {
     let prior = head.predecessor_time();
-    let choice = GrantedTime::for_cut(head, observed, supplied);
-    assert((choice is None) == (supplied matches Some(g) && !g.covers(prior)));
-    let Some(grant) = choice else { return };
+    let assigned = match GrantedTime::at_head(head, observed, supplied) {
+        Ok(assigned) => assigned,
+        Err(Ungranted::Uncovered) => {
+            assert(supplied matches Some(g) && !g.covers(prior));
+            return;
+        }
+        Err(Ungranted::Refused(reason)) => {
+            assert(reason == TimeRefusal::Exhausted);
+            return;
+        }
+    };
+    let grant = assigned.grant();
     assert(grant.covers(prior));
     if let Some(g) = supplied {
         assert(grant == g);
     } else {
         assert(grant == (GrantedTime { predecessor: prior, request: TimeReq::Observed(observed.0), lead: None }));
     }
-    let chosen = grant.assigned();
-    let outcome = grant.retirement(head, position, floor, census);
-    let Ok(time) = chosen else {
-        assert(chosen == Err(TimeRefusal::Exhausted));
-        assert(outcome == Err(TimeRefusal::Exhausted));
-        return;
-    };
+    let outcome = assigned.retirement(head, position, floor, census);
+    let time = assigned.time();
+    assert(grant.result() == Ok::<Timestamp, TimeRefusal>(time));
     assert(time.0 < i64::MAX);
     assert(prior matches Some(t) ==> t.0 < time.0);
     let moment = match census {
         Some(t) => t,
         None => Timestamp(time.0.max(floor.0)),
     };
-    assert((outcome matches Ok(Some(_))) == (head.basis.version.0 < position
+    assert((outcome is Some) == (head.basis.version.0 < position
         && floor.0 <= moment.0 < i64::MAX));
-    let Ok(Some((cut, at))) = outcome else {
-        assert(outcome == Ok(None));
-        return;
-    };
+    let Some((cut, at)) = outcome else { return };
     assert(cut.system_time == time && at == moment);
     assert(cut.basis.version.0 == position && cut.basis.database == head.basis.database);
     let replayed = RecordOrder::check(head, position, cut, false, floor, at);
     assert(replayed matches Some(order) && order.pair() == (head, cut));
+}
+
+/// The answer of `at_head`, `None` where the grant does not cover the head.
+fn given(head: TimedCut, now: Timestamp, supplied: Option<GrantedTime>) -> (out: Option<Result<Timestamp, TimeRefusal>>)
+    ensures out == match granted_at(head, now, supplied) {
+        Some(g) => Some(g.result()),
+        None => None,
+    },
+{
+    match GrantedTime::at_head(head, now, supplied) {
+        Ok(assigned) => Some(Ok(assigned.time())),
+        Err(Ungranted::Refused(reason)) => Some(Err(reason)),
+        Err(Ungranted::Uncovered) => None,
+    }
 }
 
 // Compare the scalar grant with a decision using only the applied cut.
@@ -502,11 +518,8 @@ pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Tim
         assert(first <= last);
         return;
     };
-    let selected = GrantedTime::for_cut(cut, floor, Some(grant.time)).unwrap();
-    assert(selected == grant.time);
-    let assigned = selected.assigned();
-    let bare = GrantedTime::for_cut(cut, floor, None).unwrap();
-    let ordinary = bare.assigned();
+    let assigned = given(cut, floor, Some(grant.time)).unwrap();
+    let ordinary = given(cut, floor, None).unwrap();
     let at = earliest(match decision { Some(t) => Some(t.0), None => None });
     let lo = earliest(match witness { Some(t) => Some(t.0), None => None });
     let marker = earliest(match restore { Some(t) => Some(t.0), None => None });

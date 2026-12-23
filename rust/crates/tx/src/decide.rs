@@ -621,6 +621,81 @@ mod tests {
         assert_eq!(state.head().meta.erase_by(4), EraseBy::Due(Timestamp(40 + 60_000_000)));
     }
 
+    #[tokio::test]
+    async fn a_router_change_refuses_a_grant_from_before_its_head() {
+        use crate::typed::routers::{RouterChange, RouterCommit, RouterTraining};
+        use rtdb_index::{generation::RouterScope, router::RouterModel};
+
+        let (_store, buffers, memory, mut state) = setup();
+        let claims = NoClaims;
+        let grant = |predecessor, at| crate::transact::GrantedTime { predecessor, request: crate::system_time::TimeReq::Observed(at), lead: None };
+        let first = Frame::at(Version(1)).granted(grant(None, 10)).with_census_moment(Timestamp(10));
+        let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(1, 42))),
+            DecisionContext::for_write(first, Timestamp(10), WriteContext::new(&[], &claims, None))).await.unwrap()
+        else { panic!("the write appends") };
+        state.apply(1, prepared.into_record()).unwrap();
+
+        let points: Vec<[f32; 2]> = (0..1024).map(|i| [1.0, (i / 2) as f32 - 256.0]).collect();
+        let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
+        let request = Request::Router(RouterCommit {
+            basis: state.cut().basis,
+            change: RouterChange::Stage {
+                scope: RouterScope { table: TableRef::new("app", "items"), projection: [7; 32], table_generation: 1, place: b"here".to_vec() },
+                training: RouterTraining { model: RouterModel::train(2, &inputs).unwrap().unwrap().encode(), units: BTreeSet::new() },
+            },
+        });
+        let mut decided = Vec::new();
+        for predecessor in [Timestamp(9), Timestamp(10)] {
+            let frame = Frame::at(Version(2)).granted(grant(Some(predecessor), 5)).with_census_moment(Timestamp(20));
+            decided.push(decide_all(&state, &buffers, &memory, &request, DecisionContext::for_kernel(frame, Timestamp(5), Timestamp::MIN, &claims)).await);
+        }
+        let [stale, current] = <[_; 2]>::try_from(decided).ok().unwrap();
+        assert_eq!(stale.err(), Some(crate::errors::invalid_record()));
+        let Ok(Dispatched::Decided(prepared)) = current else { panic!("a grant over the head decides") };
+        let crate::transact::TransactionRecord::Tx(tx) = prepared.record();
+        assert_eq!(tx.receipt().system_time, Timestamp(11));
+    }
+
+    #[tokio::test]
+    async fn a_rebound_write_is_decided_again_under_a_grant_from_before_its_head() {
+        let (_store, buffers, memory, mut state) = setup();
+        let claims = NoClaims;
+        let grant = |predecessor, at| crate::transact::GrantedTime { predecessor, request: crate::system_time::TimeReq::Observed(at), lead: None };
+        let frame = |position, predecessor, at| Frame::at(Version(position)).granted(grant(predecessor, at))
+            .with_census_moment(Timestamp(at)).with_witnessed_lower(Timestamp(at));
+        for (key, position, at) in [(1u8, 1u64, 10i64), (2, 2, 20)] {
+            let context = DecisionContext::for_write(frame(position, state.cut().predecessor_time(), at), Timestamp(at), WriteContext::new(&[], &claims, None));
+            let Dispatched::Decided(prepared) = decide_all(&state, &buffers, &memory, &Request::Write(Box::new(put_doc(key, key.into()))), context).await.unwrap()
+            else { panic!("the write appends") };
+            if position == 1 { state.apply(1, prepared.into_record()).unwrap(); continue; }
+
+            // The write at 2 is decided twice over the head at 1, and another write takes the position.
+            let request = put_doc(3, 3);
+            let mut rebound = Vec::new();
+            let mut admission = Admission::read(&memory).unwrap();
+            let keys = read_keys(state.head(), &Request::Write(Box::new(request.clone())), None).unwrap();
+            let mut reads = prefetch(state.head(), &buffers, &keys, state.cut(), &mut admission).await.unwrap();
+            let mut appends = Vec::new();
+            while appends.len() < 2 {
+                match dispatch_request(state.head(), &memory, &reads, &Request::Write(Box::new(request.clone())), context).unwrap() {
+                    Dispatched::NeedReads(more) =>
+                        reads.merge(prefetch(state.head(), &buffers, &more, state.cut(), &mut admission).await.unwrap()).unwrap(),
+                    Dispatched::Decided(append) =>
+                        appends.push(append.into_rebindable(&request, state.head(), &reads).unwrap().expect("a plain put can move")),
+                    _ => panic!("the write appends"),
+                }
+            }
+            state.apply(2, prepared.into_record()).unwrap();
+            let (head, tx_basis) = (state.cut(), state.head().snapshot().tx_basis());
+            for (append, predecessor) in appends.into_iter().zip([Timestamp(19), Timestamp(20)]) {
+                rebound.push(append.rebind_order(
+                    &request, true, &reads, frame(3, Some(predecessor), 20), Timestamp(20), head, &state.head().meta, tx_basis, &claims, &memory,
+                ).unwrap().map(|(append, _)| append.position()));
+            }
+            assert_eq!(rebound, [None, Some(3)]);
+        }
+    }
+
     /// A follower holds no configuration (its state keeps the default bound): it replays the deadline the leader's record
     /// stated and holds the same ledger entry.
     #[tokio::test]

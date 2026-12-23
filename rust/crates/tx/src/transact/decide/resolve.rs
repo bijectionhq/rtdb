@@ -56,12 +56,11 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     };
     let (key, fingerprint) = resolution.retry();
     let position = frame.position.0;
-    let grant = GrantedTime::for_cut(view.cut, now, Some(frame.time.ok_or_else(invalid_record)?)).ok_or_else(invalid_record)?;
-    let time = grant.assigned().map_err(crate::system_time::time_refusal)?;
+    let time = frame.assigned_at(view.cut)?;
     // A resolution is an erase: its `t_e` is its witness ceiling (Logkeeper `Stamp`), so its cutoffs are bounded (R17).
-    crate::time_window::erase_stamp(time, frame.witnessed_upper)?;
+    crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
     let mut candidate = Candidate::new(view, cut, None)?;
     let (ops, more) = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?;
     candidate.execute_adapter(ops, Engine::writes())?;
@@ -106,7 +105,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         write_admission: None, reaction_retirements: None, opened: Default::default(),
         appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author, vacant })
+    Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
 
 impl ResolvedTransact {

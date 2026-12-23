@@ -111,10 +111,13 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             "Owner counter settlement requires unrestricted authority and the current incarnation",
         ));
     }
-    let time = GrantedTime::for_cut(view.cut, now, time).ok_or_else(invalid_record)?;
-    let assignment = time.assigned();
-    let assigned = assignment.ok();
-    let assign = |_| assignment.map_err(Refusal::from);
+    let assignment = match GrantedTime::at_head(view.cut, now, time) {
+        Ok(assigned) => Ok(assigned),
+        Err(Ungranted::Refused(refusal)) => Err(refusal),
+        Err(Ungranted::Uncovered) => return Err(invalid_record()),
+    };
+    let assigned = assignment.ok().map(AssignedTime::time);
+    let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
     let predecessor_through = (!request.validates_only()).then_some(Version(position.saturating_sub(1)));
     let mut predecessor = ViewPredecessor::read(
         view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
@@ -197,13 +200,14 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
         }
     };
+    let time = assignment.map_err(crate::system_time::time_refusal)?;
     let mut batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
         Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
-            head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch, request.client_admission_digest(),
+            head, Version(position), time.time(), now, adapter, branch, request.client_admission_digest(),
         )?,
         Resolution::Append(batch) => {
             let batch = batch.at_log_position(Version(position)).ok_or_else(||
@@ -309,7 +313,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let recorded = RecordedRequest::of_canonical(request, &input.canonical_request, Answered::of(batch.outcome()))?;
     batch.set_metadata_digest(metadata.submit_digest()?);
     batch.bind_empty_order(submit)?;
-    batch.set_time_assignment(time);
+    batch.set_time_assignment(time)?;
     let frame = batch.encode()?;
     let evidence = batch.evidence(adapter::batch_digest(&frame));
     let typed = TypedArtifacts {
@@ -355,6 +359,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         },
         typed: Some(typed),
         author,
+        time,
         vacant,
     })
 }
@@ -372,15 +377,15 @@ fn sources_retired<'v>(
         Ok(fingerprint) => fingerprint,
         Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
     };
-    let time = GrantedTime::for_cut(view.cut, now, time).ok_or_else(invalid_record)?;
-    let floor = view.meta().census_fold().moment_time();
-    let (cut, census_moment) = match time.retirement(view.cut, position, floor, census_moment) {
-        Ok(Some(pair)) => pair,
-        Ok(None) => return Err(invalid_record()),
-        Err(refusal) => return Ok(Decision::Answer(answer(
+    let time = match GrantedTime::at_head(view.cut, now, time) {
+        Ok(assigned) => assigned,
+        Err(Ungranted::Uncovered) => return Err(invalid_record()),
+        Err(Ungranted::Refused(refusal)) => return Ok(Decision::Answer(answer(
             &request.key, view.cut, Evidence::Unrecorded(Refusal::from(refusal)),
         ))),
     };
+    let floor = view.meta().census_fold().moment_time();
+    let (cut, census_moment) = time.retirement(view.cut, position, floor, census_moment).ok_or_else(invalid_record)?;
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, replayed: false,
         outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
@@ -399,6 +404,7 @@ fn sources_retired<'v>(
         },
         typed: None,
         author: Author::Nobody,
+        time,
         vacant,
     })
 }

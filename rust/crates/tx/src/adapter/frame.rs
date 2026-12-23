@@ -126,8 +126,10 @@ impl SubmitFrame {
                 if writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty() && fit_denials.is_empty())
     }
 
-    pub(crate) fn set_time_assignment(&mut self, time: crate::model::GrantedTime) {
-        self.order.assignment = Some(time);
+    pub(crate) fn set_time_assignment(&mut self, assigned: crate::model::AssignedTime) -> Result<()> {
+        if self.order.time != assigned.time() { return Err(invalid_frame()); }
+        self.order.assignment = Some(assigned.grant());
+        Ok(())
     }
 
     pub(crate) fn check_metadata_digest(&self, expected: Option<Digest>) -> Result<()> {
