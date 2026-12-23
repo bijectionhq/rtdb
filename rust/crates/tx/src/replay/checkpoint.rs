@@ -414,6 +414,23 @@ pub(super) fn opening<T>(scan: Scan<T>, extent: Extent) -> Result<Opened<T>, Ref
     Ok(Opened { image, basis, interrupted })
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Where replay starts over an image, before the end of the position range.
+// lean-link: replay_start = RTDB.System.Multi.PartialDrop.firstReplayed
+pub(super) open spec fn replayed_from(floor: nat, image: nat, checked: bool) -> Option<nat> {
+    if floor > image + 1 {
+        None
+    } else if checked {
+        Some(floor)
+    } else {
+        Some(image + 1)
+    }
+}
+
+} // verus!
+
 /// The first position to replay in a log that begins at `floor`, over an image that holds every record through `image`.
 /// The records under the image are checked from the root at their predecessor. A drop that stopped partway can leave the
 /// log to begin where no root is kept. Replay then starts right above the image, and leaves out only what the image holds.
@@ -423,7 +440,8 @@ pub(super) fn opening<T>(scan: Scan<T>, extent: Extent) -> Result<Opened<T>, Ref
         else if checked { Some(floor) }
         else if image < u64::MAX { Some((image + 1) as u64) }
         else { None },
-    out matches Some(first) ==> floor <= first <= image + 1,
+    out matches Some(first) ==> floor <= first <= image + 1 && replayed_from(floor as nat, image as nat, checked) == Some(first as nat),
+    out is None ==> replayed_from(floor as nat, image as nat, checked) is None || image == u64::MAX && !checked,
 ))]
 pub(super) fn first_replayed(floor: u64, image: u64, checked: bool) -> Option<u64> {
     match replay_order::following(image) {

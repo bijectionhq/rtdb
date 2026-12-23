@@ -143,7 +143,8 @@ inductive Log.Moves : Log → Log → Prop where
   | roll (g : Log) : Moves g { g with base := g.head + 1 }
   /-- A newer root covers more. -/
   | publish (g : Log) (through : Nat) (newer : g.root ≤ through) : Moves g { g with root := through }
-  /-- `drop_covered` releases sealed segments whose end `to - 1` the root covers, and never the active segment. -/
+  /-- `drop_covered` releases sealed segments that the root covers, and never the active segment. A drop can stop after any
+  record, so `to` can lie inside a segment. `RTDB.System.Multi.PartialDrop.the_log_begins_under_the_root` gives `covered`. -/
   | drop (g : Log) (to : Nat) (under : to ≤ g.base) (covered : to ≤ g.root + 1) : Moves g { g with floor := to }
 
 /-- No step of the relief path loses an acknowledged record. -/

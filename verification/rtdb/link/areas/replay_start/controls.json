@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the_record_after_the_image_is_skipped",
+    "file": "rust/crates/tx/src/replay/checkpoint.rs",
+    "find": "        Some(image + 1)\n    }\n}\n\n} // verus!",
+    "replace": "        Some(image + 2)\n    }\n}\n\n} // verus!",
+    "theorem": "link_replayed_from"
+  }
+]

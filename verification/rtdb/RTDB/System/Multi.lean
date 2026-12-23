@@ -89,6 +89,7 @@ import RTDB.System.Multi.FreshDelivery
 import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.ReplacementCustody
+import RTDB.System.Multi.PartialDrop
 import RTDB.System.Multi.RegisteredDrop
 import RTDB.System.Multi.RootAppend
 import RTDB.System.Multi.FirstPublication

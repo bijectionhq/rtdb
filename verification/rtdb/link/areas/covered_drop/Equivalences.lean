@@ -1,11 +1,13 @@
 import RTDB.Link.Generated
-import RTDB.System.Multi.RetirementA
+import RTDB.System.Multi.PartialDrop
 
 /-! One step of the pass that drops covered segments. `log/src/segment_log/drop_step.rs` `may_go`, over which `droppable`
-states when a segment may go, is the guard of Lean `RetirementA.dropTail`. -/
+states when a segment may go, is the guard of Lean `RetirementA.dropTail`, and of the `PartialDrop.sweep` that says which
+keys are gone where the pass stops inside a segment. -/
 
 namespace RTDB.Link.covered_drop
 
+open RTDB.System.Multi
 open RTDB.System.Multi.RetirementA
 
 /-- A segment goes, and the pass goes on, exactly where production may ask for the drop and the drop is confirmed. -/
@@ -33,6 +35,20 @@ theorem link_may_go (covered through : Nat) (attempt : TailSegment → StepDispo
   · intro stays
     rw [dropTail, if_neg (fun low => stays (guard.mpr low))]
 
+/-- The keys of a segment are destroyed only where production may ask for the drop. -/
+theorem swept_where_it_may_go (covered through : Nat) (segment : TailSegment) (rest : List TailSegment) :
+    (may_go segment.«end» covered through →
+      PartialDrop.sweep (min covered through) (segment :: rest) =
+        PartialDrop.records segment ++ PartialDrop.Act.key segment.id :: PartialDrop.sweep (min covered through) rest) ∧
+    (¬ may_go segment.«end» covered through → PartialDrop.sweep (min covered through) (segment :: rest) = []) := by
+  have guard : may_go segment.«end» covered through ↔ segment.«end» ≤ min covered through := by
+    simp only [may_go]
+    omega
+  refine ⟨fun goes => ?_, fun stays => ?_⟩
+  · rw [PartialDrop.sweep, if_pos (guard.mp goes)]
+  · rw [PartialDrop.sweep, if_neg (fun low => stays (guard.mpr low))]
+
 #print axioms link_may_go
+#print axioms swept_where_it_may_go
 
 end RTDB.Link.covered_drop

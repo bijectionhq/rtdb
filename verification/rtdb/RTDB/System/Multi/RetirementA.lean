@@ -89,7 +89,8 @@ inductive StepDisposition where
 
 /-- `segment_log.rs::drop_covered`: attempts fenced tail segments oldest-first,
     stopping at the first segment above `min cpThrough dropLimit` or returning
-    `stillNeeded` / `pending`. -/
+    `stillNeeded` / `pending`. The result is what the pass reports as dropped. A pass can stop inside a
+    segment, and a segment that answers `pending` can be gone: `PartialDrop` states what still reads. -/
 def dropTail (cpThrough dropLimit : Nat) (attempt : TailSegment → StepDisposition) :
     List TailSegment → List Nat
   | [] => []
