@@ -3230,7 +3230,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "due-report"
         stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n"
         fire = "a row deadline is deferred while suspended and fires only at a live head"
-        join = "equal covers join toward firing: the earlier row deadline and application instant"
+        join = "equal covers join toward firing: the entry that fires first stays"
         derive = "a moved database owes nothing, a dropped one only disposal, and only a parked one a row-expiry wake"
         for law, original, replacement in (
             ("a report position orders by head version first and within a version a cover below every sealed report",
@@ -3239,8 +3239,8 @@ class ControlPlaneShellTests(ShellCase):
              "pub const fn sealed(head_version: u64, lsn: Lsn) -> Self", "pub const fn sealed(head_version: u64, lsn: u64) -> Self"),
             ("the writer reports the applied physical head as the sealed LSN",
              "let through = Lsn(state.head.0);", "let through = Lsn(state.stream.version(state.head)?.0);"),
-            (join, "if a.at_micros <= b.at_micros { Self::App(a) } else { Self::App(b) }",
-             "if a.at_micros >= b.at_micros { Self::App(a) } else { Self::App(b) }"),
+            (join, "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
+             "if fires_no_later(self.due_at(), other.due_at()) { other } else { self }"),
             ("a higher seal replaces, covers join at the stored rank, and a lower seal joins a first cover",
              "let merged = current_set.join(&normalized);", "let merged = normalized.clone();"),
             ("a higher seal replaces, covers join at the stored rank, and a lower seal joins a first cover",

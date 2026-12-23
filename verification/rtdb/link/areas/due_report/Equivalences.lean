@@ -2,7 +2,8 @@ import RTDB.Link.Generated
 import RTDB.Due.Report
 
 /-! `writer/src/due/report_step.rs` `applied`, the contract of `report_step` in Verus area `due_report`, is Lean
-`RTDB.Due.Report.step`, and `Report.applyReport_step` gives `applyReport` from it. -/
+`RTDB.Due.Report.step`, and `Report.applyReport_step` gives `applyReport` from it. `writer/src/due/first_step.rs` `first`,
+which `fires_no_later` selects, is `Report.minOpt`. -/
 
 namespace RTDB.Link.due_report
 
@@ -73,6 +74,15 @@ theorem link_applied (held incoming : Report.Position) :
   cases order : incoming.cmp held <;> cases a : held.stage.isCover <;> cases b : incoming.stage.isCover <;>
     simp [less, more, order, heldCover, cover, a, b, stepOf, Option.isSome_iff_ne_none, Option.isNone_iff_eq_none]
 
+theorem link_first (a b : Option Int) : first a b = Report.minOpt a b := by
+  cases a with
+  | none => cases b <;> simp [first, no_later, Report.minOpt]
+  | some at_ =>
+    cases b with
+    | none => simp [first, no_later, Report.minOpt]
+    | some other => by_cases sooner : at_ ≤ other <;> simp [first, no_later, Report.minOpt, sooner]
+
 #print axioms link_applied
+#print axioms link_first
 
 end RTDB.Link.due_report

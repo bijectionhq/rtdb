@@ -1,5 +1,5 @@
 {
-  "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step.",
+  "summary": "What a database's stored due report does with an incoming one. Positions order by head version, then a cover below every sealed report, then the log position. A higher sealed report replaces the stored one, an equal or higher cover joins it at its position, a lower sealed report joins a stored cover, and every other report changes nothing. Link area due_report proves the step equal to Lean RTDB.Due.Report.step. fires_no_later says which entry of one duty the join of two sets keeps, where no instant is now; toward_firing_is_lawful makes it a join of rtdb_value::algebra, and link area due_report proves it Lean RTDB.Due.Report.minOpt.",
   "caller_sources": [
     "rust/crates/writer/src/due.rs"
   ],
@@ -12,7 +12,11 @@
     "proof::laws::a_cover_never_replaces_a_report": "verification/verus/due_report/laws.rs",
     "proof::laws::a_later_seal_replaces": "verification/verus/due_report/laws.rs",
     "proof::laws::a_repeated_seal_changes_nothing": "verification/verus/due_report/laws.rs",
-    "proof::laws::a_lower_seal_joins_a_stored_cover": "verification/verus/due_report/laws.rs"
+    "proof::laws::a_lower_seal_joins_a_stored_cover": "verification/verus/due_report/laws.rs",
+    "proof::first_step::fires_no_later": "rust/crates/writer/src/due/first_step.rs",
+    "proof::first_step::toward_firing_is_lawful": "rust/crates/writer/src/due/first_step.rs",
+    "proof::laws::the_order_of_covers_is_irrelevant": "verification/verus/due_report/laws.rs",
+    "proof::laws::due_now_stays": "verification/verus/due_report/laws.rs"
   },
   "controls": {
     "a_cover_outranks_its_seal": {
@@ -62,6 +66,23 @@
         {
           "file": "rust/crates/writer/src/due/report_step.rs",
           "function": "report_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_duty_due_now_waits": {
+      "defect": "A duty that is due now waits for the instant another cover names.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/due/first_step.rs",
+          "find": "        (None, _) => true,\n        (Some(_), None) => false,",
+          "replace": "        (None, _) => false,\n        (Some(_), None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/due/first_step.rs",
+          "function": "fires_no_later",
           "category": "postcondition not satisfied"
         }
       ]

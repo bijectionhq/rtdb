@@ -19,5 +19,12 @@
     "find": "if held_sealed is None && sealed is Some { ReportStep::Join } else { ReportStep::Keep }",
     "replace": "ReportStep::Keep",
     "theorem": "link_applied"
+  },
+  {
+    "name": "a_duty_due_now_waits",
+    "file": "rust/crates/writer/src/due/first_step.rs",
+    "find": "            None => false,\n            Some(other) => at <= other,",
+    "replace": "            None => true,\n            Some(other) => at <= other,",
+    "theorem": "link_first"
   }
 ]

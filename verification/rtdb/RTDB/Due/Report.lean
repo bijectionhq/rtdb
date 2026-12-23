@@ -67,10 +67,14 @@ inductive Purpose where
   | dispose (instant : Int)
   deriving DecidableEq
 
+/-- The first of two instants. No instant is now, as `due_commit` reads it. -/
 def minOpt : Option Int → Option Int → Option Int
   | some a, some b => some (if a ≤ b then a else b)
-  | some a, none => some a
-  | none, b => b
+  | _, _ => none
+
+/-- A duty due now stays due now, whatever later instant another cover names. -/
+theorem due_now_stays (b : Option Int) : minOpt none b = none ∧ minOpt b none = none := by
+  cases b <;> exact ⟨rfl, rfl⟩
 
 /-- `DuePurpose::join`: toward firing. -/
 def Purpose.join : Purpose → Purpose → Purpose

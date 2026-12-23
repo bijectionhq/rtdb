@@ -17,7 +17,9 @@ use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod first_step;
 mod report_step;
+use first_step::fires_no_later;
 use report_step::{ReportStep, report_step};
 
 /// Kept per binding Amendment 7 (overriding Pass C's deletion): one row deadline slot on the Store
@@ -348,57 +350,24 @@ impl DuePurpose {
         }
     }
 
-    /// Joins two entries sharing the same [`DueKey`] toward firing (T11a-P):
-    /// earlier instant wins.
-    pub fn join(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Erase { due_at_micros: a }, Self::Erase { due_at_micros: b }) => {
-                Self::Erase { due_at_micros: min_opt(a, b) }
-            }
-            (Self::Collect { due_at_micros: a }, Self::Collect { due_at_micros: b }) => {
-                Self::Collect { due_at_micros: min_opt(a, b) }
-            }
-            (Self::PinExpiry { at_micros: a }, Self::PinExpiry { at_micros: b }) => {
-                Self::PinExpiry { at_micros: a.min(b) }
-            }
-            (Self::RowDeadline(a), Self::RowDeadline(b)) => {
-                if a.at_micros <= b.at_micros { Self::RowDeadline(a) } else { Self::RowDeadline(b) }
-            }
-            (Self::App(a), Self::App(b)) => {
-                if a.at_micros <= b.at_micros { Self::App(a) } else { Self::App(b) }
-            }
-            (Self::Unbound { at_micros: a }, Self::Unbound { at_micros: b }) => {
-                Self::Unbound { at_micros: a.min(b) }
-            }
-            (Self::Fork { at_micros: a }, Self::Fork { at_micros: b }) => Self::Fork { at_micros: a.min(b) },
-            (Self::ForkEdge { parent, attempt, at_micros: a }, Self::ForkEdge { at_micros: b, .. }) => {
-                Self::ForkEdge { parent, attempt, at_micros: a.min(b) }
-            }
-            (Self::LateBirth { attempt, at_micros: a }, Self::LateBirth { at_micros: b, .. }) => {
-                Self::LateBirth { attempt, at_micros: a.min(b) }
-            }
-            (Self::ForkStaging { attempt, at_micros: a }, Self::ForkStaging { at_micros: b, .. }) => {
-                Self::ForkStaging { attempt, at_micros: a.min(b) }
-            }
-            (Self::Dispose { at_micros: a }, Self::Dispose { at_micros: b }) => {
-                Self::Dispose { at_micros: a.min(b) }
-            }
-            (Self::Awake { at_micros: a }, Self::Awake { at_micros: b }) => Self::Awake { at_micros: a.min(b) },
-            (Self::RowExpiry { at_micros: a }, Self::RowExpiry { at_micros: b }) => Self::RowExpiry { at_micros: a.min(b) },
-            (Self::ReceiptReclamation { at_micros: a }, Self::ReceiptReclamation { at_micros: b }) => {
-                Self::ReceiptReclamation { at_micros: a.min(b) }
-            }
-            (Self::ScopeJob { due, at_micros: a }, Self::ScopeJob { at_micros: b, .. }) => Self::ScopeJob { due, at_micros: a.min(b) },
-            (a, _) => a,
+    /// When the duty is due, `None` for now. A follow-up of an erase carries no instant of its own.
+    fn due_at(&self) -> Option<i64> {
+        match self {
+            Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => *due_at_micros,
+            Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
+            | Self::Unbound { at_micros } | Self::Fork { at_micros } | Self::ForkEdge { at_micros, .. }
+            | Self::LateBirth { at_micros, .. } | Self::ForkStaging { at_micros, .. } | Self::Dispose { at_micros }
+            | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Some(*at_micros),
+            Self::RowDeadline(timer) => Some(timer.at_micros),
+            Self::App(app) => Some(app.at_micros),
+            Self::AfterErase(_) => None,
         }
     }
-}
 
-fn min_opt(a: Option<i64>, b: Option<i64>) -> Option<i64> {
-    match (a, b) {
-        (Some(x), Some(y)) => Some(x.min(y)),
-        (Some(x), None) | (None, Some(x)) => Some(x),
-        (None, None) => None,
+    /// Joins two entries of one [`DueKey`] toward firing (T11a-P): the first to fire stays, and `self` where both fire
+    /// together.
+    fn join(self, other: Self) -> Self {
+        if fires_no_later(self.due_at(), other.due_at()) { self } else { other }
     }
 }
 
@@ -656,7 +625,10 @@ pub fn derive_from_reclaim(
         match item {
             rtdb_reclaim::DueItem::Erase { due, .. } => {
                 input.has_open_erase = true;
-                input.erase_due_micros = min_opt(input.erase_due_micros, Some(due.0));
+                input.erase_due_micros = Some(match input.erase_due_micros {
+                    Some(existing) => existing.min(due.0),
+                    None => due.0,
+                });
             }
             rtdb_reclaim::DueItem::Collect { .. } => {
                 input.needs_collect = true;
@@ -935,6 +907,24 @@ mod tests {
             DueSet::apply_report(Some((ReportPosition::sealed(3, Lsn(10)), &exact)), cover_pos, a),
             ReportApplied::Ignored
         );
+    }
+
+    #[test]
+    fn a_duty_due_now_stays_due_now_in_a_join() {
+        let now = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
+        let later = DueSet::from_iter([DuePurpose::Collect { due_at_micros: Some(900) }]);
+        assert_eq!(now.join(&later), now);
+        assert_eq!(later.join(&now), now);
+        let sooner = DueSet::from_iter([DuePurpose::Collect { due_at_micros: Some(20) }]);
+        assert_eq!(later.join(&sooner), sooner);
+    }
+
+    #[test]
+    fn a_repeated_erase_follow_up_keeps_the_stored_turn() {
+        let after = |turn| DuePurpose::AfterErase(AfterErase {
+            position: 7, database: Uuid::from_u128(1), purpose: AfterErasePurpose::ReviewArchive { turn },
+        });
+        assert_eq!(DueSet::from_iter([after(3), after(0)]), DueSet::from_iter([after(3)]));
     }
 
     /// A park's cover names the seal it hopes for. Refused before its fence, the park leaves the writer in its tenure,

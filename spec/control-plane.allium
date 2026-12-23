@@ -3113,6 +3113,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
 rule ReportArmsInvitationsBeforeRecord {
     -- A pre-seal cover names the proposed successor head version, which its seal may never reach.
     -- A cover over a stored record therefore joins its set toward firing and keeps the record's own position, so it outranks no exact report of the tenure that stays when the seal is refused.
+    -- Of two entries of one duty the join keeps the one that fires first, and an entry with no instant is due now.
     -- A cover below the stored position is ignored, and a cover with no stored record is stored at its own position, below every exact report at that version.
     -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
     -- Before replacing a completed Resume, both the initial receipt and any finish result must match the selected request fingerprint and exact outcome to confirm retention.
