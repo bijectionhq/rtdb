@@ -3784,8 +3784,8 @@ This list says in a user's words what RTDB promises, at 23 Dec, from source insp
 It takes its laws from the table of the system guarantees and from Bijection's promises Q1 to Q34 above, and it states no new law.
 Nothing in it was proved, built or run at this revision.
 
-- 39 promises. 18 have a theorem for the whole promise, 16 for a part of it, and 5 have none.
-- 1 is linked to the shipped code, 32 are linked in part, and 6 are not linked.
+- 39 promises. 18 have a theorem for the whole promise, 17 for a part of it, and 4 have none.
+- 1 is linked to the shipped code, 33 are linked in part, and 5 are not linked.
 - "In part" names the Verus areas whose contracts stand on production functions. What joins these functions is in the column of the premises.
 - P1 to P10 are the premises to close first. T1 to T4 are read as well, but each has a test of its own. Both are below.
 - A test in the last column would show the breach that it plays, not every breach. "None" means that no law exists.
@@ -3803,7 +3803,7 @@ Within a group the first row hurts most.
 | U6 | I can restore to any point inside the promised window. | `RestorableFloor.a_pack_covering_the_floor_is_retained`, a part | no | P2, T2; a pack of old frames goes only past its retention and its floor | `a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name`; `a_pack_stays_until_the_drop_of_its_segment_is_settled` |
 | U7 | If storage is lost for good, one successor takes over and I am told which writes are gone. | `Succession.one_retry_key_gives_one_successor`, a part (Q19) | in part: `lineage_chain`, `control_settlement` | P1; the successor ends where the evidence says | `a_declared_loss_answers_the_prefix_its_successor_shares`; `a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost` |
 | U8 | A fork starts with exactly what its parent held at that point. | `StandingImage.a_birth_continues_its_parent` (Q18) | in part: `codec`, `fork_step` | P1, P2; a fork takes its cut and chain from the parent's checkpoint | `a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_writes` |
-| U9 | After the loss of a region, my data comes back from the other one. | none | no | P2, T2 | `a_recovery_point_that_misses_a_damaged_object_ships_the_others_and_names_it_instead_of_its_root`; no test runs the whole way |
+| U9 | After the loss of a region, my data comes back from the other one. | `RegionReturn.what_comes_back_is_the_newest_complete_point`, a part | in part: `witness_record`, link `link_published`, `link_declares` | P2, T2; that an image holds what its database held is read and tested, not proved. Only a database whose image is still live at the import comes back, and no ledger database does. No deployment runs the way yet | `after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back_and_takes_writes` runs the whole way in memory, but not the census of a running Cell |
 | | **Wrong answers** | | | | |
 | U10 | A request sent twice under one key is applied once, and both get the first answer. | `KeptOutcome.a_decided_key_keeps_its_outcome` (Q3) | in part: `decided_once`, `receipt_step` | P1, P3, P4, T3; a root keeps the receipts of the head that it was written for | `concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it`; no simulation oracle asserts it directly |
 | U11 | If a reply is lost, asking again gives the true outcome, and a doubt is told as a doubt. | `LostReply.lost_reply` (Q4) | in part: `fresh_cut`, `reply_inputs` | P1, P3, P4, T3 | `a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once`; `HostHistory.versionsHaveAuthors` |

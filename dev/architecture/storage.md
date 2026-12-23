@@ -422,6 +422,7 @@ Not built, and each blocks the activation of regional recovery:
 
 The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
 What comes back is the newest published manifest and never a mixture of two (`RTDB.System.RegionReturn`).
+The test `after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back_and_takes_writes` in `cell/src/lifecycle/region_recovery/whole_way.rs` runs the way over the production objects.
 
 | Where | What stops it | What ends it, and who sees it |
 | --- | --- | --- |

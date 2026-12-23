@@ -406,6 +406,9 @@ impl ScopedReader<'_> {
     }
 }
 
+#[cfg(test)]
+mod whole_way;
+
 fn out_of_scope(message: &'static str) -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), message)
 }

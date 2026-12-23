@@ -403,7 +403,7 @@ impl PartnerRecovery {
         Ok(PartnerCertificate { database: checked.report(), checked_root })
     }
 
-    async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
+    pub(super) async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         let PartnerBirthRequest { fence, source, replacement } = request;
         self.destination(fence)?;
         let source_cell = fence.loss.source_cell.as_str();

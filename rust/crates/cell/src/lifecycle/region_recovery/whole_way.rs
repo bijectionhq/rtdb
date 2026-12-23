@@ -1,0 +1,348 @@
+//! The whole way of a lost region: the passes of a source Cell, the declared loss, the import and the first write.
+//!
+//! Every object on the way is the production one. The test itself reserves the barrier, seats the writers and carries a
+//! request from the coordinator to the holder, since those need the routes of a running Cell.
+
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, Ordering}, time::Duration};
+
+use parking_lot::Mutex;
+use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_records::records::NamedRecord;
+use rtdb_crypto::Signer;
+use rtdb_effects::manual::SharedWall;
+use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+use rtdb_format::event::StoredOperation;
+use rtdb_history::lineage::BirthStatement;
+use rtdb_keys::{
+    StorageDomain,
+    family_head::{
+        FamilyAddress,
+        recovery::{
+            Bucket, Tenure, Window, activation_for_test,
+            buckets::{BucketGenerations, BucketSchedule},
+            cell::{BarrierDatabase, CellBarrier, DatabaseCut, JournalWriterAuthority, keeper_rounds::KeeperAt},
+            custody::RegionalCustody,
+            family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium},
+            witness::{
+                RecoveryWitness, WitnessTime,
+                authority::{MaterialEvidence, WitnessRecoveryAuthority, WriterTenures},
+                memory::MemoryWitnessTable,
+                tenure::{KeeperTenures, WriterTenureSigner},
+            },
+        },
+    },
+    memory::{regional_key_home, register_bucket},
+    names::LineageId,
+};
+use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_log::PoolLog;
+use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
+use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
+use rtdb_value::{
+    coord::{Version, WriterEpoch}, error::ConflictKind, id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value,
+};
+use rtdb_writer::{DatabaseOpener, WriterHandle};
+
+use super::{
+    partner::*, root::{ImportedRoots, tests::Databases}, shipping::*, source::*, *,
+};
+use crate::test_support::hosted_cell::HostedCell;
+
+const SERVING: &str = "eu-west-1";
+const RECOVERY: &str = "eu-west-2";
+const SOURCE_CELL: &str = "source";
+const PARTNER_CELL: &str = "cell";
+/// The storage domain of the logs of a [`HostedCell`].
+const DOMAIN: &str = "domain";
+const CLASS: &str = "standard";
+const PERIOD: Duration = Duration::from_micros(10);
+const DATABASES: [Uuid; 2] = [Uuid::from_u128(61), Uuid::from_u128(62)];
+const REPLACEMENTS: [Uuid; 2] = [Uuid::from_u128(71), Uuid::from_u128(72)];
+
+/// The seats of the source Cell's writers.
+struct Seats {
+    keeper: Arc<KeeperTenures>,
+    held: Mutex<BTreeMap<Uuid, Arc<WriterHandle>>>,
+}
+
+#[async_trait]
+impl WriterTenures for Seats {
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
+        self.keeper.tenure(bucket, epoch, through).await
+    }
+
+    async fn signer(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Arc<dyn Signer>> {
+        let held = self.held.lock().get(&bucket.database).cloned();
+        let writer = held.ok_or_else(|| Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "No seat is held"))?;
+        let (signer, evidence) = writer.tenure(WriterEpoch(epoch.get())).await?;
+        let domain = StorageDomain::new(bucket.domain.as_str())?;
+        self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
+        Ok(Arc::new(WriterTenureSigner::new(signer)?))
+    }
+}
+
+/// Reserves the committed cut of every database, at the barrier of the witness's time.
+struct Barriers {
+    storage: DatabaseOpener,
+    logs: PoolLog,
+    witness: Arc<RecoveryWitness>,
+    clock: Arc<AtomicI64>,
+}
+
+#[async_trait]
+impl BarrierReservation for Barriers {
+    async fn reserve(&self, cell: &str) -> Result<NonZeroU64> {
+        let mut databases = Vec::new();
+        for database in DATABASES {
+            let log = self.logs.database(database);
+            let head = log.head().await.map_err(rtdb_log::log_error)?;
+            let at = self.storage.committed_cut(log, head).await?;
+            databases.push(BarrierDatabase {
+                database, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(), position: at.position.0,
+                recorded_time: at.recorded_time,
+            });
+        }
+        let barrier = NonZeroU64::new(self.clock.load(Ordering::SeqCst).unsigned_abs()).unwrap();
+        self.witness.reserve_barrier(&CellBarrier {
+            cell: cell.to_owned(), source_region: SERVING.into(), partner_region: RECOVERY.into(),
+            prefix: "recovery/source".into(), barrier, databases, parked: Default::default(),
+        }).await?;
+        Ok(barrier)
+    }
+}
+
+struct Holder(HeldImages);
+
+#[async_trait]
+impl ImageHolders for Holder {
+    async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> { self.0.ship(shipment).await }
+    async fn refresh_park(&self, _: Db, _: u64) -> Result<()> { unreachable!("no database is parked") }
+}
+
+/// What the recovery region alone still holds.
+struct Surviving {
+    witness: Arc<RecoveryWitness>,
+    medium: RegionalMedium,
+    authority: Arc<WitnessRecoveryAuthority>,
+}
+
+struct Objects(RegionalMedium);
+
+#[async_trait]
+impl RecoveryRead for Objects {
+    async fn get(&self, locator: &str) -> Result<Vec<u8>> { self.0.require(locator).await }
+}
+
+#[async_trait]
+impl RegionalSource for Surviving {
+    async fn open(&self, cut: RegionalSourceCut<'_>) -> Result<RegionalOpening> {
+        let family = FamilyAddress { domain: StorageDomain::new(cut.domain)?, founder: cut.founder };
+        let material = Arc::new(RegionalFamilyMaterial::new(self.medium.clone()));
+        Ok(RegionalOpening {
+            family: RegionalFamilyRead::new(family, self.witness.clone(), material),
+            authority: self.authority.clone(),
+            read: Box::new(Objects(self.medium.clone())),
+        })
+    }
+}
+
+fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+fn put(id: i64) -> GuardedWrite {
+    GuardedWrite {
+        key: RetryIdentity::perpetual([u8::try_from(id).unwrap(); 16]).unwrap(), require: vec![],
+        window: WriteWindow::default(), requires: vec![], guards: vec![],
+        then: Effects::rows(vec![RowEffect::Put {
+            table: docs(),
+            rows: vec![Row {
+                id: EntityId::Integer(id), valid: None,
+                cells: [("note".into(), TxCell::Value(Value::Utf8(format!("row {id}"))))].into(),
+            }],
+            if_absent: false,
+        }]),
+        otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
+        client_admission_tag: None, write_admission: None, anchor: Default::default(),
+    }
+}
+
+type Rows = Vec<(Vec<u8>, Vec<(Timestamp, StoredOperation)>)>;
+
+/// Every row of the table, each with every version of it.
+async fn rows(cell: &HostedCell, writer: &WriterHandle) -> Rows {
+    let head = writer.applied_head().await.unwrap();
+    let range = ReadKey::Range { table: docs(), lo: Vec::new(), hi: Vec::new() };
+    let mut admission = rtdb_catalog::Admission::read(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+    let read = prefetch(&head, &cell.buffers, &BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
+    read.range(&docs(), &[], &[]).unwrap().iter().map(|(key, versions)| {
+        (key.clone(), versions.iter().map(|version| (version.system_from, version.operation.clone())).collect())
+    }).collect()
+}
+
+#[tokio::test]
+async fn after_the_loss_of_a_region_exactly_the_newest_complete_point_comes_back_and_takes_writes() {
+    let clock = Arc::new(AtomicI64::new(10));
+    let hosted = || {
+        let clock = clock.clone();
+        HostedCell::new(Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))))
+    };
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, "eu-central-1"]);
+    let witness_in = |region: &str| Arc::new(RecoveryWitness::new(
+        table.replica(region), WitnessTime::new(SharedWall::over(clock.clone()), Duration::ZERO),
+    ));
+    let medium_in = |region: &str| RegionalMedium::new(region.into(), register_bucket(region)).unwrap();
+    let (serving, recovery) = (medium_in(SERVING), medium_in(RECOVERY));
+    let keys = regional_key_home(DOMAIN, SERVING, RECOVERY).await.unwrap();
+    let domain = StorageDomain::new(DOMAIN).unwrap();
+    let active = Arc::new(activation_for_test());
+
+    let source = hosted();
+    let witness = witness_in(SERVING);
+    witness.enroll_cell(SOURCE_CELL, Uuid::from_u128(9), NonZeroU64::MIN).await.unwrap();
+    let schedule = BucketSchedule::new(
+        domain.clone(), CLASS.into(),
+        Window { width_micros: NonZeroU64::new(100_000).unwrap(), window_micros: NonZeroU64::new(1_000_000).unwrap() },
+        [SERVING.into(), RECOVERY.into()],
+    ).unwrap();
+    let generations = BucketGenerations::new(domain.clone(), keys.retirement.clone());
+    let records = DueStore::in_memory().control_records();
+    let verifier = source.logs().verifier();
+    let keeper = Arc::new(KeeperTenures::new(witness.clone(), verifier.clone()));
+    let seats = Arc::new(Seats { keeper: keeper.clone(), held: Mutex::default() });
+    let write = async |id: i64| for database in DATABASES {
+        let writer = seats.held.lock().get(&database).cloned().unwrap();
+        writer.transact(put(id)).await.unwrap();
+    };
+    for database in DATABASES {
+        source.create(database).await;
+        let named = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
+        assert!(matches!(records.create_named(&Cell::new(SOURCE_CELL), Db(database), &named).await.unwrap(), CasOutcome::Applied(_)));
+        keys.lineages.create(LineageId(database.into_bytes())).await.unwrap();
+        let bucket = schedule.covering(database, database, Timestamp(10)).unwrap();
+        generations.create(&bucket).await.unwrap();
+        witness.register_bucket(SOURCE_CELL, &bucket, schedule.window(), Version(0)).await.unwrap();
+        let writer = Arc::new(source.writer(database, 1).await);
+        seats.held.lock().insert(database, writer);
+    }
+
+    let material = Arc::new(RegionalFamilyMaterial::new(serving.clone()));
+    let heads = Arc::new(FamilyHeads::new(
+        witness.clone(), material.clone(), Arc::new(RegionalFamilyMaterial::new(recovery.clone())),
+    ).unwrap());
+    let authority = Arc::new(WitnessRecoveryAuthority::new(
+        witness.clone(), SOURCE_CELL.into(), SERVING.into(), Arc::new(keys.serving),
+        Arc::new(MaterialEvidence::new(keeper.clone(), material)),
+    ));
+    let custody = Arc::new(RegionalCustody::new(serving, recovery.clone()).unwrap());
+    let databases = Databases::of(&source);
+    let binding = WitnessCaptureBinding::new(
+        witness.clone(), heads, seats.clone(), databases.clone(), domain, CLASS.into(),
+    ).unwrap();
+    let logs = source.logs().observer_pool();
+    let held = HeldImages::new(
+        active.clone(), SOURCE_CELL.into(), Pool::new("recovery"), "recovery/source/park".into(), PERIOD,
+        HeldImagePorts {
+            entropy: rtdb_effects::system::entropy(), journal: witness.clone(),
+            source: WriterImageSource::new(Cell::new(SOURCE_CELL), logs.clone(), databases, records, binding),
+            keeper, custody: custody.clone(), authority: authority.clone(),
+        },
+    ).unwrap();
+    let shipper = ImageShipper::new(active.clone(), SOURCE_CELL.into(), PERIOD, ShipperPorts {
+        barriers: Arc::new(Barriers { storage: source.storage().clone(), logs, witness: witness.clone(), clock: clock.clone() }),
+        journal: witness.clone(), publications: witness.clone(), holders: Arc::new(Holder(held)), custody, authority,
+    }).unwrap();
+
+    write(1).await;
+    for database in DATABASES {
+        let writer = seats.held.lock().get(&database).cloned().unwrap();
+        writer.retained_root(None).await.unwrap();
+    }
+    let older = shipper.ship_once().await.unwrap().manifest;
+
+    clock.store(20, Ordering::SeqCst);
+    write(2).await;
+    let newest = shipper.ship_once().await.unwrap().manifest;
+    let mut expected = Vec::new();
+    for database in DATABASES {
+        let writer = seats.held.lock().get(&database).cloned().unwrap();
+        expected.push(rows(&source, &writer).await);
+    }
+    assert!(expected.iter().all(|rows| rows.len() == 2));
+
+    // The next pass misses one database, so the whole Cell keeps the point before it.
+    clock.store(30, Ordering::SeqCst);
+    write(3).await;
+    let gone = seats.held.lock().remove(&DATABASES[1]).unwrap();
+    assert!(shipper.ship_once().await.is_err());
+    let partner_witness = witness_in(RECOVERY);
+    let latest = async || partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap().0.manifest;
+    assert_eq!(latest().await, newest);
+
+    let declared = |manifest_digest: [u8; 32]| AdmittedLoss {
+        loss: RegionLoss {
+            operation: Uuid::from_u128(12), source_cell: SOURCE_CELL.into(), replacement_cell: PARTNER_CELL.into(),
+            partner_region: RECOVERY.into(), manifest_digest, expected_writer_generation: NonZeroU64::MIN,
+        },
+        reader_expires_at: Timestamp(900_000),
+    };
+    let writers = JournalWriterAuthority::new(active.clone(), partner_witness.clone());
+    let outdated = writers.fence(&declared(older.digest().unwrap())).await.unwrap_err();
+    assert!(outdated.is(&Kind::Conflict(ConflictKind::Conflict)));
+    let fence = writers.fence(&declared(newest.digest().unwrap())).await.unwrap();
+
+    // The source still runs and could ship every database again. Its later point must not replace the named one.
+    clock.store(40, Ordering::SeqCst);
+    seats.held.lock().insert(DATABASES[1], gone);
+    assert!(shipper.ship_once().await.is_err());
+    assert_eq!(latest().await, newest);
+
+    // The region is lost: from here on only the recovery region's media and the other two witness replicas answer.
+    table.lose(SERVING);
+    drop((shipper, seats, source, witness));
+
+    let partner = hosted();
+    let surviving = Surviving {
+        witness: partner_witness.clone(),
+        authority: Arc::new(WitnessRecoveryAuthority::new(
+            partner_witness.clone(), SOURCE_CELL.into(), RECOVERY.into(), Arc::new(keys.recovery),
+            Arc::new(MaterialEvidence::new(
+                Arc::new(KeeperTenures::new(partner_witness.clone(), verifier)),
+                Arc::new(RegionalFamilyMaterial::new(recovery.clone())),
+            )),
+        )),
+        medium: recovery,
+    };
+    let name = CellName::try_from(PARTNER_CELL.to_owned()).unwrap();
+    let roots = ImportedRoots::new(
+        Cell::new(PARTNER_CELL), Databases::of(&partner), partner.logs().observer_pool(), DueStore::in_memory(), "node-1".into(),
+    );
+    let families = KeyHomeLineageSecrets::new(partner.store().clone(), partner.storage().units().keys().lineages().clone());
+    let node = PartnerRecovery::new(PartnerRecoveryPorts {
+        active, cell: name.clone(), region: RECOVERY.into(), clock: Arc::new(KeeperAt(clock.clone())),
+        view: partner_witness.clone(), source: Arc::new(surviving),
+        plane: ReplacementPlane::new(name, partner.store().clone(), families, Arc::new(roots)),
+    });
+    let (certificate, view) = partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap();
+    let point = verify_cell_cut(&certificate, SOURCE_CELL, &view).unwrap();
+    for ((source, replacement), expected) in DATABASES.into_iter().zip(REPLACEMENTS).zip(expected) {
+        let born = node.bear(&PartnerBirthRequest { fence: fence.clone(), source, replacement }).await.unwrap();
+        let cut = newest.databases.iter().find(|cut| cut.bucket.database == source).unwrap();
+        assert_eq!((born.version, born.time), (cut.covered_version, cut.covered_time));
+        assert_eq!(born.database_certificate_digest, cut.certificate_digest);
+
+        // The signed birth names the point and the cut, and none but the newest one passes.
+        let told = |cut: &DatabaseCut| ImportIntent {
+            fence: fence.clone(), source, replacement, covered_position: cut.covered_position,
+            covered_version: cut.covered_version, database_certificate_digest: cut.certificate_digest,
+        }.bind_birth(born.committed_birth_digest);
+        assert_eq!(told(cut).fence.loss.manifest_digest, newest.digest().unwrap());
+        told(cut).check(&point).unwrap();
+        let before = older.databases.iter().find(|cut| cut.bucket.database == source).unwrap();
+        assert!(told(before).check(&point).is_err());
+
+        let writer = partner.writer(replacement, 1).await;
+        assert_eq!(rows(&partner, &writer).await, expected, "all of the point, and nothing that came after it");
+        let receipt = writer.transact(put(4)).await.unwrap();
+        assert!(receipt.basis.version().0 > cut.covered_version);
+        assert_eq!(rows(&partner, &writer).await.len(), 3);
+    }
+}

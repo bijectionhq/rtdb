@@ -71,8 +71,9 @@ impl RecoveryActivation {
     }
 }
 
-#[cfg(test)]
-pub(super) fn activation_for_test() -> RecoveryActivation {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn activation_for_test() -> RecoveryActivation {
     RecoveryActivation(())
 }
 
