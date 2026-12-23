@@ -451,6 +451,7 @@ impl LifecycleActs {
                 Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
             }
             _ => Err(match current {
+                Standing::Ended(TerminalDecision::Lost { .. }) => crate::decide::loss_decided(db),
                 Standing::Ended(decision) => over(db, decision),
                 Standing::Live { .. } => ended(db),
             }),

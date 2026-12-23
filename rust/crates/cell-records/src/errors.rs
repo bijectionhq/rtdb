@@ -81,6 +81,8 @@ pub const LOSS_NOT_HOT: Code = Code::new("rtdb.multi/loss-not-hot", Kind::Incorr
 /// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
 /// database, and it failed over as a takeover does.
 pub const LOSS_REFUTED: Code = rtdb_log::errors::LOSS_REFUTED;
+/// The code of a declared loss of a database whose loss is recorded with another successor or statement. It is final.
+pub const LOSS_DECIDED: Code = Code::new("rtdb.multi/loss-decided", Kind::Conflict(ConflictKind::Conflict));
 /// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
 pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper

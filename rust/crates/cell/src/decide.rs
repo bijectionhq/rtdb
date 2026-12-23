@@ -535,6 +535,14 @@ pub fn loss_superseded(db: Db, expected: u64, found: u64) -> Anomaly {
     ))
 }
 
+/// The refusal of a declaration over a loss that is recorded with another decision. An End never changes, and neither does
+/// the plan of a retry key, so no repeat succeeds.
+pub fn loss_decided(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_DECIDED, format!(
+        "The loss of {db} is already recorded with another successor or statement. This call declared nothing, and no repeat of it can",
+    ))
+}
+
 pub fn successor_ended(successor: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again under a new retry key"))
 }

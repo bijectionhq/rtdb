@@ -2022,7 +2022,8 @@ async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_cal
             None => assert_eq!(acts.end_unbound(successor).await.unwrap(), UnboundEnd::Settled, "an accepted successor never ends as unbound"),
             Some((asked, said)) => {
                 let refused = acts.act(loss_of(lost, asked, said)).await.unwrap_err();
-                assert_eq!(refused.code, super::verbs::ended(lost).code, "the call declared nothing itself");
+                assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_DECIDED, "the call declared nothing itself");
+                assert_eq!(refused.retry(), rtdb_value::error::Retry::Never);
             }
         }
         assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(successor), "{later:?}");
