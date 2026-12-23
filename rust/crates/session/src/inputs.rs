@@ -8,6 +8,11 @@ use rtdb_columnar::documents::ArrowDocuments;
 use rtdb_tx::values::{ArrowArgumentTypes, SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
+fn validate_page(batch: &FundedBatch) -> Result<()> {
+    let batch = batch.as_record_batch();
+    rtdb_columnar::validate_input_decimals(batch.schema_ref().fields(), batch.columns())
+}
+
 /// The admitted Arrow arguments of a prepared SQL statement.
 #[derive(Clone)]
 pub struct BoundSqlArguments(SqlArguments);
@@ -40,7 +45,9 @@ pub struct ReadableSqlArgumentSchema(ArrowArgumentTypes);
 
 impl ReadableSqlArgumentSchema {
     pub fn admit(schema: SchemaRef, columns: &[ArrayRef], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        ArrowArgumentTypes::for_readable_columns(schema, columns, memory).map(Self)
+        let types = ArrowArgumentTypes::for_readable_columns(Arc::clone(&schema), columns, memory)?;
+        rtdb_columnar::validate_input_decimals(schema.fields(), columns)?;
+        Ok(Self(types))
     }
 
     pub fn bind(self, batch: FundedBatch) -> Result<UploadedSqlArguments> {
@@ -54,6 +61,7 @@ pub struct UploadedSqlArguments(SqlArguments);
 
 impl UploadedSqlArguments {
     pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        validate_page(&batch)?;
         SqlArguments::from_arrow(batch, memory).map(Self)
     }
 
@@ -92,10 +100,12 @@ pub struct IngestDocuments(ArrowDocuments);
 
 impl IngestDocuments {
     pub fn from_arrow(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        validate_page(batch)?;
         ArrowDocuments::from_ingest_batch(batch, memory).map(Self)
     }
 
     pub fn from_flight(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        validate_page(batch)?;
         match ArrowDocuments::from_batch(batch, memory)? {
             Some(documents) => Ok(Self(documents)),
             None => Self::from_arrow(batch, memory),
@@ -103,6 +113,7 @@ impl IngestDocuments {
     }
 
     pub fn from_payload(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        validate_page(batch)?;
         ArrowDocuments::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
     }
 
@@ -149,4 +160,41 @@ fn uploaded_sql_arguments_keep_the_first_page_and_count_every_row() {
     assert_eq!(arguments.arguments().row_count(), 2);
     let first = arguments.arguments().first_arrow_page().unwrap().as_record_batch();
     assert_eq!(first.column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn an_arrow_decimal_with_more_digits_than_its_type_is_refused_at_each_entry() {
+    use arrow_array::{Decimal128Array, Int64Array, RecordBatch, StructArray};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let page = |coefficients: Vec<Option<i128>>, nested: bool| {
+        let ids = Arc::new(Int64Array::from_iter_values(0..coefficients.len() as i64)) as ArrayRef;
+        let mut price = Arc::new(Decimal128Array::from(coefficients).with_precision_and_scale(4, 2).unwrap()) as ArrayRef;
+        if nested {
+            let field = Arc::new(arrow_schema::Field::new("price", price.data_type().clone(), true));
+            price = Arc::new(StructArray::from(vec![(field, price)]));
+        }
+        FundedBatch::admit_raw(RecordBatch::try_from_iter([("_id", ids), ("price", price)]).unwrap(), &memory).unwrap()
+    };
+    let refusals = |batch: &FundedBatch| {
+        let record = batch.as_record_batch();
+        [
+            UploadedSqlArguments::from_arrow(batch.clone(), &memory).err(),
+            ReadableSqlArgumentSchema::admit(record.schema(), record.columns(), &memory).err(),
+            IngestDocuments::from_arrow(batch, &memory).err(),
+            IngestDocuments::from_flight(batch, &memory).err(),
+            IngestDocuments::from_payload(batch, &memory).err(),
+            rtdb_columnar::arguments::ParameterTypes::from_batch(record, &memory)
+                .and_then(|types| rtdb_columnar::arguments::validate_argument_columns(record, types.as_slice(), &memory)).err(),
+        ]
+    };
+    for nested in [false, true] {
+        for lost in [10_000, -10_000, i128::MIN] {
+            for refusal in refusals(&page(vec![Some(1), None, Some(lost)], nested)) {
+                assert_eq!(refusal.unwrap().code, rtdb_columnar::errors::DECIMAL_PRECISION, "{lost}");
+            }
+        }
+        assert!(refusals(&page(vec![Some(9_999), None, Some(-9_999)], nested)).iter().all(Option::is_none));
+    }
 }

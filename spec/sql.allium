@@ -133,6 +133,7 @@
 -- A function's common type of decimals, or of a decimal and an integer, keeps every integer and fraction digit of both.
 -- An SQL SUM over decimals together with integers is their exact DECIMAL sum. Its type holds every integer and fraction digit of both, and the SUM is refused where that is more than 64 digits. An XTQL sum refuses the mixture.
 -- An SQL expression reads an unsigned integer, stored or bound, as the signed integer of its width. So -x and ABS(x) of it are integers, or an overflow at the smallest one.
+-- An Arrow input, be it arguments, a bulk ingest or a COPY, is refused where a decimal in it has more digits than its type declares. Values that an earlier build stored stay readable.
 -- A null is no input of a SUM or AVG, over durations as over numbers.
 -- A SUM or AVG over no non-null input is null, for DECIMAL as for every other number.
 -- A percentile orders intervals as the comparison does: by days and nanoseconds without a bound, and it refuses to order an interval with months, positive or negative.

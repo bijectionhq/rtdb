@@ -305,6 +305,10 @@ Compute again: rows that a statement chose with `LIKE` over a `BINARY` column.
 `SUM(CASE WHEN paid THEN price ELSE 0 END)` over a `DECIMAL` price now answers.
 The result type holds every digit of both types, so it has more digits than the type of `price`.
 Nothing to compute again.
+* An Arrow input is refused with `rtdb/decimal-precision` where a value has more digits than its `DECIMAL(p, s)` declares.
+Such a value was accepted, and an expression that computed with it could be refused later.
+This holds for query parameters, statement arguments, bulk ingest over Flight SQL and ADBC, and `COPY` in an Arrow format.
+A row that holds such a value stays readable. A client must declare enough digits before it sends the value again.
 
 No stored row changes. A row keeps its value until a statement computes it again.
 A job that derives `_id`, a key or a group from such an answer can name another row after the upgrade, so look at these jobs first.

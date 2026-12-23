@@ -8,7 +8,7 @@ use crate::ArrowCell;
 
 use rtdb_value::decimal_arrow::decimal_parameters;
 
-/// Validates the decimal coefficients in a computed Arrow result, including reachable nested cells.
+/// Validates the decimal coefficients of an Arrow column, including reachable nested cells.
 pub fn validate_projected_decimals(field: &Field, array: &dyn Array) -> Result<()> {
     fn has_decimal(data_type: &DataType) -> bool {
         match data_type {
@@ -31,6 +31,12 @@ pub fn validate_projected_decimals(field: &Field, array: &dyn Array) -> Result<(
 
     if !has_decimal(field.data_type()) { return Ok(()); }
     (0..array.len()).try_for_each(|row| validate(ArrowCell { field, array, row }))
+}
+
+/// Refuses an Arrow input column that holds a decimal of more digits than its type declares.
+/// Arrow does not check this, so every entry that takes an Arrow batch of a client for SQL calls it.
+pub fn validate_input_decimals<'a>(fields: &arrow_schema::Fields, columns: impl IntoIterator<Item = &'a arrow_array::ArrayRef>) -> Result<()> {
+    fields.iter().zip(columns).try_for_each(|(field, column)| validate_projected_decimals(field, column.as_ref()))
 }
 
 impl ArrowCell<'_> {

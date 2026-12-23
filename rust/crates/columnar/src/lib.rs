@@ -31,7 +31,7 @@ mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
-pub use decimal::{map_schema_fields, validate_projected_decimals};
+pub use decimal::{map_schema_fields, validate_input_decimals, validate_projected_decimals};
 pub use entity_id::{EntityIdRef, read_entity_id, read_owned_entity_id};
 pub use execution::{admit_execution_value, execution_field_type, execution_type, read_execution_value, read_execution_value_as};
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
