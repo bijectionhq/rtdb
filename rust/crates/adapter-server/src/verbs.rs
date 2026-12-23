@@ -42,14 +42,14 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
-    SuspensionRead, Verb, WriterBinding,
+    SuspensionRead, Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
     proto,
     status::{
         lost_effect,
-        FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
+        FeedPin, RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
     watch::{MAX_WATCH_COMMAND_BYTES, WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -68,6 +68,14 @@ where
     F: Future<Output = Outcome<T>>,
 {
     if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }
+}
+
+/// [`at_bound`] for a `port` that writes. A call for another database writes nothing.
+async fn write_at_bound<T, F>(bound: DatabaseId, named: Option<DatabaseId>, port: impl FnOnce() -> F) -> (WriteOutcome<T>, bool)
+where
+    F: Future<Output = WriteOutcome<T>>,
+{
+    if named == Some(bound) { (port().await, true) } else { (Err(WriteRefused::settled(rebound(bound))), false) }
 }
 
 /// One admitted submit session, with its fixed writer binding. A submit consumes the session and gives it back only when a
@@ -100,16 +108,15 @@ impl SubmitSession {
     {
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
-        let mut after_handoff = false;
-        let SubmitAnswer { outcome: resolved, work } = match admit(self.writer.database, &request.database.0) {
-            Ok(()) => match request.order {
-                Some(order) => {
-                    after_handoff = true;
-                    dispatch(self.writer, order).await
-                }
-                None => SubmitAnswer { outcome: Err(Reason::AppendEnvelopeExceeded(proto::Empty {})), work: None },
-            },
-            Err(rebound) => SubmitAnswer { outcome: Err(rebound), work: None },
+        let admitted = admit(self.writer.database, &request.database.0)
+            .and_then(|()| request.order.ok_or(Reason::AppendEnvelopeExceeded(proto::Empty {})));
+        let after_handoff = admitted.is_ok();
+        let (resolved, work) = match admitted {
+            Ok(order) => {
+                let SubmitAnswer { outcome, work } = dispatch(self.writer, order).await;
+                (outcome.map_err(|refused| proto::Refusal::for_write(Verb::Submit, refused)), work)
+            }
+            Err(reason) => (Err(proto::Refusal::for_verb(Verb::Submit, reason, false)), None),
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
         let (mut refusal_site, mut refusal_evidence) = (None, None);
@@ -147,7 +154,7 @@ impl SubmitSession {
                     };
                     Outcome::Refusal(refusal)
                 }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Submit, reason, after_handoff)),
+                Err(refusal) => Outcome::Refusal(refusal),
             })
         })()
         .map_err(post)?;
@@ -893,11 +900,11 @@ pub async fn handoff<F>(
     hand_off: impl FnOnce(Option<WriterEpoch>) -> F,
 ) -> Result<Answered<proto::HandoffReply>, Status>
 where
-    F: Future<Output = Outcome<(WriterEpoch, proto::Handoff)>>,
+    F: Future<Output = WriteOutcome<(WriterEpoch, proto::Handoff)>>,
 {
     use proto::handoff_reply::Outcome;
     let predecessor = request.predecessor;
-    let (handed_off, after_handoff) = at_bound(bound, Some(request.database), || hand_off(predecessor)).await;
+    let (handed_off, after_handoff) = write_at_bound(bound, Some(request.database), || hand_off(predecessor)).await;
     let post = |error| status_after_handoff(Verb::Handoff, error);
     let outcome = match handed_off {
         Ok((observed, handoff)) => {
@@ -912,7 +919,7 @@ where
             }
             Outcome::HandedOff(handoff)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Handoff, reason, after_handoff)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::Handoff, refused)),
     };
     Ok(Answered {
         reply: proto::HandoffReply {
@@ -931,19 +938,19 @@ pub async fn pin_feed<F>(
     record: impl FnOnce(FeedPinRequest, rtdb_adapter_api::typed::FeedPinTerms) -> F,
 ) -> Result<Answered<proto::PinFeedReply>, Status>
 where
-    F: Future<Output = Outcome<proto::Cut>>,
+    F: Future<Output = WriteOutcome<proto::Cut>>,
 {
     use proto::pin_feed_reply::Outcome;
     let (recorded, after_handoff) = match request.order {
-        PinFeedOrder::MissingExpiry => (Err(proto::refusal::Reason::OutOfWindow(
+        PinFeedOrder::MissingExpiry => (Err(WriteRefused::settled(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
                 latest_until_micros: None, earliest_until_micros: None,
             },
-        )), false),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(proto::refusal::Reason::InvalidRequest(Default::default())), false),
-        PinFeedOrder::UnboundDatabase => (Err(rebound(bound)), false),
+        ))), false),
+        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(WriteRefused::settled(proto::refusal::Reason::InvalidRequest(Default::default()))), false),
+        PinFeedOrder::UnboundDatabase => (Err(WriteRefused::settled(rebound(bound))), false),
         PinFeedOrder::Record(hold, settlement) => {
-            let (cut, handed_off) = at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
+            let (cut, handed_off) = write_at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
             (cut.map(|cut| (hold.after, cut)), handed_off)
         }
     };
@@ -959,7 +966,7 @@ where
             }
             Outcome::Recorded(cut)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, after_handoff)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::PinFeed, refused)),
     };
     Ok(Answered {
         reply: proto::PinFeedReply {
@@ -978,13 +985,13 @@ pub async fn release_feed_pin<F>(
     release: impl FnOnce(u64) -> F,
 ) -> Result<Answered<proto::ReleaseFeedPinReply>, Status>
 where
-    F: Future<Output = Outcome<()>>,
+    F: Future<Output = WriteOutcome<()>>,
 {
     use proto::release_feed_pin_reply::Outcome;
-    let (outcome, after_handoff) = at_bound(bound, request.database, || release(request.pin_id)).await;
+    let (outcome, after_handoff) = write_at_bound(bound, request.database, || release(request.pin_id)).await;
     let outcome = match outcome {
         Ok(()) => Outcome::Released(proto::Empty {}),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReleaseFeedPin, reason, after_handoff)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::ReleaseFeedPin, refused)),
     };
     Ok(Answered {
         reply: proto::ReleaseFeedPinReply { database_id: request.reply_id, outcome: Some(outcome) },
@@ -1050,17 +1057,17 @@ pub async fn raise_floor<F>(
     raise: impl FnOnce(Version) -> F,
 ) -> Result<proto::RaiseFloorReply, Status>
 where
-    F: Future<Output = Outcome<proto::RaisedFloor>>,
+    F: Future<Output = WriteOutcome<proto::RaisedFloor>>,
 {
     use proto::raise_floor_reply::Outcome;
     let database_id = to_wire(request.database);
-    let (answered, after_handoff) = at_bound(bound, Some(request.database), || raise(request.floor)).await;
+    let (answered, _) = write_at_bound(bound, Some(request.database), || raise(request.floor)).await;
     let outcome = match answered {
         Ok(raised) => {
             data::raised_floor(request, &raised)?;
             Outcome::Raised(raised)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, after_handoff)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::RaiseFloor, refused)),
     };
     Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
 }
@@ -1779,7 +1786,7 @@ pub async fn decide_loss_holds(backend: &BoundLifecycle, request: proto::DecideL
     let order = LossHoldsOrder::try_from(&request)?;
     let database_id = Bytes::copy_from_slice(order.loss.database.as_bytes());
     let answer = backend.decide_loss_holds(order).await
-        .unwrap_or_else(|reason| Answer::Refusal(proto::Refusal::for_verb(Verb::DecideLossHolds, reason, true)));
+        .unwrap_or_else(|refused| Answer::Refusal(proto::Refusal::for_write(Verb::DecideLossHolds, refused)));
     Ok(proto::LossHoldsReply { database_id, answer: Some(answer) })
 }
 

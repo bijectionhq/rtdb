@@ -24,7 +24,7 @@ use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
+    status::{RefusalVerbExt as _, WriteRefused, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
     fields,
 };
 
@@ -80,8 +80,11 @@ fn rebound_publication(verb: Verb, bound: DatabaseId) -> Status {
     status_from_refusal(proto::Refusal::for_verb(verb, rebound(bound), false), message)
 }
 
+/// What `error` of the writer says of the write of `verb`.
+fn writer_effect(verb: Verb, error: &Anomaly) -> RefusalEffect { WriteRefused::of(reason_for_anomaly(error), error).effect(verb) }
+
 fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
-    let effect = effect_for(verb, &reason_for_anomaly(&error), true);
+    let effect = writer_effect(verb, &error);
     status_from_anomaly(error, effect)
 }
 
@@ -271,7 +274,7 @@ impl WriteCall {
                     }
                     return Err(writer_refusal(Verb::Publish, error));
                 }
-                let effect = effect_for(Verb::Publish, &reason_for_anomaly(&error), true);
+                let effect = writer_effect(Verb::Publish, &error);
                 return Err(status_from_anomaly(error, self.settled_effect(&change, &retry_key, effect).await));
             }
         };

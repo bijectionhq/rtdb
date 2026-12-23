@@ -1,5 +1,5 @@
 {
-  "summary": "A refusal states how far its write may have come, and WriteState::effect of rtdb-value (area outcome) says what that is told as: MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off, a lifecycle order that is not settled and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key or orders a lifecycle act, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry. Every reason belongs to one class, which gives its status code, whether its outcome is open, whether it ends the binding and whether a retry can still apply. An open outcome is never told with a code that blames the request, and a final reason is never told as Unavailable. An error that cannot exclude an earlier use of its key is told as MAY_HAVE_APPLIED for every verb, and the detail of an open order says that prior use of its key is unknown.",
+  "summary": "A refusal states how far its write may have come, and WriteState::effect of rtdb-value (area outcome) says what that is told as: MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off, a lifecycle order that is not settled and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key or orders a lifecycle act, and it names each verb. A change feed is a read unless its open enrols a cursor pin. No refusal that ends a feed denies a pin that the writer granted. A submit session goes on only when no earlier request of it can still apply on a retry. Every reason belongs to one class, which gives its status code, whether its outcome is open, whether it ends the binding and whether a retry can still apply. An open outcome is never told with a code that blames the request, and a final reason is never told as Unavailable. An error that cannot exclude an earlier use of its key is told as MAY_HAVE_APPLIED for every verb, and the detail of an open order says that prior use of its key is unknown. The reason of a refusal without its error leaves a write open after the hand-off.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -51,6 +51,7 @@
     "proof::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::laws::no_refusal_is_told_as_success": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_number_names_one_code": "verification/verus/refusal_effect/laws.rs",
+    "proof::effect::reason_leaves_open": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::effect::behind_error": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::effect::detail_leaves_key_open": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::an_error_with_unknown_prior_use_may_have_applied": "verification/verus/refusal_effect/laws.rs",
@@ -432,6 +433,23 @@
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_final_reason_does_not_invite_a_retry",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "bare_reason_settles_a_write": {
+      "defect": "A write whose later step fails after the append answers NOT_APPLIED, because only its reason is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "    mutating && after_handoff\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "reason_leaves_open",
+          "category": "postcondition not satisfied"
         }
       ]
     }

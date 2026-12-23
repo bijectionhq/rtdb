@@ -57,7 +57,7 @@ fn retired_reaction_sources_require_reevaluation_after_a_definite_refusal() {
     assert_eq!(refusal.effect(), Effect::NotApplied);
     let reason = refusal.reason.unwrap();
     assert_eq!(reason, Reason::ReactionSourcesRetired(Empty {}));
-    assert_eq!(effect_for(Verb::Submit, &reason, true), RefusalEffect::NotApplied);
+    assert_eq!(WriteRefused::settled(reason).effect(Verb::Submit), RefusalEffect::NotApplied);
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn stable_actor_and_configuration_drift_refusals_are_distinct_definite_permissio
         assert_eq!(reason, expected);
         assert_ne!(reason, Reason::Unauthorized(Default::default()));
         assert_eq!(status_code(&reason), Code::PermissionDenied);
-        assert_eq!(effect_for(Verb::Submit, &reason, true), RefusalEffect::NotApplied);
+        assert_eq!(WriteRefused::settled(reason).effect(Verb::Submit), RefusalEffect::NotApplied);
     }
 }
 
@@ -391,7 +391,7 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
         let error = Anomaly::from_code(kind.code(), "erasure refusal");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);
         assert_eq!(reason_for_anomaly(&error), reason);
-        let refusal = Refusal::for_verb(Verb::Submit, reason, true);
+        let refusal = Refusal::for_write(Verb::Submit, WriteRefused::settled(reason));
         assert_eq!(refusal.effect(), Effect::NotApplied);
         assert_eq!(status_from_refusal(refusal.clone(), "erasure refusal").code(), code);
         let direct = status_from_anomaly(error.clone(), RefusalEffect::NotApplied);
@@ -418,8 +418,13 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             assert_eq!(pre.effect(), if verb.is_repeatable() { Effect::MayHaveApplied } else { Effect::NotApplied });
             assert_eq!(pre.appended_nothing, verb.is_repeatable());
 
-            // After hand-off: read verbs stay NotApplied; mutating verbs mark ambiguous reasons MayHaveApplied.
-            let post = Refusal::for_verb(*verb, reason.clone(), true);
+            // After hand-off a reason alone settles a read and leaves a write open.
+            let bare = Refusal::for_verb(*verb, reason.clone(), true);
+            assert_eq!(bare.effect(), if verb.is_mutating() { Effect::MayHaveApplied } else { Effect::NotApplied });
+            assert_eq!(Refusal::for_write(*verb, reason.clone().into()), bare);
+
+            // Where the writer refused it, mutating verbs mark ambiguous reasons MayHaveApplied.
+            let post = Refusal::for_write(*verb, WriteRefused::settled(reason.clone()));
             assert_eq!(post.reason.as_ref(), Some(reason));
             let expected_post = if ended_submit || verb.is_order() || (verb.is_mutating() && is_ambiguous_after_write_handoff(reason)) {
                 Effect::MayHaveApplied
@@ -488,6 +493,28 @@ fn a_refused_installation_order_or_pool_retirement_may_have_applied() {
         let refusal = decode_status_refusal(&before).unwrap();
         assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true), "{verb:?}");
     }
+}
+
+#[test]
+fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_write() {
+    let refused = Anomaly::from_code(Kind::Route(rtdb_value::error::RouteRefusal::NoWriter).code(), "the writer left");
+    let open = refused.clone().with_prior_use_unknown();
+    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin, Verb::RaiseFloor, Verb::Handoff, Verb::RotateGrantRoot, Verb::DecideLossHolds] {
+        for (error, effect) in [(&refused, Effect::NotApplied), (&open, Effect::MayHaveApplied)] {
+            let reason = reason_for_anomaly(error);
+            let refusal = Refusal::for_write(verb, WriteRefused::of(reason.clone(), error));
+            assert_eq!((refusal.effect(), refusal.reason), (effect, Some(reason)), "{verb:?}");
+        }
+    }
+}
+
+#[test]
+fn a_refusal_that_leaves_a_write_open_stays_open_after_the_handoff() {
+    let error = Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::ErasureBehind).code(), "busy");
+    let settled = status_after_handoff(Verb::RaiseFloor, status_from_anomaly(error.clone(), RefusalEffect::NotApplied));
+    assert_eq!(decode_status_refusal(&settled).unwrap().effect(), Effect::NotApplied);
+    let open = status_after_handoff(Verb::RaiseFloor, status_from_anomaly(error, RefusalEffect::MayHaveApplied));
+    assert_eq!(decode_status_refusal(&open).unwrap().effect(), Effect::MayHaveApplied);
 }
 
 #[test]
@@ -861,7 +888,7 @@ fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
         assert!(error.fate_after_send() == Fate::Refused);
         let reason = reason_for_anomaly(&error);
         assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
-        for verb in [Verb::Submit, Verb::Publish] { assert_eq!(effect_for(verb, &reason, true), RefusalEffect::NotApplied); }
+        for verb in [Verb::Submit, Verb::Publish] { assert_eq!(WriteRefused::settled(reason.clone()).effect(verb), RefusalEffect::NotApplied); }
         assert_eq!(status_code(&reason), Code::Internal);
     }
 }
@@ -886,6 +913,6 @@ fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_appli
     for kind in kinds {
         let error = Anomaly::from_code(kind.code(), "refused");
         assert!(matches!(error.fate_after_send(), Fate::Unknown { .. }), "{kind:?}");
-        assert_eq!(effect_for(Verb::Publish, &reason_for_anomaly(&error), true), RefusalEffect::MayHaveApplied, "{kind:?}");
+        assert_eq!(WriteRefused::of(reason_for_anomaly(&error), &error).effect(Verb::Publish), RefusalEffect::MayHaveApplied, "{kind:?}");
     }
 }

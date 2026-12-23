@@ -1331,6 +1331,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A COPY applies nothing before the CopyDone of its client, and a pipeline commits only at its Sync: a client that leaves before that message, or sends CopyFail, has written nothing.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.
 -- A write that a writer may hold, or of which a part has committed, is never told as NOT_APPLIED, and a call that handed no write to a writer is never told as MAY_HAVE_APPLIED (`rtdb_value::ending`).
+-- After a write was handed on, the data and lifecycle services take its effect from the error of the step that failed, together with the reason. A reason alone leaves the write open, because the same reason is told where the writer refused and where a step after the write failed.
 -- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.
 -- A front end that ends the transaction of a failed write tells the error of that write. The session may be cancelled by then, and its refusal to roll back never takes the place of that error.
 -- A CancelRequest does not interrupt a COMMIT, and a COMMIT goes on when its client closes the connection.

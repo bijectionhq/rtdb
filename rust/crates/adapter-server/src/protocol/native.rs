@@ -18,7 +18,7 @@ use tonic::Status;
 use crate::protocol::{
     Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, database::to_wire, proto::{self, refusal::Reason},
     decode::data as decode, fields::retry_identity,
-    status::{RefusalVerbExt as _, effect_for},
+    status::{RefusalVerbExt as _, WriteRefused},
 };
 
 pub struct SubmitFrame {
@@ -230,8 +230,10 @@ pub fn receipt_submit(
 
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (reason, site) = submit_refusal_to_wire(database, refusal);
-    let effect = if prior_use_unknown { RefusalEffect::MayHaveApplied } else { effect_for(Verb::Submit, &reason, true) };
-    SubmitResult::Refused { recorded_at, reason, site, effect, evidence: None, appended_nothing: false }
+    // The writer decided the submit, and it says where an earlier one under the key can stand.
+    let refused = if prior_use_unknown { WriteRefused::from(reason) } else { WriteRefused::settled(reason) };
+    let effect = refused.effect(Verb::Submit);
+    SubmitResult::Refused { recorded_at, reason: refused.into_reason(), site, effect, evidence: None, appended_nothing: false }
 }
 
 /// Lower a typed submission for the bound writer's log. Its rows are decoded by table; each put names one.

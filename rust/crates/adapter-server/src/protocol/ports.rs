@@ -7,6 +7,8 @@ use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use crate::protocol::proto;
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
+/// The answer of a port that writes. Its refusal says how far the write had come.
+pub type WriteOutcome<T> = Result<T, super::status::WriteRefused>;
 pub type ReadStream = BoxStream<'static, Outcome<proto::ReadPage>>;
 
 /// One page read of a typed change feed.
@@ -69,7 +71,7 @@ pub enum SubmitResult {
 }
 
 pub struct SubmitAnswer {
-    pub outcome: Outcome<SubmitResult>,
+    pub outcome: WriteOutcome<SubmitResult>,
     pub work: Option<rtdb_typed::submit::SubmitWorkReport>,
 }
 

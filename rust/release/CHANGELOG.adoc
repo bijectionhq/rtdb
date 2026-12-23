@@ -172,6 +172,15 @@ Some refusals lost what the protocol promises in them on the way to the caller.
 * An order that lost a race for the head answers `busy` with the code `rtdb/head-moved` and `UNAVAILABLE`: it did nothing, so send it again under the same retry key. It answered `invalid_request`.
 * A restore whose hold decision names an older last commit answers `invalid_request` with the remedy `HOLD_DECISION_OUTDATED`.
 
+=== A control write that may stand no longer says that nothing happened
+
+`RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
+They now answer `EFFECT_MAY_HAVE_APPLIED` there.
+The reason and the status code stay the same.
+
+* A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
+* `REPEAT_AS_IT_IS` says that the same request can be sent again. It does not say that the first attempt did nothing. Only the effect says that.
+
 === A refusal that can be cured is told apart from a malformed request
 
 Some refusals of a well-formed request were sent as a bare `invalid_request`.

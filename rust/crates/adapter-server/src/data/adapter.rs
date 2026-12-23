@@ -30,11 +30,12 @@ pub use super::writer_step::WriterPurpose;
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
-    RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
+    RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriteOutcome, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex, KeyedInterest},
     change_feed::WitnessAdvances,
+    status::WriteRefused,
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
@@ -1186,7 +1187,7 @@ impl WriteCall {
     }
 
     /// A submission's answer, with its definite error refusals settled in the pin register. This is where the adapter
-    /// fixes an error refusal of a Submit as definitely not applied ([`crate::protocol::status::effect_for`]), so it is
+    /// fixes an error refusal of a Submit as definitely not applied ([`WriteRefused::effect`]), so it is
     /// where the pins armed on the submission settle as its refusal settles them, and its key is fenced
     /// ([`Self::settled_effect`]). An ambiguous error (`MayHaveApplied`) settles nothing: the pins wait for a definite
     /// answer to a retry under the same key, or for their fence. A refusal raised before the writer compares the key's
@@ -1195,7 +1196,7 @@ impl WriteCall {
         &self, change: Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
-    ) -> Outcome<SubmitResult> {
+    ) -> WriteOutcome<SubmitResult> {
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
@@ -1204,13 +1205,13 @@ impl WriteCall {
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
         let unsettled = crate::protocol::status::RefusalEffect::MayHaveApplied;
         match (outcome, retry_key) {
-            (Err(reason), Some(retry_key)) => {
+            (Err(refused), Some(retry_key)) => {
                 let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &retry_key);
-                let effect = crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true);
+                let effect = refused.effect(crate::protocol::Verb::Submit);
                 match self.settled_effect(&change, &key, effect).await {
-                    settled if settled == effect && settled != unsettled => Err(reason),
+                    settled if settled == effect && settled != unsettled => Err(refused),
                     effect => Ok(SubmitResult::Refused {
-                        recorded_at: None, reason, site: None, effect, evidence: None,
+                        recorded_at: None, reason: refused.into_reason(), site: None, effect, evidence: None,
                         appended_nothing: nothing_appended && effect == unsettled,
                     }),
                 }
@@ -1247,7 +1248,7 @@ impl WriteCall {
         &self, _change: &Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
-    ) -> Outcome<SubmitResult> {
+    ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
 
         let basis_generation = order.basis;
@@ -1317,9 +1318,9 @@ impl WriteCall {
                 if let Some((expected, mismatch)) = expected_epochs.as_ref()
                     .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
                 {
-                    return Err(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false));
+                    return Err(WriteRefused::of(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false), &error));
                 }
-                return Err(refusal_of(&error));
+                return Err(write_refused(&error));
             }
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
@@ -1328,7 +1329,9 @@ impl WriteCall {
             Ok(reply) => reply,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
-        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
+        // It asks for a turn only after an assertion refused the submit unrecorded.
+        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await
+            .map_err(WriteRefused::settled)?;
         Ok(reply)
     }
 
@@ -1517,11 +1520,11 @@ impl WriteCall {
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
-    async fn raise_floor_bound(&self, change: Change, requested: Version) -> Outcome<proto::RaisedFloor> {
+    async fn raise_floor_bound(&self, change: Change, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
         use rtdb_tx::floor::FloorHolder;
         let raise = self.lifecycle().change(&change)
             .raise_floor(requested.0, &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         let holder = |holder: FloorHolder| match holder {
             FloorHolder::Hold => proto::FloorHolder::Hold,
             FloorHolder::ScopedHold => proto::FloorHolder::ScopedHold,
@@ -1565,10 +1568,10 @@ impl WriteCall {
     /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
     /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
     /// successor never claims is woken again by the deployment's own timers.
-    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff_bound(&self, _change: Change, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
         let handed = self.attachment()
             .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         if let Some(successor) = successor {
             successor.handed_off(self.database_id().0, handed.version, handed.last_writer, &handed.schemas).await;
@@ -1599,6 +1602,14 @@ impl WriteCall {
         authority_step::change(self.changes).ok_or(Reason::Internal(proto::Empty {}))
     }
 
+    /// Admits the change of an unkeyed verb: [`Self::permit_change`], then the call's scope. Nothing is ordered before it, so its
+    /// refusal is settled.
+    async fn admit_change(&self) -> WriteOutcome<Change> {
+        let change = self.permit_change().map_err(WriteRefused::settled)?;
+        self.bound_scope().await.map_err(WriteRefused::settled)?;
+        Ok(change)
+    }
+
     /// Refuses a swap of a fence lineage whose next ledger is this database, unless the caller writes every label of it.
     pub(super) fn permit_lineage_swap(&self, change: Change) -> Outcome<LineageSwap> {
         let every_label = self.principal.decision_visibility(self.database.name()).writes_every_label();
@@ -1606,9 +1617,8 @@ impl WriteCall {
     }
 
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
-    pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn raise_floor(&self, requested: Version) -> WriteOutcome<proto::RaisedFloor> {
+        let change = self.admit_change().await?;
         self.raise_floor_bound(change, requested).await
     }
 
@@ -1646,7 +1656,8 @@ impl WriteCall {
         let work = basis.as_ref().map(|_| SubmitWork::default());
         let outcome = self.submit_bound(change, writer, order, decided, work.clone(), fence_actor).await;
         let refusal = match &outcome {
-            Err(reason) | Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
+            Err(refused) => Some(refused.reason()),
+            Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
         };
         let work = match basis.zip(work).zip(refusal) {
@@ -1699,9 +1710,8 @@ impl WriteCall {
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
-    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
+        let change = self.admit_change().await?;
         self.handoff_bound(change, predecessor, successor).await
     }
 
@@ -1711,9 +1721,8 @@ impl WriteCall {
     /// pin from that receipt. An account is scoped to the principal the same way, so holders never share a quota.
     pub(crate) async fn pin_feed(
         &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
-    ) -> Outcome<proto::Cut> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    ) -> WriteOutcome<proto::Cut> {
+        let change = self.admit_change().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let principal = crate::protocol::principal::submit_principal(&self.principal);
         let terms = rtdb_history::history_pin::PinTerms {
@@ -1727,7 +1736,7 @@ impl WriteCall {
         };
         let recorded = self.lifecycle().change(&change)
             .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .map_err(|error| write_refused(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),
             position: recorded.basis.position(),
@@ -1758,11 +1767,10 @@ impl WriteCall {
     }
 
     /// Releases the caller's feed pin. An absent pin succeeds.
-    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
-        let change = self.permit_change()?;
-        self.bound_scope().await?;
+    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> WriteOutcome<()> {
+        let change = self.admit_change().await?;
         let name = principal_pin_name(&self.principal, pin_id);
-        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
+        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| write_refused(&error))
     }
 }
 
@@ -1777,6 +1785,9 @@ fn scoped_pin_account(
 fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
+
+/// The refusal of a write that the writer answered with `error`.
+fn write_refused(error: &Anomaly) -> WriteRefused { WriteRefused::of(refusal_of(error), error) }
 
 /// The holds as one caller may see them. Without `named` each kind stands once and says neither an enrollment nor a name.
 fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds, named: bool) -> proto::EraseHolds {

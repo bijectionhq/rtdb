@@ -55,7 +55,7 @@ where
             let decoded = DecodedSubmit::decode(&request, wire_bytes)?;
             let submitted = session.submit(decoded, |writer, _| {
                 let dispatched = dispatch(writer, request, wire_bytes);
-                async move { SubmitAnswer { outcome: dispatched.await, work: None } }
+                async move { SubmitAnswer { outcome: dispatched.await.map_err(WriteRefused::settled), work: None } }
             }).await?;
             yield submitted.reply;
             next = submitted.next;
@@ -233,18 +233,18 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> WriteOutcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if predecessor.is_some_and(|epoch| epoch.0 != current) {
-            return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+            return Err(WriteRefused::settled(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
                 fence: None,
                 current: None,
                 raised_at: None,
                 epoch: Some(current),
-            }));
+            })));
         }
         if current == u64::MAX {
-            return Err(proto::refusal::Reason::EpochExhausted(proto::Empty {}));
+            return Err(proto::refusal::Reason::EpochExhausted(proto::Empty {}).into());
         }
         self.writer_epoch
             .store(self.handed_off.epoch, Ordering::Release);
@@ -253,7 +253,7 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> Outcome<proto::Cut> {
+    async fn pin_feed(&self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms) -> WriteOutcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
         assert_eq!(terms, rtdb_adapter_api::typed::FeedPinTerms::default());
@@ -270,7 +270,7 @@ impl TestBackend {
         Ok(self.recorded_hold.clone())
     }
 
-    async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
+    async fn release_feed_pin(&self, pin_id: u64) -> WriteOutcome<()> {
         assert_eq!(pin_id, 3);
         Ok(())
     }
@@ -579,10 +579,9 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
-            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_verb(
+            Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::for_write(
                 Verb::Submit,
-                reason,
-                true,
+                WriteRefused::settled(reason),
             )))
         );
         assert!(output.next().await.is_none());
@@ -848,6 +847,24 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
             ..
         }))
     ));
+}
+
+#[tokio::test]
+async fn a_raise_refused_after_it_was_recorded_may_have_applied() {
+    use proto::{raise_floor_reply::Outcome, refusal::{Effect, Reason}};
+
+    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
+    let effect = async |request: &proto::RaiseFloorRequest, refused: WriteRefused| {
+        let decoded = DecodedRaiseFloor::try_from(request).unwrap();
+        let reply = verbs::raise_floor(BOUND, decoded, |_| async move { Err(refused) }).await.unwrap();
+        let Some(Outcome::Refusal(refusal)) = reply.outcome else { panic!("a refusal") };
+        refusal.effect()
+    };
+    let not_writer = || Reason::NotWriter(proto::Empty {});
+    assert_eq!(effect(&request, WriteRefused::settled(not_writer())).await, Effect::NotApplied);
+    assert_eq!(effect(&request, not_writer().into()).await, Effect::MayHaveApplied);
+    let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request };
+    assert_eq!(effect(&other, not_writer().into()).await, Effect::NotApplied, "another database is never ordered");
 }
 
 #[tokio::test]
@@ -1125,7 +1142,7 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
         let decoded = crate::protocol::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = SubmitSession::new(writer).submit(decoded, |_, _|
             std::future::ready(SubmitAnswer {
-                outcome: crate::protocol::receipt_submit(BOUND, &receipt), work: None,
+                outcome: crate::protocol::receipt_submit(BOUND, &receipt).map_err(WriteRefused::from), work: None,
             })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
@@ -4402,6 +4419,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
             Effect::NotApplied),
     ];
     for (outcome, reason, effect) in answers {
+        let outcome = outcome.map_err(WriteRefused::from);
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
         let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
         assert_eq!(answer.next.is_none(), effect == Effect::MayHaveApplied, "a later request never overtakes an open one");
@@ -4420,7 +4438,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let outcome = receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::RetryUnverifiable {
         position: rtdb_value::coord::Version(6),
-    })));
+    }))).map_err(WriteRefused::from);
     let decoded = DecodedSubmit::decode(&request, 128).unwrap();
     let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
     assert_eq!(answer.reply, erased(bare.clone()), "a decided key is its own outcome, at its own position and not at the head's");

@@ -10,7 +10,7 @@ use tonic::Status;
 use uuid::Uuid;
 
 use super::{BoundLifecycle, BoundLifecycleReads, Reply};
-use crate::protocol::{lifecycle::refusal, proto::{self, Empty, loss_holds_reply::Answer, refusal::Reason}};
+use crate::protocol::{WriteOutcome, lifecycle::refusal, status::WriteRefused, proto::{self, Empty, loss_holds_reply::Answer, refusal::Reason}};
 
 type Decoded<T> = std::result::Result<T, Status>;
 
@@ -151,12 +151,12 @@ impl BoundLifecycleReads {
 }
 
 impl BoundLifecycle {
-    pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> Reply<Answer> {
-        admit_loss_holds(Db(order.loss.database))?;
+    pub(crate) async fn decide_loss_holds(&self, order: LossHoldsOrder) -> WriteOutcome<Answer> {
+        admit_loss_holds(Db(order.loss.database)).map_err(WriteRefused::settled)?;
         let desk = self.api.desk();
         if order.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
         desk.decide_loss_holds(&self.caller, self.api.pool(), order.loss, order.decision).await
-            .map(|answer| answered(desk.cell(), answer)).map_err(|error| refusal(&error))
+            .map(|answer| answered(desk.cell(), answer)).map_err(|error| WriteRefused::of(refusal(&error), &error))
     }
 }
 

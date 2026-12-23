@@ -51,7 +51,7 @@ pub use change_feed::{ChangeFeedPort, FeedPage, FeedRead};
 pub use watch::{watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
     EraseAnswer, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
-    SubmitResult, Subscription, SuspensionRead, WriterBinding,
+    SubmitResult, Subscription, SuspensionRead, WriteOutcome, WriterBinding,
 };
 
 pub enum SealedChangeResponse {

@@ -59,6 +59,13 @@ pub(crate) open spec fn left_open(prior_use_unknown: bool, open: bool) -> bool {
 
 } // verus!
 
+/// Whether the reason of a refusal, without the error that it tells, leaves the write open. After the hand-off of a mutating
+/// verb it does, since the same reason is told of a write that was refused and of one whose later step failed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mutating && after_handoff)))]
+pub(crate) fn reason_leaves_open(mutating: bool, after_handoff: bool) -> bool {
+    mutating && after_handoff
+}
+
 /// The write behind an error. `prior_use_unknown`: the error says that an earlier use of the key cannot be excluded;
 /// `open`: the verb and the reason leave open whether the write applied. Either is enough.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

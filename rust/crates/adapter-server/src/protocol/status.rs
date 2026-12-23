@@ -30,15 +30,20 @@ use rtdb_adapter_api::status::busy_refusal;
 mod class;
 mod effect;
 mod order;
+mod write;
 use class::Class;
 pub(crate) use effect::FeedPin;
 pub use order::Refused;
+pub use write::WriteRefused;
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {
     /// Construct a wire refusal whose effect is derived from the verb, reason, and whether
-    /// execution had already handed off to a mutating backend.
+    /// execution had already handed off to a mutating backend. After that hand-off a reason alone leaves the write open.
     fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self;
+
+    /// The wire refusal of the write `verb` after its hand-off. It alone can say `NOT_APPLIED` of such a write.
+    fn for_write(verb: Verb, refused: WriteRefused) -> Self;
 
     /// The wire refusal of the lifecycle order `verb`. It alone can say `NOT_APPLIED` of an order.
     fn for_order(verb: Verb, refused: Refused) -> Self;
@@ -50,6 +55,8 @@ impl RefusalVerbExt for Refusal {
         Self { appended_nothing: !after_handoff && verb.is_repeatable(), ..Self::new(reason, effect) }
     }
 
+    fn for_write(verb: Verb, refused: WriteRefused) -> Self { refused.told(verb) }
+
     fn for_order(verb: Verb, refused: Refused) -> Self { refused.told(verb) }
 }
 
@@ -59,14 +66,20 @@ impl RefusalVerbExt for Refusal {
 /// Read-only verbs and pre-handoff refusals of an unkeyed verb are [`RefusalEffect::NotApplied`].
 /// A keyed write refused before hand-off is [`RefusalEffect::MayHaveApplied`]: nothing compared the receipt of its key,
 /// so an earlier attempt under it may have applied. An ended Submit basis leaves the key unresolved at any boundary.
-/// After hand-off on a mutating verb, definite refusals are [`RefusalEffect::NotApplied`] and
-/// unknown-outcome refusals are [`RefusalEffect::MayHaveApplied`].
+/// After hand-off on a mutating verb a reason alone is [`RefusalEffect::MayHaveApplied`]: it does not say whether the writer
+/// refused before or after it wrote. [`WriteRefused`] knows that, and it alone can say otherwise.
 /// A lifecycle order is [`RefusalEffect::MayHaveApplied`] at any boundary: an earlier attempt can have taken effect, and the
 /// caller, its grant or the state can have changed since. Only [`RefusalVerbExt::for_order`] can say otherwise.
 pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEffect {
+    effect_behind(verb, reason, after_handoff, effect::reason_leaves_open(verb.is_mutating(), after_handoff))
+}
+
+/// [`effect_for`] where `open` says whether the write can stand, beside what the reason and the verb say.
+fn effect_behind(verb: Verb, reason: &Reason, after_handoff: bool, open: bool) -> RefusalEffect {
     let ended_submit = verb == Verb::Submit && matches!(reason, Reason::GenerationEnded(_));
     let unknown = outcome_unknown(reason);
-    told_of(effect::write_behind(ended_submit, verb.order_is_open(false), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown))
+    let write = effect::write_behind(ended_submit, verb.order_is_open(false), verb.is_keyed_write(), verb.is_mutating(), after_handoff, unknown);
+    told_of(effect::behind_error(open, told_of(write) == RefusalEffect::MayHaveApplied))
 }
 
 /// What a refusal tells its client of a write that stands at `write`. [`WriteState::effect`] decides it for every surface.
@@ -287,7 +300,7 @@ pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
 /// `(verb, reason, after_handoff)` while honoring `prior_use_unknown()`. The error detail of an order says the same.
 pub fn status_from_verb_anomaly(verb: Verb, error: Anomaly, after_handoff: bool) -> Status {
     let reason = reason_for_anomaly(&error);
-    let effect = anomaly_effect(&error, effect_for(verb, &reason, after_handoff));
+    let effect = effect_behind(verb, &reason, after_handoff, error.prior_use_unknown());
     let key_open = effect::detail_leaves_key_open(verb.is_order(), effect == RefusalEffect::MayHaveApplied);
     let error = if key_open { error.with_prior_use_unknown() } else { error };
     let base = rtdb_wire::grpc::anomaly(error);
@@ -371,20 +384,24 @@ pub(crate) fn write_of(path: &str) -> WriteState {
     super::ingress_step::handed_on(Verb::from_path(path).map(Verb::is_mutating))
 }
 
-/// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend.
+/// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend. Only the error of the backend can
+/// say that a write was not applied, and it cannot take back a refusal that leaves the write open.
 pub fn status_after_handoff(verb: Verb, error: Status) -> Status {
     if !verb.is_mutating() {
         return status_from_external(error, RefusalEffect::NotApplied);
     }
-    let refusal = decode_status_refusal(&error).unwrap_or_else(|| {
-        let reason = rtdb_wire::grpc::decode_status_anomaly(&error)
-            .map(|anomaly| reason_for_anomaly(&anomaly))
-            .unwrap_or_else(|| reason_for_code(error.code()));
-        Refusal::for_verb(verb, reason, true)
-    });
-    let reason = refusal.reason.unwrap_or(Reason::Internal(Empty {}));
-    let effect = rtdb_wire::grpc::decode_status_anomaly(&error).as_ref()
-        .map_or_else(|| effect_for(verb, &reason, true), |anomaly| anomaly_effect(anomaly, effect_for(verb, &reason, true)));
+    let refusal = decode_status_refusal(&error);
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
+    let left_open = refusal.as_ref().is_some_and(|refusal| refusal.effect() == Effect::MayHaveApplied);
+    let reason = match (refusal, &anomaly) {
+        (Some(refusal), _) => refusal.reason.unwrap_or(Reason::Internal(Empty {})),
+        (None, Some(anomaly)) => reason_for_anomaly(anomaly),
+        (None, None) => reason_for_code(error.code()),
+    };
+    let effect = match anomaly {
+        Some(anomaly) if !left_open => effect_behind(verb, &reason, true, anomaly.prior_use_unknown()),
+        _ => effect_for(verb, &reason, true),
+    };
     let updated = Refusal::new(reason, effect);
     status_with_metadata(
         error.code(),

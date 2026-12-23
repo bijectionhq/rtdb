@@ -412,7 +412,9 @@ message Refusal {
   message Remedy {
     enum Repeat {
       REPEAT_UNSPECIFIED = 0;
-      // The same request can succeed later, and to send it again does no harm.
+      // The same request can succeed later, and to send it again does no harm. That is said of the same request alone, under the
+      // same retry key if it has one. Whether a new request can take its place is told by the effect: it can only after
+      // EFFECT_NOT_APPLIED, and only if no other attempt is unanswered.
       REPEAT_AS_IT_IS = 1;
       // The same request is refused each time. Change what the cause names.
       REPEAT_WITH_OTHER_VALUES = 2;

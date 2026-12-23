@@ -55,7 +55,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "Submit redeems its deciding conflict through the common hosted path": "let reserve_dedicated_turn_before = order\\.reserve_dedicated_turn_before;[\\s\\S]+?self\\.add_conflict_reservation\\(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply\\)\\.await\\?;"
+        "Submit redeems its deciding conflict through the common hosted path": "let reserve_dedicated_turn_before = order\\.reserve_dedicated_turn_before;[\\s\\S]+?self\\.add_conflict_reservation\\(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply\\)\\.await\\s*\\.map_err\\(WriteRefused::settled\\)\\?;"
       }
     },
     {

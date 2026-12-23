@@ -3874,7 +3874,7 @@ class WriterShellTests(ShellCase):
             ("Publish redeems the assembled conflict through the same path as Submit",
              "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await", "Ok::<(), Reason>(())"),
             ("Submit redeems its deciding conflict through the common hosted path",
-             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;", ""),
+             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await\n            .map_err(WriteRefused::settled)?;", ""),
             ("the hosted conflict returns a ticket only from a durable redemption",
              "let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)",
              "let turn = arbitrary_grant(epoch, evidence, deadline, &self.cancellation)"),

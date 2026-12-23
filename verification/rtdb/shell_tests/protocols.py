@@ -401,6 +401,14 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
+    def test_a_write_refusal_keeps_what_its_error_says_of_the_write(self):
+        self.check_rejected_replacements(
+            "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
+            "open: error.prior_use_unknown()", ("open: false",))
+        self.check_rejected_replacements(
+            "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
+            "fn from(reason: Reason) -> Self { Self { reason, open: true } }", ("fn from(reason: Reason) -> Self { Self { reason, open: false } }",))
+
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
             ("raise floor dispatches the admitted cut and checks the same decoded request",

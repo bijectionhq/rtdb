@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, cancelled_status, forbidden_status, lost_effect, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, WriteRefused, cancelled_status, forbidden_status, lost_effect, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -434,7 +434,7 @@ impl CellService {
         let _charged = charge(call.memory(), body.encoded_len(), 32)?;
         let mut handed_off = false;
         let result = async {
-            let invalid = || Reason::InvalidRequest(Default::default());
+            let invalid = || WriteRefused::settled(Reason::InvalidRequest(Default::default()));
             let root_id = RootId::try_from(body.root_id).map_err(|_| invalid())?;
             if body.from_version == 0 {
                 return Err(invalid());
@@ -446,17 +446,17 @@ impl CellService {
                 rule: serde_json::from_slice(&body.next_rule).map_err(|_| invalid())?,
                 signatures: body.signatures.into_iter().map(|signature| signature.to_vec()).collect(),
             };
-            let desk = self.0.routes.control_lifecycle.as_ref().ok_or_else(|| Reason::Unsupported(Unsupported {
+            let desk = self.0.routes.control_lifecycle.as_ref().ok_or_else(|| WriteRefused::settled(Reason::Unsupported(Unsupported {
                 feature: "RotateGrantRoot".into(),
-            }))?;
+            })))?;
             handed_off = true;
             let version = desk.rotate_grant_root(rotation).await
-                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+                .map_err(|error| WriteRefused::of(anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})), &error))?;
             Ok(proto::GrantRootRotated { set_version: version, root_version: version })
         };
         let outcome = match call.cancellation().run_until_cancelled(result).await {
             Some(Ok(rotated)) => Outcome::Rotated(rotated),
-            Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RotateGrantRoot, reason, handed_off)),
+            Some(Err(refused)) => Outcome::Refusal(proto::Refusal::for_write(Verb::RotateGrantRoot, refused)),
             None => {
                 let effect = if handed_off { lost_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
                 return Err(cancelled_status(effect));

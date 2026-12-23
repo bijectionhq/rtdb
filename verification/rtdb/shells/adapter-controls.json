@@ -2,12 +2,20 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/status/write.rs"
+      ],
+      "require": {
+        "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open": "impl From<Reason> for WriteRefused \\{\\s*fn from\\(reason: Reason\\) -> Self \\{ Self \\{ reason, open: true \\} \\}[\\s\\S]*?pub fn of\\(reason: Reason, error: &Anomaly\\) -> Self \\{ Self \\{ reason, open: error\\.prior_use_unknown\\(\\) \\} \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
+        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
         "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
-        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
+        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, _\\) = write_at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
       }
     },
     {
