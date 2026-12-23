@@ -15,21 +15,16 @@
 mod batches;
 
 use super::*;
-use batches::{Batch, Batches, FENCE, Feature, Needs, PLACE, possible};
+use batches::{ACTOR, Batch, Batches, FENCE, Feature, ISSUER, PLACE, possible};
 use rtdb_typed::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, DescendantBindingProbe},
-    fence::{FenceActor, FenceIssuer, FenceLineageName, FenceNamespace, FenceRegister},
+    fence::FenceRegister,
     submit::{Alternative, BoundSeedPage, ExpiryEntry, LedgerRow, Lineage, Mutation, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::section::SectionKey;
 use rtdb_value::{place::row_key, schema::Schema};
-
-/// Who raises the fence and adds to the counter.
-const ACTOR: FenceActor = FenceActor::new([5; 32]);
-
-fn fence_lineage() -> FenceLineageName { FenceLineageName::new("pairs").unwrap() }
 
 /// The evidence that the writer reads from the descendant that `ops` name: it holds each unit, bound after its birth.
 fn descendant_evidence(ops: &[Mutation]) -> AdoptionEvidence {
@@ -107,7 +102,7 @@ impl Pairs {
         self.requests += 1;
         let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
         let submit = Submit {
-            fence_lineage: ops.iter().any(|op| matches!(op, Mutation::Fence(_))).then(fence_lineage), blinding: None,
+            fence_lineage: Batches::fence_lineage(&ops), blinding: None,
             database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
             guards: Vec::new(), ops, alternative, within: None,
         };
@@ -201,8 +196,7 @@ impl Pairs {
             .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
             .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
         let mut fences = FenceRegister::default();
-        let issuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: FENCE.lineage };
-        fences.mark_enrolled(FenceNamespace::of_lineage(ACTOR, &fence_lineage()), FENCE.lineage.ledger, issuer).unwrap();
+        fences.mark_enrolled(Batches::fence_namespace(), FENCE.lineage.ledger, ISSUER).unwrap();
         fences.clear_claim_enrollments();
         let meta = meta.with_fence_floors(fences);
         let seats = BoundedSeats::opened(meta, false).await?;
@@ -275,12 +269,13 @@ impl Pairs {
     /// One batch with all that follows from it. Answers whether it applied.
     async fn run(&mut self, batch: Batch) -> Result<bool> {
         let ops = self.next().ops(batch);
-        let evidence = (batch.needs() == Needs::Descendant).then(|| descendant_evidence(&ops));
+        let evidence = batch.needs_descendant().then(|| descendant_evidence(&ops));
         let alternative = self.batches.alternative(batch);
         let mut request = self.conditional(ops, alternative);
         if let Some(evidence) = evidence { request = request.with_binding_adoption(evidence); }
         let Some(writes) = self.decide(&request).await? else { return Ok(false) };
         self.batches.applied(batch);
+        for state in [&self.seats.author, &self.seats.follower, &self.other] { self.batches.assert_owned(&state.head().meta); }
         if batch == Batch::StageBound { self.seed(&writes).await?; }
         self.upkeep().await?;
         Ok(true)

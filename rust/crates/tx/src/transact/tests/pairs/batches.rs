@@ -6,9 +6,10 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed::{
     erase::{binding::{self, BindingIntent, BindingRef, BoundUnit}, hold_unit},
-    fence::{FenceKey, FenceLineage, FenceValue, FenceWrite},
+    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
     instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
@@ -17,7 +18,9 @@ use rtdb_typed::{
         Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
     },
 };
-use rtdb_value::{coord::DatabaseId, labels::Visibility, place::row_key, unit_digest::GenerationUnit};
+use rtdb_value::{
+    coord::{DatabaseId, HOME_OWNER}, labels::Visibility, place::row_key, timestamp::Timestamp, unit_digest::GenerationUnit,
+};
 
 pub(super) const PLACE: &[u8] = b"home";
 /// The database that holds an attached unit, for the harness that has evidence of one.
@@ -28,6 +31,12 @@ const HOLD: &[u8] = b"hold/pairs";
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
 /// The fence that [`Batch::Fence`] raises, in the ledger that the harness enrolls.
 pub(super) const FENCE: FenceKey = FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 };
+/// The issuer of that fence, as the first installation of its lineage names it.
+pub(super) const ISSUER: FenceIssuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: FENCE.lineage };
+/// Who raises the fence and adds to the counter.
+pub(super) const ACTOR: FenceActor = FenceActor::new([5; 32]);
+/// What each [`Batch::Count`] adds.
+const COUNTED: u64 = 2;
 const SUBJECT: [u8; 32] = [42; 32];
 const SUBJECTS: &[u8] = b"subjects";
 
@@ -104,16 +113,6 @@ pub(super) enum Batch {
     Count,
 }
 
-/// What a decision needs that the batch does not carry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Needs {
-    Nothing,
-    /// The evidence of a descendant.
-    Descendant,
-    /// An authenticated actor.
-    Actor,
-}
-
 impl Batch {
     pub(super) const ALL: [Self; 31] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::Add, Self::Delta, Self::Erase,
@@ -122,16 +121,8 @@ impl Batch {
         Self::Global, Self::Samples, Self::EraseSamples, Self::CloseGeneration, Self::Fence, Self::Count,
     ];
 
-    pub(super) fn needs(self) -> Needs {
-        match self {
-            Self::Attach | Self::Adopt => Needs::Descendant,
-            Self::Fence | Self::Count => Needs::Actor,
-            Self::Put | Self::PutTwice | Self::Delete | Self::DeleteThenPut | Self::Retract | Self::Add | Self::Delta | Self::Erase
-            | Self::EraseThenPut | Self::Drop | Self::DropThenDefine | Self::EndBound | Self::StageBound | Self::StageText | Self::Arm
-            | Self::Bind | Self::BindAdd | Self::Rebind | Self::Unbind | Self::Hold | Self::Lift | Self::AddIf | Self::AddUnless
-            | Self::Global | Self::Samples | Self::EraseSamples | Self::CloseGeneration => Needs::Nothing,
-        }
-    }
+    /// Whether the decision needs the evidence of a descendant.
+    pub(super) fn needs_descendant(self) -> bool { matches!(self, Self::Attach | Self::Adopt) }
 }
 
 /// What the records so far left of the subject's unit.
@@ -158,8 +149,11 @@ pub(super) struct Batches {
     closed: bool,
     /// The same of the samples.
     samples_closed: bool,
-    /// The value of the fence, and how many generations are closed.
+    /// Whether the harness has the cell's fence register, which confirms an issuer. Without it the ledger is enrolled already.
+    pub(super) register: bool,
+    /// The value of the fence, the amount of the counter, and how many generations are closed.
     raised: u64,
+    counted: u64,
     generations: u64,
     drawn: Vec<Batch>,
 }
@@ -175,11 +169,33 @@ impl Batches {
     pub(super) fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
         Self {
             run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(), cell: 0, subject: Subject::Vacant, minted: 0,
-            closed: false, samples_closed: false, raised: 0, generations: 0, drawn: Vec::new(),
+            closed: false, samples_closed: false, register: false, raised: 0, counted: 0, generations: 0, drawn: Vec::new(),
         }
     }
 
     pub(super) fn table() -> TableName { TableName::new("app", "pairs").unwrap() }
+
+    /// The lineage that a submit of `ops` names: that of the fence, where one of them writes it.
+    pub(super) fn fence_lineage(ops: &[Mutation]) -> Option<FenceLineageName> {
+        ops.iter().any(|op| matches!(op, Mutation::Fence(_))).then(Self::lineage_name)
+    }
+
+    fn lineage_name() -> FenceLineageName { FenceLineageName::new("pairs").unwrap() }
+
+    pub(super) fn fence_namespace() -> FenceNamespace { FenceNamespace::of_lineage(ACTOR, &Self::lineage_name()) }
+
+    /// `head` holds the fence and the counters of the actor as the applied batches left them. A counter belongs to the writer
+    /// that counted it, so every restart begins another one.
+    pub(super) fn assert_owned(&self, head: &DbHead) {
+        let fence = head.fence_floors().get(FenceId { namespace: Self::fence_namespace(), key: FENCE });
+        assert_eq!(fence.map(|state| state.value), FenceValue::at(self.raised), "the fence after {:?}", self.drawn);
+        let (cut, end) = (head.head().basis, Timestamp(i64::MAX));
+        let serving = owner_counter::Tenure { database: cut.database, owner: HOME_OWNER, epoch: 0 };
+        let page = head.owner_counter_page(serving, cut.version(), end, end, None);
+        assert!(page.next.is_none() && page.counters.iter().all(|counter| counter.address.actor == ACTOR), "{page:?}");
+        let counted: u128 = page.counters.iter().map(|counter| counter.amount).sum();
+        assert_eq!(counted, u128::from(self.counted), "the counters after {:?}", self.drawn);
+    }
 
     pub(super) fn has(&self, feature: Feature) -> bool { self.on.contains(&feature) }
 
@@ -414,8 +430,10 @@ impl Batches {
                 vec![Self::erase(GenerationUnit { protection: SUBJECT, generation: self.generations }.to_unit(), None)]
             }
             Batch::Fence => vec![
+                // The first raise enrolls the ledger. Of the later ones each other one leaves its issuer out and relies on that.
                 Mutation::Fence(FenceWrite::Raise {
-                    key: FENCE, value: FenceValue::at(self.raised + 1).expect("a value above zero"), issued_under: None,
+                    key: FENCE, value: FenceValue::at(self.raised + 1).expect("a value above zero"),
+                    issued_under: (self.register && self.raised.is_multiple_of(2)).then_some(ISSUER),
                 }),
                 self.put(2, 3, 3, false),
             ],
@@ -423,7 +441,7 @@ impl Batches {
                 // The window ends after every run, so each add goes to one counter.
                 let window_end_micros = i64::MAX / 2;
                 let key = owner_counter::Key { window_end_micros, scope: b"pairs".to_vec() };
-                let add = owner_counter::Add { key, close_at_micros: window_end_micros + 1, amount: 2 };
+                let add = owner_counter::Add { key, close_at_micros: window_end_micros + 1, amount: COUNTED };
                 vec![Mutation::AddOwnerCounter(add), self.put(2, 3, 3, false)]
             }
         }
@@ -440,10 +458,11 @@ impl Batches {
             Batch::Unbind => self.subject = Subject::Vacant,
             Batch::EraseSamples => self.samples_closed = true,
             Batch::Fence => self.raised += 1,
+            Batch::Count => self.counted += COUNTED,
             Batch::CloseGeneration => self.generations += 1,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::Add | Batch::Delta
             | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Arm | Batch::Rebind
-            | Batch::Lift | Batch::AddIf | Batch::AddUnless | Batch::Global | Batch::Samples | Batch::Count => {}
+            | Batch::Lift | Batch::AddIf | Batch::AddUnless | Batch::Global | Batch::Samples => {}
         }
     }
 }
