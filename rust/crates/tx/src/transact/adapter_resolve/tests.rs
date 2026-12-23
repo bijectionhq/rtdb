@@ -39,7 +39,7 @@ fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
     for (valid, ends) in [(adapter::DeleteValidTime::FromCommit, from_commit), (adapter::DeleteValidTime::All, rtdb_value::time::Interval::ALL)] {
         let end = adapter::Write::Delete { table: bound::bound_blocks_table().table, key: group.block_key(0), valid, units: Default::default() };
         let lowered = lower(std::slice::from_ref(&end), &BTreeSet::new(), 7, cut.system_time, &|_| false)?;
-        assert!(matches!(lowered.as_slice(), [LoweredOp::Delete { valid: Some(ValidTime::Literal(valid)), .. }] if *valid == ends), "{lowered:?}");
+        assert!(matches!(&*lowered, [LoweredOp::Delete { valid: Some(ValidTime::Literal(valid)), .. }] if *valid == ends), "the end holds over {ends:?}");
         let effects = reclaim_effects(&[parent.clone().into(), end], cut)?;
         assert!(matches!(&effects[1], Effect::Delete { valid, .. } if *valid == ends));
     }
@@ -1043,7 +1043,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
 
     let entries = Index::Expires.of(&table());
     let here = Predicate { places: [b"here".to_vec()].into(), ..every_place(None) };
-    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) }), ..here.clone() };
+    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed::model::Value::Id(vec![1]) }), ..here.clone() };
     for commit in [60, 61, 79, 80, 81, 95].map(Timestamp) {
         let ended = |predicate: &Predicate| {
             let predicate = predicate.clone();
