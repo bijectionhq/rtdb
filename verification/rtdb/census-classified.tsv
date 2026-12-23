@@ -602,6 +602,8 @@ rust/crates/deploy/src/providers/registers.rs	register_spaces	shell	builds the c
 rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
 rust/crates/deploy/src/secret.rs	get	shell	one lookup
+rust/crates/domain/src/admission.rs	recorded	shell	from_recorded_structure and require_realm decide; open callees: from_recorded_structure (this file), require_realm (this file)
+rust/crates/domain/src/tenant.rs	declared	shell	try_from and require_within decide; open callees: try_from (this file), require_within (this file)
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
@@ -1280,7 +1282,6 @@ rust/crates/session/src/session/state.rs	set_session_characteristics	shell	repla
 rust/crates/session/src/settings.rs	charge	shell	reserves the retained bytes and keeps the reservation; open callees: reserve (session/src/session/state.rs), retained_bytes (this file)
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
 rust/crates/session/src/shared_plans.rs	stats	shell	copies the counters
-rust/crates/session/src/snapshot_token.rs	redeem	shell	open_snapshot_token decides; its payload gives the selector; open callees: open_snapshot_token (this file)
 rust/crates/session/src/statement.rs	bind	shell	passes the call to rebind; open callees: rebind (this file)
 rust/crates/session/src/statement.rs	bind_read	shell	runs the caller's binder inside a trace span
 rust/crates/session/src/statement.rs	dml_operation	shell	takes the operation of scheduled_dml, which decides
