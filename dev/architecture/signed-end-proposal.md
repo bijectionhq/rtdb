@@ -243,7 +243,7 @@ The caller asks by database id, with a challenge, and it is judged as for the si
 
 - It is a statement of its own, under its own signature domain. RTDB never derives it from "ended", and a caller never may.
 - It is refused as "not yet" while the disposal is not settled, and also while the lease deadline is not judged past. An undetermined clock is "not yet".
-- It waits as long as an erase waits before it counts a member as disposed (`settled_family_disposals`): the lease deadline, and in a store that keeps deadline copies also the last write of the old writer and the listing after it. A shorter wait would promise more than RTDB trusts itself.
+- It waits as long as an erase waits before it counts a member as disposed (`settled_family_disposals`): the lease deadline, then the last write of the old writer, and then one more listing of its uploads, its staged payloads and its deadline copies. A shorter wait would promise more than RTDB trusts itself.
 - A disposal settles after a declared loss too. So the kind of the end belongs in the statement: "settled" with `LOST` does not mean that the data is gone, because the successor carries on what survived.
 - It covers the database that it names and no other. While a fork, a restore or a successor still reads a file under its name, that file stays and nothing settles. What a successor has copied into its own files is the successor's, and an erase of the family reaches it there.
 - An id that never bore a database settles as well, with end position 0. That is "unborn" and is never told as an end.
@@ -253,17 +253,17 @@ It gives the lease deadline as its date, and not the time at which the record wa
 
 | What | Covered by the settled record |
 |---|---|
-| files, pages, index sections and router models that its roots or claims named | yes; every upload is claimed first |
+| files, pages, index sections and router models that its roots or claims named | yes; every upload is claimed first. What a cut-off writer uploads after the last sweep is destroyed after the second listing |
 | log frames and segment keys, up to its end | yes; ciphertext without a key can exist at a keeper that was stated destroyed and returns |
 | held answers, and pins on its own history | yes |
 | copies of deadlines | only after the second listing, which comes after the last write of the old writer |
-| payloads that a cut-off writer staged after the last sweep | no, nobody lists them again |
+| payloads that a cut-off writer staged after the last sweep | only after the second listing, which comes after the last write of the old writer |
 | uploads for the birth of a fork that is still open | no, an erase asks for them separately |
 | files of an ancestor that it read, and patches that another issuer wrote over its files | no, the pass of that database covers them |
 | files of a lost source region | no, the erase receipt names lost regions itself |
 | exports, dumps, and copies at an external service | no, nobody in RTDB |
 
-The payloads staged after the last sweep are a gap in the disposal itself. Close it before anything is signed.
+The second listing destroys the keys of late uploads and payloads (`CollectionRecords::destroy_late_writes`). No record says that it ran, so whoever signs runs it first.
 The statement names the four last rows as not covered, so that nobody reads silence as a promise.
 
 It can be asked at any time, also years later, because the settled record is permanent.

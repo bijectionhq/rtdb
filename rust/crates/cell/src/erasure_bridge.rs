@@ -196,6 +196,12 @@ impl DomainCollection {
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
         self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
     }
+
+    pub async fn clear_late_writes(
+        &self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
+    ) -> Result<bool> {
+        self.reach.clear_late_writes(&self.erasure(opener), time, db, settled).await
+    }
 }
 
 #[async_trait::async_trait]

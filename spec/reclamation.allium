@@ -768,6 +768,8 @@ rule EraseImageRetirement {
     -- A racing registration either precedes the seal or fails, including on retry after a stale observation.
     -- Sweep journals only after observing closure and reread DisposalReady before publishing DisposalSettled.
     -- Releasing the child marker transfers evidence to the permanent receipt and does not establish lease expiry.
+    -- A cut-off writer can store an upload or a staged payload after the last sweep. Once its leases and then its last request have ended, both are listed again and each key found is destroyed in both regions.
+    -- The due disposal and every erase that counts the disposed member wait for that listing. An object whose key nobody can name keeps both waiting and raises an incident.
     -- Gone covers only the named database, while each previously claimed or scoped departed family member still requires its own receipt and witnessed expiry.
     -- ImagesRetired records the current swap digest and the witnessed lower bound for that review.
     -- A later registration or a greater recorded reader deadline beyond that lower bound reopens review.

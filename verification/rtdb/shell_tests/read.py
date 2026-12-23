@@ -527,6 +527,8 @@ class ReadShellTests(ShellCase):
              "receipt.lease_deadline.judge(now) == DeadlineVerdict::Past", ("receipt.lease_deadline.judge(now) != DeadlineVerdict::NotYet",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "records.disposal_settled(database).await? else { return Ok(None) }", ("records.disposal_settled(database).await? else { continue }",)),
+            ("a departed family member discharges only after exact disposal and regional lease expiry",
+             "self.clear_late_writes(*database, receipt, now).await? else", ("Some(receipt.after_the_leases(*database)) else",)),
             ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",
              "progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;", ("",)),
             ("the pass's work record names the pass that claimed (SHARD-v2 R53)",

@@ -411,6 +411,14 @@ impl ByReachability {
         Collector::over(storage, time.clone()).page_unfinished_drop(db, deadline).await;
     }
 
+    /// Whether what the cut-off writer of the disposed `db` stored after the last sweep is destroyed, once it can store no more.
+    pub async fn clear_late_writes(
+        &self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
+    ) -> Result<bool> {
+        let now = time.witness_scope().await?;
+        Ok(Collector::over(storage, time.clone()).clear_late_writes(db, settled, now).await?.is_some())
+    }
+
     pub async fn page_kept_suspension(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
         super::erasure::raise_if_suspended_segment_late(storage.incidents(), time, db, end, erase_by).await;
     }

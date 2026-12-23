@@ -110,6 +110,11 @@ impl CollectionRecords<'_> {
         self.witness_retirement(database, &[LeaseScope::Unbounded], time).await?;
         delete_missing_ok(self.store, &key).await
     }
+
+    /// Drops the custody record of a payload whose key the caller found destroyed in both regions.
+    pub(super) async fn forget_staged_payload(&self, database: Uuid, address: PhysicalObjectName) -> Result<()> {
+        delete_missing_ok(self.store, &CollectionKey::StagedPayload { database, address }.encode()?).await
+    }
 }
 
 #[cfg(test)]

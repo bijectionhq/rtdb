@@ -1538,14 +1538,12 @@ impl Collector {
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
-        if self.storage.keeps_deadline_copies() {
-            for (database, receipt) in &receipts {
-                // A writer that the End cut off can still store an index page that no head names. It loses its keys and then its
-                // last request ends, so the listing that discharges the erase comes after both.
-                let Some(unread) = receipt.unread(*database, now) else { return Ok(None) };
-                if self.clear_unread_deadlines(None, unread).await? != EndedCopies::Cleared {
-                    return Ok(None);
-                }
+        for (database, receipt) in &receipts {
+            // A writer that the End cut off can still store a file, a staged payload or an index page that no head names. It loses
+            // its keys and then its last request ends, so the listings that discharge the erase come after both.
+            let Some(unread) = self.clear_late_writes(*database, receipt, now).await? else { return Ok(None) };
+            if self.clear_unread_deadlines(None, unread).await? != EndedCopies::Cleared {
+                return Ok(None);
             }
         }
         Ok(Some(receipts.into_iter().map(|(database, receipt)| (database, receipt.end)).collect()))

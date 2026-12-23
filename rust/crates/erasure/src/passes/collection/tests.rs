@@ -307,6 +307,71 @@ fn collector(cell: &Fixture) -> crate::Collector {
     crate::Collector::over(&cell.erasure, cell.keeper_time(Uuid::from_u128(1)))
 }
 
+/// A writer that the End cut off stores an upload and a staged payload after its database was swept for the last time. They
+/// are found once it can store no more, also when the family's key went with its last member. A damaged upload keeps the
+/// answer open and holds up no other.
+#[tokio::test]
+async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it_can_store_no_more() {
+    use rtdb_keys::{keyrings::Leaf, names::LineageId};
+    use rtdb_reclaim_ledger::collection::StagedPayloadKey;
+    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+    use rtdb_value::coord::WriterEpoch;
+
+    #[derive(PartialEq)]
+    enum After { Nothing, FamilyKeyGone, DamagedUpload }
+
+    for after in [After::Nothing, After::FamilyKeyGone, After::DamagedUpload] {
+        let (cell, store) = fixture();
+        let records = CollectionRecords::new(&store);
+        lineage_secrets::write_birth(&store, CHILD, CHILD).await.unwrap();
+        records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        let settled = records.finish_disposal(CHILD).await.unwrap().unwrap();
+
+        let family = LineageId(CHILD.into_bytes());
+        let tag = UploadTag::writer(Arc::clone(&store), CHILD, WriterEpoch(1));
+        let (keys, writer) = store.as_ref().clone().confined_to(family).publication(tag);
+        let staged = PhysicalObjectName { database_id: CHILD, sequence: 7 };
+        let [payload, upload, damaged] = [staged, PhysicalObjectName { sequence: 8, ..staged }, PhysicalObjectName { sequence: 9, ..staged }]
+            .map(|name| ObjectKey::new(name.to_string()).unwrap());
+        for object in [&payload, &upload, &damaged] {
+            writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"late")).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+        let seals = [store.seal_of(&payload).await.unwrap(), store.seal_of(&upload).await.unwrap()];
+        records.claim_staged_payload(CHILD, StagedPayloadKey {
+            address: staged, epoch: 1, seal: seals[0],
+            units: ProtectedUnits::new([UnitDigest([4; 32])].into()).unwrap(),
+        }).await.unwrap();
+        match after {
+            After::Nothing => {}
+            After::FamilyKeyGone => cell.erasure.families().destroy_last_member(CHILD, CHILD).await.unwrap(),
+            After::DamagedUpload => { cell.raw.overwrite(&damaged, Bytes::from_static(b"no header")).await; }
+        }
+
+        let clear = async || {
+            let time = cell.keeper_time(DATABASE);
+            let now = time.witness_scope().await.unwrap();
+            crate::Collector::over(&cell.erasure, time).clear_late_writes(CHILD, &settled, now).await.unwrap()
+        };
+        cell.world.lock().unwrap().set_time(120_000_000);
+        assert!(clear().await.is_none(), "the leases are past, and its last request can still land");
+        assert_eq!(records.staged_payload_page(CHILD, None).await.unwrap().0.len(), 1);
+
+        cell.world.lock().unwrap().set_time(400_000_000);
+        assert_eq!(clear().await.is_some(), after != After::DamagedUpload);
+        assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), usize::from(after == After::DamagedUpload));
+        assert!(records.staged_payload_page(CHILD, None).await.unwrap().0.is_empty());
+        let claimed: Vec<_> = records.claims(CHILD).await.unwrap().into_keys().collect();
+        assert_eq!(claimed, if after == After::DamagedUpload { vec![damaged] } else { Vec::new() });
+        for (object, seal) in [(&payload, seals[0]), (&upload, seals[1])] {
+            let opens = store.keys().fresh(object, seal).await
+                .is_ok_and(|ring| ring.page_key(Leaf { object: u32::from(seal.object), page: 0 }).is_ok());
+            assert!(!opens || after == After::FamilyKeyGone, "{object} still opens");
+        }
+    }
+}
+
 /// Finds two roots of the deadline index that it cannot open, and leaves nothing.
 struct DamagedDeadlineRoots;
 

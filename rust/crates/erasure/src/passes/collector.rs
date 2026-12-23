@@ -1,8 +1,8 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use logkeeper_contract::Refusal;
-use rtdb_log::{DatabaseLog, KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
+use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_lineage::{lineage, lineage_secrets};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
@@ -190,6 +190,24 @@ impl Collector {
                 }
             }
             DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
+        }
+    }
+
+    /// Destroys what the cut-off writer of the disposed `database` stored after the last sweep. `None` until its last write
+    /// can no longer land, and while an object is left whose key nobody can name, which an operator is told of.
+    pub(super) async fn clear_late_writes(
+        &self, database: Uuid, settled: &DisposalSettled, now: Witnessed,
+    ) -> Result<Option<UnreadHead>> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        match records.destroy_late_writes(database, settled, now).await? {
+            LateWrites::Destroyed(unread) => Ok(Some(unread)),
+            LateWrites::Awaited => Ok(None),
+            LateWrites::Damaged(objects) => {
+                for object in objects {
+                    super::erasure::ErasureIncident::ObjectUnsettled { database, object }.raise(self.storage.incidents());
+                }
+                Ok(None)
+            }
         }
     }
 
