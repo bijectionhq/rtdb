@@ -30,7 +30,7 @@ pub fn confirmed(
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
-        proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch }, pool, cell,
+        proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch.0 }, pool, cell,
     );
     let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let birth = head.birth.as_ref().map(|birth| birth_evidence(birth)).transpose().map_err(|_| Reason::Unavailable(proto::Empty {}))?;

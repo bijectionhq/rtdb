@@ -9,14 +9,14 @@ use rtdb_cell_records::fences::{
 };
 use rtdb_store::register::Pool;
 use rtdb_typed::fence::{FenceAuthority, FenceIssuer, FenceNamespace, FenceRegister, LineageStamp};
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::Result};
 use uuid::Uuid;
 
 #[derive(Clone, Debug)]
 pub struct FenceHome {
     pub pool: Pool,
     pub database: DatabaseId,
-    pub writer_epoch: u64,
+    pub writer_epoch: WriterEpoch,
     pub presence: FenceHomePresence,
 }
 

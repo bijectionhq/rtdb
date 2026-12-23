@@ -227,7 +227,7 @@ pub enum ConfirmedKind {
 
 pub struct ConfirmedHead {
     pub version: u64,
-    pub writer_epoch: u64,
+    pub writer_epoch: rtdb_value::coord::WriterEpoch,
     pub position: u64,
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
@@ -268,7 +268,7 @@ pub async fn read(
             rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
         };
         return Ok(ConfirmedHead {
-            version: observed.head.version.0, writer_epoch: observed.writer_epoch.0,
+            version: observed.head.version.0, writer_epoch: observed.writer_epoch,
             position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
             birth: None, last_restore: None, kind,
         });
@@ -301,7 +301,7 @@ pub async fn read(
         Head::End { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {
-        version: observed.head.version.0, writer_epoch: observed.writer_epoch.0, position,
+        version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, last_restore, kind,
     })
 }

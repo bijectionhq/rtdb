@@ -13,7 +13,7 @@ use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope};
+use rtdb_value::{coord::{TimedCut, WriterEpoch}, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ use super::*;
 pub struct PendingRowPosition {
     pub root: [u8; 32],
     pub cut: u64,
-    pub writer_epoch: u64,
+    pub writer_epoch: WriterEpoch,
     pub terminal: bool,
     pub after: FiredKey,
 }
@@ -83,7 +83,7 @@ impl<'a> PendingScope<'a> {
 }
 
 pub struct PendingRowDues {
-    pub writer_epoch: u64,
+    pub writer_epoch: WriterEpoch,
     pub lineage: [u8; 16],
     pub cut: u64,
     pub time_micros: Option<i64>,
@@ -186,7 +186,7 @@ pub struct FiredRowDue {
     pub db: Db,
     /// The name its slot has outside the index.
     pub id: TimerId,
-    pub writer_epoch: u64,
+    pub writer_epoch: WriterEpoch,
     pub owner: u32,
     pub row: FiredRow,
 }
@@ -209,7 +209,7 @@ pub struct FiredDuePage {
 /// What a database's head says of one entry of the pool's fired index.
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
-    Pending { writer_epoch: u64, row: FiredRow },
+    Pending { writer_epoch: WriterEpoch, row: FiredRow },
     /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
     Undecided,
     /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
@@ -346,7 +346,7 @@ impl HeadAccess {
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, self.cell.as_str(), due.db);
         Ok(match index.named_slot(roots, due.timer.id).await? {
             Some(NamedSlot { row, role, slot: Slot::FiredPending(slot) }) =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch.0, row: FiredRow { row, role, slot } },
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, row: FiredRow { row, role, slot } },
             Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,
             None => FiredStanding::Spurious,
         })
@@ -474,7 +474,7 @@ impl PendingDuesRead<'_> {
         let raw_progress = *scope.reader == ReaderScope::Unrestricted;
         let cut = head.cut().basis.position();
         let lineage = head.state().meta.lineage_id().0;
-        let writer_epoch = read.observed.writer_epoch.0;
+        let writer_epoch = read.observed.writer_epoch;
         let last_restore = match head.restore_coverage(head.state().ordering_position()) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: rtdb_value::coord::Version(mark.position),
@@ -581,7 +581,7 @@ impl PendingDuesRead<'_> {
         let (root, epoch, terminal) = if raw_progress {
             (cursor_root, writer_epoch, read.terminal)
         } else {
-            (Some([0; 32]), 0, false)
+            (Some([0; 32]), WriterEpoch(0), false)
         };
         // Every continuation and watermark carries the real read position inside its sealed token, which a restricted
         // page never discloses otherwise, so a later resume is judged against the restore lineage as a raw one is.

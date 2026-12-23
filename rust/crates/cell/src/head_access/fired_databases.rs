@@ -136,7 +136,7 @@ mod tests {
 
     fn due(db: u128) -> FiredRowDue {
         FiredRowDue {
-            db: Db(Uuid::from_u128(db)), id: TimerId::of_test(db + 100), writer_epoch: 1, owner: 0,
+            db: Db(Uuid::from_u128(db)), id: TimerId::of_test(db + 100), writer_epoch: rtdb_value::coord::WriterEpoch(1), owner: 0,
             row: FiredRow {
                 row: RowAddress { table: TableRef::new("app", "ranges"), row_key: b"a".to_vec() }, role: "owner".into(),
                 slot: FiredPending { armed: Armed { at_micros: 1, event_id: Uuid::from_u128(db + 100) }, fired_at_micros: 2 },

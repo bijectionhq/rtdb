@@ -4,7 +4,7 @@ use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosit
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -32,7 +32,7 @@ impl pool_watch::PoolWatch {
         let FiredRowDue { db: Db(database), id: _, writer_epoch, owner, row } = due;
         let armed = row.slot.armed;
         let statement = RowDueStatement {
-            cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch,
+            cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch: writer_epoch.0,
             table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_micros: armed.at_micros,
             fired_at_micros: row.slot.fired_at_micros, event_id: *armed.event_id.as_bytes(),
             edit_generation: *armed.event_id.as_bytes(),
@@ -41,7 +41,7 @@ impl pool_watch::PoolWatch {
         let ticket = self.sign_row_due(statement.clone())?;
         Ok(proto::RowDueEvent {
             scope: Some(proto::ServingScope::placed(
-                proto::ScopeRef { database_id: Bytes::copy_from_slice(database.as_bytes()), writer_epoch },
+                proto::ScopeRef { database_id: Bytes::copy_from_slice(database.as_bytes()), writer_epoch: writer_epoch.0 },
                 &statement.pool, &statement.cell,
             )),
             address: Some(proto::RowDeadlineAddress {
@@ -482,7 +482,7 @@ fn decode_watermark(bytes: &[u8], binding: &Bytes) -> Reply<PendingWatermark> {
 fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
     proto::PendingRowDuesCursor {
         selection_digest: binding, fired_root: Bytes::copy_from_slice(&resume.root), through: resume.cut,
-        writer_epoch: resume.writer_epoch, terminal: resume.terminal, after: Bytes::copy_from_slice(resume.after.as_bytes()),
+        writer_epoch: resume.writer_epoch.0, terminal: resume.terminal, after: Bytes::copy_from_slice(resume.after.as_bytes()),
     }.encode_to_vec().into()
 }
 
@@ -491,7 +491,7 @@ fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
     if &cursor.selection_digest != binding || cursor.after.is_empty() { return Err(invalid_cursor()); }
     Ok(PendingRowPosition {
         root: cursor.fired_root.as_ref().try_into().map_err(|_| invalid_cursor())?, cut: cursor.through,
-        writer_epoch: cursor.writer_epoch, terminal: cursor.terminal,
+        writer_epoch: WriterEpoch(cursor.writer_epoch), terminal: cursor.terminal,
         after: FiredKey::from_bytes(cursor.after.to_vec()),
     })
 }
@@ -522,7 +522,7 @@ mod tests {
         let binding = Bytes::from_static(&[5; 32]);
         let wrong_scope = Bytes::from_static(&[6; 32]);
         let cursor = PendingRowPosition {
-            root: [2; 32], cut: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
+            root: [2; 32], cut: u64::MAX, writer_epoch: WriterEpoch(u64::MAX), terminal: true, after: after.clone(),
         };
         let watermark = PendingWatermark { cut: u64::MAX, after: after.clone() };
         for (tag, body) in [
@@ -568,7 +568,7 @@ mod tests {
         };
         let binding = selection_binding(&DecodedPendingRowDues::try_from(request.clone()).unwrap(), "pool", "cell");
         let position = PendingRowPosition {
-            root: [2; 32], cut: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
+            root: [2; 32], cut: u64::MAX, writer_epoch: WriterEpoch(u64::MAX), terminal: true, after: after.clone(),
         };
         let continuation = encode_cursor(position.clone(), binding.clone());
         assert!(continuation.len() > 256);
@@ -598,7 +598,7 @@ mod tests {
             ..Default::default()
         };
         let resume = PendingRowPosition {
-            root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,
+            root: [2; 32], cut: 7, writer_epoch: WriterEpoch(3), terminal: true,
             after: FiredKey::from_bytes(b"seats-row-then-firing".to_vec()),
         };
         let selection = |request| DecodedPendingRowDues::try_from(request).unwrap();
@@ -636,7 +636,7 @@ mod tests {
         }
         assert_ne!(scoped(Some(0), None), unscoped, "owner 0 is a scope, as an owner of a database of one shard");
         assert!(decode_watermark(&encode_cursor(PendingRowPosition {
-            root: [2; 32], cut: 7, writer_epoch: 3, terminal: false, after: FiredKey::from_bytes(b"x".to_vec()),
+            root: [2; 32], cut: 7, writer_epoch: WriterEpoch(3), terminal: false, after: FiredKey::from_bytes(b"x".to_vec()),
         }, range.clone()), &range).is_err(), "a continuation is not a watermark");
     }
 

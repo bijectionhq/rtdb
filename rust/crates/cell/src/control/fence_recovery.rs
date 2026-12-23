@@ -350,7 +350,7 @@ impl PoolRecovery<'_> {
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if head.head.pool != address.pool || head.writer_epoch.0 != home.writer_epoch { return Ok(None); }
+        if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
         let deadline = self.budget;
@@ -414,7 +414,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         let cell = self.plane.desk.cell();
         let hot: Vec<_> = self.observed_homes().await?.into_iter()
             .filter_map(|home| match &home.observed.head.value {
-                Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch.0, genesis.writer)),
+                Head::Hot { genesis, .. } => Some((home.pool, home.database, home.observed.writer_epoch, genesis.writer)),
                 _ => None,
             })
             .collect();
@@ -448,7 +448,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     }
 
     async fn drain(&self, home: &FenceHome, namespace: FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
-        let request = FenceRecoveryRequest::Drain { database: home.database, epoch: home.writer_epoch, namespace, rebuild };
+        let request = FenceRecoveryRequest::Drain { database: home.database, epoch: home.writer_epoch.0, namespace, rebuild };
         match self.ask_writer(home, request).await? {
             Some(FenceRecoveryAnswer::Through(through)) => Ok(through),
             None => Err(registers_unavailable()),
@@ -457,7 +457,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     }
 
     async fn fence_absent(&self, home: &FenceHome) -> Result<Lsn> {
-        let request = FenceRecoveryRequest::SealAbsent { database: home.database, epoch: home.writer_epoch };
+        let request = FenceRecoveryRequest::SealAbsent { database: home.database, epoch: home.writer_epoch.0 };
         match self.ask_pool(&home.pool, home.database, request).await? {
             FenceRecoveryAnswer::Through(through) => Ok(through),
             _ => Err(invalid_record()),
@@ -565,7 +565,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
     }
 
     async fn resume(&self, home: &FenceHome, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
-        let request = FenceRecoveryRequest::Resume { database: home.database, epoch: home.writer_epoch, namespace, rebuild };
+        let request = FenceRecoveryRequest::Resume { database: home.database, epoch: home.writer_epoch.0, namespace, rebuild };
         match self.ask_writer(home, request).await? {
             Some(FenceRecoveryAnswer::Resumed) | None => Ok(()),
             Some(_) => Err(invalid_record()),
