@@ -278,6 +278,8 @@
 -- The accepted commits are an unordered set, so an upgrade lists both builds.
 -- The set is compatibility only: whether the process may still write is control-plane.allium StoreAdmission, judged at the append whatever the call lists.
 -- A request of the Data or Cell service that leaves a oneof without an arm and carries a field unknown to the server is refused InvalidRequest, because the absent choice has a meaning and the field can be a later arm.
+-- A request of the Data or Cell service with a retired field that changed what it asks for is refused InvalidRequest too, because the answer without the field is an answer to another question.
+-- On a request whose other retired fields are ignored, these are the offset of CountContributors, the keyset of FamilyMemberPageRequest and the grants of AttachRequest.
 -- A native Transact is checked the same way before it is decoded, and one that carries a retired field, such as a branch or a condition on its time, is refused InvalidRequest instead of landing without it.
 -- A native Query or Changes is checked too, and one with a retired field that named other rows (a branch, a held scope, a custody selection) is refused InvalidRequest instead of answering from the main table.
 -- A retired field that asked only for evidence beside the same rows is ignored on a native read.

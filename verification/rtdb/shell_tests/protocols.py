@@ -1792,7 +1792,7 @@ class ProtocolsShellTests(ShellCase):
             ('a state-bearing request checks retired fields before deserialization (P11)',
              'check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;\n    M::decode(frame)', ('M::decode(frame)',)),
             ('retired state-bearing fields are refused throughout the typed request (P11)',
-             'check(body, named(nested)?, mode, remaining)?;', ('let _ = body;',)),
+             'check(body, &SCHEMAS.messages[nested], mode, remaining)?;', ('let _ = body;',)),
             ("Publish uses the authenticated principal's current decision visibility (P11)",
              'let (visibility, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;',
              ('let (_, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;\n        let visibility = rtdb_value::labels::DecisionVisibility::unrestricted();',)),

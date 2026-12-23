@@ -311,6 +311,17 @@ Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
 
+=== Retired fields that changed what a call asks for
+
+A Data or Cell request of an old client is now refused with `INVALID_ARGUMENT` when it sets one of these retired fields:
+
+* `offset` (4) of `Query.CountContributors`
+* `keyset` (4) of `FamilyMemberPageRequest`
+* `grants` (4) of `AttachRequest`
+
+Until this release the server ignored them: a request for a later page got the first one again, and an attach succeeded without admitting the tenants that it named.
+A client built from the current protos cannot set them.
+
 === Required features on Cell calls
 
 A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.

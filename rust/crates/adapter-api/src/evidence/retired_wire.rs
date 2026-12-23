@@ -1,6 +1,6 @@
 //! Admit the declared protobuf shape before decoding can discard retired fields, or a choice that this build does not know.
 
-use std::{collections::HashMap, marker::PhantomData, sync::LazyLock};
+use std::{collections::{BTreeMap, HashMap}, marker::PhantomData, sync::LazyLock};
 
 use bytes::Buf;
 use prost::{
@@ -21,6 +21,8 @@ struct MessageSchema {
     critical: Vec<u32>,
     /// Retired numbers that a request may carry, because they asked only for evidence beside the same rows.
     advisory: &'static [u32],
+    /// Retired numbers that no request may carry, because what is done without them is not what the request asks for.
+    binding: &'static [u32],
     reserved: Vec<ReservedRange>,
     fields: HashMap<u32, FieldSchema>,
     /// One bit for each oneof of the message.
@@ -29,8 +31,8 @@ struct MessageSchema {
 }
 
 struct FieldSchema {
-    /// The type of a message field.
-    child: Option<String>,
+    /// The place of a message field's type in [`Schemas::messages`].
+    child: Option<usize>,
     /// The bit of the oneof that the field is an arm of, or zero.
     choice: u64,
 }
@@ -50,7 +52,7 @@ macro_rules! reply_admission {
 }
 
 #[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
-static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
+static SCHEMAS: LazyLock<Schemas> = LazyLock::new(|| {
     let descriptors = [include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")).as_slice(), rtdb_wire::DESCRIPTOR];
     let files = descriptors.into_iter().flat_map(|descriptor| {
         FileDescriptorSet::decode(descriptor).expect("Prost emits each descriptor and its messages from the same schema").file
@@ -63,65 +65,84 @@ static SCHEMAS: LazyLock<HashMap<String, MessageSchema>> = LazyLock::new(|| {
         data::PlaceCensusReply,
         data::PlanJoinOrderAnswer,
     ];
-    let mut schemas = HashMap::new();
+    let mut messages = BTreeMap::new();
     for file in files {
         let package = file.package.unwrap_or_default();
         let package = if package.is_empty() { package } else { format!(".{package}") };
         for message in file.message_type {
-            register(&mut schemas, &admission, &package, message);
+            collect(&mut messages, &package, message);
         }
     }
-    schemas
+    let places: HashMap<String, usize> = messages.keys().cloned().zip(0..).collect();
+    let messages = messages.into_iter().map(|(name, message)| MessageSchema::of(&name, message, &places, &admission)).collect();
+    Schemas { messages, places }
 });
 
-#[allow(clippy::expect_used, reason = "protoc names the type of every message field in the embedded descriptor.")]
-fn register(
-    schemas: &mut HashMap<String, MessageSchema>,
-    admission: &HashMap<String, AdmitReply>,
-    parent: &str,
-    message: DescriptorProto,
-) {
+struct Schemas {
+    messages: Vec<MessageSchema>,
+    places: HashMap<String, usize>,
+}
+
+/// Takes `message` and the messages declared in it, each under its full name.
+fn collect(messages: &mut BTreeMap<String, DescriptorProto>, parent: &str, mut message: DescriptorProto) {
     let name = format!("{parent}.{}", message.name());
-    let fields: HashMap<u32, FieldSchema> = message.field.into_iter().map(|field| {
-        // protoc declares an optional scalar as a oneof of its own, whose absence is no choice.
-        let choice = field.oneof_index.filter(|_| !field.proto3_optional()).map_or(0, |index| 1 << index);
-        let child = (field.r#type() == Type::Message).then(|| field.type_name.clone().expect("a message field has a type name"));
-        (field.number() as u32, FieldSchema { child, choice })
-    }).collect();
-    let choices = fields.values().fold(0, |choices, field| choices | field.choice);
-    for nested in message.nested_type {
-        register(schemas, admission, &name, nested);
+    for nested in std::mem::take(&mut message.nested_type) {
+        collect(messages, &name, nested);
     }
-    let admit = admission.get(&name).copied();
-    let critical = match name.as_str() {
-        ".rtdb.data.v1.EdepEvidence" => vec![2],
-        ".rtdb.data.v1.CutCertificate" => vec![17],
-        ".rtdb.data.v1.ReadPage" => vec![12, 13],
-        ".rtdb.data.v1.OwnerFrame.Sealed" => vec![3, 4, 5],
-        ".rtdb.data.v1.Applied" => vec![14],
-        ".rtdb.cell.v1.PoolWatchHead" => vec![12, 13],
-        ".rtdb.cell.v1.HeadEvidence" => vec![14, 15],
-        ".rtdb.cell.v1.ForkBirthEvidence" => vec![3],
-        ".rtdb.cell.v1.ForkRequest" => vec![14],
-        ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
-        _ => Vec::new(),
-    };
-    let advisory: &[u32] = match name.as_str() {
-        // observe_receiver_clock and custody_release_evidence.
-        ".rtdb.v1.QueryRequest" => &[6, 7],
-        // custody_release_evidence.
-        ".rtdb.v1.ChangesRequest" => &[11],
-        _ => &[],
-    };
-    schemas.insert(name, MessageSchema { critical, advisory, reserved: message.reserved_range, fields, choices, admit });
+    messages.insert(name, message);
+}
+
+impl MessageSchema {
+    #[allow(clippy::expect_used, reason = "protoc declares the type of every message field in the embedded descriptors.")]
+    fn of(
+        name: &str, message: DescriptorProto, places: &HashMap<String, usize>, admission: &HashMap<String, AdmitReply>,
+    ) -> Self {
+        let fields: HashMap<u32, FieldSchema> = message.field.into_iter().map(|field| {
+            // protoc declares an optional scalar as a oneof of its own, whose absence is no choice.
+            let choice = field.oneof_index.filter(|_| !field.proto3_optional()).map_or(0, |index| 1 << index);
+            let child = (field.r#type() == Type::Message)
+                .then(|| *places.get(field.type_name()).expect("a message field has a declared type"));
+            (field.number() as u32, FieldSchema { child, choice })
+        }).collect();
+        let choices = fields.values().fold(0, |choices, field| choices | field.choice);
+        let critical = match name {
+            ".rtdb.data.v1.EdepEvidence" => vec![2],
+            ".rtdb.data.v1.CutCertificate" => vec![17],
+            ".rtdb.data.v1.ReadPage" => vec![12, 13],
+            ".rtdb.data.v1.OwnerFrame.Sealed" => vec![3, 4, 5],
+            ".rtdb.data.v1.Applied" => vec![14],
+            ".rtdb.cell.v1.PoolWatchHead" => vec![12, 13],
+            ".rtdb.cell.v1.HeadEvidence" => vec![14, 15],
+            ".rtdb.cell.v1.ForkBirthEvidence" => vec![3],
+            ".rtdb.cell.v1.ForkRequest" => vec![14],
+            ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
+            _ => Vec::new(),
+        };
+        let advisory: &[u32] = match name {
+            // observe_receiver_clock and custody_release_evidence.
+            ".rtdb.v1.QueryRequest" => &[6, 7],
+            // custody_release_evidence.
+            ".rtdb.v1.ChangesRequest" => &[11],
+            _ => &[],
+        };
+        let binding: &[u32] = match name {
+            // offset: the page would begin at the first contributor again.
+            ".rtdb.data.v1.Query.CountContributors" => &[4],
+            // keyset: the page would begin at the first subject again.
+            ".rtdb.data.v1.FamilyMemberPageRequest" => &[4],
+            // grants: the tenants it names would not be admitted.
+            ".rtdb.cell.v1.AttachRequest" => &[4],
+            _ => &[],
+        };
+        let admit = admission.get(name).copied();
+        Self { critical, advisory, binding, reserved: message.reserved_range, fields, choices, admit }
+    }
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
-    named(&format!(".{}", M::full_name()))
-}
-
-fn named(name: &str) -> Result<&'static MessageSchema, Status> {
-    SCHEMAS.get(name).ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
+    let name = format!(".{}", M::full_name());
+    SCHEMAS.places.get(&name).map(|place| &SCHEMAS.messages[*place])
+        .ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
 }
 
 #[derive(Clone, Copy)]
@@ -129,7 +150,7 @@ enum Check {
     RetiredFields,
     /// A request. A choice that this build does not know is refused, because an absent one has a meaning of its own.
     Request,
-    /// A request whose retired fields its decoder ignores, unless one is critical.
+    /// A request whose retired fields its decoder ignores, unless one is critical or binding.
     Choices,
     Reply,
 }
@@ -156,14 +177,14 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
             return Err(crate::status::edep_refusal(super::certificate::unsupported_extension()));
         }
         let retired = schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32)));
-        if retired && mode.refuses_retired() && !schema.advisory.contains(&tag) {
+        if retired && (mode.refuses_retired() && !schema.advisory.contains(&tag) || schema.binding.contains(&tag)) {
             return Err(Status::invalid_argument("Message carries a retired protobuf field"));
         }
         let field = schema.fields.get(&tag);
         chosen |= field.map_or(0, |field| field.choice);
         unknown |= field.is_none() && !retired;
         if wire == WireType::LengthDelimited
-            && let Some(nested) = field.and_then(|field| field.child.as_ref())
+            && let Some(nested) = field.and_then(|field| field.child)
         {
             let remaining = depth.checked_sub(1)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message nesting is too deep"))?;
@@ -171,7 +192,7 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
                 .map_err(|_| Status::invalid_argument("Protobuf message is too large"))?;
             let (body, rest) = fields.split_at_checked(length)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message is truncated"))?;
-            check(body, named(nested)?, mode, remaining)?;
+            check(body, &SCHEMAS.messages[nested], mode, remaining)?;
             fields = rest;
         } else {
             skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;
@@ -415,6 +436,33 @@ mod tests {
         prost::encoding::bool::encode(19, &true, &mut retired);
         check_request_choices::<data::ReadRequest>(&retired).unwrap();
         assert!(decode_refusal(&unknown(Vec::new())).is_ok(), "a reply may grow");
+    }
+
+    #[test]
+    fn a_request_that_asks_for_something_else_in_a_retired_field_is_refused_whatever_checks_it() {
+        use crate::cell::v1 as cell;
+
+        fn refused<M: Name>(tag: u32, nested: &[u32]) {
+            let mut bytes = Vec::new();
+            encode(tag, &b"asked".to_vec(), &mut bytes);
+            for outer in nested.iter().rev() {
+                let mut envelope = Vec::new();
+                encode(*outer, &bytes, &mut envelope);
+                bytes = envelope;
+            }
+            for check in [check_request_choices::<M>, check_request_fields::<M>] {
+                assert_eq!(check(&bytes).unwrap_err().message(), "Message carries a retired protobuf field", "{} {tag}", M::NAME);
+            }
+        }
+        refused::<cell::AttachRequest>(4, &[]);
+        refused::<data::FamilyMemberPageRequest>(4, &[]);
+        refused::<data::ReadRequest>(4, &[3, 27]);
+        refused::<data::SealedReadRequest>(4, &[3, 27]);
+        refused::<data::FamilyMemberPageRequest>(4, &[2, 3, 27]);
+
+        let mut ignored = Vec::new();
+        encode(8, &b"evidence".to_vec(), &mut ignored);
+        check_request_choices::<data::ReadRequest>(&ignored).unwrap();
     }
 
     #[test]
