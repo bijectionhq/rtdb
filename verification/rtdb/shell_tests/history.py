@@ -1699,6 +1699,8 @@ class HistoryShellTests(ShellCase):
     def test_system_time_does_not_fall_with_versions_and_may_tie(self):
         shell = "version-time"
         for law, original, replacement in (
+            ("a decision passes the check of its record before it is an append",
+             "Checked::after(head, recorded.receipt.basis.position(), recorded).map_err(", "Ok::<_, Anomaly>(()).map_err("),
             ("a record is checked against the head it is applied to",
              "let checked = Checked::after(&self.head, position, tx)?;\n            self.install_record(checked)",
              "let checked = Checked::after(&self.head, tx.receipt.basis.position(), tx)?;\n            self.install_record(checked)"),

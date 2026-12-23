@@ -2305,6 +2305,11 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let (judged, (meta, sections)) = judged?;
+            let TransactionRecord::Tx(recorded) = judged.record();
+            Checked::after(head, recorded.receipt.basis.position(), recorded).map_err(|mut refused| {
+                refused.message = Some("Nothing was written. A replay would refuse the record of this decision, so it is not appended".into());
+                refused
+            })?;
             Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up }))
         }
     }

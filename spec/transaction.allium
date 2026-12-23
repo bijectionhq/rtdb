@@ -875,6 +875,7 @@ invariant AnExactTransitionKeepsSpendAndReturnsHeadroom {
 entity TypedRecord {
     -- A recorded typed decision as its writer adopts it or a follower replays it.
     -- Replay compares the record with its frame and judges nothing again, so a rule of the judge that is newer than a record does not refuse it.
+    -- A decision passes the same comparison at the head it is made over before it is appended, and one that fails is refused and writes nothing.
     -- The journal of an embedded engine installs a recorded decision in the same way.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.
     -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises, custody dependency and client admission commitment.
