@@ -4011,6 +4011,11 @@ verification/verus/cell_call_access/laws.rs	-	verus	keep	r-w1-core	Who gets whic
 verification/verus/cell_call_access/laws.rs	cell_call_access	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active
 verification/verus/cell_call_access/proof.rs	-	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active
 verification/verus/cell_call_access/proof.rs	cell_call_access	verus	keep	r-w1-core	Who gets which call of the Cell service: the right that a directory read asks of a capability, and the access that a hosted lifecycle verb needs [rtdb-adapter-server]	design	active
+rust/crates/typed/src/judge/write_gate.rs	write_gate	verus	keep	r-w4-query	The label gate of typed writes	design	active
+verification/verus/write_gate/area.json	-	verus	keep	r-w4-query	The label gate of typed writes	design	active
+verification/verus/write_gate/area.json	write_gate	verus	keep	r-w4-query	The label gate of typed writes	design	active
+verification/verus/write_gate/proof.rs	-	verus	keep	r-w4-query	The label gate of typed writes	design	active
+verification/verus/write_gate/proof.rs	write_gate	verus	keep	r-w4-query	The label gate of typed writes	design	active
 rust/crates/typed/src/read/page_room.rs	page_room	verus	keep	r-w4-query	PAGE-ROOM-1: a primary walk holds at most one row past its page, and a history is resolved exactly where its allowance pays for it	design	active
 rust/crates/typed/src/read/primary.rs	page_room	verus	keep	r-w4-query	PAGE-ROOM-1: a primary walk holds at most one row past its page, and a history is resolved exactly where its allowance pays for it	design	active
 verification/verus/page_room/area.json	-	verus	keep	r-w4-query	PAGE-ROOM-1: a primary walk holds at most one row past its page, and a history is resolved exactly where its allowance pays for it	design	active

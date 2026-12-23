@@ -1,0 +1,83 @@
+{
+  "summary": "A write into a labelled table is refused unless its label is not empty and the caller may write it, or the caller may write every label.",
+  "caller_sources": [
+    "rust/crates/typed/src/judge.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::gate::authorized": "rust/crates/typed/src/judge/write_gate.rs",
+    "proof::gate::may_change": "rust/crates/typed/src/judge/write_gate.rs"
+  },
+  "controls": {
+    "a_row_without_a_label_passes": {
+      "defect": "A row without a label passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "find": "        None => false,\n    }\n}\n\n/// Whether the caller may change",
+          "replace": "        None => true,\n    }\n}\n\n/// Whether the caller may change"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "function": "authorized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_label_passes": {
+      "defect": "An empty label passes to the scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "find": "if bytes.len() == 0 { false } else { admits(bytes) }",
+          "replace": "admits(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "function": "authorized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scoped_caller_changes_every_row": {
+      "defect": "A scoped caller may change every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "find": "Written::EveryRow => every,",
+          "replace": "Written::EveryRow => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "function": "may_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_written_without_its_label": {
+      "defect": "A row is written without its label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "find": "if every { true } else { authorized(label, admits) }",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/write_gate.rs",
+          "function": "may_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

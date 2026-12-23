@@ -18,9 +18,12 @@ use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
 mod fence;
+mod write_gate;
 pub use fence::judge_fence_claims;
 mod bounds;
 pub use bounds::{StoredRows, settle_erased};
+
+use write_gate::Written;
 
 pub mod judge_step;
 pub mod row_history;
@@ -196,9 +199,36 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         }.map_err(|_| Refusal::ProtectedRowUnreadable)
     }
 
+    fn writes_label(&self, label: Option<&[u8]>) -> bool {
+        write_gate::authorized(label, |label| self.visibility.admits_write_label(label))
+    }
+
     fn require_write_label(&self, label: Option<&[u8]>) -> Result<(), Refusal> {
-        label.filter(|label| !label.is_empty() && self.visibility.admits_write_label(label))
-            .map(|_| ()).ok_or(Refusal::ProtectedRowUnreadable)
+        self.writes_label(label).then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
+    }
+
+    fn require_change(&self, written: Written<'_>) -> Result<(), Refusal> {
+        write_gate::may_change(written, self.visibility.writes_every_label(), |label| self.visibility.admits_write_label(label))
+            .then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
+    }
+
+    /// The caller may write `row`, whose table is labelled by `column`.
+    fn require_row_write(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
+        self.require_change(column.map_or(Written::Open, |column| Written::Row(row.visibility_label(column))))
+    }
+
+    /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.
+    fn require_counter_write(&self, column: Option<&str>, place: &[u8], live: Option<&Row>) -> Result<(), Refusal> {
+        self.require_change(column.map_or(Written::Open, |column| Written::Row(if column == crate::model::PLACE {
+            Some(place)
+        } else {
+            live.and_then(|row| row.visibility_label(column))
+        })))
+    }
+
+    /// Where the place is the label, the caller may write at `place`. This is asked before any row is read.
+    fn require_place_write(&self, column: Option<&str>, place: &[u8]) -> Result<(), Refusal> {
+        if column == Some(crate::model::PLACE) { self.require_change(Written::Row(Some(place))) } else { Ok(()) }
     }
 
     /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
@@ -257,7 +287,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
                 _ => None,
             }),
         };
-        label.is_some_and(|label| !label.is_empty() && self.visibility.admits_write_label(label))
+        self.writes_label(label)
     }
 
 }
@@ -494,7 +524,9 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         if !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
-        let governed = live_plan.and_then(|_| view.view.label_column(&add.table));
+        let labelled = view.view.label_column(&add.table);
+        view.require_place_write(labelled, &add.place)?;
+        let governed = live_plan.and_then(|_| labelled);
         if let Some(column) = governed {
             view.clear_point(column, &add.place)?;
         }
@@ -507,6 +539,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             }
         };
         let live = opening.as_ref();
+        view.require_counter_write(labelled, &add.place, live)?;
         if let Some(column) = governed {
             let label = if column == crate::model::PLACE {
                 Some(add.place.as_slice())
@@ -1390,7 +1423,7 @@ fn materialize<'v, V: Predecessor>(
     let condition = submit.selected_adds(branch);
     let view = judged.view;
     if ops.iter().flat_map(Mutation::binding_refs)
-        .any(|binding| !judged.visibility.admits_write_label(&binding.place))
+        .any(|binding| !judged.writes_label(Some(&binding.place)))
     {
         return Err(Refusal::ProtectedRowUnreadable);
     }
@@ -1536,10 +1569,10 @@ fn materialize<'v, V: Predecessor>(
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
                 if column == Some(crate::model::PLACE) && edit.label != edit.place { return Err(invalid()); }
-                if !judged.visibility.admits_write_label(&edit.label) { return Err(Refusal::ProtectedRowUnreadable); }
+                judged.require_write_label(Some(&edit.label))?;
                 match column {
                     Some(crate::model::PLACE) => {}
-                    None => view.require_series_labels(&edit, &|row| judged.visibility.admits_write_label(&row.label))?,
+                    None => view.require_series_labels(&edit, &|row| judged.writes_label(Some(&row.label)))?,
                     Some(_) => {
                         // Only subscribers to this edit's label see its removal. A change of label
                         // needs an explicit removal on the old label before the new put.
@@ -1559,6 +1592,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
+                judged.require_change(overlay.label_column(table).map_or(Written::Open, |_| Written::EveryRow))?;
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
                 }
@@ -1569,6 +1603,7 @@ fn materialize<'v, V: Predecessor>(
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
+                judged.require_row_write(overlay.label_column(table), &row)?;
                 let mut row = row;
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
                     bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
@@ -1579,9 +1614,17 @@ fn materialize<'v, V: Predecessor>(
                 let def = overlay.defined(table)?;
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
+                let column = overlay.label_column(table);
+                judged.require_place_write(column, place)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
                     let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
+                    if column.is_some() {
+                        let ended = valid.at(identity.time.0);
+                        for row in overlay.slices(table, &key)?.iter().filter(|row| row.valid.overlaps(&ended)) {
+                            judged.require_row_write(column, row)?;
+                        }
+                    }
                     emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
             }
@@ -1595,6 +1638,8 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
                 admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
+                let column = overlay.label_column(table);
+                judged.require_place_write(column, place)?;
                 let key = row_key(place, id);
                 let mut intervals = BTreeSet::new();
                 for row in overlay.slices(table, &key)?.iter()
@@ -1602,6 +1647,7 @@ fn materialize<'v, V: Predecessor>(
                 {
                     if let Some(overlap) = row.valid.intersection(valid) {
                         judged.require_label(overlay.label_column(table), row)?;
+                        judged.require_row_write(column, row)?;
                         intervals.insert(overlap);
                     }
                 }
@@ -1621,9 +1667,7 @@ fn materialize<'v, V: Predecessor>(
                 let governed = overlay.label_column(&d.table);
                 if let Some(column) = governed {
                     judged.clear_point(column, &d.place)?;
-                    if column == crate::model::PLACE && !judged.visibility.admits_write_label(&d.place) {
-                        return Err(Refusal::ProtectedRowUnreadable);
-                    }
+                    judged.require_place_write(governed, &d.place)?;
                 }
                 let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
                     .ok_or(Refusal::CounterBound { mutation })?;
@@ -1640,7 +1684,10 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
                 checked_add(&def, add, mutation)?;
+                let column = overlay.label_column(&add.table);
+                judged.require_place_write(column, &add.place)?;
                 let current = with_row_key(&add.place, &add.id, |key| overlay.row(&add.table, key))?;
+                judged.require_counter_write(column, &add.place, current.as_ref())?;
                 let expires = added_expiry(current.as_ref(), add.expires);
                 if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;

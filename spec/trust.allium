@@ -552,6 +552,23 @@ rule DecisionClearance {
         observation.cleared = true
 }
 
+rule TypedWriteStaysInTheWriteScope {
+    -- A put is judged on the label of the row it writes, and an add on the label of its counter.
+    -- An add states no label, so a counter that it creates has a label only where the place is the label.
+    -- A delete and a retraction are judged on the label of each row that they end.
+    -- Where the place is the label, a write is judged on its place before any row is read.
+    -- Dropping a labelled table needs a scope that may write every label.
+    -- A put does not read the version that it replaces, so its label is not judged.
+    -- A missing or empty label is refused to a caller whose write labels are listed.
+    when: TypedWriteDecided(write, scope)
+    requires: write.table.governed
+        and not scope.writes_every_label
+        and not scope.write_labels.contains(write.label)
+
+    ensures:
+        write.refused = ProtectedRowUnreadable
+}
+
 rule FeedKeyIntervalBindsItsDatabase {
     -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.
     when: DatabaseCallRequested(capability, database)

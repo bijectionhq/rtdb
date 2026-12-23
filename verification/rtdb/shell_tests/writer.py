@@ -612,7 +612,7 @@ class WriterShellTests(ShellCase):
             ("AD1 a stale proposal refuses before the carrier reads binding state",
              "&& !binding_time.admits_proposal(unit)", "&& false"),
             ("AD1 ordered binding disclosure requires every selected write label",
-             ".any(|binding| !judged.visibility.admits_write_label(&binding.place))", ".any(|_| false)"),
+             ".any(|binding| !judged.writes_label(Some(&binding.place)))", ".any(|_| false)"),
             ("AD1 every ordered creation runs the mint admission check",
              "if !binding_time.admits_create(unit)", "if false"),
             ("AD1 existing retirement heads activate the horizon when configuration is absent",

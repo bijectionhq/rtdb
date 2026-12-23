@@ -1601,7 +1601,7 @@ class TransactionShellTests(ShellCase):
     def test_selected_binding_is_atomic_at_its_owner(self):
         for law, original, mutant in (
             ("binding write authority is checked before observing the point",
-             ".any(|binding| !judged.visibility.admits_write_label(&binding.place))", ".any(|_| false)"),
+             ".any(|binding| !judged.writes_label(Some(&binding.place)))", ".any(|_| false)"),
             ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
              "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
              "if let Mutation::PutBound { bindings, .. } = op {"),
@@ -3051,8 +3051,8 @@ class TransactionShellTests(ShellCase):
              "    if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }\n    if add.expires",
              "    if add.expires"),
             ("inverted bounds are refused",
-             "checked_add(&def, add, mutation)?;\n                let current = with_row_key(&add.place, &add.id, |key| overlay",
-             "\n                let current = with_row_key(&add.place, &add.id, |key| overlay"),
+             "checked_add(&def, add, mutation)?;\n                let column = overlay.label_column(&add.table);",
+             "\n                let column = overlay.label_column(&add.table);"),
             ("a decoded frame keeps ordered results",
              "\n                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)", ""),
             ("replay returns the committed frame's recorded results",
@@ -3105,6 +3105,8 @@ class TransactionShellTests(ShellCase):
         for law, original, replacement in (
             ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
              "judged.require_label(overlay.label_column(table), row)?;", ""),
+            ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
+             "judged.require_row_write(column, row)?;\n                        intervals", "intervals"),
             ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
              "intervals.insert(overlap);", "intervals.insert(valid);"),
             ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",

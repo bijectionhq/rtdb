@@ -1796,6 +1796,59 @@ fn a_restricted_guard_beyond_readable_or_written_support_refuses_whatever_the_ta
 }
 
 #[test]
+fn a_write_needs_a_label_that_the_caller_may_write() {
+    let labelled = |id: &[u8], label: Option<&[u8]>| {
+        let Mutation::Put { table, mut row } = put(id, "ada") else { unreachable!() };
+        if let Some(label) = label { row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec()))); }
+        Mutation::Put { table, row }
+    };
+    let removed = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() };
+    let judged = |view: &View, write: &[u8], op: Mutation| judge_scoped(view, &scoped(b"other", write), &submit(vec![op]));
+    let view = |column: &str| {
+        let mut held = counter_row(5, None);
+        held.columns.insert("label".into(), Value::Binary(b"other".to_vec()));
+        let mut view = holding(held);
+        view.definitions.get_mut(&table()).unwrap().def.columns.push(rtdb_typed::model::ColumnDef {
+            name: "label".into(), ty: rtdb_typed::model::ColumnType::Binary, nullable: true, backfill: None,
+        });
+        view.label_columns.insert(table(), column.to_owned());
+        view
+    };
+
+    let by_column = view("label");
+    assert!(matches!(judged(&by_column, b"team", labelled(b"new", Some(b"team"))), Ok(Resolution::Append(_))));
+    for label in [None, Some(b"".as_slice()), Some(b"other".as_slice())] {
+        assert_eq!(judged(&by_column, b"team", labelled(b"new", label)).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+    // The caller reads the held row, whose label is `other`.
+    for op in [removed(b"c"), Mutation::Add(counter(1, None))] {
+        assert_eq!(judged(&by_column, b"team", op.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
+        assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
+    }
+
+    let mut versioned = view("label");
+    versioned.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
+    let retract = Mutation::Retract { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), from: None, to: None, units: Default::default() };
+    assert_eq!(judged(&versioned, b"team", retract.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    assert!(matches!(judged(&versioned, b"other", retract), Ok(Resolution::Append(_))));
+
+    let by_place = view("_place");
+    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::Add(BoundedAdd { id: b"absent".to_vec(), ..counter(1, None) })] {
+        assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+    assert!(matches!(judged(&by_place, b"home", put(b"new", "ada")), Ok(Resolution::Append(_))));
+    let grouped = |adds| Submit {
+        alternative: Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(adds).unwrap()), on_false: vec![] }), ..submit(vec![])
+    };
+    assert_eq!(judge_scoped(&by_place, &scoped(b"home", b"team"), &grouped(vec![counter(1, None)])).unwrap_err(),
+        Refusal::ProtectedRowUnreadable);
+
+    let drop = || Mutation::DropTable { table: table(), permit: [4; 32] };
+    assert_eq!(judged(&by_place, b"home", drop()).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    assert!(matches!(decide_with(&by_place, &submit(vec![drop()])), Ok(Resolution::Append(_))));
+}
+
+#[test]
 fn a_guard_at_readable_places_is_judged_on_content() {
     let mut view = defined();
     view.label_columns.insert(table(), "_place".to_owned());

@@ -261,6 +261,8 @@ impl DecisionVisibility {
         self
     }
 
+    pub fn writes_every_label(&self) -> bool { self.writes == WriteLabels::All }
+
     pub fn admits_write_label(&self, label: &[u8]) -> bool {
         match &self.writes {
             WriteLabels::All => true,
