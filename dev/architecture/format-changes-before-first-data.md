@@ -4,10 +4,10 @@
 It was written on 2026-12-23 from the source, the other proposals and one question to each lane that owns a format.
 Nothing was compiled, run or measured for it, and every size is an estimate.
 
-- **Asked:** one break of the stored formats, with admission by name (row 1), the removals and the small repairs. The other questions stand in the table below.
+- **Asked:** admission by name (row 1), and one break of the stored formats with the removals and the small repairs. The other questions stand in the table below.
 - **It costs** one reset: every test database is deleted and made again, on one day, together with the pin of Bijection.
 - **It saves** the same reset later, when it would close every database with data. After row 1 a field that only adds something closes none.
-- **It makes sense until** the first database with real data. After that day only row 1 is still worth a reset, and it gets dearer with each database.
+- **It makes sense until** the first database with real data. After that day no row is worth a reset, and row 1 needs none.
 
 ## The questions for the owner, in the order in which they have to be answered
 
@@ -33,7 +33,7 @@ A database admits the ids, and a build opens it only if it has the same ones.
 So one new optional field closes every database that admitted a family whose file imports it, and even a renamed field does.
 [The schema proposal](schema-admission-proposal.md) lists 63 such commits for the transaction batch in one week.
 
-**Proposed.** A family has a name and a generation that a person writes, and its id is the digest of these two.
+**Proposed.** A family has a name and a generation that a person writes. The first generation keeps the id of today, and a later one has the digest of name and generation as its id.
 The digest of the message files stays, but as a check: a table in the repository pins it for each family, and a test fails when a file changes without a decision.
 The decision is one of three.
 
@@ -45,8 +45,9 @@ The decision is one of three.
 
 - A feature name is admitted like a lazy family (`SchemaInventory::add_lazy`): the first write that uses it appends its admission before it.
   An older build does not know the name and refuses the database as `BehindSchema`, so it never skips a field that it cannot read, and never writes a record again without it.
-- The stored shape of `SchemaAdmitted` and of a framed value does not change. Only the 32 bytes of each id do.
-- This is the part that must come in the break. Who may enable a name during an upgrade is the rest of the schema proposal, and it can follow later without a reset.
+- The stored shape of `SchemaAdmitted` and of a framed value does not change, and the ids of today need not change either: a build only compares them.
+  So each family keeps today's digest as the id of its first generation, and row 1 closes no database. It can land before the break ([the plan](format-break-plan.md)).
+- Who may enable a name during an upgrade is the rest of the schema proposal, and it can follow later without a reset.
 - **The danger is a wrong decision:** a field that is pinned as harmless and is not. Today nobody can make that mistake.
   The test must therefore print the field and ask for a feature name, and only a change of names or comments may pin without one.
 
@@ -63,7 +64,7 @@ The numbers are names and not an order.
 
 | # | Change | What it repairs | Size | What depends on it | Later | Recommendation |
 |---|---|---|---|---|---|---|
-| 1 | Admission by name | the next field closes every database | small to medium | every family | a reset | **in, first** |
+| 1 | Admission by name | the next field closes every database | small to medium | every family | the same: it keeps today's ids and needs no reset | **in, first** |
 | 9 | Audience digest and owed erases encrypted in heads and roots | the digests have no salt, so a reader of the bucket can check a guessed audience or a guessed unit. `EndedAccess` has the same weakness with the database id as its only salt | medium to large: one more key for the storage domain | head frame, durable roots, region recovery, every reader of a root | an ended head is never written again and keeps the old form | **the owner's answer above** |
 | 23 | A copy of each pool's registered clock policy, written by Control, that nodes may read ([control outage](control-outage-proposal.md), part A) | a node cannot start while Control is down, because only Control may read the policy (`CellControlOnly`). If all nodes of a pool restart then, the pool is down | small: one new record family in a class that nodes read already, no new grant | node start, control records | a new record beside the others: no reset, and a node that finds none asks Control | **the owner's answer above**; it does not have to be in the break |
 | 20 | The record of a lost erase mark names the repaired descendants, each with the version of its erase | a descendant cannot refuse by itself after a ledger was lost ([control plane](control-plane.md)) | medium | lineage records, the published erase call | a new record format | **in, if the owner accepts that proposal** |
@@ -143,8 +144,8 @@ A restored image keeps its sources and loses only its clock.
 6. The pinned digests, `tools/crate-graph/persisted-names.json` and the golden bytes are made again once, at the end.
 7. One entry in the release notes, one build, one reset.
 
-Steps 2 to 6 land on `main` as separate commits, and each of them closes databases.
-So no test database that anybody wants to keep may move to a build between the first and the last.
+Row 1 lands on `main` first and closes nothing. All that closes a database is written on a branch and lands in one push, so there is one moment at which old databases stop opening.
+[The plan of the break](format-break-plan.md) says which lane does what, what depends on what, and how an old database is refused.
 
 ## What "reset" means
 

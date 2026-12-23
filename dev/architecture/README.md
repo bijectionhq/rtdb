@@ -74,6 +74,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How maintenance counts the rows of a new text index](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
 [A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
+[One moment at which old databases stop opening](format-break-plan.md) is the plan for that proposal, and nothing in it is built.
 
 ## 1. Foundation
 
