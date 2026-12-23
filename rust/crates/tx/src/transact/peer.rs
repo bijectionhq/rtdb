@@ -5,10 +5,11 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
-use prost::Message;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{ClientAdmission, ClientAdmissionTag, GuardedWrite, Receipt, outcome};
+use super::{ClientAdmission, ClientAdmissionTag, GuardedWrite};
+
+mod part;
 
 const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/3\0";
 
@@ -21,25 +22,13 @@ pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
         Some(digest) => { bytes.push(1); bytes.extend_from_slice(&digest); }
         None => bytes.push(0),
     }
-    match &request.client_admission_tag {
-        None => bytes.push(0),
-        Some(ClientAdmission::Payload(tag)) => {
-            bytes.push(1);
-            let len = u16::try_from(tag.payload().len()).map_err(|_| invalid())?;
-            bytes.extend_from_slice(&len.to_be_bytes());
-            bytes.extend_from_slice(tag.payload());
-        }
+    let tag = match &request.client_admission_tag {
+        None => None,
+        Some(ClientAdmission::Payload(tag)) => Some(tag.payload()),
         Some(ClientAdmission::Commitment(_)) => return Err(invalid()),
-    }
-    match &request.write_admission {
-        None => bytes.push(0),
-        Some(admission) => {
-            bytes.push(1);
-            let len = u16::try_from(admission.encoded().len()).map_err(|_| invalid())?;
-            bytes.extend_from_slice(&len.to_be_bytes());
-            bytes.extend_from_slice(admission.encoded());
-        }
-    }
+    };
+    bytes = part::put(bytes, tag).ok_or_else(invalid)?;
+    bytes = part::put(bytes, request.write_admission.as_ref().map(|admission| admission.encoded())).ok_or_else(invalid)?;
     bytes.extend_from_slice(canonical.as_bytes());
     Ok(bytes)
 }
@@ -55,28 +44,22 @@ pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
         }
         _ => return Err(invalid()),
     };
-    let (tag, tail) = match tail.split_first() {
-        Some((0, tail)) => (None, tail),
-        Some((1, rest)) => {
-            let (len, rest) = rest.split_first_chunk().ok_or_else(invalid)?;
-            let (payload, tail) = rest.split_at_checked(usize::from(u16::from_be_bytes(*len))).ok_or_else(invalid)?;
-            (Some(ClientAdmission::Payload(ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, payload)?)), tail)
-        }
-        _ => return Err(invalid()),
+    let (payload, tail) = part::take(tail).ok_or_else(invalid)?;
+    let tag = match payload {
+        None => None,
+        Some(payload) => Some(ClientAdmission::Payload(ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, payload)?)),
     };
-    let (admission, canonical) = match tail.split_first() {
-        Some((0, canonical)) => (None, canonical),
-        Some((1, rest)) => {
-            let (len, rest) = rest.split_first_chunk().ok_or_else(invalid)?;
-            let (encoded, canonical) = rest.split_at_checked(usize::from(u16::from_be_bytes(*len))).ok_or_else(invalid)?;
+    let (encoded, canonical) = part::take(tail).ok_or_else(invalid)?;
+    let admission = match encoded {
+        None => None,
+        Some(encoded) => {
             let decoded = rtdb_wire::admission::decode_write_admission(encoded).map_err(|_| invalid())?;
             let recorded_tag = decoded.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
             if recorded_tag.as_ref().map(ClientAdmissionTag::commitment) != tag.as_ref().map(ClientAdmission::digest) {
                 return Err(invalid());
             }
-            (Some(rtdb_format::event::EventAdmission::from_encoded(encoded)?), canonical)
+            Some(rtdb_format::event::EventAdmission::from_encoded(encoded)?)
         }
-        _ => return Err(invalid()),
     };
     if tag.is_some() && admission.is_none() { return Err(invalid()); }
     let mut request = GuardedWrite::decode_canonical_request(canonical)?;

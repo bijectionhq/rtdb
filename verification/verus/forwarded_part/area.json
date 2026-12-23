@@ -1,0 +1,68 @@
+{
+  "summary": "An optional part of a forwarded request is written as its presence, its length and its bytes; reading it back gives the part and what follows it, and no other bytes hold the same part.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/peer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::part::put": "rust/crates/tx/src/transact/peer/part.rs",
+    "proof::part::take": "rust/crates/tx/src/transact/peer/part.rs",
+    "proof::laws::a_part_reads_back": "verification/verus/forwarded_part/laws.rs",
+    "proof::laws::a_part_has_one_encoding": "verification/verus/forwarded_part/laws.rs"
+  },
+  "controls": {
+    "a_length_is_cut_short": {
+      "defect": "A part longer than its two length bytes can say is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "find": "            if held.len() > 65535 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_length_is_read_low_byte_first": {
+      "defect": "The length is read in the wrong byte order.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "find": "bytes[1] as usize * 256 + bytes[2] as usize",
+          "replace": "bytes[2] as usize * 256 + bytes[1] as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_mark_is_absence": {
+      "defect": "A presence byte that no writer writes is read as a part.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "find": "if bytes[0] != 1 || bytes.len() < 3 { return None; }",
+          "replace": "if bytes.len() < 3 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer/part.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
