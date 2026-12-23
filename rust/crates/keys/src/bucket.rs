@@ -145,8 +145,8 @@ pub trait KeyBucket: Send + Sync {
     async fn get(&self, name: &str) -> Result<Option<Vec<u8>>>;
     /// Create-only. `false` if the name is already bound; its bytes are unchanged.
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool>;
-    /// Unconditional replace. In an unversioned bucket the previous bytes
-    /// leave no readable copy.
+    /// Replaces whatever the name holds. In an unversioned bucket the previous bytes leave no readable copy. A provider may
+    /// refuse a replace that meets another writer, and the caller then repeats it.
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()>;
 }
 

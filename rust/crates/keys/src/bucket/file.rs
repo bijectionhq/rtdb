@@ -12,7 +12,8 @@
 //! Every write goes to a temp file that is fsynced, bound under its name, and
 //! then the directory is fsynced: the states of `logkeeper_durable`. A create binds with a hard link, so it stays
 //! create-only; a replace binds with a rename. A destroy is a replace with the
-//! tombstone in both directories, which unlinks the generation's file.
+//! tombstone in both directories, which unlinks the generation's file and every temp file that a stopped create of it
+//! left there.
 
 use std::{
     fs,
@@ -235,10 +236,21 @@ fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 
-/// Replaces whatever is bound at `path`; the previous file is unlinked.
+/// Replaces whatever is bound at `path`; the previous file is unlinked. A create that stopped before it removed its temp
+/// file left the old bytes under a second name, so that name goes first. A writer that still uses it fails.
 fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = parent(path)?;
     ensure_directory(root, directory)?;
+    let left = temp_prefix(path)?;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(&left) {
+            match fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
     let (temp, staged) = write_temp(directory, path, bytes)?;
     let published = staged.publish().inspect_err(|_| {
         let _ = fs::remove_file(&temp);
@@ -246,9 +258,16 @@ fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     published.settle().map(drop)
 }
 
+/// How the names of the temp files for `path` begin.
+fn temp_prefix(path: &Path) -> io::Result<String> {
+    let name = path.file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a key file needs a name"))?;
+    Ok(format!(".tmp-{}-", name.to_string_lossy()))
+}
+
 /// A synced file of `bytes` for the name `path`, and the temporary name that its caller removes.
 fn write_temp(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<(PathBuf, Synced<Disk>)> {
-    let temp = directory.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    let temp = directory.join(format!("{}{}", temp_prefix(path)?, uuid::Uuid::new_v4()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -267,14 +286,13 @@ fn write_temp(directory: &Path, path: &Path, bytes: &[u8]) -> io::Result<(PathBu
     }
 }
 
-/// Creates `directory` and fsyncs each new entry's parent up to `root`.
+/// Creates `directory` and fsyncs the parent of each entry up to `root`. A directory that stands already may come from a
+/// creator that has not synced it, so it is synced too.
 fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
-    if directory.is_dir() {
-        return Ok(());
-    }
     fs::create_dir_all(directory)?;
     for ancestor in directory.ancestors().skip(1) {
-        sync_directory(ancestor, sync_policy())?;
+        let named = if ancestor.as_os_str().is_empty() { Path::new(".") } else { ancestor };
+        sync_directory(named, sync_policy())?;
         if ancestor == root || !ancestor.starts_with(root) {
             break;
         }
@@ -322,4 +340,29 @@ fn io_failure(action: &str, error: &io::Error) -> Anomaly {
 
 fn task_failure() -> Anomaly {
     Anomaly::from_code(crate::errors::KEY_FILE_TASK, "A key file task did not complete")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_replace_removes_the_copy_that_a_stopped_create_left() {
+        let directory = tempfile::tempdir().unwrap();
+        let bucket = FileBucket::open(directory.path(), PRIMARY_REGION, rtdb_effects::system::effects().monotonic().clone()).unwrap();
+        for name in ["keys/d/1", "keys/d/2"] {
+            assert!(bucket.create(name, b"live").await.unwrap());
+        }
+        let held = directory.path().join("keys/d");
+        for (name, left) in [("1", ".tmp-1-stopped"), ("2", ".tmp-2-stopped")] {
+            fs::hard_link(held.join(name), held.join(left)).unwrap();
+        }
+
+        bucket.replace("keys/d/1", b"destroyed").await.unwrap();
+
+        let mut names: Vec<_> = fs::read_dir(&held).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, [".tmp-2-stopped", "1", "2"], "only the copies of the replaced object go");
+        assert_eq!(bucket.get("keys/d/1").await.unwrap().as_deref(), Some(b"destroyed".as_slice()));
+    }
 }
