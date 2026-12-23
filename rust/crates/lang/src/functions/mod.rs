@@ -87,13 +87,13 @@ pub fn builtin_windows() -> Vec<WindowDef> {
         WindowDef {
             id: WindowId::Lag,
             names: Nameable::named("lag"),
-            params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+            params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
             result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {
             id: WindowId::Lead,
             names: Nameable::named("lead"),
-            params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+            params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
             result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
         },
         WindowDef {

@@ -33,6 +33,7 @@ entity SpatialPostings {
 
 value SpatialClaimOperands {
     -- The region, operation and radius of the claimed spatial_match conjunct are resolved at the read.
+    -- Only spatial_distance takes an exclusive lower bound after the radius; spatial_match with a fifth argument is refused.
     has_cover: Boolean
 }
 

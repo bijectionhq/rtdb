@@ -347,6 +347,8 @@ impl TypePattern {
 pub enum Params {
     Fixed(Vec<TypePattern>),
     Variadic { min: usize, pattern: TypePattern },
+    /// Trailing arguments may be left out, and the kernel reads each one that is given.
+    Optional { min: usize, max: usize, pattern: TypePattern },
 }
 
 impl Params {
@@ -355,14 +357,9 @@ impl Params {
     }
 
     pub fn matches(&self, args: &[LogicalType]) -> bool {
-        match self {
-            Self::Fixed(patterns) => {
-                args.len() == patterns.len()
-                    && args.iter().zip(patterns.iter()).all(|(arg, pat)| pat.matches(arg))
-            }
-            Self::Variadic { min, pattern } => {
-                args.len() >= *min && args.iter().all(|arg| pattern.matches(arg))
-            }
+        self.matches_arity(args.len()) && match self {
+            Self::Fixed(patterns) => args.iter().zip(patterns.iter()).all(|(arg, pat)| pat.matches(arg)),
+            Self::Variadic { pattern, .. } | Self::Optional { pattern, .. } => args.iter().all(|arg| pattern.matches(arg)),
         }
     }
 
@@ -370,6 +367,7 @@ impl Params {
         match self {
             Self::Fixed(patterns) => len == patterns.len(),
             Self::Variadic { min, .. } => len >= *min,
+            Self::Optional { min, max, .. } => (*min..=*max).contains(&len),
         }
     }
 }

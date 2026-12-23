@@ -178,6 +178,7 @@ Each line has an example, with the old answer last.
 `'9007199254740993'::DECIMAL(20, 0)::BIGINT` is `9007199254740993`, and was `9007199254740992`.
 The largest `BIGINT` is no longer refused.
 A transit client that sends the decimal 2^63 as an `i64` is now refused; the largest `BIGINT` was stored in its place.
+The refusal of a retry says nothing about its first try: an earlier build may have applied that one, so read the row before you send a corrected write.
 * The negation and `ABS` of a `DECIMAL` went through a double too.
 `-('900719925474099.31'::DECIMAL(20, 2))` keeps every digit and stays a `DECIMAL(20, 2)`.
 * A number of seconds cast to a `DURATION` lost its last microsecond.
@@ -191,6 +192,8 @@ A transit client that sends the decimal 2^63 as an `i64` is now refused; the lar
 `FORMAT('%s', 42)` is `42`, and was empty.
 * `SPLIT_PART` split at every character where the delimiter is empty.
 `SPLIT_PART('abc', '', 1)` is `abc`.
+* `STRING_TO_ARRAY` read its third argument, the text that stands for null, only beside a delimiter that is not empty.
+`STRING_TO_ARRAY('ab', NULL, 'b')` is `a` and null, and was `a` and `b`.
 * `EXTRACT(DECADE FROM ...)` was one too high before year 0 unless the year ends a decade: year -5 is in decade -1, and was in decade 0.
 * `PERIOD` and `CONTAINS` read a local timestamp as UTC, and now place it in the session zone, as they place a date.
 With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
@@ -245,6 +248,8 @@ Rows:
 Text and shapes:
 
 * A `KEYWORD` literal takes the spellings that a cast to `KEYWORD` takes, and refuses others.
+* `SPATIAL_MATCH` with a fifth argument, `SPATIAL_DISTANCE` with a sixth and `STRING_TO_ARRAY` with a fourth are refused with `rtdb.lang/invalid-function-arity`.
+The extra argument used to be ignored.
 * `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
 * Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
 

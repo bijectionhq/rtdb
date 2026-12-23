@@ -315,7 +315,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::Match,
             names: Nameable::named("match"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::Bool), args)),
                 kernel: Kernel::Elementwise(eval_match),
                 volatility: Volatility::Immutable,
@@ -343,7 +343,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SearchLength,
             names: Nameable::named("search_length"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
                 kernel: Kernel::Elementwise(eval_search_length),
                 volatility: Volatility::Immutable,
@@ -353,7 +353,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SearchTokenCount,
             names: Nameable::named("search_token_count"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| document_result(LogicalType::Scalar(ScalarType::I64), args)),
                 kernel: Kernel::Elementwise(eval_search_token_count),
                 volatility: Volatility::Immutable,
@@ -363,7 +363,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SearchTerms,
             names: Nameable::named("search_terms"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::Optional { min: 1, max: 2, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::list(LogicalType::Scalar(ScalarType::Utf8))),
                 kernel: Kernel::Elementwise(eval_search_terms),
                 volatility: Volatility::Immutable,
@@ -373,7 +373,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SearchTermMatches,
             names: Nameable::named("search_term_matches"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| document_result(LogicalType::list(LogicalType::Scalar(ScalarType::Bool)), args)),
                 kernel: Kernel::Elementwise(eval_search_term_matches),
                 volatility: Volatility::Immutable,

@@ -1057,7 +1057,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::StringToArray,
             names: Nameable::named("string_to_array"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| {
                     let output = LogicalType::list(LogicalType::Scalar(ScalarType::Utf8).maybe());
                     ResultRule::FixedNullable(output).derive(std::slice::from_ref(super::operand(args, 0)?))
@@ -1080,19 +1080,17 @@ fn eval_string_to_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
         return Err(str_err("STRING_TO_ARRAY requires text input"));
     };
     let delim = args.get(1);
-    let null_str = args.get(2).and_then(|v| match v { Value::Utf8(s) => Some(s.as_str()), _ => None });
+    let null_str = match args.get(2) {
+        None | Some(Value::Null | Value::Undefined) => None,
+        Some(Value::Utf8(text)) => Some(text.as_str()),
+        Some(_) => return Err(str_err("STRING_TO_ARRAY null string must be text")),
+    };
+    let field = |text: &str| if null_str == Some(text) { Value::Null } else { Value::Utf8(text.to_owned()) };
     let parts: Vec<Value> = match delim {
-        None | Some(Value::Null) | Some(Value::Undefined) => text.chars().map(|c| Value::Utf8(c.to_string())).collect(),
-        Some(Value::Utf8(d)) if d.is_empty() => if text.is_empty() { vec![] } else { vec![Value::Utf8(text.clone())] },
-        Some(Value::Utf8(d)) => {
-            if text.is_empty() {
-                vec![]
-            } else {
-                text.split(d.as_str())
-                    .map(|p| if null_str == Some(p) { Value::Null } else { Value::Utf8(p.to_owned()) })
-                    .collect()
-            }
-        }
+        None | Some(Value::Null) | Some(Value::Undefined) => text.chars().map(|c| field(c.encode_utf8(&mut [0; 4]))).collect(),
+        Some(Value::Utf8(_)) if text.is_empty() => vec![],
+        Some(Value::Utf8(d)) if d.is_empty() => vec![field(text)],
+        Some(Value::Utf8(d)) => text.split(d.as_str()).map(field).collect(),
         _ => return Err(str_err("STRING_TO_ARRAY delimiter must be text")),
     };
     Ok(Value::list(parts))

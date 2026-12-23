@@ -462,7 +462,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::GenerateSeries,
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 4, pattern: TypePattern::Any },
                 result: ResultRule::Derived(crate::series::result_type),
                 kernel: Kernel::Elementwise(crate::series::materialize),
                 volatility: Volatility::Immutable,
@@ -472,7 +472,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::IntegerSeriesCardinality,
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 4, pattern: TypePattern::Any },
                 result: i32_nullable(),
                 kernel: Kernel::Elementwise(crate::series::cardinality),
                 volatility: Volatility::Immutable,
@@ -482,7 +482,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::IntegerSeriesNth,
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 3, pattern: TypePattern::Any },
+                params: Params::Optional { min: 3, max: 5, pattern: TypePattern::Any },
                 result: ResultRule::Derived(|args| {
                     let (index, series) = args.split_last().ok_or_else(|| col_err("NTH expects 2 arguments"))?;
                     nth_type(&[crate::series::result_type(series)?, index.clone()])

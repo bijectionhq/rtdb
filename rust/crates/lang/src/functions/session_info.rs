@@ -252,7 +252,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::PgGetExpr,
             names: Nameable::named("pg_get_expr"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: utf8_nullable(),
                 kernel: Kernel::Elementwise(eval_null_stub),
                 volatility: Volatility::Stable,
@@ -262,7 +262,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::PgGetIndexdef,
             names: Nameable::named("pg_get_indexdef"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
+                params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
                 result: utf8_nullable(),
                 kernel: Kernel::Elementwise(eval_null_stub),
                 volatility: Volatility::Stable,
@@ -292,7 +292,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::HasTablePrivilege,
             names: Nameable::named("has_table_privilege"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: bool_nonnull(),
                 kernel: Kernel::Elementwise(eval_true_stub),
                 volatility: Volatility::Stable,
@@ -302,7 +302,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::HasSchemaPrivilege,
             names: Nameable::named("has_schema_privilege"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: bool_nonnull(),
                 kernel: Kernel::Elementwise(eval_true_stub),
                 volatility: Volatility::Stable,
@@ -312,7 +312,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::HasAnyColumnPrivilege,
             names: Nameable::named("has_any_column_privilege"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+                params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
                 result: bool_nonnull(),
                 kernel: Kernel::Elementwise(eval_true_stub),
                 volatility: Volatility::Stable,

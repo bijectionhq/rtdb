@@ -32,8 +32,12 @@ fn bound(value: Option<&Value>) -> Result<Option<f64>> {
 }
 
 fn eval_spatial_dispatch(is_distance: bool, args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let [value, region, operation, bounds @ ..] = args else {
-        return Err(invalid("A spatial expression requires a value, region and operation"));
+    let ([value, region, operation], bounds) = args.split_first_chunk::<3>().ok_or_else(|| invalid("A spatial expression requires a value, region and operation"))?;
+    let (radius, after) = match bounds {
+        [] => (None, None),
+        [radius] => (Some(radius), None),
+        [radius, after] if is_distance => (Some(radius), Some(after)),
+        _ => return Err(Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "Only SPATIAL_DISTANCE takes a lower bound after the radius")),
     };
     if [value, region, operation].into_iter().any(is_null) {
         return Ok(Value::Null);
@@ -41,8 +45,7 @@ fn eval_spatial_dispatch(is_distance: bool, args: &[Value], ctx: &EvalContext<'_
     let (Value::Binary(value), Value::Binary(region), Value::Utf8(operation)) = (value, region, operation) else {
         return Err(invalid("Spatial expressions require binary geometry and a text operation name"));
     };
-    let radius = bound(bounds.first())?;
-    let after = bound(bounds.get(1))?;
+    let (radius, after) = (bound(radius)?, bound(after)?);
     if after.zip(radius).is_some_and(|(after, radius)| after > radius) {
         return Err(invalid("The exclusive lower bound exceeds the radius"));
     }
@@ -135,7 +138,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SpatialMatch,
             names: Nameable::named("spatial_match"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 3, pattern: TypePattern::Any },
+                params: Params::Optional { min: 3, max: 4, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
                 kernel: Kernel::Elementwise(eval_spatial_match),
                 volatility: Volatility::Immutable,
@@ -145,7 +148,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::SpatialDistance,
             names: Nameable::named("spatial_distance"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 3, pattern: TypePattern::Any },
+                params: Params::Optional { min: 3, max: 5, pattern: TypePattern::Any },
                 result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64)),
                 kernel: Kernel::Elementwise(eval_spatial_distance),
                 volatility: Volatility::Immutable,

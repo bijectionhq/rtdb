@@ -292,6 +292,15 @@ async fn format_writes_the_text_of_an_argument_of_any_type() {
 }
 
 #[tokio::test]
+async fn string_to_array_reads_its_null_string_beside_every_delimiter() {
+    let list = |parts: &[Option<&str>]| V::list(parts.iter().map(|part| part.map_or(V::Null, text)).collect());
+    assert_eq!(query("SELECT STRING_TO_ARRAY('a,b',',','b'),STRING_TO_ARRAY('ab',NULL,'b') AS characters,STRING_TO_ARRAY('ab','','ab') AS whole").await.unwrap(),
+        [vec![list(&[Some("a"), None]), list(&[Some("a"), None]), list(&[None])]]);
+    assert!(query("SELECT STRING_TO_ARRAY('a,1',',',1)").await.is_err());
+    assert_eq!(query("SELECT STRING_TO_ARRAY('a',',','b','c')").await.unwrap_err().code.name, "rtdb.lang/invalid-function-arity");
+}
+
+#[tokio::test]
 async fn split_part_takes_a_text_without_a_delimiter_as_one_field() {
     assert_eq!(query("SELECT SPLIT_PART('abc','',1),SPLIT_PART('abc','',-1),SPLIT_PART('abc','',2),SPLIT_PART('a,b,c',',',-1) AS test_output_4").await.unwrap(), [vec![text("abc"), text("abc"), text(""), text("c")]]);
 }
