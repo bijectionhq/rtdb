@@ -11,14 +11,14 @@ use rtdb_tx::{anchors::StageBindingLocation, publication::{Part, PartCell, PartK
 use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
-use rtdb_typed::submit::{AdapterWriter, HistoryWindow};
+use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{admission::WriteAdmission, cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::data;
-use super::{WriteCall, refusal_of, submit_grant, unsettled_write_reason};
+use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
@@ -98,6 +98,7 @@ struct PublishOrder {
     reserve_dedicated_turn_before: Option<Timestamp>,
     custody_edep: Option<u64>,
     terminal: Option<Part>,
+    change: Change,
     writer: WriterBinding,
     id: PublicationId,
     visibility: DecisionVisibility,
@@ -165,9 +166,9 @@ fn publication_terminal(
 impl WriteCall {
     async fn publication_binding(
         &self, verb: Verb, target: &PublicationTarget,
-    ) -> Result<(WriterBinding, PublicationId), Status> {
+    ) -> Result<(Change, WriterBinding, PublicationId), Status> {
         let pre = |reason| refusal(verb, reason, false);
-        self.permit_change().map_err(pre)?;
+        let change = self.permit_change().map_err(pre)?;
         if target.database != self.database_id() {
             return Err(rebound_publication(verb, self.database_id()));
         }
@@ -179,7 +180,7 @@ impl WriteCall {
         let id = PublicationId {
             database: binding.db_log, principal: self.receipt_principal(), key: target.key.clone(),
         };
-        Ok((binding, id))
+        Ok((change, binding, id))
     }
 
     async fn publish_scope(&self, epoch: u64) -> Result<(), Status> {
@@ -194,7 +195,7 @@ impl WriteCall {
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
-        let (writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
+        let (change, writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
         self.authorize_submit(part_rights(Some(&part))).map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
@@ -202,7 +203,7 @@ impl WriteCall {
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
         let staged = self.attachment().adapter_stage_publication(
-            AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
+            append_as(&change, &writer, writer.epoch.0), submit_grant(&self.principal),
             id, key, expected, part, &self.cancellation,
         )
             .await.map_err(|error| stage_refusal(error, &bindings))?;
@@ -232,14 +233,14 @@ impl WriteCall {
         if terminal.as_ref().is_some_and(Part::carries_erasure) {
             return Err(unsupported_status("publication-erase", "A publication cannot carry erasure"));
         }
-        let (writer, id) = self.publication_binding(Verb::Publish, target).await?;
+        let (change, writer, id) = self.publication_binding(Verb::Publish, target).await?;
         if self.principal.capability().is_some() {
             // Authenticate the grant's pool against the serving writer.
             self.publish_scope(writer.epoch.0).await?;
         }
         let (visibility, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;
         Ok(PublishOrder {
-            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
+            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, change, writer, id,
             visibility, write_admission,
         })
     }
@@ -250,14 +251,14 @@ impl WriteCall {
     ) -> Result<proto::SubmitReply, Status> {
         let request_digest = rtdb_adapter_api::evidence::request::publish_digest(&request);
         let PublishOrder {
-            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, writer, id,
+            epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, change, writer, id,
             visibility, write_admission,
         } = self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;
         let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
         let principal = id.principal;
         let retry_key = id.receipt_key();
         let published = self.attachment().adapter_publish(
-            AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal), Some(request_digest),
+            append_as(&change, &writer, epoch), submit_grant(&self.principal), Some(request_digest),
             id, manifest, terminal.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
             .await;
@@ -271,7 +272,7 @@ impl WriteCall {
                     return Err(writer_refusal(Verb::Publish, error));
                 }
                 let effect = effect_for(Verb::Publish, &reason_for_anomaly(&error), true);
-                return Err(status_from_anomaly(error, self.settled_effect(&retry_key, effect).await));
+                return Err(status_from_anomaly(error, self.settled_effect(&change, &retry_key, effect).await));
             }
         };
         let mut result = self.submit_receipt(writer.database, &receipt, exact).await
@@ -304,9 +305,9 @@ impl WriteCall {
 
     pub(in crate::data) async fn abandon_parts(&self, target: PublicationTarget, request: proto::AbandonRequest) -> Result<proto::AbandonReply, Status> {
         let manifest = digest(&request.manifest)?;
-        let (writer, id) = self.publication_binding(Verb::Abandon, &target).await?;
+        let (change, writer, id) = self.publication_binding(Verb::Abandon, &target).await?;
         let released_bytes = self.attachment().adapter_abandon(
-            AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
+            append_as(&change, &writer, writer.epoch.0), submit_grant(&self.principal),
             id, manifest, &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Abandon, error))?;

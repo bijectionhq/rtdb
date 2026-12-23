@@ -5133,8 +5133,8 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, ("false",))
         self.check_rejected_replacements(
-            "adapter-controls", "a fence swap needs Write over every label of the next ledger",
-            "let permit = call.permit_lineage_swap(change).map_err(refused)?;", ("",),
+            "adapter-controls", "the permit of a fence swap reads the labels that the caller writes on the next ledger",
+            "authority_step::lineage_swap(change, every_label)", ("authority_step::lineage_swap(change, true)",),
         )
 
     def test_retained_submit_precedes_fresh_fence_admission(self):

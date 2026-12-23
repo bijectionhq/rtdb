@@ -358,8 +358,7 @@ class ProtocolsShellTests(ShellCase):
         for original, mutants in (
             ("let changes = verb_of(call).is_mutating();", ("let changes = true;",)),
             ("authority_step::change(self.changes)", ("authority_step::change(true)",)),
-            ("        let change = self.permit_change()?;\n        self.bound_scope().await?;\n        self.raise_floor_bound(change, requested).await",
-             ("        self.bound_scope().await?;\n        self.raise_floor_bound(change, requested).await",)),
+            ("            Err(reason) => return unsettled(reason),\n", ("            Err(reason) => return Err(reason),\n",)),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 

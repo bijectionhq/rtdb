@@ -51,7 +51,7 @@ use rtdb_database::delivery::cleared::Cleared;
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
-use rtdb_database::serving::{AdapterLifecyclePort, HostedDatabase, ServingAttachment};
+use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use rtdb_tx::transact::LiveWitness;
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
@@ -63,11 +63,13 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::chain::ChainAdmission;
 
 mod authority_step;
+mod change_port;
 mod publication;
 mod change_feed;
 pub(crate) use authority_step::LineageSwap;
 use authority_step::{Change, Guard, Held, describes, guard, part_guards, reads_every_place};
 pub(crate) use change_feed::FeedPort;
+use change_port::Lifecycle;
 use change_feed::AttachedChanges;
 pub(super) use publication::{PublicationTarget, target as publication_target};
 
@@ -1144,7 +1146,7 @@ impl ReadCall {
 
 impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
-    fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.placed().adapter_lifecycle() }
+    fn lifecycle(&self) -> Lifecycle<'_> { Lifecycle::of(self.database.placed()) }
 
     pub(crate) async fn place_row(
         &self, table: &rtdb_typed::model::TableName, key: &[u8],
@@ -1194,14 +1196,14 @@ impl WriteCall {
     /// answer to a retry under the same key, or for their fence. A refusal raised before the writer compares the key's
     /// receipt is ambiguous, whatever its reason.
     async fn submit_bound(
-        &self, writer: WriterBinding, order: SubmitOrder,
+        &self, change: Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> Outcome<SubmitResult> {
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
         let append = rtdb_tx::adapter::AppendMark::default();
-        let outcome = self.submit_decided(writer, order, decided, work, fence_actor, append.clone()).await;
+        let outcome = self.submit_decided(&change, writer, order, decided, work, fence_actor, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
         let unsettled = crate::protocol::status::RefusalEffect::MayHaveApplied;
@@ -1209,7 +1211,7 @@ impl WriteCall {
             (Err(reason), Some(retry_key)) => {
                 let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &retry_key);
                 let effect = crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true);
-                match self.settled_effect(&key, effect).await {
+                match self.settled_effect(&change, &key, effect).await {
                     settled if settled == effect && settled != unsettled => Err(reason),
                     effect => Ok(SubmitResult::Refused {
                         recorded_at: None, reason, site: None, effect, evidence: None,
@@ -1230,13 +1232,13 @@ impl WriteCall {
     /// the answer becomes `MayHaveApplied`, which a retry under the key settles. If the writer cannot be reached the
     /// refusal stays as it was and the pins wait, armed, for a definite answer or their fence.
     async fn settled_effect(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, effect: crate::protocol::status::RefusalEffect,
+        &self, change: &Change, key: &rtdb_value::retry_identity::RetryIdentity, effect: crate::protocol::status::RefusalEffect,
     ) -> crate::protocol::status::RefusalEffect {
         use crate::protocol::status::RefusalEffect;
         if effect != RefusalEffect::NotApplied {
             return effect;
         }
-        match self.lifecycle().refuse_pin_request(key.as_bytes().to_vec(), &self.cancellation).await {
+        match self.lifecycle().change(change).refuse_pin_request(key.as_bytes().to_vec(), &self.cancellation).await {
             Ok(false) => RefusalEffect::MayHaveApplied,
             Ok(true) | Err(_) => RefusalEffect::NotApplied,
         }
@@ -1246,7 +1248,7 @@ impl WriteCall {
     /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
     /// carries erases by unit, so only a catalog write call submits.
     async fn submit_decided(
-        &self, writer: WriterBinding, order: SubmitOrder,
+        &self, _change: &Change, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>, append: rtdb_tx::adapter::AppendMark,
     ) -> Outcome<SubmitResult> {
@@ -1517,9 +1519,9 @@ impl WriteCall {
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
-    async fn raise_floor_bound(&self, _change: Change, requested: Version) -> Outcome<proto::RaisedFloor> {
+    async fn raise_floor_bound(&self, change: Change, requested: Version) -> Outcome<proto::RaisedFloor> {
         use rtdb_tx::floor::FloorHolder;
-        let raise = self.lifecycle()
+        let raise = self.lifecycle().change(&change)
             .raise_floor(requested.0, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let holder = |holder: FloorHolder| match holder {
@@ -1629,9 +1631,10 @@ impl WriteCall {
         if let Err(reason) = self.check_reader_authority().await {
             return unsettled(reason);
         }
-        if let Err(reason) = self.permit_change() {
-            return unsettled(reason);
-        }
+        let change = match self.permit_change() {
+            Ok(change) => change,
+            Err(reason) => return unsettled(reason),
+        };
         if let Ok(transaction) = &order.transaction
             && let Err(reason) = self.authorize_submit(transaction.required_rights())
         {
@@ -1643,7 +1646,7 @@ impl WriteCall {
             None
         };
         let work = basis.as_ref().map(|_| SubmitWork::default());
-        let outcome = self.submit_bound(writer, order, decided, work.clone(), fence_actor).await;
+        let outcome = self.submit_bound(change, writer, order, decided, work.clone(), fence_actor).await;
         let refusal = match &outcome {
             Err(reason) | Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
             _ => None,
@@ -1720,7 +1723,7 @@ impl WriteCall {
     pub(crate) async fn pin_feed(
         &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
     ) -> Outcome<proto::Cut> {
-        self.permit_change()?;
+        let change = self.permit_change()?;
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let principal = crate::protocol::principal::submit_principal(&self.principal);
@@ -1733,7 +1736,7 @@ impl WriteCall {
             }),
             account: terms.account.map(|account| scoped_pin_account(&principal, &account)),
         };
-        let recorded = self.lifecycle()
+        let recorded = self.lifecycle().change(&change)
             .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
@@ -1767,10 +1770,10 @@ impl WriteCall {
 
     /// Releases the caller's feed pin. An absent pin succeeds.
     pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
-        self.permit_change()?;
+        let change = self.permit_change()?;
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, pin_id);
-        self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
+        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
 
