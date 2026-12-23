@@ -84,14 +84,22 @@ impl CellLogs {
     }
 
     pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
-        self.keepers.wal_sample().expect("profile keepers must be running")
+        self.keepers.wal_sample().expect("only the keepers of a placed cell write files")
     }
 
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
     /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
-        let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
+        Self::over(KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
+    }
+
+    /// Keepers that write files, whose clock the caller moves along with the host's: a profile measures their work.
+    pub fn on_disk(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
+        Self::over(KeeperCell::on_disk(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start"), storage, jobs, store)
+    }
+
+    fn over(keepers: KeeperCell, storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         Self { keepers, monotonic: rtdb_effects::system::monotonic(), capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false, faulty: None }
     }
 

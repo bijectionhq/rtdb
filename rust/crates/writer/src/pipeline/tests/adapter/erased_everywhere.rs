@@ -201,7 +201,6 @@ impl World {
             stored.push((format!("head of {member}"), head.to_vec()));
             for (home, keys) in &homes { self.log_of(member, home, keys, &mut stored).await; }
         }
-        files_under(self.cell.logs.keepers().media().expect("the keepers write files"), &mut stored);
         stored
     }
 
@@ -233,6 +232,9 @@ impl World {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (place, bytes) in self.stored().await {
             for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
+        }
+        for (name, places) in needles.found_by(|needle| self.cell.logs.keepers().keeper_set().files_holding(needle)) {
+            found.entry(name).or_default().extend(places);
         }
         found
     }
@@ -325,18 +327,6 @@ async fn opened(units: &UnitStore, unit: &rtdb_blob::key::ObjectKey) -> Vec<Vec<
         }
     }
     parts
-}
-
-fn files_under(directory: &std::path::Path, stored: &mut Vec<(String, Vec<u8>)>) {
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files_under(&path, stored);
-        } else if let Ok(bytes) = std::fs::read(&path) {
-            // A keeper can drop a segment while it is listed.
-            stored.push((format!("keeper file {}", path.display()), bytes));
-        }
-    }
 }
 
 fn slices() -> TableName { TableName::new("app", "slices").unwrap() }

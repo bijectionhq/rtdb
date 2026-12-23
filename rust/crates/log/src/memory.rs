@@ -242,6 +242,9 @@ impl SharedKeepers {
 
 #[cfg(any(test, feature = "sim"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
+mod keeper_time;
+#[cfg(any(test, feature = "sim"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod simulated;
 #[cfg(any(test, feature = "sim"))]
 pub use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
@@ -363,6 +366,15 @@ impl KeeperSet {
     pub fn set_disk_faults_enabled(&self, enabled: bool) {
         if let KeeperBackend::Simulated(sim) = &self.backend {
             sim.set_disk_faults_enabled(enabled);
+        }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Where the files of a simulated keeper hold `needle`, its write-ahead log and what it has not synced included.
+    pub fn files_holding(&self, needle: &[u8]) -> Vec<String> {
+        match &self.backend {
+            KeeperBackend::Simulated(sim) => sim.files_holding(needle),
+            KeeperBackend::Disk(_) => Vec::new(),
         }
     }
 

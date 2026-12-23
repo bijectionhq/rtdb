@@ -21,12 +21,14 @@ const BASE64: [&[u8; 64]; 2] = [
 
 pub struct Needles {
     windows: HashMap<[u8; WINDOW], BTreeSet<String>>,
+    /// The first window of each form that a marker can be written in.
+    forms: HashMap<[u8; WINDOW], BTreeSet<String>>,
     /// Whether a window begins with these two bytes, so that long runs of other bytes are passed fast.
     starts: Vec<bool>,
 }
 
 impl Default for Needles {
-    fn default() -> Self { Self { windows: HashMap::new(), starts: vec![false; 1 << 16] } }
+    fn default() -> Self { Self { windows: HashMap::new(), forms: HashMap::new(), starts: vec![false; 1 << 16] } }
 }
 
 impl Needles {
@@ -73,10 +75,19 @@ impl Needles {
 
     fn exact(&mut self, name: &str, bytes: &[u8]) {
         assert!(bytes.len() >= WINDOW, "{name} is too short to be told from chance");
+        self.forms.entry(bytes[..WINDOW].try_into().unwrap()).or_default().insert(name.to_owned());
         for window in bytes.windows(WINDOW) {
             self.starts[start_of(window)] = true;
             self.windows.entry(window.try_into().unwrap()).or_default().insert(name.to_owned());
         }
+    }
+
+    /// The names of the markers that something finds which can only look for bytes, with the places that it names.
+    pub fn found_by(&self, holding: impl Fn(&[u8]) -> Vec<String>) -> impl Iterator<Item = (String, Vec<String>)> {
+        self.forms.iter().filter_map(move |(form, names)| {
+            let places = holding(form);
+            (!places.is_empty()).then(|| names.iter().map(|name| (name.clone(), places.clone())).collect::<Vec<_>>())
+        }).flatten()
     }
 
     /// The names of the markers that `bytes` hold, in a compressed part of them too.
