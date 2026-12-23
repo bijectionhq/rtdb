@@ -14,7 +14,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
-use rtdb_index::section::{Section, part::{RestartKey, SectionEnds, SectionOutline, restart_key}};
+use rtdb_index::section::{Section, SignedEntry, front::{Front, RangeFront, Reading}, part::{RestartKey, SectionEnds, SectionOutline, SectionPart, restart_key}};
 use rtdb_unit_store::cache::{BufferPool, CacheLease, DecodedLease};
 use rtdb_value::{error::{Anomaly, Result as Answer}, index_key::{KeyRange, KeyRanges}};
 
@@ -35,6 +35,10 @@ const KEY_BYTES: u64 = 1 << 10;
 
 /// A decoded run holds at most about this many times its stored bytes.
 const DECODED_GROWTH: u64 = 8;
+
+/// The first piece of the front of a range. Each further one is twice as large as the one before, up to the last size.
+const FIRST_PIECE: u64 = 4 * PAGE;
+const LAST_PIECE: u64 = 16 * PAGE;
 
 /// The page of a run's outline in the decoded cache, beside page 0 of its decoded entries.
 const OUTLINE: usize = 1;
@@ -97,18 +101,9 @@ impl StoredRun<'_> {
         let wanted: Vec<&KeyRange> = ranges.iter().filter(|range| outline.may_hold(range)).collect();
         let mut section = Some(Section::default());
         if let (Some(first), Some(last)) = (wanted.first(), wanted.last()) {
-            let (first, last) = (outline.part(first), outline.part(last));
-            let stored = source.fetch(outline.directory_of(&first, &last)).await?;
+            let (first, stored) = source.search(&mut outline, &wanted, (*first, *last)).await?;
             lease = lease.or_else(|| stored.decoded_lease().cloned());
             let directory = outline.directory(&first, stored.as_slice())?;
-            loop {
-                let probes = outline.probes(wanted.iter().copied()).into_iter()
-                    .map(|slot| Ok((slot, directory.offset(slot)?))).collect::<Answer<Vec<_>>>()?;
-                if probes.is_empty() { break; }
-                let keys: Vec<_> = probes.into_iter().map(|(slot, offset)| source.restart(slot, offset)).collect();
-                let keys: Vec<_> = stream::iter(keys).buffered(SIDE_BY_SIDE).try_collect().await?;
-                for (slot, offset, key) in keys { outline.to_mut().learn(slot, offset, key)?; }
-            }
             let parts: Vec<_> = wanted.iter().map(|range| outline.part(range)).collect();
             let bytes = parts.iter().map(|part| part.bytes().end - part.bytes().start).fold(0, u64::saturating_add);
             section = if bytes.saturating_mul(2) >= self.length {
@@ -131,6 +126,64 @@ impl StoredRun<'_> {
         Ok(section)
     }
 
+    /// The front of each of `ranges` at `cut`, read piece by piece, so what ended before the cut costs pages and no memory.
+    /// `None` where the run is read whole, which this read's memory then has room for. `counts` leaves out the entries that the
+    /// file does not show.
+    pub(super) async fn fronts(
+        self, ranges: &[KeyRange], cut: u64, reading: Reading, counts: impl Fn(&SignedEntry) -> bool,
+    ) -> Result<Option<Vec<RangeFront<Section>>>> {
+        let searches = (ranges.len() as u64).saturating_mul(SEARCH_PAGES * PAGE);
+        if self.length <= SMALL_RUN || searches >= self.length && self.has_room() { return Ok(None); }
+        let held = self.held();
+        if held.as_ref().is_some_and(|held| self.pays_whole(held)) { return Ok(None); }
+
+        let taken = AtomicU64::new(0);
+        let source = Source { run: self, taken: &taken };
+        let (mut outline, mut lease) = match &held {
+            Some(held) => (Cow::Borrowed(&held.outline), None),
+            None => {
+                let (outline, lease) = source.outline().await?;
+                (Cow::Owned(outline), lease)
+            }
+        };
+        let mut wanted: Vec<&KeyRange> = ranges.iter().filter(|range| outline.may_hold(range)).collect();
+        wanted.sort_unstable();
+        let ends = wanted.first().copied().zip(wanted.iter().copied().max_by_key(|range| (range.1.is_empty(), &range.1)));
+        let mut fronts = Vec::with_capacity(ranges.len());
+        let mut charged = Vec::with_capacity(ranges.len());
+        if let Some(ends) = ends {
+            let (first, stored) = source.search(&mut outline, &wanted, ends).await?;
+            lease = lease.or_else(|| stored.decoded_lease().cloned());
+            let directory = outline.directory(&first, stored.as_slice())?;
+            for range in ranges {
+                let mut front = Front::new(cut, reading);
+                let mut kept = Admission::read(self.memory)?;
+                let mut left = outline.may_hold(range).then(|| outline.part(range));
+                let mut size = FIRST_PIECE;
+                while let Some(part) = left {
+                    let (piece, rest) = directory.split(&part, size, reading.direction)?;
+                    let stored = source.fetch(piece.bytes()).await?;
+                    let mut admission = Admission::read(self.memory)?;
+                    admission.charge(stored.as_slice().len() as u64)?;
+                    let mut entries = Vec::new();
+                    outline.decode_part(&directory, &piece, stored.as_slice(), range, &mut entries, |extra| admission.charge(extra))?;
+                    let more = front.take(entries.into_iter().filter(&counts));
+                    kept = Admission::read(self.memory)?;
+                    kept.charge(front.read_bytes())?;
+                    left = rest.filter(|_| more);
+                    size = size.saturating_mul(2).min(LAST_PIECE);
+                }
+                fronts.push(front.into_section());
+                charged.push(kept);
+            }
+            self.storage.budget().record_section_decode();
+        } else {
+            fronts.extend(ranges.iter().map(|_| RangeFront { held: Section::default(), stop: None }));
+        }
+        self.keep(held.as_deref(), outline, lease, taken.load(Ordering::Relaxed));
+        Ok(Some(fronts))
+    }
+
     fn fingerprint(&self) -> u64 {
         let [a, b, c, d, e, f, g, h, ..] = self.digest;
         u64::from_le_bytes([a, b, c, d, e, f, g, h])
@@ -147,9 +200,14 @@ impl StoredRun<'_> {
     fn pays_whole(&self, held: &ResidentOutline) -> bool {
         let decoded = self.length.saturating_mul(DECODED_GROWTH);
         if held.taken.load(Ordering::Relaxed) < self.length || decoded > self.storage.budget().decoded_cache().max_bytes() as u64 / 4 { return false; }
-        let room = usize::try_from(decoded).ok().and_then(|bytes| self.memory.try_reserve(bytes)).is_some();
+        let room = self.has_room();
         if room { held.taken.store(0, Ordering::Relaxed); }
         room
+    }
+
+    /// Whether this read's memory has room for the whole run decoded.
+    fn has_room(&self) -> bool {
+        usize::try_from(self.length.saturating_mul(DECODED_GROWTH)).ok().and_then(|bytes| self.memory.try_reserve(bytes)).is_some()
     }
 
     /// Keeps what this read learned. An outline that an erase has overtaken is dropped.
@@ -177,6 +235,25 @@ impl Source<'_> {
         let StoredRun { storage, key, length, memory, .. } = self.run;
         self.taken.fetch_add(range.end.saturating_sub(range.start).div_ceil(PAGE).saturating_mul(PAGE), Ordering::Relaxed);
         Ok(storage.scan_known_range(key, length, range, memory).await?)
+    }
+
+    /// Learns the restarts around the ends of `wanted`. `ends` are the range that starts first and the one that ends last.
+    /// Returns the first part and the stored directory from there on.
+    async fn search(
+        self, outline: &mut Cow<'_, SectionOutline>, wanted: &[&KeyRange], ends: (&KeyRange, &KeyRange),
+    ) -> Result<(SectionPart, CacheLease)> {
+        let (first, last) = (outline.part(ends.0), outline.part(ends.1));
+        let stored = self.fetch(outline.directory_of(&first, &last)).await?;
+        let directory = outline.directory(&first, stored.as_slice())?;
+        loop {
+            let probes = outline.probes(wanted.iter().copied()).into_iter()
+                .map(|slot| Ok((slot, directory.offset(slot)?))).collect::<Answer<Vec<_>>>()?;
+            if probes.is_empty() { break; }
+            let keys: Vec<_> = probes.into_iter().map(|(slot, offset)| self.restart(slot, offset)).collect();
+            let keys: Vec<_> = stream::iter(keys).buffered(SIDE_BY_SIDE).try_collect().await?;
+            for (slot, offset, key) in keys { outline.to_mut().learn(slot, offset, key)?; }
+        }
+        Ok((first, stored))
     }
 
     /// Reads both ends of the run, then its first key and its last entries.

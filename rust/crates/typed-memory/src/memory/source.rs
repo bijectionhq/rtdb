@@ -11,7 +11,7 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{model::{Defined, TableName, ValidTime}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, Event, MemoryDatabase, State, Table, visible_slices, visible_slices_of};
@@ -319,6 +319,15 @@ impl SectionSource for MemorySections<'_> {
             walk.drained(range)?;
         }
         Ok(window)
+    }
+
+    /// The state is in memory, so each front is its whole range.
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], _: Reading, budget: &mut Budget) -> Result<Vec<RangeFront<HeldSections>>> {
+        let mut fronts = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            fronts.push(RangeFront { held: self.sections(key, &KeyRanges::from(range), &[], budget).await?, stop: None });
+        }
+        Ok(fronts)
     }
 
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {

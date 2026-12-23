@@ -2159,6 +2159,8 @@ class HistoryShellTests(ShellCase):
              "let section = cap_run(owned_only(section, owned), key, cap)?;", "let section = cap_run(section, key, cap)?;"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
              "cap_run(owned_only(section, owned), key, cap).map(Some)", "cap_run(section, key, cap).map(Some)"),
+            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
+             "|entry: &SignedEntry| owns(owned, entry) && ", "|entry: &SignedEntry| "),
             ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
              "events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));", "let _ = owned;"),
         ):
@@ -3221,6 +3223,8 @@ class HistoryShellTests(ShellCase):
             ("the shared section reader verifies the stored digest before decoding",
              "let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {",
              ("let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Whole).await {",)),
+            ("the shared section reader verifies the stored digest before decoding",
+             " && cached.object_digest == digest", ("",)),
             ("sealed section bytes match the catalog digest before they are opened",
              "if !matches(&sealed) { return Err(digest_mismatch(key)); }",
              ("",)),

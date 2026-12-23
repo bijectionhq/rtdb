@@ -22,7 +22,7 @@ use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
-use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
+use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, front::{RangeFront, Reading}}};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -386,6 +386,49 @@ fn failed_read(storage: &BufferPool, object: &PublishedObject, error: Anomaly) -
     error
 }
 
+/// Where the decoded cache holds a run.
+fn cache_slot(identity: &[u8; 32]) -> u64 {
+    let [a, b, c, d, e, f, g, h, ..] = *identity;
+    u64::from_le_bytes([a, b, c, d, e, f, g, h])
+}
+
+/// The decoded run that the cache holds of `object`, with its credit.
+fn cached_run(
+    storage: &BufferPool, object: &PublishedObject, digest: [u8; 32], identity: [u8; 32],
+) -> Option<(Arc<ResidentSection>, Arc<MemoryReservation>)> {
+    let found = storage.get_decoded_held::<ResidentSection>(&object.key, 0, cache_slot(&identity), |cached| {
+        cached.lease.admits(storage, &object.key) && cached.fingerprint == identity && cached.object_digest == digest
+    })?;
+    storage.record_decoded_hit();
+    Some(found)
+}
+
+/// The front of each of `ranges` in one stored run, or `None` where the run is missing or damaged. A run that the cache holds is
+/// walked there. A large one is read piece by piece, unless a fork clips the valid time in its keys.
+#[expect(clippy::too_many_arguments, reason = "one run, what a fork and a mask leave of it, and what the page asks")]
+async fn run_fronts(
+    storage: &BufferPool, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>,
+    memory: &Arc<MemoryBudget>, ranges: &[KeyRange], cut: u64, reading: Reading,
+) -> Result<Option<Vec<RangeFront<Section>>>> {
+    let Some(expected) = object.expected.as_ref() else { return Ok(None); };
+    let fronts = |section: &Section| ranges.iter().map(|range| section.front(range, cut, reading)).collect();
+    let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
+    if let Some((cached, _credit)) = cached_run(storage, object, expected.sha256, identity) { return Ok(Some(fronts(&cached.section))); }
+    if let Some(length) = expected.length.filter(|_| cap.is_none_or(|cap| cap.valid_time.is_none())) {
+        let run = paged::StoredRun { storage, key: &object.key, digest: expected.sha256, length, memory };
+        let shows = |entry: &SignedEntry| owns(owned, entry) && cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)));
+        match run.fronts(ranges, cut, reading, shows).await {
+            Ok(Some(fronts)) => return Ok(Some(fronts)),
+            Ok(None) => {}
+            Err(paged::Stop::Repair) => return Ok(None),
+            Err(paged::Stop::Failed(error)) => return Err(failed_read(storage, object, error)),
+        }
+    }
+    let selected = KeyRanges::of(ranges);
+    let run = read_section_cached(storage, object, key, cap, owned, memory, Some(&selected)).await?;
+    Ok(run.map(|run| fronts(&run.section)))
+}
+
 /// Opens a run's entries in `ranges` through `storage`'s `DecodedBatchCache`. A large run is read by the pages that hold them
 /// ([`paged`]). A run that is read whole has its sealed digest checked on a cold miss, and its cached [`Section`] is bound to the
 /// unit's keyring ([`rtdb_unit_store::cache::DecodedLease`]). Where it exceeds the cache or the caller's budget, only its ranges are decoded.
@@ -400,21 +443,7 @@ async fn read_section_cached(
 ) -> Result<Option<OpenedRun>> {
     let Some(expected) = object.expected.as_ref() else { return Ok(None); };
     let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
-    let mut fp = [0; 8];
-    fp.copy_from_slice(&identity[..8]);
-    let fp = u64::from_le_bytes(fp);
-
-    if let Some((cached, resident)) = storage.get_decoded_held::<ResidentSection>(
-        &object.key,
-        0,
-        fp,
-        |cached| {
-            cached.lease.admits(storage, &object.key)
-                && cached.fingerprint == identity
-                && cached.object_digest == expected.sha256
-        },
-    ) {
-        storage.record_decoded_hit();
+    if let Some((cached, resident)) = cached_run(storage, object, expected.sha256, identity) {
         return Ok(Some(OpenedRun::viewing(&cached.section, ranges, resident)));
     }
 
@@ -473,7 +502,7 @@ async fn read_section_cached(
                                     fingerprint: identity,
                                     object_digest: expected.sha256,
                                 });
-                                resident = storage.insert_decoded_held(object.key.clone(), 0, fp, cached, size_bytes);
+                                resident = storage.insert_decoded_held(object.key.clone(), 0, cache_slot(&identity), cached, size_bytes);
                             });
                         }
                     }
@@ -538,11 +567,12 @@ pub async fn read_section(
     }
 }
 
+fn owns(owned: Option<&rtdb_domain::cell::CellMask>, entry: &SignedEntry) -> bool {
+    owned.is_none_or(|owned| owned.holds(rtdb_value::cell::Cell::At(Iid(entry.version.iid).cell())))
+}
+
 fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> Section {
-    match owned {
-        Some(owned) => section.retaining(|entry| owned.holds(rtdb_value::cell::Cell::At(rtdb_value::id::Iid(entry.version.iid).cell()))),
-        None => section,
-    }
+    if owned.is_none() { section } else { section.retaining(|entry| owns(owned, entry)) }
 }
 
 fn cap_run(section: Section, key: &SectionKey, cap: Option<ForkCap>) -> Result<Section> {
@@ -696,6 +726,102 @@ pub async fn repaired_sections_at(
     }
     let mask = section_mask(snapshot, storage, &key.table, &files, &sections, cut, repair.memory, &mut memory).await?;
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)], _resident: resident })
+}
+
+/// The fronts of `ranges` that a page in key order reads at log position `cut`, one for each range, from the sources of
+/// [`repaired_sections_at`]. A front holds what every source gives up to the nearest place where one of them stopped. So a page
+/// over a large index, or over rows that were written again and again, holds a few keys of it.
+pub async fn ordered_fronts_at(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, ranges: &[KeyRange], cut: u64, reading: Reading, repair: Repair<'_>,
+) -> Result<Vec<RangeFront<IndexSections>>> {
+    let files = section_files(snapshot, storage, key, repair.memory, || section_missing(&key.table)).await?;
+    let mut held = HeldFronts { memory: Admission::read(repair.memory)?, ranges: ranges.iter().map(|_| (Vec::new(), None)).collect(), reading };
+    let overlays = snapshot.overlay_segments(&key.table).map(LiveSectionRead::Missing);
+    for source in snapshot.live().sections_at(key, cut).chain(overlays) {
+        match source {
+            LiveSectionRead::Held(head) => held.add(ranges.iter().map(|range| head.front(range, cut, reading)))?,
+            missing => {
+                let section = live_section(snapshot, storage, key, &KeyRanges::of(ranges), repair, missing).await?;
+                held.add(ranges.iter().map(|range| section.front(range, cut, reading)))?;
+            }
+        }
+    }
+    for trie in files.iter() { file_fronts(snapshot, storage, trie, key, repair, (ranges, cut), &mut held).await?; }
+
+    let HeldFronts { mut memory, ranges: fronts, .. } = held;
+    let every: Vec<Section> = fronts.iter().flat_map(|(sections, _)| sections).cloned().collect();
+    let mask = Arc::new(section_mask(snapshot, storage, &key.table, &files, &every, cut, repair.memory, &mut memory).await?);
+    let memory = Arc::new(memory);
+    Ok(fronts.into_iter().map(|(sections, stop)| {
+        let held = IndexSections {
+            sections: sections.into(), mask: Arc::clone(&mask), cut, _memory: vec![Arc::clone(&memory)], _resident: Vec::new(),
+        };
+        RangeFront { held, stop }
+    }).collect())
+}
+
+/// What a page holds so far of each of its ranges: the sections, and the nearest place where one of them stopped.
+struct HeldFronts {
+    memory: Admission,
+    ranges: Vec<(Vec<Section>, Option<Vec<u8>>)>,
+    reading: Reading,
+}
+
+impl HeldFronts {
+    /// Adds what one source holds of each range.
+    fn add(&mut self, fronts: impl IntoIterator<Item = RangeFront<Section>>) -> Result<()> {
+        for ((sections, nearest), front) in self.ranges.iter_mut().zip(fronts) {
+            self.memory.charge(front.held.read_bytes())?;
+            sections.push(front.held);
+            let Some(stop) = front.stop else { continue };
+            let nearer = nearest.as_ref().is_none_or(|nearest| match self.reading.direction {
+                ScanDirection::Forward => stop < *nearest,
+                ScanDirection::Reverse => stop > *nearest,
+            });
+            if nearer { *nearest = Some(stop); }
+        }
+        Ok(())
+    }
+}
+
+/// Adds the fronts of a complete set of runs, or of all of them derived again if one is missing or damaged.
+async fn file_fronts(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Repair<'_>,
+    (ranges, cut): (&[KeyRange], u64), held: &mut HeldFronts,
+) -> Result<()> {
+    let reading = held.reading;
+    match file_section(trie, key) {
+        FileSection::Predates => return Ok(()),
+        FileSection::Advertised(objects) => {
+            let mut stored = Admission::read(repair.memory)?;
+            let mut runs = Vec::new();
+            let mut intact = true;
+            for object in objects {
+                let fronts = run_fronts(
+                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, ranges, cut, reading,
+                ).await?;
+                let Some(fronts) = fronts else {
+                    intact = false;
+                    break;
+                };
+                for front in &fronts { stored.charge(front.held.read_bytes())?; }
+                runs.push(fronts);
+            }
+            if intact {
+                drop(stored);
+                for fronts in runs { held.add(fronts)?; }
+                return Ok(());
+            }
+        }
+        FileSection::Missing => {}
+    }
+    let cancellation = CancellationToken::new();
+    let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);
+    futures::pin_mut!(derived);
+    while let Some(section) = derived.try_next().await? {
+        held.add(ranges.iter().map(|range| section.front(range, cut, reading)))?;
+    }
+    Ok(())
 }
 
 /// Shows `visit` each section that [`repaired_sections_at`] reads for the whole of `key`, one live segment or file at a time.
@@ -1363,5 +1489,49 @@ mod tests {
         let mut entered = false;
         for _ in 0..100 { entered |= read(&large, &narrow).await.1; }
         assert!(entered, "a run that is read again and again is held decoded");
+    }
+
+    /// One row was written 60,000 times, and the rows after it once. The front of the range passes over the ended versions in
+    /// parts, within a budget that the whole range would exceed.
+    #[tokio::test]
+    async fn the_front_of_a_range_passes_over_a_row_that_was_written_again_and_again() {
+        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_catalog::PublishedObject;
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
+
+        const WRITES: u64 = 60_000;
+        let store = rtdb_unit_store::memory::writer();
+        let key = SectionKey { table: TableRef::new("app", "leases"), identity: [0x57; 32], generation: 1 };
+        let row = |number: u32| place_key(b"home", &number.to_be_bytes());
+        let version = |number, at| VersionId { iid: [number; 16], system_from: i64::try_from(at).unwrap(), version: at, ordinal: 0 };
+        let hot = (1..=WRITES).flat_map(|at| {
+            let put = SignedEntry { version: version(1, at), ..entry(&row(1), 1, at, Sign::Plus) };
+            let end = SignedEntry { version: version(1, at), ..entry(&row(1), 1, at + 1, Sign::Minus) };
+            [Some(put), (at < WRITES).then_some(end)].into_iter().flatten()
+        });
+        let later = (2..200).map(|number| entry(&row(u32::from(number)), number, 2, Sign::Plus));
+        let whole = Section::new(hot.chain(later).collect());
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000045/00".parse().unwrap();
+        let name = PhysicalObjectName { sequence: 1, ..producer };
+        let object_key = ObjectKey::new(name.to_string()).unwrap();
+        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, whole.encode().into()).await.unwrap();
+        assert!(stored.length > 4 << 20);
+        let object = PublishedObject {
+            name: name.history_name(), key: object_key, view: None,
+            expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
+        };
+
+        let ranges = [prefix_range(rtdb_value::index_key::ordered_place(b"home"))];
+        let storage = BufferPool::new(Arc::clone(&store), 8 << 20, rtdb_effects::system::monotonic());
+        let memory = MemoryBudget::new(12 << 20);
+        for (direction, cut) in [(ScanDirection::Forward, WRITES), (ScanDirection::Forward, 1_000), (ScanDirection::Reverse, WRITES)] {
+            let reading = Reading { direction, keys: 3, sliced: false };
+            let fronts = run_fronts(&storage, &object, &key, None, None, &memory, &ranges, cut, reading).await.unwrap().unwrap();
+            let [front] = fronts.as_slice() else { panic!("one range") };
+            let expected = whole.front(&ranges[0], cut, reading);
+            assert_eq!((front.held.entries().len(), &front.held, &front.stop), (3, &expected.held, &expected.stop));
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 }

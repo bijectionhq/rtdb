@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "let\\s*section\\s*=\\s*cap_run\\(owned_only\\(raw_section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?let\\s*section\\s*=\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?Ok\\(section\\)\\s*=>\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\.map\\(Some\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
+        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "let\\s+shows\\s*=\\s*\\|entry:\\s*&SignedEntry\\|\\s*owns\\(owned,\\s*entry\\)\\s*&&[\\s\\S]*?let\\s*section\\s*=\\s*cap_run\\(owned_only\\(raw_section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?let\\s*section\\s*=\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?Ok\\(section\\)\\s*=>\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\.map\\(Some\\),[\\s\\S]*?owned\\.is_none_or\\(\\|owned\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\)[\\s\\S]*?if\\s+owned\\.is_none\\(\\)\\s*\\{\\s*section\\s*\\}\\s*else\\s*\\{\\s*section\\.retaining\\(\\|entry\\|\\s*owns\\(owned,\\s*entry\\)\\)\\s*\\}"
       }
     },
     {

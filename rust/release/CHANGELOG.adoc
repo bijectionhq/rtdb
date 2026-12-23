@@ -737,6 +737,13 @@ A guard on the recorded answer of a page in index order reads that page again fr
 A recorded answer handed out by an earlier version is refused as invalid, and the client reads again.
 The bounds `id >= k AND id < k` followed by a zero byte are now read as the one id that they hold.
 
+=== A page in the order of an index no longer refuses because its range is large
+
+A page of rows in the order of an index loaded all index entries of its range before it returned the first row.
+Over a large table, or a range whose rows are written again and again, it could be refused with `resource-exhausted`, also with a small limit.
+It now reads the range in steps and holds a small part of it at a time.
+The rows, their order and the cursors are the same.
+
 === A typed change feed reads only the rows that its page is about
 
 A page read the history of every row of a place where an erase fell into its window, and of every row of a family or a whole table.

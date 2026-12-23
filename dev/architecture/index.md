@@ -40,6 +40,13 @@ A damaged or missing part is answered as a damaged run: the entries are derived 
 The run is read whole if its ranges cover half of it, if there are more ranges than one for each MiB, or once the reads by pages took as many bytes as the run has and a quarter of the decoded cache has room for it.
 Such a run is then held decoded, as a small run is.
 Of a run that it reads whole the reader holds the whole object, so there a seek bounds the decode work alone.
+
+A page in the order of an index does not open its whole ranges (`index/src/section/front.rs`, `typed/src/ordered_merge/steps.rs`).
+It opens the front of each range: at first about as many row keys as it wants, and four times as many in each further step.
+A front passes over an assertion whose retraction lies in the same file at or below the cut, and it keeps every other retraction.
+Of a large run it reads pieces of 256 KiB to 1 MiB and releases each one before the next.
+The page then answers up to the nearest key where a file stopped, and the next step starts there.
+So a hundred thousand ended versions before the first standing row cost 20 to 30 MiB of reading, by the size of an entry, and no more memory than one piece.
 Inherited runs apply fork clipping before range selection because clipping can change key order.
 Flush, merge and erasure replacement each start an independent section.
 The live head and repaired entries use complete keys.

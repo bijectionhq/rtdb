@@ -11,11 +11,13 @@ pub(crate) mod page;
 pub(crate) mod position;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
+mod steps;
 
 use rtdb_index::errors::CORRUPT_SECTION;
 use rtdb_value::error::{Anomaly, Result};
 
 pub use selection::ordered_position;
+pub use steps::Steps;
 use observed::OrderedRun;
 use selection::Head;
 

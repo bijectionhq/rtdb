@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, ops::Range};
 
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{ENTRIES_START, Restarts, SECTION_FORMAT, Section, SignedEntry, corrupt, take_entry};
+use super::{ENTRIES_START, Restarts, ScanDirection, SECTION_FORMAT, Section, SignedEntry, corrupt, take_entry};
 
 /// The search for one end of a range stops where the two known restarts around it are at most this many bytes apart.
 const NARROW: u64 = 128 << 10;
@@ -116,6 +116,36 @@ impl SectionDirectory<'_> {
     fn record(&self, slot: u64) -> Result<(u64, u64)> {
         slot.checked_sub(self.from).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.restarts.record(at))
             .map(|(index, offset)| (index, offset as u64)).ok_or_else(|| corrupt("An index restart is missing"))
+    }
+
+    /// The first piece of `part` in `direction`, and the rest of it. A piece ends at the first restart that leaves it at least
+    /// `bytes`. Without such a restart the piece is the whole part.
+    pub fn split(&self, part: &SectionPart, bytes: u64, direction: ScanDirection) -> Result<(SectionPart, Option<SectionPart>)> {
+        let SectionPart { restarts, bytes: span } = part;
+        let (mut from, mut to) = (restarts.start.saturating_add(1), restarts.end.saturating_sub(1));
+        if from > to || span.end.saturating_sub(span.start) <= bytes { return Ok((part.clone(), None)); }
+        while from < to {
+            let middle = from + (to - from + u64::from(direction == ScanDirection::Reverse)) / 2;
+            let offset = self.offset(middle)?;
+            match direction {
+                ScanDirection::Forward if offset >= span.start.saturating_add(bytes) => to = middle,
+                ScanDirection::Forward => from = middle + 1,
+                ScanDirection::Reverse if offset <= span.end.saturating_sub(bytes) => from = middle,
+                ScanDirection::Reverse => to = middle - 1,
+            }
+        }
+        let at = self.offset(from)?;
+        let taken = match direction {
+            ScanDirection::Forward => at.saturating_sub(span.start),
+            ScanDirection::Reverse => span.end.saturating_sub(at),
+        };
+        if taken < bytes { return Ok((part.clone(), None)); }
+        let below = SectionPart { restarts: restarts.start..from, bytes: span.start..at };
+        let above = SectionPart { restarts: from..restarts.end, bytes: at..span.end };
+        Ok(match direction {
+            ScanDirection::Forward => (below, Some(above)),
+            ScanDirection::Reverse => (above, Some(below)),
+        })
     }
 }
 
@@ -289,6 +319,28 @@ mod tests {
                 let (cold, _) = read(&bytes, &mut outline(&bytes).unwrap(), range).unwrap();
                 assert_eq!(cold, expected, "{range:?}");
                 assert_eq!(read(&bytes, &mut warm, range).unwrap().0, expected, "{range:?} from what earlier reads learned");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_part_are_the_part_in_either_direction() {
+        let bytes = section(30_000).encode();
+        let outline = outline(&bytes).unwrap();
+        let whole = (Vec::new(), Vec::new());
+        let part = outline.part(&whole);
+        let directory = outline.directory(&part, cut(&bytes, outline.directory_of(&part, &part))).unwrap();
+        for direction in [ScanDirection::Forward, ScanDirection::Reverse] {
+            for size in [1, 1 << 10, 100 << 10, u64::MAX] {
+                let (mut left, mut entries, mut pieces) = (Some(part.clone()), Vec::new(), 0);
+                while let Some(rest) = left {
+                    let (piece, after) = directory.split(&rest, size, direction).unwrap();
+                    assert!(after.is_none() || piece.bytes.end - piece.bytes.start >= size, "{direction:?} {size}");
+                    outline.decode_part(&directory, &piece, cut(&bytes, piece.bytes()), &whole, &mut entries, |_| Ok(())).unwrap();
+                    (left, pieces) = (after, pieces + 1);
+                }
+                assert_eq!(Section::new(entries), section(30_000), "{direction:?} {size}");
+                assert_eq!(pieces == 1, size == u64::MAX);
             }
         }
     }

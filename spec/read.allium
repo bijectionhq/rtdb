@@ -582,6 +582,9 @@ entity TypedRead {
     -- Equal pages do not imply equal observed versions across access paths.
     -- Returned ordered positions append ascending id, place for cross-place or temporal reads, and valid start on temporal tables.
     -- An authored bound may skip all ties at its precision, while a returned cursor preserves every required tie.
+    -- A page in the order of an index reads its ranges in steps and holds a bounded number of row keys of each file at a time.
+    -- An assertion that ended at or below the cut in the same file costs reading and no memory, however often its row was written.
+    -- Where a step ends depends on the files, so it never ends a page: the page holds the rows, and has the cursor, of its whole ranges.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
     -- A page that ends early continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
     -- The recorded answer of such a page covers the ids from its beginning up to that key, as a whole answer over them. A later row beyond the key does not end it.

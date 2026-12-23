@@ -1,11 +1,11 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
+use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
-use rtdb_index::section::SectionKey;
+use rtdb_index::section::{SectionKey, front::{RangeFront, Reading}};
 use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
-use rtdb_value::index_key::KeyRanges;
+use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
@@ -155,6 +155,16 @@ impl<'a> OrderedRanges<'a> {
         let repair = Repair { memory: &memory, derivation };
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
         repaired_sections_at(snapshot, self.storage.engine_files(), key, ranges.clone(), self.cut.basis.position(), repair).await
+    }
+
+    /// The front of each of `ranges` at the captured cut, for a page in key order.
+    pub async fn index_fronts(
+        &self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+    ) -> Result<Vec<RangeFront<IndexSections>>> {
+        let memory = Arc::clone(budget.0.reservation_mut().budget());
+        let repair = Repair { memory: &memory, derivation };
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        ordered_fronts_at(snapshot, self.storage.engine_files(), key, ranges, self.cut.basis.position(), reading, repair).await
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.

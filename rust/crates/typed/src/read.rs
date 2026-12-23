@@ -37,7 +37,7 @@ use rtdb_domain::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry, front::{RangeFront, Reading}}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
@@ -53,7 +53,7 @@ use crate::{
     index_projection::{ordered_slices, section_key},
     key_walk,
     maintained::{RankedIndexVersion, TextCorpusMode},
-    ordered_merge::{Candidate, OrderedMerge, order_slices, page},
+    ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
@@ -413,6 +413,9 @@ pub trait SectionSource: OwnerSectionSource {
     ) -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
+    /// The fronts of `ranges` for a page in key order, one for each range. What a front holds after its stop is incomplete.
+    fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<RangeFront<Self::Sections>>>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
 }
 
@@ -478,6 +481,9 @@ pub trait RankedPageSource: Sync {
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
+    /// The fronts of `ranges` for a page in key order, one for each range. What a front holds after its stop is incomplete.
+    fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<RangeFront<Self::Sections>>>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
     fn applied_version(&self) -> Option<rtdb_value::coord::Version>;
     fn vector_routing(&self) -> VectorRouting;
@@ -503,6 +509,9 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     }
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
         self.0.sections(key, ranges, routers, budget).await
+    }
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Self::Budget) -> Result<Vec<RangeFront<Self::Sections>>> {
+        self.0.fronts(key, ranges, reading, budget).await
     }
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { self.0.applied_version() }
@@ -2977,96 +2986,103 @@ async fn ordered_answer<S: RankedPageSource>(
     if bounds.is_empty() {
         return Ok((Answer::Rows { rows, resume: None }, observed(None)));
     }
-    // An enclosing range across permitted places could charge sections from a place the reader cannot see.
-    let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
-    let held = Held::open(captured, &section, &bounds.iter().map(|bound| bound.range.clone()).collect::<Vec<_>>(), reach, budget).await?;
-    let reads = held.reads();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-    let mut runs = Vec::with_capacity(bounds.len());
-    for bound in &bounds {
-        runs.push((bound, ordered_keys(reads.at(&bound.range)?, &bound.range, direction, temporal).map(|key| (key, ()))));
-    }
-    let mut ordered = OrderedMerge::new(plan.reverse, runs)?;
     let limit = effective_limit(*limit);
     let mut last = None;
-    let mut last_examined: Option<Candidate<'_, ()>> = None;
-    loop {
-        // Grouping drained every tie of the last examined key. One merge
-        // head witnesses pending work, even if its entire group is a hole.
-        // A strict read stops at its allowance whether or not work remains.
-        if ordered.stops_short(row_work.examined, row_work.limit)
-            || row_work.strict && page::stops_at_allowance(row_work.examined, row_work.limit, rows.len(), limit)
-        {
-            let stop = last_examined.ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
-            // A continuation also observes that at least one candidate remains after the work cap.
-            let context = context.unwrap_or_else(|| boundary.context(query, &section));
-            let footprint = observed(None);
-            let resume = SectionCursor {
-                cut: cut.basis, context,
-                position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: stop.place.to_vec() },
-            };
-            if let Some(work) = &mut work { work.section(work.index_entries > 0); }
-            return Ok((Answer::SectionRows { rows, resume }, footprint));
+    let mut last_examined: Option<(Vec<u8>, Vec<u8>)> = None;
+    // Each front lies in one permitted place, so a page charges nothing of a place that the reader cannot see.
+    let mut steps = Steps::new(&bounds, plan.reverse, temporal.is_some(), limit.saturating_add(1));
+    while !steps.is_done() {
+        let fronts = captured.fronts(&section, &steps.ranges(), steps.reading(), budget).await?;
+        let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
+        let reads: Vec<_> = fronts.iter().map(|front| front.held.read()).collect();
+        let mut runs = Vec::with_capacity(answered.len());
+        for (index, bound) in &answered {
+            let read = reads.get(*index).ok_or_else(|| invalid_predicate("An ordered range has no front"))?;
+            runs.push((bound, ordered_keys(read, &bound.range, direction, temporal).map(|key| (key, ()))));
         }
-        let lookahead = usize::from(!row_work.strict);
-        let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
-        let mut batch = Vec::with_capacity(wanted);
-        while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
-            let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
-                .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
-            batch.push((candidate, key));
-        }
-        if batch.is_empty() { break; }
-        row_work.examined += batch.len();
-        let found = captured.rows(defined, batch.iter().map(|(_, key)| index::row_point(key)).collect(), budget).await?;
-        require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
-        for ((candidate, _), histories) in batch.into_iter().zip(found) {
+        let mut ordered = OrderedMerge::new(plan.reverse, runs)?;
+        let mut examined_here: Option<Candidate<'_, ()>> = None;
+        loop {
+            // Grouping drained every tie of the last examined key. One merge
+            // head witnesses pending work, even if its entire group is a hole.
+            // A strict read stops at its allowance whether or not work remains.
+            if ordered.stops_short(row_work.examined, row_work.limit)
+                || row_work.strict && page::stops_at_allowance(row_work.examined, row_work.limit, rows.len(), limit)
             {
-                let mut versions = histories;
-                if defined.def.valid_time() { order_slices(&mut versions, |(_, (row, _))| row.valid.from); }
-                for (version, (row, origin)) in versions {
-                    // A retained key can name a row whose current ordered values have moved.
-                    if !candidate.keys().any(|key| plan.matches_entry(key, &row)) { continue; }
-                    if !query.predicate.valid.admits(&row.valid) { continue; }
-                    erasure.add_version(&table, version, &row, budget)?;
-                    if let Some(work) = &mut work { work.examined(1, true); }
-                    if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
-                        if rows.len() == limit {
-                            let footprint = observed(Some(&candidate));
-                            if let Some(work) = &mut work { work.section(work.index_entries > 0); }
-                            return Ok((Answer::Rows { rows, resume: last }, footprint));
-                        }
-                        let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
-                        if let Some(cap) = max_page_bytes {
-                            let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
-                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                            let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
-                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                            let fp_base = crate::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate))
-                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                            let total = kept_page_bytes
-                                .checked_add(row_bytes)
-                                .and_then(|n| n.checked_add(cursor_bytes))
-                                .and_then(|n| n.checked_add(fp_base))
-                                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                            if total > cap {
-                                if rows.is_empty() {
-                                    return Err(crate::errors::first_row_exceeds_page(cap, total));
-                                }
+                let (suffix, place) = examined_here.map(|last| (last.suffix.to_vec(), last.place.to_vec())).or(last_examined)
+                    .ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
+                // A continuation also observes that at least one candidate remains after the work cap.
+                let context = context.unwrap_or_else(|| boundary.context(query, &section));
+                let footprint = observed(None);
+                let resume = SectionCursor {
+                    cut: cut.basis, context,
+                    position: SectionPosition::Rows { suffix, place },
+                };
+                if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                return Ok((Answer::SectionRows { rows, resume }, footprint));
+            }
+            let lookahead = usize::from(!row_work.strict);
+            let wanted = (limit + lookahead - rows.len()).min(32).min(row_work.limit - row_work.examined);
+            let mut batch = Vec::with_capacity(wanted);
+            while batch.len() < wanted && let Some(candidate) = ordered.next_candidate()? {
+                let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
+                    .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
+                batch.push((candidate, key));
+            }
+            if batch.is_empty() { break; }
+            row_work.examined += batch.len();
+            let found = captured.rows(defined, batch.iter().map(|(_, key)| index::row_point(key)).collect(), budget).await?;
+            require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
+            for ((candidate, _), histories) in batch.into_iter().zip(found) {
+                {
+                    let mut versions = histories;
+                    if defined.def.valid_time() { order_slices(&mut versions, |(_, (row, _))| row.valid.from); }
+                    for (version, (row, origin)) in versions {
+                        // A retained key can name a row whose current ordered values have moved.
+                        if !candidate.keys().any(|key| plan.matches_entry(key, &row)) { continue; }
+                        if !query.predicate.valid.admits(&row.valid) { continue; }
+                        erasure.add_version(&table, version, &row, budget)?;
+                        if let Some(work) = &mut work { work.examined(1, true); }
+                        if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
+                            if rows.len() == limit {
                                 let footprint = observed(Some(&candidate));
                                 if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                                 return Ok((Answer::Rows { rows, resume: last }, footprint));
                             }
-                            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+                            let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
+                            if let Some(cap) = max_page_bytes {
+                                let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
+                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                                let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
+                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                                let fp_base = crate::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate))
+                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                                let total = kept_page_bytes
+                                    .checked_add(row_bytes)
+                                    .and_then(|n| n.checked_add(cursor_bytes))
+                                    .and_then(|n| n.checked_add(fp_base))
+                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
+                                if total > cap {
+                                    if rows.is_empty() {
+                                        return Err(crate::errors::first_row_exceeds_page(cap, total));
+                                    }
+                                    let footprint = observed(Some(&candidate));
+                                    if let Some(work) = &mut work { work.section(work.index_entries > 0); }
+                                    return Ok((Answer::Rows { rows, resume: last }, footprint));
+                                }
+                                kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+                            }
+                            last = Some(next_key);
+                            rows.push((project.apply(row), origin));
                         }
-                        last = Some(next_key);
-                        rows.push((project.apply(row), origin));
                     }
                 }
+                examined_here = Some(candidate);
             }
-            last_examined = Some(candidate);
         }
+        if let Some(stop) = examined_here { last_examined = Some((stop.suffix.to_vec(), stop.place.to_vec())); }
     }
     let footprint = observed(None);
     if let Some(work) = work { work.section(work.index_entries > 0); }

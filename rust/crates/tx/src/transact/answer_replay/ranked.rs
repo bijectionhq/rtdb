@@ -2,9 +2,9 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
+use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, derive::version_of, ordered_fronts_at, repaired_sections_at}, persisted::{ReadKey, prefetch}, read::published_text_statistics_at_clock};
 use rtdb_format::event::StoredOperation;
-use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
@@ -116,6 +116,12 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
         let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
         repaired_sections_at(snapshot, self.buffers, key, ranges.clone(), self.head.cut().basis.position(),
             Repair { memory: self.memory, derivation }).await
+    }
+
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, _: &mut Self::Budget) -> Result<Vec<RangeFront<Self::Sections>>> {
+        let snapshot = rtdb_fold_persisted::index::section_snapshot(&self.head, &key.table)?;
+        ordered_fronts_at(snapshot, self.buffers, key, ranges, self.head.cut().basis.position(), reading,
+            Repair { memory: self.memory, derivation: &self.derivation }).await
     }
 
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> {

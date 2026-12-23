@@ -21,12 +21,12 @@ use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
-use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}};
+use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
-    ordered_merge::{Candidate, OrderedMerge, order_slices},
+    ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
@@ -985,6 +985,14 @@ struct DurableSections<'a> {
 }
 
 impl DurableSections<'_> {
+    /// The entries of the rows in the window of this read's owner.
+    fn owned_sections(&self, sections: IndexSections) -> IndexSections {
+        match self.owner_window {
+            Some(window) => sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell()))),
+            None => sections,
+        }
+    }
+
     fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
         self.table_zone_maps.clear();
         for predicate in queries.iter().flat_map(Query::predicates) {
@@ -1400,15 +1408,19 @@ impl SectionSource for DurableSections<'_> {
         Ok(window)
     }
 
+    async fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut ReadBudget)
+        -> Result<Vec<RangeFront<IndexSections>>>
+    {
+        let mut fronts = self.range.index_fronts(key, ranges, reading, &self.derivation, budget).await?;
+        for front in &mut fronts { front.held = self.owned_sections(front.held.clone()); }
+        Ok(fronts)
+    }
+
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
         if routers.is_empty() {
-            let sections = self.range.index_sections(key, ranges, &self.derivation, budget).await?;
-            Ok(match self.owner_window {
-                Some(window) => sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell()))),
-                None => sections,
-            })
+            Ok(self.owned_sections(self.range.index_sections(key, ranges, &self.derivation, budget).await?))
         } else {
             let definitions = self.derivation.definitions.iter().filter(|(name, _)| name.table_ref() == key.table)
                 .map(|(name, def)| (name.clone(), def.clone())).collect();
@@ -3814,53 +3826,13 @@ async fn eval_index_only_rows(
         ));
     }
 
-    let windows: Vec<_> = if matches!(access, RowAccess::Labels(_)) {
-        bounds.chunk_by(|left, right| left.place == right.place).collect()
-    } else {
-        vec![bounds.as_slice()]
-    };
-    let mut held = Vec::with_capacity(windows.len());
-    for window in &windows {
-        let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
-            return Err(broken_read("An index window has no range"));
-        };
-        held.push(source.sections(&planned.section_key, &KeyRanges::from(&(lo.clone(), hi.clone())), &[], budget).await?);
-    }
-
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
 
-    let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = held
-        .iter()
-        .map(|h| {
-            h.read()
-                .sections()
-                .iter()
-                .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
-                .collect()
-        })
-        .collect();
-    let views: Vec<_> = held
-        .iter()
-        .zip(&zone_maps)
-        .map(|(h, zm)| h.read().with_zone_maps(zm, clearance, valid_win))
-        .collect();
-
     let mut total_considered = 0usize;
     let mut total_pruned = 0usize;
-    for view in &views {
-        let (c, p) = view.zone_map_counts();
-        total_considered += c;
-        total_pruned += p;
-    }
-
-    let runs = windows.into_iter().zip(&views).flat_map(|(window, view)| window.iter().map(move |bound| {
-        (bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices))
-    }));
-    let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
-
     let project_keeps_all_index_cols = planned
         .index_columns
         .iter()
@@ -3876,71 +3848,99 @@ async fn eval_index_only_rows(
     let mut rows_examined = 0u64;
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
-    let mut last_suffix_place: Option<(&[u8], &[u8])> = None;
-    let mut hit_lookahead: Option<(&[u8], &[u8])> = None;
+    let mut last_suffix_place: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut hit_lookahead: Option<(Vec<u8>, Vec<u8>)> = None;
     let mut hit_work_cap = false;
 
     // One buffer serves every candidate.
     let mut decoded_rows: Vec<(VersionId, Row)> = Vec::new();
-    loop {
-        if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
-            hit_work_cap = true;
-            break;
+    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices, limit.saturating_add(1));
+    while !steps.is_done() {
+        let fronts = source.fronts(&planned.section_key, &steps.ranges(), steps.reading(), budget).await?;
+        let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
+        let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = fronts.iter()
+            .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
+            .collect();
+        let views: Vec<_> = fronts.iter().zip(&zone_maps)
+            .map(|(front, maps)| front.held.read().with_zone_maps(maps, clearance, valid_win))
+            .collect();
+        for view in &views {
+            let (considered, pruned) = view.zone_map_counts();
+            total_considered += considered;
+            total_pruned += pruned;
         }
-        let Some(candidate) = ordered.next_candidate()? else { break; };
-        candidates_examined += 1;
-        entries_scanned += candidate.count();
+        let mut runs = Vec::with_capacity(answered.len());
+        for (index, bound) in &answered {
+            let view = views.get(*index).ok_or_else(|| broken_read("An index range has no front"))?;
+            runs.push((bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices)));
+        }
+        let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
+        let mut last_here: Option<(&[u8], &[u8])> = None;
+        let mut lookahead_here: Option<(&[u8], &[u8])> = None;
+        loop {
+            if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
+                hit_work_cap = true;
+                break;
+            }
+            let Some(candidate) = ordered.next_candidate()? else { break; };
+            candidates_examined += 1;
+            entries_scanned += candidate.count();
 
-        let decode_one = |entry: &rtdb_index::section::SignedEntry| -> Result<(VersionId, Row)> {
-            let decoded = decode_ordered_entry(
-                entry,
-                planned.descriptor.partitions.len(),
-                planned.descriptor.key_columns.len(),
-                planned.descriptor.filter_columns.len(),
-                planned.descriptor.carries_valid_slices,
-            )
-            .ok_or_else(|| {
-                Anomaly::from_code(
-                    rtdb_index::errors::CORRUPT_SECTION,
-                    "Ordered index entry could not be decoded for index-only projection",
+            let decode_one = |entry: &rtdb_index::section::SignedEntry| -> Result<(VersionId, Row)> {
+                let decoded = decode_ordered_entry(
+                    entry,
+                    planned.descriptor.partitions.len(),
+                    planned.descriptor.key_columns.len(),
+                    planned.descriptor.filter_columns.len(),
+                    planned.descriptor.carries_valid_slices,
                 )
-            })?;
-            Ok(decoded_entry_into_row(defined, planned, decoded))
-        };
+                .ok_or_else(|| {
+                    Anomaly::from_code(
+                        rtdb_index::errors::CORRUPT_SECTION,
+                        "Ordered index entry could not be decoded for index-only projection",
+                    )
+                })?;
+                Ok(decoded_entry_into_row(defined, planned, decoded))
+            };
 
-        for entry in candidate.entries() { decoded_rows.push(decode_one(entry)?); }
-        if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }
+            for entry in candidate.entries() { decoded_rows.push(decode_one(entry)?); }
+            if defined.def.valid_time() { order_slices(&mut decoded_rows, |(_, row)| row.valid.from); }
 
-        for (version, row) in decoded_rows.drain(..) {
-            if !entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access) {
-                continue;
-            }
-            if !query.predicate.valid.admits(&row.valid) {
-                continue;
-            }
-            rows_examined += 1;
-            if can_record {
-                read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, version, &[], budget)?;
-            }
-            if page_plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
-                if page.is_full() {
-                    hit_lookahead = Some((candidate.suffix, candidate.place));
-                    break;
+            for (version, row) in decoded_rows.drain(..) {
+                if !entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access) {
+                    continue;
                 }
-                let position = if version.version != 0 {
-                    version.version
-                } else {
-                    source.range.written_at(Timestamp(version.system_from)).await?
-                };
-                let origin = AdapterOrigin::Committed { database: None, position };
-                page.push(row, position_of, |row| (if project_keeps_all_index_cols { row } else { project.apply(row) }, origin));
-                if let Some((row, _)) = page.rows().last() { budget.charge(row.held_bytes() as u64)?; }
+                if !query.predicate.valid.admits(&row.valid) {
+                    continue;
+                }
+                rows_examined += 1;
+                if can_record {
+                    read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, version, &[], budget)?;
+                }
+                if page_plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
+                    if page.is_full() {
+                        lookahead_here = Some((candidate.suffix, candidate.place));
+                        break;
+                    }
+                    let position = if version.version != 0 {
+                        version.version
+                    } else {
+                        source.range.written_at(Timestamp(version.system_from)).await?
+                    };
+                    let origin = AdapterOrigin::Committed { database: None, position };
+                    page.push(row, position_of, |row| (if project_keeps_all_index_cols { row } else { project.apply(row) }, origin));
+                    if let Some((row, _)) = page.rows().last() { budget.charge(row.held_bytes() as u64)?; }
+                }
+            }
+            last_here = Some((candidate.suffix, candidate.place));
+            if lookahead_here.is_some() {
+                break;
             }
         }
-        last_suffix_place = Some((candidate.suffix, candidate.place));
-        if hit_lookahead.is_some() {
-            break;
-        }
+        let owned = |(suffix, place): (&[u8], &[u8])| (suffix.to_vec(), place.to_vec());
+        if last_here.is_some() { last_suffix_place = last_here.map(owned); }
+        hit_lookahead = lookahead_here.map(owned);
+        if hit_lookahead.is_some() || hit_work_cap { break; }
     }
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
@@ -3957,7 +3957,7 @@ async fn eval_index_only_rows(
     };
 
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
-        let footprint = observed(Some((suffix, place)));
+        let footprint = observed(Some((&suffix, &place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
         let footprint = observed(None);
@@ -3965,7 +3965,7 @@ async fn eval_index_only_rows(
         let cursor = SectionCursor {
             cut: source.cut.basis,
             context,
-            position: SectionPosition::Rows { suffix: suffix.to_vec(), place: place.to_vec() },
+            position: SectionPosition::Rows { suffix, place },
         };
         (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {
@@ -4134,19 +4134,6 @@ async fn eval_late_materialize_rows(
         })
         .collect();
 
-    let windows: Vec<_> = if matches!(access, RowAccess::Labels(_)) {
-        bounds.chunk_by(|left, right| left.place == right.place).collect()
-    } else {
-        vec![bounds.as_slice()]
-    };
-    let mut held = Vec::with_capacity(windows.len());
-    for window in &windows {
-        let (Some(lo), Some(hi)) = (window.iter().map(|b| &b.range.0).min(), window.iter().map(|b| &b.range.1).max()) else {
-            return Err(broken_read("An index window has no range"));
-        };
-        held.push(source.sections(&planned.section_key, &KeyRanges::from(&(lo.clone(), hi.clone())), &[], budget).await?);
-    }
-
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
@@ -4174,35 +4161,8 @@ async fn eval_late_materialize_rows(
         .zip(&needed_cols)
         .all(|(col, needed)| !needed || project.keeps(&col.name));
 
-    let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = held
-        .iter()
-        .map(|h| {
-            h.read()
-                .sections()
-                .iter()
-                .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
-                .collect()
-        })
-        .collect();
-    let views: Vec<_> = held
-        .iter()
-        .zip(&zone_maps)
-        .map(|(h, zm)| h.read().with_zone_maps(zm, clearance, valid_win))
-        .collect();
-
     let mut total_considered = 0usize;
     let mut total_pruned = 0usize;
-    for view in &views {
-        let (c, p) = view.zone_map_counts();
-        total_considered += c;
-        total_pruned += p;
-    }
-
-    let runs = windows.into_iter().zip(&views).flat_map(|(window, view)| window.iter().map(move |bound| {
-        (bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices))
-    }));
-    let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
-
     let mut page: read::RowPage<AdapterRow, Keyset> = read::RowPage::new(limit);
     let position_of = |row: &Row| if planned.use_primary_resume {
         read::primary_keyset(row, defined.def.valid_time())
@@ -4213,8 +4173,8 @@ async fn eval_late_materialize_rows(
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
     let mut rows_examined = 0u64;
-    let mut last_suffix_place: Option<(&[u8], &[u8])> = None;
-    let mut hit_lookahead: Option<(&[u8], &[u8])> = None;
+    let mut last_suffix_place: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut hit_lookahead: Option<(Vec<u8>, Vec<u8>)> = None;
     let mut hit_work_cap = false;
 
     let zm_query = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
@@ -4222,185 +4182,213 @@ async fn eval_late_materialize_rows(
     let put_columns = late_materialize_put_columns(defined, visibility, &needed_cols);
     let mut min_batch = 1usize;
 
-    loop {
-        if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
-            hit_work_cap = true;
-            break;
+    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices, limit.saturating_add(1));
+    while !steps.is_done() {
+        let fronts = source.fronts(&planned.section_key, &steps.ranges(), steps.reading(), budget).await?;
+        let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
+        let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = fronts.iter()
+            .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
+            .collect();
+        let views: Vec<_> = fronts.iter().zip(&zone_maps)
+            .map(|(front, maps)| front.held.read().with_zone_maps(maps, clearance, valid_win))
+            .collect();
+        for view in &views {
+            let (considered, pruned) = view.zone_map_counts();
+            total_considered += considered;
+            total_pruned += pruned;
         }
-        let remaining = limit + 1 - page.rows().len();
-        let wanted = remaining
-            .max(min_batch)
-            .min(MAX_LATE_MATERIALIZE_BATCH)
-            .min(read::SECTION_PAGE_WORK - candidates_examined);
-        let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(wanted.min(1024));
+        let mut runs = Vec::with_capacity(answered.len());
+        for (index, bound) in &answered {
+            let view = views.get(*index).ok_or_else(|| broken_read("An index range has no front"))?;
+            runs.push((bound, covering_entries(view, &bound.range, direction, temporal, planned.descriptor.carries_valid_slices)));
+        }
+        let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
+        let mut last_here: Option<(&[u8], &[u8])> = None;
+        let mut lookahead_here: Option<(&[u8], &[u8])> = None;
+        loop {
+            if ordered.stops_short(candidates_examined, read::SECTION_PAGE_WORK) {
+                hit_work_cap = true;
+                break;
+            }
+            let remaining = limit + 1 - page.rows().len();
+            let wanted = remaining
+                .max(min_batch)
+                .min(MAX_LATE_MATERIALIZE_BATCH)
+                .min(read::SECTION_PAGE_WORK - candidates_examined);
+            let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(wanted.min(1024));
 
-        while batch.len() < wanted {
-            let Some(candidate) = ordered.next_candidate()? else { break; };
-            candidates_examined += 1;
-            last_suffix_place = Some((candidate.suffix, candidate.place));
+            while batch.len() < wanted {
+                let Some(candidate) = ordered.next_candidate()? else { break; };
+                candidates_examined += 1;
+                last_here = Some((candidate.suffix, candidate.place));
 
-            // Recorded reads owe version and unit dependencies even for a rejected
-            // candidate. Get them from the base row before checking the residual.
-            entries_scanned += candidate.count();
-            let any_entry_passes_index_filter = index_terms.is_empty() || candidate.entries().any(|entry| {
-                let Some(decoded) = decode_ordered_entry(
-                    entry,
-                    planned.descriptor.partitions.len(),
-                    planned.descriptor.key_columns.len(),
-                    planned.descriptor.filter_columns.len(),
-                    planned.descriptor.carries_valid_slices,
-                ) else { return true; };
-                let (_, probe_row) = decoded_entry_into_row(defined, planned, decoded);
-                query.predicate.valid.admits(&probe_row.valid)
-                    && index_terms.iter().all(|term| term.matches(&probe_row))
-            });
-            if !any_entry_passes_index_filter {
+                // Recorded reads owe version and unit dependencies even for a rejected
+                // candidate. Get them from the base row before checking the residual.
+                entries_scanned += candidate.count();
+                let any_entry_passes_index_filter = index_terms.is_empty() || candidate.entries().any(|entry| {
+                    let Some(decoded) = decode_ordered_entry(
+                        entry,
+                        planned.descriptor.partitions.len(),
+                        planned.descriptor.key_columns.len(),
+                        planned.descriptor.filter_columns.len(),
+                        planned.descriptor.carries_valid_slices,
+                    ) else { return true; };
+                    let (_, probe_row) = decoded_entry_into_row(defined, planned, decoded);
+                    query.predicate.valid.admits(&probe_row.valid)
+                        && index_terms.iter().all(|term| term.matches(&probe_row))
+                });
+                if !any_entry_passes_index_filter {
+                    if candidates_examined == read::SECTION_PAGE_WORK {
+                        break;
+                    }
+                    continue;
+                }
+                let _row_storage_key = entry_row(candidate.key(), page_plan.arity()).ok_or_else(|| {
+                    Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An ordered entry names no row")
+                })?;
+                // The iid is a digest of the row's storage key, and a candidate names one row.
+                // A second iid would hydrate two histories, whose slices no single order covers.
+                let iid = Iid(candidate.first_entry().version.iid);
+                if candidate.entries().any(|entry| Iid(entry.version.iid) != iid) {
+                    return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "One ordered row names two instances"));
+                }
+                batch.push((candidate, iid));
                 if candidates_examined == read::SECTION_PAGE_WORK {
                     break;
                 }
+            }
+
+            if batch.is_empty() {
+                if !ordered.has_more() { break; }
                 continue;
             }
-            let _row_storage_key = entry_row(candidate.key(), page_plan.arity()).ok_or_else(|| {
-                Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An ordered entry names no row")
-            })?;
-            // The iid is a digest of the row's storage key, and a candidate names one row.
-            // A second iid would hydrate two histories, whose slices no single order covers.
-            let iid = Iid(candidate.first_entry().version.iid);
-            if candidate.entries().any(|entry| Iid(entry.version.iid) != iid) {
-                return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "One ordered row names two instances"));
-            }
-            batch.push((candidate, iid));
-            if candidates_examined == read::SECTION_PAGE_WORK {
-                break;
-            }
-        }
 
-        if batch.is_empty() {
-            if !ordered.has_more() { break; }
-            continue;
-        }
+            // Fetch ONLY surviving physical IIDs directly with ONLY minimal `put_columns`, loading each
+            // overlapping persisted leaf page at most once (zero Pass-1 `_id` nomination scans).
+            let mut batch_iids: Vec<Iid> = batch.iter().map(|(_, iid)| *iid).collect();
+            // Fetch order only. `batch` keeps the answer order.
+            batch_iids.sort_unstable();
+            batch_iids.dedup();
 
-        // Fetch ONLY surviving physical IIDs directly with ONLY minimal `put_columns`, loading each
-        // overlapping persisted leaf page at most once (zero Pass-1 `_id` nomination scans).
-        let mut batch_iids: Vec<Iid> = batch.iter().map(|(_, iid)| *iid).collect();
-        // Fetch order only. `batch` keeps the answer order.
-        batch_iids.sort_unstable();
-        batch_iids.dedup();
-
-        let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-        let (found_histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-            source.range.head(),
-            source.storage.engine_files(),
-            &table,
-            source.cut,
-            query.predicate.valid,
-            shown_from(defined, query.predicate.valid, source.cut),
-            &batch_iids,
-            Some(put_columns.as_slice()),
-            &mut budget.0,
-            zm_ref,
-            Some(&mut local_stats),
-            projected_typed_put(defined, visibility, access, &needed_cols),
-            put_bytes,
-        )
-        .await?;
-        source.record_zone_map_stats(local_stats);
-
-        page_plan.require_histories(batch_iids.len(), found_histories.len())?;
-        let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
-        let mut resolved: Vec<(VersionId, AdapterRow)> = Vec::new();
-        // The rows of each batch IID, with the count of candidates that still read them. The last one moves them.
-        let mut fetched = Vec::with_capacity(batch_iids.len());
-        for (iid, events) in batch_iids.iter().zip(found_histories) {
-            let start = decoded_rows.len();
-            visit_row_versions(
-                &source.range,
+            let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+            let (found_histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
+                source.range.head(),
+                source.storage.engine_files(),
+                &table,
                 source.cut,
-                Some(source.cut.system_time),
-                defined.def.valid_time(),
-                events,
-                budget,
-                |version, (row, origin)| {
-                    if Iid(version.iid) != *iid {
-                        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
-                    }
-                    resolved.push((version, (row, origin)));
-                    Ok(())
-                },
+                query.predicate.valid,
+                shown_from(defined, query.predicate.valid, source.cut),
+                &batch_iids,
+                Some(put_columns.as_slice()),
+                &mut budget.0,
+                zm_ref,
+                Some(&mut local_stats),
+                projected_typed_put(defined, visibility, access, &needed_cols),
+                put_bytes,
             )
             .await?;
-            if defined.def.valid_time() {
-                order_slices(&mut resolved, |(_, (row, _))| row.valid.from);
+            source.record_zone_map_stats(local_stats);
+
+            page_plan.require_histories(batch_iids.len(), found_histories.len())?;
+            let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
+            let mut resolved: Vec<(VersionId, AdapterRow)> = Vec::new();
+            // The rows of each batch IID, with the count of candidates that still read them. The last one moves them.
+            let mut fetched = Vec::with_capacity(batch_iids.len());
+            for (iid, events) in batch_iids.iter().zip(found_histories) {
+                let start = decoded_rows.len();
+                visit_row_versions(
+                    &source.range,
+                    source.cut,
+                    Some(source.cut.system_time),
+                    defined.def.valid_time(),
+                    events,
+                    budget,
+                    |version, (row, origin)| {
+                        if Iid(version.iid) != *iid {
+                            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
+                        }
+                        resolved.push((version, (row, origin)));
+                        Ok(())
+                    },
+                )
+                .await?;
+                if defined.def.valid_time() {
+                    order_slices(&mut resolved, |(_, (row, _))| row.valid.from);
+                }
+                decoded_rows.extend(resolved.drain(..).map(|(version, row)| (version, Some(row))));
+                fetched.push((0u32, start..decoded_rows.len()));
             }
-            decoded_rows.extend(resolved.drain(..).map(|(version, row)| (version, Some(row))));
-            fetched.push((0u32, start..decoded_rows.len()));
-        }
-        let batch_fetched_rows = decoded_rows.len() as u64;
+            let batch_fetched_rows = decoded_rows.len() as u64;
 
-        let unfetched = || broken_read("A candidate's row was not fetched");
-        for (_, iid) in &batch {
-            let (uses, _) = batch_iids.binary_search(iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
-            *uses = uses.saturating_add(1);
-        }
+            let unfetched = || broken_read("A candidate's row was not fetched");
+            for (_, iid) in &batch {
+                let (uses, _) = batch_iids.binary_search(iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
+                *uses = uses.saturating_add(1);
+            }
 
-        for (candidate, iid) in batch {
-            let (uses, range) = batch_iids.binary_search(&iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
-            *uses = uses.saturating_sub(1);
-            let can_move = *uses == 0;
-            for (version, held) in decoded_rows.get_mut(range.clone()).ok_or_else(unfetched)? {
-                let (row, _) = held.as_ref().ok_or_else(unfetched)?;
-                let (matches_key, valid_admitted, matches_pred) = {
-                    let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
-                    if !matches_key {
-                        (false, false, false)
-                    } else {
-                        let valid_admitted = query.predicate.valid.admits(&row.valid);
-                        let matches_pred = page_plan.matches_candidate(&query.predicate, order, after.as_ref(), row);
-                        (true, valid_admitted, matches_pred)
-                    }
-                };
-                if !matches_key {
-                    continue;
-                }
-                if valid_admitted {
-                    rows_examined += 1;
-                    if can_record {
-                        let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
-                        read::PrimaryColumnarPlan::record_erasure(
-                            &mut erasure,
-                            &table,
-                            *version,
-                            &units,
-                            budget,
-                        )?;
-                    }
-                }
-                if matches_pred {
-                    if page.is_full() {
-                        hit_lookahead = Some((candidate.suffix, candidate.place));
-                        break;
-                    }
-                    let answered = if can_move {
-                        held.take()
-                    } else {
-                        budget.charge(row.held_bytes() as u64)?;
-                        held.clone()
+            for (candidate, iid) in batch {
+                let (uses, range) = batch_iids.binary_search(&iid).ok().and_then(|idx| fetched.get_mut(idx)).ok_or_else(unfetched)?;
+                *uses = uses.saturating_sub(1);
+                let can_move = *uses == 0;
+                for (version, held) in decoded_rows.get_mut(range.clone()).ok_or_else(unfetched)? {
+                    let (row, _) = held.as_ref().ok_or_else(unfetched)?;
+                    let (matches_key, valid_admitted, matches_pred) = {
+                        let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
+                        if !matches_key {
+                            (false, false, false)
+                        } else {
+                            let valid_admitted = query.predicate.valid.admits(&row.valid);
+                            let matches_pred = page_plan.matches_candidate(&query.predicate, order, after.as_ref(), row);
+                            (true, valid_admitted, matches_pred)
+                        }
                     };
-                    let (row, origin) = answered.ok_or_else(unfetched)?;
-                    page.push(row, position_of, |row| (if project_keeps_all_needed { row } else { project.apply(row) }, origin));
+                    if !matches_key {
+                        continue;
+                    }
+                    if valid_admitted {
+                        rows_examined += 1;
+                        if can_record {
+                            let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
+                            read::PrimaryColumnarPlan::record_erasure(
+                                &mut erasure,
+                                &table,
+                                *version,
+                                &units,
+                                budget,
+                            )?;
+                        }
+                    }
+                    if matches_pred {
+                        if page.is_full() {
+                            lookahead_here = Some((candidate.suffix, candidate.place));
+                            break;
+                        }
+                        let answered = if can_move {
+                            held.take()
+                        } else {
+                            budget.charge(row.held_bytes() as u64)?;
+                            held.clone()
+                        };
+                        let (row, origin) = answered.ok_or_else(unfetched)?;
+                        page.push(row, position_of, |row| (if project_keeps_all_needed { row } else { project.apply(row) }, origin));
+                    }
+                }
+                if lookahead_here.is_some() {
+                    break;
                 }
             }
-            if hit_lookahead.is_some() {
+            source.record_base_table_access(local_stats.pages_decoded, batch_fetched_rows, batch_fetched_rows > 0);
+            if lookahead_here.is_some() {
                 break;
             }
+            if !page.is_full() {
+                min_batch = if min_batch == 1 { 512 } else { MAX_LATE_MATERIALIZE_BATCH };
+            }
         }
-        source.record_base_table_access(local_stats.pages_decoded, batch_fetched_rows, batch_fetched_rows > 0);
-        if hit_lookahead.is_some() {
-            break;
-        }
-        if !page.is_full() {
-            min_batch = if min_batch == 1 { 512 } else { MAX_LATE_MATERIALIZE_BATCH };
-        }
+        let owned = |(suffix, place): (&[u8], &[u8])| (suffix.to_vec(), place.to_vec());
+        if last_here.is_some() { last_suffix_place = last_here.map(owned); }
+        hit_lookahead = lookahead_here.map(owned);
+        if hit_lookahead.is_some() || hit_work_cap { break; }
     }
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
@@ -4417,7 +4405,7 @@ async fn eval_late_materialize_rows(
     };
 
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
-        let footprint = observed(Some((suffix, place)));
+        let footprint = observed(Some((&suffix, &place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
         let footprint = observed(None);
@@ -4425,7 +4413,7 @@ async fn eval_late_materialize_rows(
         let cursor = SectionCursor {
             cut: source.cut.basis,
             context,
-            position: SectionPosition::Rows { suffix: suffix.to_vec(), place: place.to_vec() },
+            position: SectionPosition::Rows { suffix, place },
         };
         (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {

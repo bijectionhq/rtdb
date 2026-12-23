@@ -27,6 +27,7 @@ use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod blocks;
 mod clock;
+pub mod front;
 pub mod part;
 
 pub use clock::clock_at_valid_boundary;
