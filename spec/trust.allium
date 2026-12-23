@@ -858,6 +858,8 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Those are a guard, a put only of an absent row, a condition on a unique tuple, an observation named among the effects, and a delta, which requires a live row.
 -- A put of given values, a delete or an erase of given identities, and a bounded add require no Read, although a table's own limits can refuse them.
 -- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
+-- Publish judges the joined parts as one submission, under the rights and labels that its own caller holds then: the write label, place and unit of every staged row are judged again, and a staged part that reads stored rows requires Read again.
+-- So a capability that was revoked, expired or narrowed after the staging lands nothing that it could not submit at the Publish.
 -- An update, a delete, an erase, a patch and an assertion in SQL read stored rows.
 -- An SQL insert reads them exactly when a part of its parsed statement names a table, a ranking of a table or an XTQL query, its RETURNING items included.
 -- So an insert of given values, of an unnested argument or of a generated series requires no Read, and the name of a common table expression counts as a table.

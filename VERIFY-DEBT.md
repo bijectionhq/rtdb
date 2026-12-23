@@ -5444,3 +5444,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   No fixture loses a file during planning, so no test covers it. Owes `cargo check --locked -p rtdb-pgwire` and clippy.
 - `fix(cell)!`: an operator's act on a name follows a finished move to the new pool, and a drop of a moved name never answers done (`ControlRecords::bound_database`). Nothing was compiled or run.
   Owes `cargo check --locked -p rtdb-cell-records -p rtdb-cell-membership -p rtdb-cell -p rtdb-host --tests`, `cargo test --locked -p rtdb-cell-records a_moved_name_answers` and clippy.
+- fix(writer)!: a Publish asks Read again when a part staged earlier reads stored rows. Owes a build of `rtdb-value`, `rtdb-trust`, `rtdb-writer` and their dependents, `cargo test --locked -p rtdb-writer a_publish_needs_read`, `cargo test --locked -p rtdb-auth decision_write_coverage`, and `shell_gate.py` with its selftest for `staged-publication` and `submit-reader-scope`.

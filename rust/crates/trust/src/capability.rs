@@ -11,7 +11,7 @@ use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer,
     signed::{Signable, Signed, SigningDomain},
 };
-use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, RowAnswers, WriteLabels}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
 use rtdb_domain::{
     names::{CellName, PoolName, RootId},
@@ -77,6 +77,7 @@ impl LabelCoverage {
         };
         self.reader_scope(rights).for_decision().with_write_labels(writes)
             .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
+            .with_row_answers(if rights.contains(Right::Read) { RowAnswers::Given } else { RowAnswers::Refused })
     }
 
     pub fn valid(&self) -> bool {

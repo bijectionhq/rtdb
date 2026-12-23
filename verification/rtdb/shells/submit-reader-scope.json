@@ -13,7 +13,8 @@
         "rust/crates/trust/src/capability.rs"
       ],
       "require": {
-        "bound disposition authority comes from the effective database write grant (P11)": "fn decision_visibility\\(&self, rights: RightSet\\)[\\s\\S]+?let write = rights\\.contains\\(Right::Write\\);[\\s\\S]+?self\\.reader_scope\\(rights\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)\\s*\\.with_bound_authority\\(if write \\{ BoundAuthority::Write \\} else \\{ BoundAuthority::None \\}\\)"
+        "bound disposition authority comes from the effective database write grant (P11)": "fn decision_visibility\\(&self, rights: RightSet\\)[\\s\\S]+?let write = rights\\.contains\\(Right::Write\\);[\\s\\S]+?self\\.reader_scope\\(rights\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)\\s*\\.with_bound_authority\\(if write \\{ BoundAuthority::Write \\} else \\{ BoundAuthority::None \\}\\)",
+        "only the Read right lets a decision answer about stored rows": "\\.with_row_answers\\(if rights\\.contains\\(Right::Read\\) \\{ RowAnswers::Given \\} else \\{ RowAnswers::Refused \\}\\)"
       }
     },
     {

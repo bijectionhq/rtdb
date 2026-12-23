@@ -2528,6 +2528,8 @@ class TransactionShellTests(ShellCase):
             ("the shared writer classifies publication routing failures before handoff",
              "route.verb).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
              "route.verb).await?;"),
+            ("Publish asks Read again for the parts that its caller staged earlier",
+             "parts.iter().chain(tail).any(Part::reads_rows)", "tail.is_some_and(Part::reads_rows)"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 

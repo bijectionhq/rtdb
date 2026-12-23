@@ -1780,7 +1780,7 @@ mod tests {
 
     #[tokio::test]
     async fn decision_write_coverage_is_independent_of_protected_read_access() {
-        use rtdb_value::labels::{BoundAuthority, ProtectedRowUnreadable};
+        use rtdb_value::labels::{BoundAuthority, ProtectedRowUnreadable, RowAnswers};
 
         let read = RightSet::only(Right::Read);
         let write = read.with(Right::Write);
@@ -1789,6 +1789,7 @@ mod tests {
             ("whole".to_owned(), PolicyGrant::rights(write)),
             ("limited".to_owned(), PolicyGrant::scoped(write, labels)),
             ("reader".to_owned(), PolicyGrant::rights(read.with(Right::ReadProtected))),
+            ("sender".to_owned(), PolicyGrant::rights(RightSet::only(Right::Write))),
         ]);
         let principal = verified_user("writer", grants).await;
 
@@ -1809,6 +1810,8 @@ mod tests {
         assert_eq!(reader.bound_authority(), BoundAuthority::None);
         assert!(reader.require(true, Some(b"team")).is_ok());
         assert!(!reader.admits_write_label(b"team"));
+        assert_eq!(reader.row_answers(), RowAnswers::Given);
+        assert_eq!(principal.decision_visibility("sender").row_answers(), RowAnswers::Refused);
     }
     #[tokio::test]
     async fn plain_listener_refuses_the_matching_secret_rule_without_falling_through() {

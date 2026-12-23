@@ -1773,6 +1773,8 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutants in (
             ('bound disposition authority comes from the effective database write grant (P11)',
              'let write = rights.contains(Right::Write);', ('let write = true;',)),
+            ('only the Read right lets a decision answer about stored rows',
+             'if rights.contains(Right::Read) { RowAnswers::Given }', ('if true { RowAnswers::Given }',)),
             ('a state-bearing request checks retired fields before deserialization (P11)',
              'check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;\n    M::decode(frame)', ('M::decode(frame)',)),
             ('retired state-bearing fields are refused throughout the typed request (P11)',

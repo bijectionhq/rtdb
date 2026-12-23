@@ -44,6 +44,14 @@ pub struct DecisionVisibility {
     rows: ReaderScope,
     writes: WriteLabels,
     bound_authority: BoundAuthority,
+    answers: RowAnswers,
+}
+
+/// Whether the answer of a decision may tell its caller about stored rows, which the Read right grants on every table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RowAnswers {
+    Refused,
+    Given,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,7 +159,7 @@ impl ReaderScope {
             Self::Scoped { labels } => WriteLabels::Only(labels.write.clone()),
             Self::PublicOnly => WriteLabels::Only(BTreeSet::new()),
         };
-        DecisionVisibility { rows: self, writes, bound_authority: BoundAuthority::Write }
+        DecisionVisibility { rows: self, writes, bound_authority: BoundAuthority::Write, answers: RowAnswers::Given }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -253,6 +261,13 @@ impl DecisionVisibility {
 
     pub fn with_bound_authority(mut self, admitted: BoundAuthority) -> Self {
         self.bound_authority = admitted;
+        self
+    }
+
+    pub fn row_answers(&self) -> RowAnswers { self.answers }
+
+    pub fn with_row_answers(mut self, admitted: RowAnswers) -> Self {
+        self.answers = admitted;
         self
     }
 

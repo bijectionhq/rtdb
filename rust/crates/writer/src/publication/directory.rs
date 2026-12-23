@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::{DecisionVisibility, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
 use super::{balance::{Refusal, revise}, stock::part_charge};
 
@@ -314,6 +314,11 @@ impl<'a> Directory<'a> {
         let mut parts = Vec::with_capacity(entries.len());
         for part in entries.values() {
             parts.push(self.read_body(part).await?);
+        }
+        // A part was admitted with the rights of its Stage. This answer is given under those of the Publish.
+        if visibility.row_answers() == RowAnswers::Refused && parts.iter().chain(tail).any(Part::reads_rows) {
+            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+                "The publication reads stored rows, and its caller may not read this database"));
         }
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
@@ -966,6 +971,34 @@ mod tests {
         let (principal, submit) = write.adapter_submit().unwrap();
         assert_eq!(*principal, id.principal);
         assert_eq!(submit.ops, [observe(1), observe(2), observe(3), observe(4)]);
+    }
+
+    #[tokio::test]
+    async fn a_publish_needs_read_for_the_parts_that_were_staged_with_it() {
+        use rtdb_typed::submit::{Guard, Mutation};
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let store = rtdb_unit_store::memory::writer();
+        let head = rtdb_tx::transact::HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let write_only = || DecisionVisibility::unrestricted().with_row_answers(RowAnswers::Refused);
+        let observe = Mutation::Observe(Guard::Witnessed { sealed: vec![4; 32] });
+        for (mutations, reads) in [(Vec::new(), false), (vec![observe], true)] {
+            let part = Part::new(Vec::new(), mutations, None).unwrap();
+            let key = PartKey { cell: PartCell::HOME, name: vec![1] };
+            let (staged, edit) = directory.stage(&StagingRoot::EMPTY, &id, key, None, part, 8192).await.unwrap();
+            let root = edit.unwrap().next;
+            let refused = directory.prepare_publish(&root, &id, staged.manifest, None, None, write_only(), head.snapshot(), 1).await.err();
+            assert_eq!(refused.is_some_and(|error| error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))), reads);
+            assert!(directory.prepare_publish(&root, &id, staged.manifest, None, None,
+                DecisionVisibility::unrestricted(), head.snapshot(), 1).await.is_ok());
+        }
     }
 
     #[tokio::test]
