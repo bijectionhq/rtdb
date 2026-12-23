@@ -153,6 +153,32 @@ proof fn an_answered_read_in_a_transaction_shows_its_basis(txn: Txn, auto_commit
 {
 }
 
+/// A transaction takes new characteristics only while no client saw a row of it, so they never replace a basis that was shown.
+proof fn new_characteristics_replace_no_shown_basis(txn: Txn, keyed: bool, auto_commit: bool, to: Declares)
+    requires holds(txn), shapes(txn.stands, keyed, auto_commit, to) is Takes,
+    ensures !txn.shown,
+{
+}
+
+/// The retry key after a change that the transaction takes: a new one, or the one it had. Read-only has none.
+pub(crate) open spec fn key_after(key: Option<int>, to: Declares, named: int) -> Option<int> {
+    match to {
+        Declares::Zone => key,
+        Declares::ReadOnly => None,
+        Declares::ReadWrite { keyed } => if keyed { Some(named) } else { key },
+    }
+}
+
+/// A transaction that was declared with a retry key has one until it ends.
+proof fn a_declared_key_is_not_lost(stands: Stands, key: Option<int>, auto_commit: bool, to: Declares, named: int)
+    requires
+        key is Some,
+        !(stands is Idle),
+        shapes(stands, true, auto_commit, to) is Takes,
+    ensures key_after(key, to, named) is Some,
+{
+}
+
 /// The commit of a transaction that a client read is judged at the basis that was shown, whatever its resolution came to,
 /// and a conflict does not resolve it again.
 fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {

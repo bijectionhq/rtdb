@@ -11,13 +11,13 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Confirm, ReadAt, Stage, Stands, confirm, read_at, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Confirm, Declares, ReadAt, Shape, Stage, Stands, confirm, read_at, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_query::HeldJudgement;
-use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,12 +206,12 @@ impl TxnState {
             Self::Failed(_) => Stands::Failed,
         }
     }
-    /// Whether the transaction's characteristics may still change: before its first statement.
-    fn can_shape(&self) -> bool {
-        match self {
-            Self::Reading(ReadTxn { pin, .. }) => !matches!(pin, ReadPin::Pinned { .. }),
-            Self::Writing(WriteTxn { buffer, open, .. }) => buffer.is_empty() && open.is_none(),
-            Self::Idle | Self::Failed(_) => false,
+    fn has_key(&self) -> bool { matches!(self, Self::Writing(WriteTxn { key: Some(_), .. })) }
+    /// Staged writes were resolved in the transaction's time zone, so it stays.
+    fn require_movable_timezone(&self) -> Result<()> {
+        match self.stands() {
+            Stands::Staged { .. } => Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes")),
+            _ => Ok(()),
         }
     }
     /// Fails an open transaction, releasing its reads and writes.
@@ -409,9 +409,7 @@ impl SessionState {
         if next.clock() != self.clock() && self.txn.is_open() {
             return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }
-        if timezone.is_some() && matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
-            return Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
-        }
+        if timezone.is_some() { self.txn.require_movable_timezone()?; }
         if !self.txn.is_open() {
             return self.replace_settings(next);
         }
@@ -505,12 +503,19 @@ impl SessionState {
         self.ensure_open()?;
         if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
-        if !self.txn.is_open() && self.auto_commit { return Err(Anomaly::from_code(crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")); }
-        if self.txn.is_open() && !self.txn.can_shape() {
-            let keyed = matches!(&settings.access, Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(_), .. })));
-            let code = if keyed { LATE_KEY } else { CHARACTERISTICS_FIXED };
-            return Err(Anomaly::from_code(code, "SET TRANSACTION must be called before any query or write"));
-        }
+        let to = match &settings.access {
+            None => Declares::Zone,
+            Some(AccessSettings::ReadOnly(_)) => Declares::ReadOnly,
+            Some(AccessSettings::ReadWrite(settings)) => Declares::ReadWrite { keyed: settings.key.is_some() },
+        };
+        let refused = match shape(self.txn.stands(), self.txn.has_key(), self.auto_commit, to) {
+            Shape::Takes => None,
+            Shape::Outside => Some((crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")),
+            Shape::Fixed => Some((CHARACTERISTICS_FIXED, "SET TRANSACTION must be called before any query or write")),
+            Shape::LateKey => Some((LATE_KEY, "SET TRANSACTION must be called before any query or write")),
+            Shape::DropsKey => Some((KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY")),
+        };
+        if let Some((code, message)) = refused { return Err(Anomaly::from_code(code, message)); }
         let memory = Arc::clone(self.service.memory());
         let zones = match self.txn.zones() { Some(zones) => zones.clone(), None => self.session_zones()? };
         let timezone = rtdb_lang::normalize_timezone(&settings.timezone.apply(&Some(zones.timezone.to_string())).unwrap_or_else(|| zones.session.to_string()))?;
@@ -518,9 +523,6 @@ impl SessionState {
         let next = match &settings.access {
             None => None,
             Some(AccessSettings::ReadOnly(settings)) => {
-                if matches!(&self.txn, TxnState::Writing(WriteTxn { key: Some(_), .. })) {
-                    return Err(Anomaly::from_code(KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY"));
-                }
                 let old = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
                 let await_floor = match &settings.await_token {
                     OptionUpdate::Unchanged => old.await_floor,
@@ -553,9 +555,7 @@ impl SessionState {
     pub fn set_timezone(&mut self, timezone: impl Into<String>) -> Result<()> {
         self.ensure_open()?;
         let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
-        if matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
-            return Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
-        }
+        self.txn.require_movable_timezone()?;
         if self.txn.is_open() {
             let timezone = RetainedText::new(timezone, self.service.memory())?;
             if let Some(zones) = self.txn.zones_mut() { zones.timezone = timezone.clone(); zones.session = timezone; }

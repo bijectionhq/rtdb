@@ -63,6 +63,32 @@ pub(crate) enum Stage {
     ReadOnly,
 }
 
+/// A change of a transaction's characteristics.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Declares {
+    /// Its time zone alone.
+    Zone,
+    ReadOnly,
+    /// Whether it names a retry key.
+    ReadWrite { keyed: bool },
+}
+
+/// Whether a transaction takes a change of its characteristics.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Shape {
+    /// No transaction is open, and none begins by itself.
+    Outside,
+    /// Its first statement fixed them.
+    Fixed,
+    /// The same, for a retry key.
+    LateKey,
+    /// It would lose the retry key that it was declared with.
+    DropsKey,
+    Takes,
+}
+
 /// What a transaction's own resolution of its writes came to.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -111,6 +137,17 @@ pub(crate) open spec fn stages(stands: Stands) -> Stage {
         Stands::Idle | Stands::Undeclared => Stage::Begins,
         Stands::Unopened | Stands::Staged { .. } => Stage::Continues,
         Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
+    }
+}
+
+/// `keyed` says whether the transaction has a retry key.
+pub(crate) open spec fn shapes(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {
+    match stands {
+        Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
+        Stands::Undeclared | Stands::Declared | Stands::Unopened =>
+            if keyed && to is ReadOnly { Shape::DropsKey } else { Shape::Takes },
+        Stands::Pinned | Stands::Staged { .. } | Stands::Failed =>
+            if to == (Declares::ReadWrite { keyed: true }) { Shape::LateKey } else { Shape::Fixed },
     }
 }
 
@@ -170,6 +207,23 @@ pub(crate) fn judged_at(settled: bool, found: Found) -> JudgedAt {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !shown))]
 pub(crate) fn resolves_again(shown: bool) -> bool { !shown }
 
+/// Whether a transaction takes a change of its characteristics: only before its first statement, and never one that drops
+/// its retry key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shapes(stands, keyed, auto_commit, to)))]
+pub(crate) fn shape(stands: Stands, keyed: bool, auto_commit: bool, to: Declares) -> Shape {
+    match stands {
+        Stands::Idle => if auto_commit { Shape::Outside } else { Shape::Takes },
+        Stands::Undeclared | Stands::Declared | Stands::Unopened => match (to, keyed) {
+            (Declares::ReadOnly, true) => Shape::DropsKey,
+            _ => Shape::Takes,
+        },
+        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {
+            Declares::ReadWrite { keyed: true } => Shape::LateKey,
+            _ => Shape::Fixed,
+        },
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_basis_that_a_client_saw_is_never_replaced() {
@@ -180,4 +234,19 @@ fn a_basis_that_a_client_saw_is_never_replaced() {
         assert_eq!(judged_at(settled(false, true), found), JudgedAt::Kept);
     }
     assert!(!resolves_again(true));
+}
+
+#[cfg(test)]
+#[test]
+fn the_first_statement_fixes_the_characteristics() {
+    let key = Declares::ReadWrite { keyed: true };
+    for stands in [Stands::Pinned, Stands::Staged { confirmed: false }, Stands::Staged { confirmed: true }, Stands::Failed] {
+        assert_eq!(shape(stands, true, false, key), Shape::LateKey);
+        assert_eq!(shape(stands, true, false, Declares::ReadOnly), Shape::Fixed);
+        assert_eq!(shape(stands, true, false, Declares::Zone), Shape::Fixed);
+    }
+    assert_eq!(shape(Stands::Unopened, true, false, Declares::ReadOnly), Shape::DropsKey);
+    assert_eq!(shape(Stands::Unopened, true, false, key), Shape::Takes);
+    assert_eq!(shape(Stands::Idle, false, true, key), Shape::Outside);
+    assert_eq!(shape(Stands::Idle, false, false, key), Shape::Takes);
 }

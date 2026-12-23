@@ -271,7 +271,8 @@ impl Session {
     }
 
     /// `cancellation` must descend from `state().cancellation()`.
-    /// Unchecked reads are for EXECUTE arguments and the frontend's exact pgjdbc type probe.
+    /// Unchecked reads are for EXECUTE arguments and Flight SQL's catalogue commands, which answer names and types and no row.
+    /// They have the caller's read right and reader scope like every read, and do not bind the commit of a transaction.
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };

@@ -1,5 +1,5 @@
 {
-  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved.",
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved. Its characteristics change only before its first statement, and a change never drops its retry key.",
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
@@ -22,7 +22,10 @@
     "proof::laws::every_read_answers_at_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_answered_read_in_a_transaction_shows_its_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_shown_basis_judges_the_commit": "verification/verus/transaction_basis/laws.rs",
-    "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs"
+    "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs",
+    "proof::basis::shape": "rust/crates/session/src/txn/basis.rs",
+    "proof::laws::new_characteristics_replace_no_shown_basis": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
     "a_second_read_takes_a_fresh_basis": {
@@ -123,6 +126,40 @@
         {
           "file": "rust/crates/session/src/txn/basis.rs",
           "function": "resolves_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_only_change_drops_the_key": {
+      "defect": "A keyed transaction becomes read-only, and its retry finds no receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "            (Declares::ReadOnly, true) => Shape::DropsKey,\n            _ => Shape::Takes,",
+          "replace": "            _ => Shape::Takes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_transaction_that_read_takes_new_characteristics": {
+      "defect": "A transaction that showed rows starts again at another basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Fixed,\n        },\n    }\n}",
+          "replace": "            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Takes,\n        },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "shape",
           "category": "postcondition not satisfied"
         }
       ]
