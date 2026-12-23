@@ -956,6 +956,8 @@ rust/crates/keys/src/pool_lineage.rs	open	shell	builds the wrapping and hands it
 rust/crates/keys/src/service.rs	for_provider	shell	shares the service with the retirement that destroys its keys; open callees: destroy (keys/src/family_head/recovery/destroyed.rs)
 rust/crates/keys/src/service.rs	for_service	shell	passes the service and its destroy call to for_provider; open callees: destroy_key (keys/src/memory.rs)
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
+rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
+rust/crates/lang/src/context.rs	reserve	shell	the budget decides
 rust/crates/lineage/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
 rust/crates/lineage/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/lineage/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
