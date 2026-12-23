@@ -223,11 +223,11 @@ rust/crates/cell/src/control.rs	edit_grant_root	shell	GrantRoots::apply decides;
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	open_authority_epoch	shell	passes the call to the records
 rust/crates/cell/src/control.rs	owns	shell	is_own decides over the leader that leader reads; open callees: is_own (this file), leader (this file)
-rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs)
+rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs), raise_stale_work_bound (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control.rs	receipt_birth	shell	data_pool, require_live_node and require_active_authority_cut decide; then the records are read; open callees: require_live_node (this file)
 rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to advance_operator, which decides
 rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and then carries the terminal revocations; open callees: carry_terminal_revocations (this file)
-rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), push_grant_roots (this file)
+rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
 rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/reclamation.rs	run_reclamation	shell	runs the reclamation as a job until it is stopped
@@ -294,7 +294,7 @@ rust/crates/cell/src/lifecycle/acts/wake.rs	locate	shell	passes the call to the 
 rust/crates/cell/src/lifecycle/acts/wake.rs	release	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), release_locked (this file)
 rust/crates/cell/src/lifecycle/acts/wake.rs	roll	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), roll_locked (this file)
 rust/crates/cell/src/lifecycle/acts/wake.rs	wake	shell	takes the turn of the database after admit_wake, which decides; open callees: tenancy (cell/src/residency.rs), admit_wake (cell/src/residency.rs), wake_locked (this file)
-rust/crates/cell/src/lifecycle/desk.rs	get_cell_account	shell	cell_account_records decides; then the records read the state
+rust/crates/cell/src/lifecycle/desk.rs	get_cell_account	shell	cell_account_records decides; then the records read the state; open callees: cell_account_records (this file)
 rust/crates/cell/src/lifecycle/desk.rs	list_cell_accounts	shell	passes the call to the records
 rust/crates/cell/src/lifecycle/desk.rs	rotate_grant_root	shell	GrantRoots::rotate decides
 rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	cell_account_records decides; then the records set the state; open callees: cell_account_records (this file)
@@ -441,8 +441,8 @@ rust/crates/database/src/delivery/cleared.rs	render	shell	passes the value to th
 rust/crates/database/src/delivery/cleared.rs	under_recorded_masks	shell	confirm_recorded_masks decides; its region clears the value; open callees: confirm_recorded_masks (writer/src/pipeline/lineage_masks.rs)
 rust/crates/database/src/feeds/adapter_changes.rs	capture	shell	reads the time of the position and captures the registry at that cut; open callees: batch_time_at (this file), capture_indexed_registry (database/src/feeds/adapter_read.rs)
 rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
-rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives
-rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one; open callees: confirm_answers (this file)
+rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
 rust/crates/database/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
 rust/crates/database/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
 rust/crates/database/src/feeds/adapter_read.rs	read_typed_at	shell	passes the call to read_typed_at_mode_inner without statistics; open callees: read_typed_at_mode_inner (this file)
@@ -516,7 +516,7 @@ rust/crates/database/src/replica.rs	subscriber_count	shell	reads the receiver co
 rust/crates/database/src/serving.rs	adapter_abandon	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_cut_opening	shell	passes the position to the handle inside serve; open callees: read_cut_opening (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_definition	shell	reads the definition at the linearizable head
-rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation
+rust/crates/database/src/serving.rs	adapter_exact_seal	shell	runs the call of the handle under the caller's cancellation; open callees: adapter_exact_seal (database/src/adapter.rs)
 rust/crates/database/src/serving.rs	adapter_feed_family_advanced	shell	inherited_unit_masks_advanced_since decides; open callees: inherited_unit_masks_advanced_since (fold-core/src/erasure/mask.rs)
 rust/crates/database/src/serving.rs	adapter_handoff	shell	passes the call to the handle inside serve
 rust/crates/database/src/serving.rs	adapter_publish	shell	passes the publication to the handle inside serve_keyed; open callees: serve_keyed (this file)
@@ -529,11 +529,11 @@ rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the 
 rust/crates/database/src/serving.rs	admit	shell	runs admitted, which decides, under the caller's cancellation; open callees: admitted (this file)
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
-rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation
+rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
 rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
-rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve
+rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	follower	shell	require_follows decides
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	live_feed_hold	shell	passes the witnessed time to named_feed_hold of the linearizable head; open callees: named_feed_hold (database/src/read_capture.rs)
@@ -550,7 +550,7 @@ rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to t
 rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle inside serve
 rust/crates/database/src/serving.rs	reopen_adapter_frame	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
-rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides
+rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
 rust/crates/database/src/serving.rs	serve	shell	enter decides; the permit is held while the operation runs; open callees: enter (this file)
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
@@ -601,6 +601,23 @@ rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
+rust/crates/erase-ledger/src/erase_ledger.rs	committed	shell	whole reads the entries; committed_prefix decides over them; open callees: whole (this file), committed_prefix (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	open_entry	shell	one read; decode_entry decides what the bytes hold; open callees: read_object (unit-store/src/unit_store.rs)
+rust/crates/erase-ledger/src/erase_ledger.rs	open_page	shell	decodes the page; the tag check of tagged decides; open callees: tagged (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	page	shell	one read; open_page decides what the bytes hold; open callees: read_object (unit-store/src/unit_store.rs), page_key (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	put_mark_back	shell	restores the lost mark, if there is one
+rust/crates/erase-ledger/src/erase_ledger.rs	raise	shell	passes the call to advance_masking_mark, which decides; open callees: advance_masking_mark (erase-ledger/src/masking_mark.rs)
+rust/crates/erase-ledger/src/erase_ledger.rs	record_logged_puncture	shell	one put of the record; open callees: put_once (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	restore	shell	passes the mark to the restore of the mark registers; open callees: restore (erase-ledger/src/masking_mark.rs)
+rust/crates/erase-ledger/src/erase_ledger.rs	stored_positions	shell	takes the value of stored_listing; open callees: stored_listing (this file)
+rust/crates/erase-ledger/src/erase_ledger.rs	unmarked_positions	shell	reads the retained positions; unmarked decides over them; open callees: unmarked (this file)
+rust/crates/erase-ledger/src/masking_mark.rs	close	shell	passes the call to close_database; open callees: close_database (this file)
+rust/crates/erase-ledger/src/masking_mark.rs	masking_mark	shell	one read of the register
+rust/crates/erase-ledger/src/masking_mark.rs	settle_instances	shell	passes the call to HoldFence::release_ended; open callees: release_ended (lineage/src/lineage/hold_fence.rs)
+rust/crates/erase-ledger/src/purge_archive.rs	check_live	shell	check and check_entry decide; open callees: check (this file), check_entry (this file)
+rust/crates/erase-ledger/src/purge_archive.rs	published	shell	reads the receipt; check_entry decides over it; open callees: check_entry (this file)
+rust/crates/erase-ledger/src/retirement.rs	admission_frontier	shell	one read of the head through observed_head; open callees: observed_head (this file)
+rust/crates/erase-ledger/src/retirement.rs	frontier	shell	takes the record of admission_frontier
 rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes the limit to admit_entries, which decides; open callees: admit_entries (this file)
 rust/crates/erasure/src/passes/collection.rs	collect	shell	passes the head to collect_confirmed; open callees: collect_confirmed (this file)
 rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
