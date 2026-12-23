@@ -202,7 +202,7 @@ fn read_row(
     let units = units()?;
     let expires = expires()?;
     let valid = if def.valid_time() {
-        ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
+        ValidTime::stored(valid.lower().0, valid.upper().0)
     } else {
         ValidTime::ALWAYS
     };

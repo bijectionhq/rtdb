@@ -1705,7 +1705,7 @@ pub(crate) async fn read_adapter_progress(
 }
 
 pub(crate) fn valid_slice(interval: Interval) -> ValidTime {
-    ValidTime { from: interval.lower().0, to: (interval.upper() != Timestamp::MAX).then_some(interval.upper().0) }
+    ValidTime::stored(interval.lower().0, interval.upper().0)
 }
 
 /// The visibility that a change at `time` is judged by. Only an earlier image that records no position is judged by its time.

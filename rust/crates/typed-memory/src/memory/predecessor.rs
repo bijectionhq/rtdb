@@ -542,7 +542,7 @@ impl Predecessor for PredecessorView<'_> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
         let mut rows = Vec::new();
         let window = predicate.valid.section_window();
-        let interval = ValidTime { from: window.from, to: (window.to != i64::MAX).then_some(window.to) };
+        let interval = ValidTime::stored(window.from, window.to);
         data.visit_selected_events(predicate, |events| {
             rows.extend(data.overlapping(events, interval, self.erased)
                 .filter(|(row, _)| predicate.valid.admits(&row.valid) && predicate.admits_place(&row.place))

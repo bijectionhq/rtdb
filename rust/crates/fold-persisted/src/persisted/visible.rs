@@ -183,8 +183,7 @@ pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed::changes::ScannedV
 
 /// A stored interval as the typed model spells it.
 fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
-    let to = valid.upper().0;
-    rtdb_typed::model::ValidTime { from: valid.lower().0, to: (to != i64::MAX).then_some(to) }
+    rtdb_typed::model::ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 #[cfg(test)]

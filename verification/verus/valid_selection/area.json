@@ -28,7 +28,8 @@
     "proof::valid::ValidSelect::before_present": "rust/crates/typed/src/filter/valid.rs",
     "proof::instant::Instant::at_commit": "rust/crates/typed/src/submit/instant.rs",
     "proof::instant::Instant::retract_interval": "rust/crates/typed/src/submit/instant.rs",
-    "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/typed/src/model/valid_time.rs"
+    "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/typed/src/model/valid_time.rs",
+    "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
     "a_window_runs_past_its_instant": {
@@ -299,6 +300,23 @@
         {
           "file": "rust/crates/typed/src/submit/instant.rs",
           "function": "retract_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_end_is_an_instant": {
+      "defect": "A version without an end is read back as one that ends at the greatest instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "if end == i64::MAX { None } else { Some(end) }",
+          "replace": "if false { None } else { Some(end) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "stored",
           "category": "postcondition not satisfied"
         }
       ]

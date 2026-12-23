@@ -84,6 +84,14 @@ impl ValidTime {
         if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }
     }
 
+    /// The valid time that is stored as `[from, end)`, with the greatest instant for an open end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.from == from, stored_end(out.to) == end, out.to != Some(i64::MAX),
+    ))]
+    pub fn stored(from: i64, end: i64) -> Self {
+        Self { from, to: if end == i64::MAX { None } else { Some(end) } }
+    }
+
     /// The first instant the version holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from))]
     pub fn from(&self) -> i64 { self.from }

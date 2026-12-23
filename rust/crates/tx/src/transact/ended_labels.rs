@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::{erasure::{EraseMark, Slot}, temporal::time_map::UNKNOWN_LABEL};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{changes::prior_images, model::ValidTime};
-use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::{Iid, TableRef}, labels::Visibility, time::Interval};
 
 use super::db_writer::{DbHead, HeadState};
 use crate::ended_label_step::{Declared, Left, Part, Taking, Version, part, takes_unnamed};
@@ -81,7 +81,7 @@ pub(super) fn ended_labels(
 }
 
 pub(super) fn slice(valid: Interval) -> ValidTime {
-    ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
+    ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 /// What a decision's own declarations and family resolutions take from readers without naming a row. The labels are then

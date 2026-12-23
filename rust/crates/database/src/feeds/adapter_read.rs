@@ -1487,7 +1487,7 @@ async fn visit_row_versions(
         };
         while let Some((from, to)) = shown.next() {
             if valid_time {
-                row.valid = ValidTime { from, to: (to < i64::MAX).then_some(to) };
+                row.valid = ValidTime::stored(from, to);
             }
             if shown.peek().is_none() {
                 visit(header.version().into(), (row, origin))?;
@@ -2628,7 +2628,7 @@ async fn visit_columnar_versions(
         let put = Arc::new(put);
         for (from, to) in shown {
             let valid = if valid_time {
-                ValidTime { from, to: (to < i64::MAX).then_some(to) }
+                ValidTime::stored(from, to)
             } else {
                 ValidTime::ALWAYS
             };
@@ -2777,10 +2777,7 @@ pub fn project_event_batch_columnar(
         if header.op != EventOp::Put { continue; }
         let Some(put) = decode(&event)? else { continue };
         let valid = if defined.def.valid_time() {
-            ValidTime {
-                from: header.valid_time.lower().0,
-                to: (header.valid_time.upper() != Timestamp::MAX).then_some(header.valid_time.upper().0),
-            }
+            ValidTime::stored(header.valid_time.lower().0, header.valid_time.upper().0)
         } else { ValidTime::ALWAYS };
         if !valid_select.admits(&valid) || !put.live_at(live_at.0) { continue; }
         let origin = recorded_origin(own_database, put.written, header)
@@ -3035,10 +3032,7 @@ fn decoded_entry_into_row(
 ) -> (VersionId, Row) {
     let valid = if defined.def.valid_time() {
         match decoded.valid {
-            Some(slice) => ValidTime {
-                from: slice.from,
-                to: (slice.to < i64::MAX).then_some(slice.to),
-            },
+            Some(slice) => ValidTime::stored(slice.from, slice.to),
             None => ValidTime::ALWAYS,
         }
     } else {
@@ -3075,10 +3069,7 @@ fn decoded_entry_to_row(
 ) -> Row {
     let valid = if defined.def.valid_time() {
         match decoded.valid {
-            Some(slice) => ValidTime {
-                from: slice.from,
-                to: (slice.to < i64::MAX).then_some(slice.to),
-            },
+            Some(slice) => ValidTime::stored(slice.from, slice.to),
             None => ValidTime::ALWAYS,
         }
     } else {

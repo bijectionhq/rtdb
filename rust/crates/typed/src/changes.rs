@@ -623,7 +623,7 @@ where
         let shown = timeline.take(Edit { lo, hi, shows: image.is_some(), erases: false });
         if let Some(image) = image {
             images.extend(shown.into_iter().map(|(from, to)| {
-                (ValidTime { from, to: (to != i64::MAX).then_some(to) }, image.clone())
+                (ValidTime::stored(from, to), image.clone())
             }));
         }
         if timeline.settled(replaced.from, replaced_end) { break; }
@@ -801,7 +801,7 @@ impl ScannedVersions {
 impl ValidTimeIndex for ScannedVersions {
     fn valid(&self, position: usize) -> ValidTime {
         let (from, to) = self.span(position);
-        ValidTime { from, to: (to != i64::MAX).then_some(to) }
+        ValidTime::stored(from, to)
     }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
         window_step::meeting(&self.0, from, to).into_iter().map(|(position, _)| position).collect()
@@ -1105,7 +1105,7 @@ mod tests {
                 _ => { let from = next(120) as i64 - 60; ValidSelect::Overlaps(ValidTime { from, to: Some(from + 1 + next(20) as i64) }) }
             };
             let slice = select.section_window();
-            let window = ValidTime { from: slice.from, to: (slice.to != i64::MAX).then_some(slice.to) };
+            let window = ValidTime::stored(slice.from, slice.to);
             let needed = visible_history_len(history.iter().copied(), HistoryWindow::of(select), usize::MAX);
             let images = |edits: &[ValidTime]| prior_images(edits.iter().enumerate().map(|(at, valid)| (*valid, Some(at))), ValidTime::ALWAYS);
             assert_eq!(clip(images(&history[..needed]), &window), clip(images(&history), &window),

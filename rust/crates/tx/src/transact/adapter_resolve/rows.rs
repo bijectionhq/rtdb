@@ -390,7 +390,7 @@ fn place_changes_after(
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
             if matches!(event.operation, StoredOperation::Redacted) && matches!(masks.basis, Left::Whole)
-                && erased_addresses.admits(&key, &typed::ValidTime { from, to: (upper < i64::MAX).then_some(upper) })
+                && erased_addresses.admits(&key, &typed::ValidTime::stored(from, upper))
             {
                 changes.redacted = changes.redacted.into_iter().chain(masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
             }
