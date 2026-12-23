@@ -414,6 +414,10 @@ rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes o
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
+rust/crates/cow-tree/src/lib.rs	apply	shell	passes the call to apply_edits; open callees: apply_edits (this file)
+rust/crates/cow-tree/src/lib.rs	apply_admitted	shell	passes the call to apply_edits; open callees: apply_edits (this file)
+rust/crates/cow-tree/src/lib.rs	reachable	shell	passes the root to reachable_many; open callees: reachable_many (this file)
+rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; open callees: visit_page (this file)
 rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
 rust/crates/crypto/src/signed.rs	from_bytes	shell	check_size decides; open callees: check_size (this file)
 rust/crates/crypto/src/signed.rs	from_envelope	shell	check_size decides; open callees: check_size (this file)
@@ -529,11 +533,11 @@ rust/crates/database/src/serving.rs	adapter_writer	shell	passes the call to the 
 rust/crates/database/src/serving.rs	admit	shell	runs admitted, which decides, under the caller's cancellation; open callees: admitted (this file)
 rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_for_statement_cut under the caller's cancellation; open callees: wait_for_statement_cut (this file)
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
-rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
+rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
 rust/crates/database/src/serving.rs	confirmed_fences	shell	copies the fences of one linearizable head; open callees: state (database/src/delivery/egress.rs)
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
-rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve; open callees: finish_block (database/src/lib.rs)
+rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle inside serve
 rust/crates/database/src/serving.rs	follower	shell	require_follows decides
 rust/crates/database/src/serving.rs	keeper_round	shell	reads one witnessed time
 rust/crates/database/src/serving.rs	live_feed_hold	shell	passes the witnessed time to named_feed_hold of the linearizable head; open callees: named_feed_hold (database/src/read_capture.rs)
@@ -550,7 +554,7 @@ rust/crates/database/src/serving.rs	refuse_pin_request	shell	passes the key to t
 rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the handle inside serve
 rust/crates/database/src/serving.rs	reopen_adapter_frame	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
-rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
+rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
 rust/crates/database/src/serving.rs	serve	shell	enter decides; the permit is held while the operation runs; open callees: enter (this file)
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
