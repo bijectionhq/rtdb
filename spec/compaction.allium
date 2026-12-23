@@ -25,6 +25,7 @@
 -- Refuse missing or surplus creations, unmatched deltas and object blocks in transaction history.
 -- Forgotten pre-floor edits and a jointly substituted manifest and feed require independent root authority.
 -- A checkpoint repeating an identity in one series is invalid even when the object bytes agree.
+-- A logged block that repeats a held one is refused if it hides a sample without a version that the held one shows, because only versioned masks are merged.
 -- The selected head bounds every registration, event, block creation and mask delta, even on a line without restores.
 -- Restore holes are open intervals, including for origins hidden inside a later settled block.
 -- A packed block keeps the last input creation as its upper bound even when purge removes that input's rows.

@@ -355,6 +355,11 @@ impl PersistedTimeSeriesStore {
             {
                 return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id"));
             }
+            // The base of a repeat is part of the content that names the block, and the held base only grows. Another base
+            // would hide samples at every cut, and the merge below takes only what is dated.
+            if !entry.retractions.base().is_subset(existing.retractions.base()) {
+                return Err(invalid("A repeated block hides samples that the held one shows"));
+            }
             for (ver, bm) in entry.retractions.deltas() {
                 if self.block_mut(index)?.retractions.record_delta(*ver, bm.clone()) != 0 {
                     self.refresh_masks(index, bm);
@@ -2696,6 +2701,29 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
     }
     manifest.series.get_mut(&key).unwrap().blocks[1].block_id[0] ^= 1;
     assert!(restore(&manifest).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_repeated_block_never_drops_an_undated_mask() -> Result<()> {
+    let sample = |at_micros| Sample {
+        at_micros, accepted_micros: Some(10), value: vec![1], label: vec![2],
+        units: BTreeSet::new(), expires_micros: None, expires_after_micros: None,
+    };
+    let block = PersistedTimeSeriesBlock::from_samples(Version(1), &[sample(0), sample(8)])?;
+    let hiding = |slot: u32| {
+        let mut entry = block.clone();
+        entry.retractions = VersionedRetractions::new([slot].into_iter().collect());
+        entry
+    };
+    let mut store = PersistedTimeSeriesStore { retained_floor: 1, ..Default::default() };
+    store.append_entry(hiding(0))?;
+    let before = store.clone();
+    assert!(store.append_entry(hiding(1)).is_err());
+    assert_eq!(store, before);
+    store.append_entry(block.clone())?;
+    store.append_entry(hiding(0))?;
+    assert_eq!(store, before);
     Ok(())
 }
 
