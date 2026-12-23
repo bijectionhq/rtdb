@@ -111,9 +111,57 @@ It needs no access to the bucket and no reader of the head format.
 
 A caller can use both. Neither replaces a waiting time before the deletion, which gives people the time to notice a fault of any kind.
 
+## The drop record as a read
+
+The signed end says that a database was dropped. It does not say when, and its caller may need that.
+The case comes from Bijection: somebody else's order dropped a database before Bijection froze its writer.
+Bijection's own order is then refused as gone, so it never gets a receipt of its own.
+Two persons would accept the record of the drop in place of the receipt, so they must be able to read it and show it later.
+
+The read takes the database id and the birth key. It is told to exactly the callers that `HeadAccess::told_end` answers, and every other caller gets the plain `Unauthorized`.
+Its answer is part of the signed end and under the same signature. Two statements could be combined from two databases or two moments.
+
+| Field | Where it stands while the drop record exists | Where it stands afterwards |
+|---|---|---|
+| time of the drop | nowhere: the record keeps only the deadline | nowhere |
+| `unreadable_by_micros` | the drop record | `EndedAt`, unless the record is older than that field |
+| end position | the End of the head | `EndedAt`, and the head slot |
+| ordered, or ended by RTDB itself | `DropRecord::holds` | nowhere |
+
+- The time of the drop must be recorded before it can be told. The deadline is that time plus the legal bound that was configured then, and the bound is not recorded. Nobody may subtract today's bound from the deadline.
+- `recorded_at_millis` is not the time of the drop. The control process writes it at disposal, about a day after the deadline.
+- Two optional fields would close the gap: the witnessed time in `DropRecord`, copied to `EndedAt` at disposal, and whether the drop was ordered. A process from before such a field refuses a record that has it, so every process is upgraded first. A drop from before the fields can never tell them.
+- The witnessed time is the lower bound that the deadline was computed from. The answer must call it that: the drop was admitted at this time or later.
+
+### The caller label
+
+`lifecycle.proto` returns the label only to the principal and the retry key that admitted the drop.
+The label can name a tenant, and the asker here is by definition somebody else. So the label itself is never told.
+Two choices remain.
+
+| | No label | A digest to compare |
+|---|---|---|
+| What the asker learns | that the database was dropped, and when | also whether one of the labels that it knows was on the order |
+| What it cannot learn | whose order it was | whose order it was, if it knows no matching label |
+| What leaks | nothing | a tenant name to everybody who can guess it, because labels are short and few |
+| Promise of `lifecycle.proto` | kept | weakened, and the text must change |
+| What must be kept | nothing | the digest in `EndedDatabase`, which outlives every erase and holds no label today |
+
+A plain digest is no protection, and the database id as salt does not help, because the asker knows the id.
+A digest under the birth key hides the label from a later reader of the statement who has no birth key. It does not hide it from the asker, who has the key and can try names without limit.
+Only a comparison by RTDB could count the tries: the asker sends one label and hears yes or no. That is a second read, with a limit to choose and to keep.
+
+A matching label also proves little. Whoever orders a drop chooses the label freely, so it is no evidence of who ordered it.
+In Bijection's case the expected answer is "none of ours", which it already knows from having no receipt.
+
+The recommendation is no label. The statement says that a drop was ordered, when, and by when the data is unreadable. Who ordered it is a question for the logs of the cell's operator.
+The digest is worth its cost only if one asker holds several identities and must tell its own lost order from a stranger's.
+
 ## What would have to be decided
 
 1. Which of the three the deleting system requires. The statement is the same in all of them.
 2. For A: who gives the read access, and whether RTDB ships the command that reads the head.
 3. For B: whether the statement must say how many pools the cell has, so that a caller can tell "one pool" from "the other pool did not answer".
 4. How the verification keys of a retired pool are kept, for a statement that is checked years later.
+5. Whether the time of the drop and "ordered or not" are recorded from now on. Every drop before that decision stays without them.
+6. Whether two persons may accept a drop without knowing who ordered it. If not, the label question is open again.
