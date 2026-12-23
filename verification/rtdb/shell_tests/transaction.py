@@ -4994,8 +4994,8 @@ class TransactionShellTests(ShellCase):
              "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
              "Some(_) => erasure.add_units(&row, budget)?,"),
             ("primary Rows seek a bounded window after the storage key",
-             "Self::Partial(cursor) => (Some(cursor), None),",
-             "Self::Partial(cursor) => (Some(cursor), Some(erasure)),"),
+             "Self::Partial(cursor) => (Some(cursor), true),",
+             "Self::Partial(cursor) => (Some(cursor), false),"),
             ("primary Rows seek a bounded window after the storage key",
              "window_end(more_keys, last.is_some())",
              "window_end(false, last.is_some())"),
@@ -5017,8 +5017,8 @@ class TransactionShellTests(ShellCase):
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
              "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {", "if access != RowAccess::Hidden {"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
-             "let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };",
-             "let erasure = answer.row_erasure.clone().unwrap_or_default();"),
+             "let Some(evidence) = answer.row_erasure.clone() else { return Ok(None); };",
+             "let evidence = answer.row_erasure.clone().unwrap_or_default();"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 

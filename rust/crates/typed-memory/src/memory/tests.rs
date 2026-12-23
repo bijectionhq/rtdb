@@ -2956,6 +2956,49 @@ fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
 }
 
 #[test]
+fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
+    let key = |n: u16| n.to_be_bytes().to_vec();
+    let write = |id: Vec<u8>| {
+        let mut op = put(1, "due", b"fixture/primary");
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.id = id;
+        op
+    };
+    let delete = |n: u16| Mutation::Delete { table: table(), place: b"one".to_vec(), id: key(n), units: Default::default() };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let finished: Vec<u16> = (1..=2_100).collect();
+    let mut step = 2;
+    for ids in finished.chunks(250) {
+        apply(&mut db, step, ids.iter().map(|&n| write(key(n))).collect());
+        apply(&mut db, step + 1, ids.iter().map(|&n| delete(n)).collect());
+        step += 2;
+    }
+    apply(&mut db, step, vec![write(key(3_000))]);
+    let query = Query { shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None }, ..text() };
+    let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+    let Answer::Rows { rows, resume: Some(cursor) } = &read.result.answers[0].answer else { panic!("expected an early page") };
+    assert!(rows.is_empty());
+    let (last, _) = read::primary_position(cursor).unwrap();
+    let (_, last) = rtdb_value::place::split_key(last).unwrap();
+    let last = last.to_vec();
+    assert!(last < key(2_999));
+    let sealed = read.recorded_answers.into_iter().next().flatten().expect("an early page has a recorded answer");
+    let check = |db: &mut MemoryDatabase, time: u8| {
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    apply(&mut db, 101, vec![write(key(2_999))]);
+    assert!(matches!(check(&mut db, 102), Ok(Evidence::Validated { .. })), "a row after the cursor is another page's");
+    apply(&mut db, 103, vec![write(last)]);
+    assert!(matches!(check(&mut db, 104), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+}
+
+#[test]
 fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables() {
     use rtdb_typed::filter::{Column, Compare, Filter};
 
@@ -12971,7 +13014,7 @@ fn aligned_page_borrows_the_selected_answer() {
     let before = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(1), None)).unwrap();
     let terminal = before.aligned_page(0, "payload", &mut builder).unwrap();
     assert!(matches!(terminal.answer().answer, Answer::Rows { resume: None, .. }));
-    assert!(!terminal.answer().row_erasure.as_ref().unwrap().intersects(|u| *u == UnitDigest::of(b"unit/lookahead"), |_, _| false));
+    assert!(!terminal.answer().row_erasure.as_ref().unwrap().erasure.intersects(|u| *u == UnitDigest::of(b"unit/lookahead"), |_, _| false));
     let bytes = terminal.frame().as_bytes().to_vec();
     apply(&mut db, 2, vec![binary(3, b"unit/lookahead")]);
     let mut read = complete(db.read(&[query.clone(), query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
@@ -12981,7 +13024,7 @@ fn aligned_page_borrows_the_selected_answer() {
         assert_eq!((page.query(), page.column()), (1, "payload"));
         assert!(std::ptr::eq(page.answer(), &read.result.answers[1]));
         let Answer::Rows { rows, resume: Some(_) } = &page.answer().answer else { panic!("expected successor") };
-        let erasure = page.answer().row_erasure.as_ref().unwrap();
+        let erasure = &page.answer().row_erasure.as_ref().unwrap().erasure;
         assert!(erasure.intersects(|u| *u == UnitDigest::of(b"unit/lookahead"), |_, _| false));
         assert!(erasure.intersects(|_| false, |t, v| *t == table().table_ref() && v.version == 2));
         assert_eq!(page.frame().len(), rows.len());

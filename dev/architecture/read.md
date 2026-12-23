@@ -312,7 +312,9 @@ It reads explicit places in storage-key order or considers the table's entire ke
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
 The evaluator considers at most the requested number of identities and one lookahead.
-A page that ends early resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables, and has no answer witness (`typed.rows-end-early`).
+A page that ends early resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables (`typed.rows-end-early`).
+Its recorded answer (`through_cursor`) is the whole answer over the ids up to that key, so a client that walks several pages can guard each of them.
+It is offered for one named place: a page over several places, or one that ends inside a row's timeline, has none.
 It can be empty, so an empty page with a cursor means go on, and only an answer without a cursor is the last one.
 `PrimaryRows.include_system_from` (`typed.primary-rows-system-from`) appends `_system_from` (`Timestamp(Microsecond, "UTC")`, nullable and null for staged rows) after `_origin_database` in the answered Arrow IPC stream and carries no recorded answer witness.
 Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.

@@ -20,7 +20,7 @@ use crate::{
     key_walk::{self, KeyIs, WindowEnd},
     model::{ColumnType, Defined, EXPIRES, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, Value},
     query::{Answer, Projection, Query, Shape, effective_limit},
-    recorded_answer::AnswerErasure,
+    recorded_answer::{AnswerErasure, RowEvidence},
     seek,
 };
 
@@ -261,7 +261,7 @@ pub struct PrimaryPrefix {
 }
 
 impl PrimaryPrefix {
-    pub fn finish(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<AnswerErasure>) {
+    pub fn finish(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<RowEvidence>) {
         self.progress.parts(erasure)
     }
 }
@@ -651,7 +651,7 @@ pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, system_time: Timestamp, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
     mut system_from_out: Option<&mut Vec<Option<i64>>>,
-) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
+) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<RowEvidence>)> {
     let temporal = defined.def.valid_time();
     let spans_places = query.predicate.spans_places();
     let (project, limit, after, order) = match &query.shape {
@@ -809,15 +809,16 @@ impl PrimaryProgress {
         }
     }
 
-    fn parts(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<AnswerErasure>) {
-        match self {
-            Self::Exhausted => (None, erasure),
-            Self::Successor(cursor) => (Some(cursor), erasure),
-            Self::Partial(cursor) => (Some(cursor), None),
-        }
+    fn parts(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<RowEvidence>) {
+        let (cursor, ended_early) = match self {
+            Self::Exhausted => (None, false),
+            Self::Successor(cursor) => (Some(cursor), false),
+            Self::Partial(cursor) => (Some(cursor), true),
+        };
+        (cursor, erasure.map(|erasure| RowEvidence { erasure, ended_early }))
     }
 
-    fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<AnswerErasure>) {
+    fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<RowEvidence>) {
         let (resume, evidence) = self.parts(Some(erasure));
         (Answer::Rows { rows, resume }, evidence)
     }
@@ -875,16 +876,16 @@ fn primary_progress_requires_a_bound_to_continue_and_proof_to_witness() {
     let partial = PrimaryProgress::end_of_window(true, Some(bound.clone())).unwrap();
     let (answer, evidence) = partial.project(Vec::new(), AnswerErasure::default());
     assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: Some(bound.clone()) });
-    assert!(evidence.is_none());
+    assert!(evidence.unwrap().ended_early);
 
     let (answer, evidence) = PrimaryProgress::Successor(bound.clone()).project(Vec::new(), AnswerErasure::default());
     assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: Some(bound) });
-    assert!(evidence.is_some());
+    assert!(!evidence.unwrap().ended_early);
 
     let exhausted = PrimaryProgress::end_of_window(false, None).unwrap();
     let (answer, evidence) = exhausted.project(Vec::new(), AnswerErasure::default());
     assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: None });
-    assert!(evidence.is_some());
+    assert!(!evidence.unwrap().ended_early);
     assert!(PrimaryProgress::end_of_window(true, None).is_err());
 }
 
@@ -991,9 +992,10 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     assert!(query.check_row_page(&def, Some(&position_keyset(row_key(b"p", b"b"), None))).is_err());
     let partial = plan.prefix(&batch.slice(0, 2), walk_for(&plan)).unwrap();
     let looked = position_keyset(row_key(b"p", b"b"), Some(i64::MAX));
-    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(looked.clone()), None));
+    let early = Some(RowEvidence { ended_early: true, ..RowEvidence::default() });
+    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(looked.clone()), early.clone()));
     let empty = plan.prefix(&batch.slice(0, 0), walk_for(&plan)).unwrap();
-    assert_eq!(empty.finish(Some(AnswerErasure::default())), (Some(looked.clone()), None));
+    assert_eq!(empty.finish(Some(AnswerErasure::default())), (Some(looked.clone()), early.clone()));
 
     let mut resume_query = query.clone();
     resume_query.shape = Shape::PrimaryRows {
@@ -1005,14 +1007,14 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let resume_plan = PrimaryColumnarPlan::try_new(&resume_query, &defined, false, None).unwrap();
     assert!(resume_plan.include_system_from());
     let all_filtered = resume_plan.prefix(&batch.slice(0, 1), walk_for(&resume_plan)).unwrap();
-    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())), (Some(looked), None));
+    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())), (Some(looked), early));
     let sf_schema = arrow_read_schema_with_system_from(&def);
     assert_eq!(sf_schema.fields().last().unwrap().name(), ARROW_SYSTEM_FROM);
     assert!(sf_schema.fields().last().unwrap().is_nullable());
     let mut drained = walk_for(&plan);
     drained.drained(&plan.ranges[0]).unwrap();
     let terminal = plan.prefix(&batch.slice(0, 2), drained).unwrap();
-    assert_eq!(terminal.finish(Some(AnswerErasure::default())), (None, Some(AnswerErasure::default())));
+    assert_eq!(terminal.finish(Some(AnswerErasure::default())), (None, Some(RowEvidence::default())));
 
     let mut columns = batch.columns().to_vec();
     columns[0] = Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"b", b"b"]));

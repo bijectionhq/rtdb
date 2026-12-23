@@ -2661,7 +2661,7 @@ async fn eval_primary_columnar(
     access: RowAccess<'_>,
     track_erasure: bool,
     budget: &mut ReadBudget,
-) -> Result<(read::ColumnarRows, Option<rtdb_typed::recorded_answer::AnswerErasure>, u64)> {
+) -> Result<(read::ColumnarRows, Option<rtdb_typed::recorded_answer::RowEvidence>, u64)> {
     let defined = plan.defined();
     let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
@@ -3608,7 +3608,7 @@ async fn eval_index_only_count(
                 stats.custody_entries = stats.custody_entries.saturating_add(scanned as u64);
             }
         }
-        Some(erasure)
+        Some(erasure.into())
     } else {
         None
     };
@@ -3804,7 +3804,7 @@ async fn eval_index_only_rows(
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
                 section_footprint: Some(footprint),
-                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
+                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::RowEvidence::default()),
                 count_contributors: None,
                 row_system_from: None,
             },
@@ -4006,7 +4006,7 @@ async fn eval_index_only_rows(
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,
             section_footprint: Some(footprint),
-            series_digest: None, row_erasure: Some(erasure),
+            series_digest: None, row_erasure: Some(erasure.into()),
             count_contributors: None,
             row_system_from: None,
         },
@@ -4106,7 +4106,7 @@ async fn eval_late_materialize_rows(
                 uncovered_fields: defined.uncovered_fields.clone(),
                 answer: Answer::Rows { rows: Vec::new(), resume: None },
                 section_footprint: Some(footprint),
-                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::AnswerErasure::default()),
+                series_digest: None, row_erasure: Some(rtdb_typed::recorded_answer::RowEvidence::default()),
                 count_contributors: None,
                 row_system_from: None,
             },
@@ -4466,7 +4466,7 @@ async fn eval_late_materialize_rows(
             uncovered_fields: defined.uncovered_fields.clone(),
             answer,
             section_footprint: Some(footprint),
-            series_digest: None, row_erasure: Some(erasure),
+            series_digest: None, row_erasure: Some(erasure.into()),
             count_contributors: None,
             row_system_from: None,
         },

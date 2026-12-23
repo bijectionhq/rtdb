@@ -41,7 +41,7 @@ use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedR
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
-use crate::recorded_answer::AnswerErasure;
+use crate::recorded_answer::{AnswerErasure, RowEvidence};
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use crate::planning::{
     PhysicalStrategy, PlanDomain, PlanReceipt, RankKind, RankPlanInputs, RankStrategy,
@@ -249,7 +249,7 @@ pub struct TypedAnswer {
     /// The signed ranges used by an ordered page or an index-served aggregate.
     pub section_footprint: Option<ReadFootprint>,
     /// Dependencies for a row page or the full admitted, pre-filter input of a covered count.
-    pub row_erasure: Option<AnswerErasure>,
+    pub row_erasure: Option<RowEvidence>,
     /// Present only on an explicit held Count redemption.
     pub count_contributors: Option<crate::count_contributors::Page>,
     /// Present only for `PrimaryRows` when `include_system_from` is true; aligned 1:1 with `Answer::Rows`.
@@ -1462,7 +1462,7 @@ async fn answer_at<S: SectionSource>(
     let table_vis: Vec<Option<&str>> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
     let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut section_answers: Vec<Option<(Answer<AdapterRow>, Option<ReadFootprint>)>> = (0..queries.len()).map(|_| None).collect();
-    let mut row_erasures: Vec<Option<AnswerErasure>> = (0..queries.len()).map(|_| None).collect();
+    let mut row_erasures: Vec<Option<RowEvidence>> = (0..queries.len()).map(|_| None).collect();
     let mut row_system_froms: Vec<Option<Vec<Option<i64>>>> = (0..queries.len()).map(|_| None).collect();
     let mut series_digests = BTreeMap::new();
     let mut unit_expiries = BTreeMap::new();
@@ -1485,7 +1485,7 @@ async fn answer_at<S: SectionSource>(
                     }
                 }
                 check_materialized_answer_bytes(&answer, max_page_bytes)?;
-                row_erasures[number] = Some(erasure);
+                row_erasures[number] = Some(erasure.into());
                 section_answers[number] = Some((answer, Some(ReadFootprint::from(&query.predicate))));
             }
             continue;
@@ -1505,7 +1505,7 @@ async fn answer_at<S: SectionSource>(
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers[number] = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
                         if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::Ordered(OrderedQuery::Rows(_))) {
-                            row_erasures[number] = Some(AnswerErasure::default());
+                            row_erasures[number] = Some(RowEvidence::default());
                         }
                     }
                     Shape::Text { .. } => {
@@ -1753,7 +1753,7 @@ async fn answer_at<S: SectionSource>(
                                 captured, &page_cut, defined, query, plan, &places, access, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
                             ).await?;
-                            row_erasures[number] = Some(erasure);
+                            row_erasures[number] = Some(erasure.into());
                             answer
                         }
                         OrderedQuery::Aggregate(plan) => {

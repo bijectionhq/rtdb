@@ -693,6 +693,7 @@ So a page can hold fewer rows than its limit, or none, and still have a cursor.
 *An empty page with a cursor means go on: only an answer without a cursor is the last one.*
 That holds for `Rows` and `PrimaryRows` in both directions, also for `limit` 1.
 The option `PrimaryRows.resume_empty_window` and the feature `typed.primary-rows-empty-window` are gone: every page now does what the option asked for, and `typed.rows-end-early` says so.
+A page of one place that ends early also has a recorded answer: it covers the ids up to its cursor, so each page of a walk can be guarded.
 A recorded answer handed out by an earlier version is refused as invalid, and the client reads again.
 The bounds `id >= k AND id < k` followed by a zero byte are now read as the one id that they hold.
 
