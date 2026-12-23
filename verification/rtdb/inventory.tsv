@@ -4043,6 +4043,15 @@ verification/verus/decision_clearance/laws.rs	-	verus	keep	r-w1-core	What a deci
 verification/verus/decision_clearance/laws.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 verification/verus/decision_clearance/proof.rs	-	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
 verification/verus/decision_clearance/proof.rs	decision_clearance	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	design	active
+rust/crates/database/src/feed_hold_step.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+rust/crates/database/src/read_capture.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+rust/crates/typed/src/changes/delivery.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/area.json	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/area.json	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/laws.rs	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/laws.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/proof.rs	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
+verification/verus/feed_hold/proof.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
 rust/crates/typed/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	-	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 verification/verus/fence_mark/area.json	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active

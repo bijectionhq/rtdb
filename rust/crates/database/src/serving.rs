@@ -1606,9 +1606,11 @@ impl HostedDatabase {
         Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
     }
 
-    pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<crate::read_capture::FeedHold> {
+    pub async fn live_feed_hold(
+        &self, name: &str, after: u64, bound: Option<&rtdb_index_witness::witness::PlaceCensusHold>,
+    ) -> Result<crate::read_capture::FeedHold> {
         let time = self.handle.writes.keeper_time().await?.witness().await?;
-        Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower()))
+        Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower(), bound))
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {

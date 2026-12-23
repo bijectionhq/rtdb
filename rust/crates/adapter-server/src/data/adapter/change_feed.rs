@@ -47,17 +47,15 @@ impl FeedPort {
     pub(crate) async fn bind_history_pin(&mut self, id: u64, after: u64) -> Outcome<()> {
         self.opened.bound_scope().await?;
         let name = principal_pin_name(&self.opened.principal, id);
-        let hold = self.opened.attachment().live_feed_hold(&name, after).await.map_err(|error| refusal_of(&error))?;
+        let hold = self.opened.attachment().live_feed_hold(&name, after, None).await.map_err(|error| refusal_of(&error))?;
         self.history_pin = Some(crate::protocol::pages::live_hold(self.database_id(), hold)?);
         Ok(())
     }
 
     async fn require_history_pin(&self, after: u64) -> Outcome<()> {
         if let Some(expected) = &self.history_pin {
-            let held = self.opened.attachment().live_feed_hold(&expected.name, after).await.map_err(|error| refusal_of(&error))?;
-            if crate::protocol::pages::live_hold(self.database_id(), held)? != *expected {
-                return Err(Reason::FeedPinLapsed(proto::Empty {}));
-            }
+            let held = self.opened.attachment().live_feed_hold(&expected.name, after, Some(expected)).await.map_err(|error| refusal_of(&error))?;
+            crate::protocol::pages::live_hold(self.database_id(), held)?;
         }
         Ok(())
     }

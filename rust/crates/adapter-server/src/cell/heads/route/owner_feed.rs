@@ -162,11 +162,11 @@ impl OwnerSnapshot {
     }
 
     async fn named_pin(
-        &self, heads: &NodeHeads, database: DatabaseId, name: &str, after: u64,
+        &self, heads: &NodeHeads, database: DatabaseId, name: &str, after: u64, bound: Option<&PlaceCensusHold>,
     ) -> Reply<PlaceCensusHold> {
         let witnessed = heads.access.feed_pin_witness(self.seat.pool.name.as_str(), self.seat.database)
             .await.map_err(|error| refusal(&error))?;
-        live_hold(database, self.head.named_feed_hold(name, after, witnessed))
+        live_hold(database, self.head.named_feed_hold(name, after, witnessed, bound))
     }
 
     fn selection(&self, scope: &DecodedOwnerScope) -> Reply<rtdb_history::certificate::Selection> {
@@ -204,7 +204,7 @@ impl OwnerFeedPort {
         }
         let pin = if let Some(id) = open.pin_id {
             let name = principal_pin_name(&opener, id);
-            Some(snapshot.named_pin(&heads, open.database, &name, after).await?)
+            Some(snapshot.named_pin(&heads, open.database, &name, after, None).await?)
         } else {
             None
         };
@@ -260,10 +260,7 @@ impl OwnerFeedPort {
             return Err(self.authority.moved(&snapshot.seat));
         }
         if let Some(expected) = &self.pin {
-            let held = snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after).await?;
-            if held != *expected {
-                return Err(Reason::FeedPinLapsed(Empty {}));
-            }
+            snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after, Some(expected)).await?;
         }
         Ok(snapshot)
     }

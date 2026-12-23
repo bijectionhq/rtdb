@@ -2381,7 +2381,7 @@ class ProtocolsShellTests(ShellCase):
             ("RX1 the authorized pool must equal the logical route",
              "self.binding.pool != authorized_pool", "false"),
             ("RX1 the keeper witness and the pin come from the installed owner head",
-             "self.head.named_feed_hold(name, after, witnessed)", "forwarded_pin"),
+             "self.head.named_feed_hold(name, after, witnessed, bound)", "forwarded_pin"),
             ("RX1 a named owner pin binds regardless of the owner stream id",
              "if let Some(id) = open.pin_id {", "if let Some(id) = open.pin_id.filter(|_| snapshot.seat.database == open.database.uuid()) {"),
             ("RX1 coverage names the logical database and its birth key",
@@ -2411,9 +2411,9 @@ class ProtocolsShellTests(ShellCase):
             ("R112 bind the opener and recheck the same pin around each live page",
              "self.require_history_pin(request.after).await?;\n        page.transpose().map", ("page.transpose().map",)),
             ("R112 bind the opener and recheck the same pin around each live page",
-             "return Err(Reason::FeedPinLapsed(proto::Empty {}));", ("return Ok(());",)),
+             "live_feed_hold(&expected.name, after, Some(expected))", ("live_feed_hold(&expected.name, after, None)",)),
             ("R112 check the same pin on a freshly opened Home before releasing an owner archive page",
-             "self.archive_pin(request, pool, current.home()).await?", ("self.archive_pin(request, pool, home).await?",)),
+             "self.archive_pin(request, pool, current.home(), pin.as_ref()).await?", ("self.archive_pin(request, pool, home, pin.as_ref()).await?",)),
         ):
             self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
 

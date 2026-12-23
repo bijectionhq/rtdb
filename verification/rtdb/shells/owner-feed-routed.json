@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.name\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed\\)"
+        "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.name\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed,\\ bound\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 a named owner pin binds regardless of the owner stream id": "if\\ let\\ Some\\(id\\)\\ =\\ open\\.pin_id\\ \\{[\\s\\S]*?snapshot\\.named_pin\\(\\&heads,\\ open\\.database,\\ \\&name,\\ after\\)\\.await\\?"
+        "RX1 a named owner pin binds regardless of the owner stream id": "if\\ let\\ Some\\(id\\)\\ =\\ open\\.pin_id\\ \\{[\\s\\S]*?snapshot\\.named_pin\\(\\&heads,\\ open\\.database,\\ \\&name,\\ after,\\ None\\)\\.await\\?"
       }
     },
     {

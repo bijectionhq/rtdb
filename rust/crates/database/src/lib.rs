@@ -17,6 +17,7 @@ pub mod held_read;
 pub mod history;
 pub mod ordered_reads;
 mod place_census;
+mod feed_hold_step;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;
