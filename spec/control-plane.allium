@@ -2228,6 +2228,8 @@ rule AttachPublishesAReservedFork {
     -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
     -- Fork and PrepareFork reopen an existing child birth before checking whether the parent is suspended.
     -- A suspended or suspending parent refuses a fresh fork before staging a new child, while an existing reservation can still be attached under the child's identity.
+    -- A Drop of the parent ends none of its forks. A living fork is read, written, suspended, resumed and dropped as before, and a prepared one is attached or discarded.
+    -- The disposal of the parent waits until each of them is gone, and so do the records of the parent that a hosted caller lists its forks by.
     -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
     -- A retired certified parent cut is refused before fork dispatch.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.

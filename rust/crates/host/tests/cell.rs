@@ -3411,6 +3411,135 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     node.kill().await;
 }
 
+/// Ends the frozen `db` as an installation that deletes itself does: the order names the frozen writer and its hold decision.
+async fn drop_frozen(
+    node: &Node, db: Db, name: &str, writer_epoch: u64, decision: rtdb_cell_records::records::HoldDecision,
+) -> rtdb_value::error::Result<LifecycleOutcome> {
+    use rtdb_cell_records::records::{DropHolds, DropOrigin, DropRecord, HoldStatement};
+
+    let record = DropRecord {
+        admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000,
+        origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
+        holds: DropHolds::ordered(HoldStatement { dropped: db, decision }, db)?,
+    };
+    node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary, None).await
+}
+
+/// Suspends `db` at the writer epoch of its head, which the answer names.
+async fn freeze(node: &Node, db: Db, retry: u8) -> (u64, rtdb_cell_records::standing::SuspensionCut) {
+    let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
+    let id = SuspensionId {
+        database_id: db.0, writer_epoch, retry_key: vec![retry; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner"),
+    };
+    let LifecycleOutcome::Suspended { cut, .. } = node.suspend(db, id).await.unwrap() else { panic!("expected a suspension") };
+    (writer_epoch, cut)
+}
+
+// A living fork whose parent is dropped first, as an installation that deletes itself orders it.
+// Actions and assertions:
+// 1. The parent is frozen and dropped by its writer. Its disposal waits while the fork lives.
+// 2. The fork is read and written, frozen, resumed, written, and frozen again.
+// 3. A drop of the fork that names the writer of the first suspension is refused. One that names the frozen writer ends it.
+// 4. Both are disposed of, and no uploaded object is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer() {
+    use rtdb_cell_records::{records::HoldDecision, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (position, _) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
+    node.put(parent, &[(2, "parent only")]).await.unwrap();
+
+    let (parent_writer, _) = freeze(&node, parent, 1).await;
+    let ended = drop_frozen(&node, parent, "parent", parent_writer, HoldDecision::NoInstallation).await.unwrap();
+    assert!(matches!(ended, LifecycleOutcome::Dropped { database, .. } if database == parent));
+    node.dispose_due().await.unwrap();
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the living fork holds the parent's disposal");
+
+    assert_eq!(written(&node, child).await, docs(&[(1, "inherited")]));
+    node.put(child, &[(3, "after the drop")]).await.unwrap();
+    let (first_writer, cut) = freeze(&node, child, 2).await;
+
+    // No desk keeps the receipt of this resume, so its key has to count as expired.
+    let records = node.registers().control_records();
+    let _ = records.receipt_watermarks().create(&records.receipt_watermark_key(&node.pool()).unwrap(), &1).await.unwrap();
+    let suspension = ResumeTarget { writer_epoch: first_writer, retry_key: vec![2; 16], by: SuspensionParty::caller("owner") };
+    let order = ResumeOrder {
+        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
+    };
+    let frozen_at = rtdb_value::coord::TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
+    assert!(matches!(node.acts().resume(child, &suspension, frozen_at, order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    node.put(child, &[(4, "after the resume")]).await.unwrap();
+    assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "after the drop"), (4, "after the resume")]));
+
+    let (writer, _) = freeze(&node, child, 4).await;
+    assert!(writer > first_writer);
+    let retired = || HoldDecision::BranchRetired { database: parent, position };
+    assert_eq!(drop_frozen(&node, child, "child", first_writer, retired()).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none());
+    let ended = drop_frozen(&node, child, "child", writer, retired()).await.unwrap();
+    assert!(matches!(ended, LifecycleOutcome::Dropped { database, .. } if database == child));
+
+    wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
+    assert!(uploads(&cell).await.is_empty(), "no uploaded object outlives the family");
+    node.kill().await;
+}
+
+// A fork that was prepared and never attached, whose parent is dropped.
+// Actions and assertions:
+// 1. The list of forks, read after the drop, names the fork and can no longer grow. The parent's disposal waits for the fork.
+// 2. The fork is discarded without its parent, and a repeat has the same answer.
+// 3. The list shows no living fork, and both databases are disposed of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
+    use rtdb_cell::lifecycle::{desk::ForkState, fork_list_step::ForkGrowth};
+    use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, HoldDecision};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let cut = rtdb_value::coord::TerminalCut { position, time_micros: Some(time) };
+    let child = Db(uuid::Uuid::new_v4());
+    node.acts().prepare_fork(child, PreparedFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
+        parent, cut,
+        evidence: node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap(),
+        filter: None, feed_key: b"never-attached".to_vec(), window: None,
+        expires_at: now_micros().div_euclid(1_000) + 60_000, custody_edep: None,
+    }).await.unwrap();
+
+    let (writer, _) = freeze(&node, parent, 1).await;
+    drop_frozen(&node, parent, "parent", writer, HoldDecision::NoInstallation).await.unwrap();
+    let forks = || async {
+        let LifecycleReadAnswer::Forks(Some(list)) = node.acts().read(LifecycleRead::Forks { db: parent, after: None }).await.unwrap()
+            else { panic!("a dropped database answers with its forks") };
+        assert_eq!(list.growth, ForkGrowth::Never);
+        list.forks
+    };
+    assert_eq!(forks().await.iter().map(|fork| fork.child).collect::<Vec<_>>(), [child]);
+    node.dispose_due().await.unwrap();
+    let objects = cell.objects();
+    let disposal = CollectionRecords::new(&objects);
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the prepared fork holds the parent's disposal");
+
+    let order = ForkDiscard { reservation: [3; 32], decision: [4; 32] };
+    let target = ForkDiscardTarget { parent, cut, filtered: false, feed_key: b"never-attached".to_vec() };
+    let discarded = node.acts().discard_fork(child, order, target.clone()).await.unwrap();
+    assert!(matches!(&discarded, LifecycleOutcome::ForkDiscarded { fence: ForkDiscardFence::Born { birth: DiscardedBirth::Sealed(_), .. }, .. }));
+    assert_eq!(node.acts().discard_fork(child, order, target).await.unwrap(), discarded);
+    assert!(forks().await.iter().all(|fork| fork.child == child && fork.state == ForkState::Ended));
+
+    wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
+    node.kill().await;
+}
+
 // A fork attempt that stopped before its link, resumed at every stage of its parent's disposal.
 // Setup: one cell, one node, a parked parent dropped with nothing linked to it. Each disposal pass is a cut at which the
 //    disposing node can stop, since the next pass reads everything again.
