@@ -9,9 +9,9 @@
 //! its part between the box's meridians reaches the box's latitudes; that
 //! part's latitudes run between its ends and the plane's vertex, when the
 //! vertex lies on it. An edge whose plane holds the poles runs along one or
-//! two meridians. Areas are settled by one point: no edge of an area that
-//! meets neither the box's sides nor its inside can leave the box's interior
-//! partly covered.
+//! two meridians. Where no edge of an area meets the box, the area holds the
+//! whole box or none of it, and the box's middle settles which: an edge that
+//! passes a corner by less than rounding can leave that corner on either side.
 //!
 //! Positions keep the [`BoxRegion`] rule of `classify_box`: longitudes -180
 //! and 180 name one meridian, and every longitude at a pole names the pole.
@@ -23,6 +23,10 @@ use crate::{
 };
 
 const F1: f64 = 1.0 - geodesy::FLATTENING;
+
+/// The sine of the longitudes' difference below which two directions stand on
+/// one meridian or on opposite ones: rounding leaves its sign unknown there.
+const MERIDIAN: f64 = 16.0 * f64::EPSILON;
 
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
 /// on its sides included. An empty geometry meets nothing.
@@ -50,7 +54,7 @@ pub fn box_intersects(
         return Ok(true);
     }
     // No boundary meets the box, so each area holds all of it or none.
-    Ok(areas && geometry.holds([area.west, area.south], work)?)
+    Ok(areas && geometry.holds(lune.middle(), work)?)
 }
 
 /// Whether every position of `geometry` lies in the closed box. An empty
@@ -109,6 +113,13 @@ impl Lune {
         Self { west: area.west, east, south: area.south, north: area.north }
     }
 
+    /// The position farthest from the box's sides, which is the box itself
+    /// where the box is one position.
+    fn middle(&self) -> Pos {
+        let longitude = (self.west + self.east) / 2.0;
+        [if longitude > 180.0 { longitude - 360.0 } else { longitude }, (self.south + self.north) / 2.0]
+    }
+
     fn every_longitude(&self) -> bool {
         self.east - self.west >= 360.0
     }
@@ -147,6 +158,11 @@ impl Lune {
             .collect()
     }
 
+    /// Whether all of `[from, to]` lies between the box's meridians.
+    fn keeps(&self, from: f64, to: f64) -> bool {
+        self.clip(from, to).contains(&(from, to))
+    }
+
     /// One position in each part of the box's complement. A band around
     /// every longitude leaves a cap at each pole it does not reach; any other
     /// box leaves one connected part.
@@ -165,8 +181,9 @@ impl Lune {
 /// One stretch of an edge: a part along one meridian, or a part whose
 /// plane misses the poles.
 enum Run {
-    /// Latitudes `[from, to]` along one longitude.
-    Meridian { longitude: f64, from: f64, to: f64 },
+    /// Latitudes `[from, to]` along one meridian, which the edge's ends may
+    /// name by unwrapped longitudes a rounding apart, `west` and `east`.
+    Meridian { west: f64, east: f64, from: f64, to: f64 },
     /// An arc in the plane with normal `normal`, from its western end to its
     /// eastern one, each as (unwrapped longitude, latitude).
     Arc { normal: Vector, from: (f64, f64), to: (f64, f64) },
@@ -175,11 +192,11 @@ enum Run {
 impl Run {
     fn meets(&self, lune: &Lune) -> bool {
         match *self {
-            Run::Meridian { longitude, from, to } => {
+            Run::Meridian { west, east, from, to } => {
                 let (low, high) = (from.min(to), from.max(to));
                 (high == 90.0 && lune.north == 90.0)
                     || (low == -90.0 && lune.south == -90.0)
-                    || (lune.spans(longitude) && low <= lune.north && high >= lune.south)
+                    || (!lune.clip(west, east).is_empty() && low <= lune.north && high >= lune.south)
             },
             Run::Arc { normal, from, to } => lune.clip(from.0, to.0).into_iter().any(|(low, high)| {
                 let (south, north) = latitudes(normal, from, to, low, high);
@@ -190,17 +207,15 @@ impl Run {
 
     fn within(&self, lune: &Lune) -> bool {
         match *self {
-            Run::Meridian { longitude, from, to } => {
+            Run::Meridian { west, east, from, to } => {
                 let (low, high) = (from.min(to), from.max(to));
                 // A part that is only a pole is a position of every meridian.
-                let longitude_held = lune.spans(longitude) || low.abs() == 90.0 && low == high;
+                let longitude_held = lune.keeps(west, east) || low.abs() == 90.0 && low == high;
                 longitude_held && low >= lune.south && high <= lune.north
             },
             Run::Arc { normal, from, to } => {
-                let held = lune.every_longitude()
-                    || lune.clip(from.0, to.0).iter().any(|&(low, high)| low == from.0 && high == to.0);
                 let (south, north) = latitudes(normal, from, to, from.0, to.0);
-                held && south >= lune.south && north <= lune.north
+                lune.keeps(from.0, to.0) && south >= lune.south && north <= lune.north
             },
         }
     }
@@ -244,7 +259,7 @@ fn latitude_at(normal: Vector, longitude: f64) -> f64 {
 
 /// The runs of the great elliptic arc from `p` to `q`.
 fn edge(p: Pos, q: Pos) -> Vec<Run> {
-    let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { longitude, from, to };
+    let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { west: longitude, east: longitude, from, to };
     if p == q {
         return vec![meridian(p[0], p[1], p[1])];
     }
@@ -257,28 +272,30 @@ fn edge(p: Pos, q: Pos) -> Vec<Run> {
     }
     let (a, b) = (direction(p), direction(q));
     let normal = cross(a, b);
-    if normal[2] == 0.0 {
-        // The plane holds both poles. The same meridian, or opposite ones
-        // joined over the nearer pole; admission refuses antipodal ends.
-        if same_meridian(p[0], q[0]) {
-            return vec![meridian(p[0], p[1], q[1])];
-        }
+    if normal[2].abs() <= MERIDIAN && a[0] * b[0] + a[1] * b[1] < 0.0 {
+        // Opposite meridians are joined over the nearer pole. Rounding does
+        // not tell on which side of it the arc passes. Admission refuses
+        // antipodal ends.
         let pole = if p[1] + q[1] > 0.0 { 90.0 } else { -90.0 };
         return vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])];
     }
-    let mut delta = q[0] - p[0];
-    if delta > 180.0 {
-        delta -= 360.0;
+    // The far end is taken as written, or a whole turn on, so an arc ends at
+    // its vertex exactly.
+    let delta = q[0] - p[0];
+    let far = if delta > 180.0 {
+        q[0] - 360.0
     } else if delta < -180.0 {
-        delta += 360.0;
+        q[0] + 360.0
+    } else {
+        q[0]
+    };
+    if normal[2] == 0.0 || (normal[2] > 0.0) != (far > p[0]) {
+        // The ends' longitudes differ by less than their directions resolve.
+        return vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }];
     }
-    let (start, end) = ((p[0], p[1]), (p[0] + delta, q[1]));
-    let (from, to) = if delta >= 0.0 { (start, end) } else { (end, start) };
+    let (start, end) = ((p[0], p[1]), (far, q[1]));
+    let (from, to) = if far >= p[0] { (start, end) } else { (end, start) };
     vec![Run::Arc { normal, from, to }]
-}
-
-fn same_meridian(a: f64, b: f64) -> bool {
-    a == b || (a.abs() == 180.0 && b.abs() == 180.0)
 }
 
 fn wrap(longitude: f64) -> f64 {
@@ -427,6 +444,62 @@ mod tests {
         assert!(box_covers(&rest, area(-180.0, -90.0, 180.0, 90.0), work)?);
         let empty = prepared(Kind::Polygon, Coords::Empty);
         assert!(!box_intersects(&empty, area(-180.0, -90.0, 180.0, 90.0), work)?);
+        Ok(())
+    }
+
+    #[test]
+    fn an_edge_between_opposite_meridians_passes_the_nearer_pole() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for hundredths in (-17_990..0).step_by(37) {
+            let west = f64::from(hundredths) / 100.0;
+            let east = f64::from(hundredths + 18_000) / 100.0;
+            for ends in [[west, east], [east, west]] {
+                let line = prepared(Kind::LineString, Coords::Points(vec![[ends[0], 80.0], [ends[1], 70.0]]));
+                assert!(!box_intersects(&line, area(-180.0, -90.0, 180.0, 60.0), work)?, "{ends:?}");
+                assert!(box_intersects(&line, area(-180.0, 89.0, 180.0, 90.0), work)?, "{ends:?}");
+                assert!(box_covers(&line, area(-180.0, 69.0, 180.0, 90.0), work)?, "{ends:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_edge_between_neighbouring_longitudes_stays_between_its_latitudes() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for thousandths in (1..180_000).step_by(997) {
+            let west = f64::from(thousandths) / 1000.0;
+            let line = prepared(Kind::LineString, Coords::Points(vec![[west, 10.0], [west.next_up(), 50.0]]));
+            assert!(!box_intersects(&line, area(-180.0, 51.0, 180.0, 90.0), work)?, "{west}");
+            assert!(box_intersects(&line, area(west, 20.0, 180.0, 30.0), work)?, "{west}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_edge_reaches_its_last_vertex() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for tenths in 70..1000 {
+            let end = f64::from(tenths) / 10.0;
+            let line = prepared(Kind::LineString, Coords::Points(vec![[6.9, 1.0], [end, 1.0]]));
+            assert!(box_intersects(&line, area(end, 0.0, 120.0, 2.0), work)?, "{end}");
+            assert!(box_covers(&line, area(6.9, 0.0, end, 2.0), work)?, "{end}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_polygon_edge_beside_a_corner_does_not_decide_the_box() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let mut latitude = -12.791_894_301_671_519_f64;
+        for _ in 0..8 {
+            latitude = latitude.next_down();
+        }
+        for _ in 0..16 {
+            let ring = vec![[26.6, -10.8], [27.6, latitude], [40.0, -14.0], [40.0, 10.0], [26.6, 10.0], [26.6, -10.8]];
+            let polygon = prepared(Kind::Polygon, Coords::Lines(vec![ring]));
+            assert!(box_intersects(&polygon, area(27.1, -11.8, 28.1, -10.8), work)?, "{latitude}");
+            latitude = latitude.next_up();
+        }
         Ok(())
     }
 }
