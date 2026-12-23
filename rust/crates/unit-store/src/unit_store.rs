@@ -813,6 +813,9 @@ pub struct UnitReader<'a> {
 }
 
 impl UnitReader<'_> {
+    /// Where the unit holds `page` in its plaintext.
+    pub fn page_range(&self, page: u32) -> Result<Range<u64>> { page_range(&self.header, self.key, page) }
+
     /// The logical length from the same unit header that bounds each range.
     pub fn plaintext_length(&self) -> u64 { self.header.plaintext_length() }
 

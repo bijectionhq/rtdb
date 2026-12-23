@@ -629,6 +629,7 @@ pub fn write_redacted_row_group_padded(
 /// prepending zero-padding bytes before the Thrift `FileMetaData` so the resulting footer page has
 /// exact length `orig_footer_len` and ends with `[4-byte metadata_len][PAR1]`.
 ///
+/// Refuses a replacement with another number of rows, because the index addresses rows by their place.
 /// Returns `Ok(None)` when the updated footer exceeds `orig_footer_len` (signaling whole-file rewrite).
 pub fn write_patched_footer_padded(
     orig_metadata: &ParquetMetaData,
@@ -641,6 +642,13 @@ pub fn write_patched_footer_padded(
         let slot = row_groups.get_mut(*rg_idx).ok_or_else(|| {
             invalid(format!("Patched row group index {rg_idx} exceeds file row group count"))
         })?;
+        if patched.num_rows() != slot.num_rows() {
+            return Err(invalid(format!(
+                "Patched row group {rg_idx} holds {} rows in place of {}",
+                patched.num_rows(),
+                slot.num_rows()
+            )));
+        }
         *slot = patched.clone();
     }
     let updated = builder

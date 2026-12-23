@@ -523,11 +523,16 @@ where
     let footer_page = parquet_footer_page(total_row_groups)
         .ok_or_else(|| crate::invalid("Parquet Row Group count exceeds addressable page ordinal"))?;
 
+    // A patched footer ends the last Row Group where its own bytes end, so only the base unit still says how long
+    // each stored page is.
+    let base = store.unit_reader(&base_key).await?;
     let mut patched_meta = Vec::with_capacity(affected.len());
     let mut patched_rgs = Vec::with_capacity(affected.len());
     for &rg_u32 in &affected {
         let rg_idx = usize::try_from(rg_u32).map_err(crate::invalid)?;
-        let range = parquet.page_range(rg_idx)?;
+        let phys_page = parquet_row_group_page(rg_u32)
+            .ok_or_else(|| crate::invalid("Parquet Row Group page ordinal overflow"))?;
+        let range = base.page_range(phys_page)?;
         let orig_len_u64 = range
             .end
             .checked_sub(range.start)
@@ -554,7 +559,7 @@ where
         patched_rgs.push((rg_u32, padded.bytes));
     }
 
-    let footer_range = parquet.layout().footer_page_range();
+    let footer_range = base.page_range(footer_page)?;
     let orig_footer_len_u64 = footer_range
         .end
         .checked_sub(footer_range.start)
@@ -599,6 +604,7 @@ where
             page: footer_local,
         },
     );
+    drop(base);
     let view = PageView::new(base_key, overlay)?;
     Ok(ParquetPatchOutcome::Patched {
         view,
@@ -1020,7 +1026,7 @@ mod tests {
         // 3. When a replacement Row Group outgrows its original byte length -> FullRewrite(PageGrowth).
         let grown = publish_parquet_row_group_patch(
             &store,
-            base_key,
+            base_key.clone(),
             patch_key_2,
             None,
             Some(&zms),
@@ -1036,5 +1042,56 @@ mod tests {
             grown,
             ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth { page: 1, .. })
         ));
+
+        // 4. The last Row Group shrinks, and later patches of another Row Group and of the last one still fit the base.
+        let last = PageDirectoryZoneMaps {
+            zone_map_salt: salt,
+            pages: vec![zm_of(&unit_other), zm_of(&unit_rg1), zm_of(&unit_other), zm_of(&unit_rg2)],
+        };
+        let mut view: Option<PageView> = None;
+        for (name, closed, row_group) in [("04", unit_rg2, 3_u8), ("05", unit_rg1, 1), ("06", unit_rg2, 3)] {
+            let outcome = publish_parquet_row_group_patch(
+                &store,
+                base_key.clone(),
+                ObjectKey::new(format!("~objects/00000000000040008000000000000001/{name}")).unwrap(),
+                view.as_ref(),
+                Some(&last),
+                Some(&set),
+                &[closed.0],
+                PATCH_RATIO_DENOMINATOR as u32,
+                options,
+                |_rg, _orig| Ok(build_rg(row_group, 16, true, false)),
+            )
+            .await
+            .unwrap();
+            let ParquetPatchOutcome::Patched { view: patched, .. } = outcome else {
+                panic!("expected a patch");
+            };
+            view = Some(patched);
+        }
+        let composed = store.read_view(&view.unwrap()).await.unwrap();
+        let mut reader = EventFile::open(Arc::from(composed.as_ref())).unwrap();
+        for (page, redacted) in [(0, false), (1, true), (2, false), (3, true)] {
+            let rows = EventBatch::new(reader.read_page(page).unwrap()).unwrap();
+            assert_eq!(rows.len(), 16);
+            let operation = rows.read_event(15).unwrap().operation;
+            assert_eq!(matches!(operation, StoredOperation::Redacted), redacted, "Row Group {page}");
+        }
+
+        // 5. A replacement that drops a row is refused.
+        let short = publish_parquet_row_group_patch(
+            &store,
+            base_key,
+            ObjectKey::new("~objects/00000000000040008000000000000001/07").unwrap(),
+            None,
+            Some(&zms),
+            Some(&set),
+            &[unit_rg1.0],
+            DEFAULT_MAX_PATCH_RATIO_BPS,
+            options,
+            |_rg, _orig| Ok(build_rg(1, 15, true, false)),
+        )
+        .await;
+        assert!(short.is_err());
     }
 }
