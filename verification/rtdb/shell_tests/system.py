@@ -349,7 +349,7 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_d5_wire_and_scalar_register_mutants(self):
+    def test_d5_wire_and_scalar_maximum_mutants(self):
         for shell, law, original, mutant in (
             ("edep-wire-cutover", "D5 SubmitRequest retires 26 and carries 27",
              "optional uint64 custody_edep = 27;", "uint64 custody_edep = 27;"),
@@ -359,12 +359,6 @@ class SystemShellTests(ShellCase):
              "if opening.is_some_and(|expected| Opening::SingleLog != expected) {", "if false {"),
             ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
              'reserved "edep_floor_unwitnessed";', ""),
-            ("edep-upper-bound", "D5 records first presence and only strict increases",
-             "if self.0.last().is_some_and(|(_, held)| *held >= stamp) {", "if self.0.last().is_some_and(|(_, held)| *held == stamp) {"),
-            ("edep-upper-bound", "D5 checkpoint validates both coordinate and dependency order",
-             "*at >= version || *held >= stamp", "*at >= version"),
-            ("edep-upper-bound", "D5 trim retains the predecessor at the floor",
-             "drain(..through - 1);", "drain(..through);"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for assertion in (

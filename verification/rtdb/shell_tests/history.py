@@ -3868,12 +3868,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
 
-    def test_owner_edep_binds_strict_increases_reads_and_restore(self):
+    def test_owner_edep_binds_restore(self):
         for law, original, mutant in (
-            ("R103 only a strictly greater stamp raises the owner register",
-             "if self.0.last().is_some_and(|(_, held)| *held >= stamp) {", "if self.0.last().is_some_and(|(_, held)| *held == stamp) {"),
-            ("R103 a read uses the retained prefix at its cut",
-             "self.0[..through].last()", "self.0.last()"),
             ("R103 restore rewinds the owner register to the data cap",
              "custody_edep.rewind(rtdb_value::coord::Version(position));", ""),
         ):

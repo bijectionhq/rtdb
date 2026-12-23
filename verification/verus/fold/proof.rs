@@ -17,6 +17,7 @@ pub mod coord {
 mod ack;
 mod foldable_log;
 mod laws;
+mod line_log;
 mod projections;
 mod ready;
 
@@ -78,6 +79,9 @@ mod version_line;
 
 #[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
 mod readback;
+
+#[path = "../../../rust/crates/fold-persisted/src/history/value_line.rs"]
+mod value_line;
 
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]
 pub mod algebra_cut;

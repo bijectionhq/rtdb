@@ -2,15 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/custody_edep.rs"
-      ],
-      "require": {
-        "R103 only a strictly greater stamp raises the owner register": "(?s)if\\s+self\\.0\\.last\\(\\)\\.is_some_and\\(\\|\\(_,\\s+held\\)\\|\\s+\\*held\\s+>=\\s+stamp\\)\\s+\\{.*?return\\s+Ok\\(false\\);.*?Arc::make_mut\\(\\&mut\\s+self\\.0\\)\\.push\\(\\(version,\\s+stamp\\)\\);",
-        "R103 a read uses the retained prefix at its cut": "let\\s*through\\s*=\\s*self\\.0\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*cut\\);\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*self\\.0\\[\\.\\.through\\]\\.last\\(\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {

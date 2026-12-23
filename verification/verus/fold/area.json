@@ -184,6 +184,8 @@
     "proof::foldable_log::visits_keep": "verification/verus/fold/foldable_log.rs",
     "proof::foldable_log::visited_checkpoint": "verification/verus/fold/foldable_log.rs",
     "proof::foldable_log::a_live_row_dropped_is_decided_again": "verification/verus/fold/foldable_log.rs",
+    "proof::value_line::kept_reads": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::entered": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::database": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::segment": "rust/crates/log/src/ends.rs",

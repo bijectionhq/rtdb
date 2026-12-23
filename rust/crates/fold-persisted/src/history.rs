@@ -54,6 +54,7 @@ pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;
 mod unit_scope;
+mod value_line;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;

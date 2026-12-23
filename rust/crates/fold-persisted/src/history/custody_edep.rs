@@ -5,13 +5,13 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_value::{
     coord::Version,
-    error::Result,
+    error::{Anomaly, Result},
     schema::{Schema, SchemaId},
 };
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 
-use super::{DbHead, IndexHead, snapshots::{invalid, malformed}};
+use super::{DbHead, IndexHead, snapshots::{invalid, malformed}, value_line::{PastCut, Rise, ValueLine}};
 use crate::{
     proto,
     schemas::{
@@ -85,43 +85,28 @@ impl EdepHeadRestore {
 /// The owner's first stamped value and the strict increases on its retained version line.
 /// Decode only after authenticating the checkpoint containing this register.
 #[derive(Clone, Debug, Default)]
-pub struct CustodyEdepHistory(Arc<Vec<(Version, u64)>>);
+pub struct CustodyEdepHistory(Arc<ValueLine<u64>>);
+
+fn past_cut(_: PastCut) -> Anomaly { invalid("An erasure dependency snapshot exceeds its cut") }
 
 impl CustodyEdepHistory {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub fn at(&self, cut: Version) -> Option<u64> {
-        let through = self.0.partition_point(|(at, _)| *at <= cut);
-        self.0[..through].last().map(|(_, dependency)| *dependency)
-    }
+    pub fn at(&self, cut: Version) -> Option<u64> { self.0.at(cut).copied() }
 
     /// Join the contribution at its owner cut. An unchanged value at the same cut is a retry.
     /// A change from several contributors at one cut is folded as one stamp by the caller.
     pub fn join_at(&mut self, version: Version, stamp: u64) -> Result<bool> {
-        if version.0 == 0 || self.0.last().is_some_and(|(at, _)| *at > version) {
-            return Err(invalid(
-                "An erasure dependency stamp requires a current owner version",
-            ));
+        match self.0.rise(version, stamp) {
+            Rise::Higher => Ok(Arc::make_mut(&mut self.0).enter(version, stamp)),
+            Rise::Held => Ok(false),
+            Rise::Twice => Err(invalid("An erasure dependency increase requires a new owner version")),
+            Rise::Late => Err(invalid("An erasure dependency stamp requires a current owner version")),
         }
-        if self.0.last().is_some_and(|(_, held)| *held >= stamp) {
-            return Ok(false);
-        }
-        if self.0.last().is_some_and(|(at, _)| *at == version) {
-            return Err(invalid(
-                "An erasure dependency increase requires a new owner version",
-            ));
-        }
-        Arc::make_mut(&mut self.0).push((version, stamp));
-        Ok(true)
     }
 
     pub fn rewind(&mut self, cap: Version) {
-        let through = self.0.partition_point(|(at, _)| *at <= cap);
-        if through < self.0.len() {
-            Arc::make_mut(&mut self.0).truncate(through);
-        }
+        if self.0.ends_by(cap).is_err() { Arc::make_mut(&mut self.0).rewind(cap); }
     }
 
     pub(super) fn through(&self, cap: Version) -> Self {
@@ -131,18 +116,10 @@ impl CustodyEdepHistory {
     }
 
     pub fn trim_below(&mut self, floor: Version) {
-        let through = self.0.partition_point(|(at, _)| *at <= floor);
-        if through > 1 {
-            Arc::make_mut(&mut self.0).drain(..through - 1);
-        }
+        if self.0.reaching(floor) > 1 { Arc::make_mut(&mut self.0).trim_below(floor); }
     }
 
-    pub fn require_through(&self, cut: Version) -> Result<()> {
-        if self.0.last().is_some_and(|(at, _)| *at > cut) {
-            return Err(invalid("An erasure dependency snapshot exceeds its cut"));
-        }
-        Ok(())
-    }
+    pub fn require_through(&self, cut: Version) -> Result<()> { self.0.ends_by(cut).map_err(past_cut) }
 }
 
 impl Schema for CustodyEdepHistory {
@@ -150,8 +127,7 @@ impl Schema for CustodyEdepHistory {
     const ID: SchemaId = CUSTODY_EDEP_HISTORY_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let increases = self
-            .0
+        let increases = self.0.entries()
             .iter()
             .map(|(version, stamp)| proto::custody_edep_history::Increase {
                 at_version: version.0,
@@ -163,23 +139,17 @@ impl Schema for CustodyEdepHistory {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::CustodyEdepHistory::decode(bytes).map_err(malformed)?;
-        let mut increases = Vec::new();
+        let mut increases = ValueLine::new();
         for increase in wire.increases {
             let version = Version(increase.at_version);
             let stamp = increase.dependency
                 .ok_or_else(|| invalid("A custody dependency increase requires a value"))?;
-            if version.0 == 0
-                || increases
-                    .last()
-                    .is_some_and(|(at, held): &(Version, u64)| {
-                        *at >= version || *held >= stamp
-                    })
-            {
-                return Err(invalid(
-                    "An erasure dependency snapshot requires strict increases",
-                ));
-            }
-            increases.push((version, stamp));
+            match increases.rise(version, stamp) {
+                Rise::Higher => increases.enter(version, stamp),
+                Rise::Held | Rise::Twice | Rise::Late => {
+                    return Err(invalid("An erasure dependency snapshot requires strict increases"));
+                }
+            };
         }
         if increases.is_empty() {
             return Err(invalid("A custody dependency history requires a first observation"));
@@ -259,19 +229,14 @@ impl DbHead {
     }
 
     fn with_edep_at_birth(&self, at: Version, stamp: u64) -> Result<Self> {
-        let Some((version, held)) = self.index().custody_edep.0.last() else {
+        let held = &self.index().custody_edep.0;
+        if held.last_version() != Some(at) {
             return self.with_edep_at(at, Some(stamp));
-        };
-        if *version != at {
-            return self.with_edep_at(at, Some(stamp));
-        }
-        let joined = (*held).max(stamp);
-        if *held == joined {
-            return Ok(self.clone());
         }
         let mut next = self.clone();
-        let increases = Arc::make_mut(&mut next.index_mut().custody_edep.0);
-        increases.last_mut().expect("the unwritten birth has a dependency").1 = joined;
+        if held.rise(at, stamp) == Rise::Twice {
+            Arc::make_mut(&mut next.index_mut().custody_edep.0).restate_last(stamp);
+        }
         Ok(next)
     }
 

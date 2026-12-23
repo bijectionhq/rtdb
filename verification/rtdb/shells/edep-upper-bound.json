@@ -2,16 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/custody_edep.rs"
-      ],
-      "require": {
-        "D5 records first presence and only strict increases": "(?s)if\\s+self\\.0\\.last\\(\\)\\.is_some_and\\(\\|\\(_,\\s+held\\)\\|\\s+\\*held\\s+>=\\s+stamp\\)\\s+\\{.*?return\\s+Ok\\(false\\);.*?Arc::make_mut\\(\\&mut\\s+self\\.0\\)\\.push\\(\\(version,\\s+stamp\\)\\);",
-        "D5 checkpoint validates both coordinate and dependency order": "\\*at\\s+>=\\s+version\\s+\\|\\|\\s+\\*held\\s+>=\\s+stamp",
-        "D5 trim retains the predecessor at the floor": "Arc::make_mut\\(\\&mut\\s+self\\.0\\)\\.drain\\(\\.\\.through\\s+\\-\\s+1\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/custody_edep/tests.rs"
       ],
       "require": {

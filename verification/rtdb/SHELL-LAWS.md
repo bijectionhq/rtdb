@@ -70,6 +70,13 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `an answer release keeps its windows private and Trust alone bounds one` | Two `compile_fail` doctests on `AnswerRelease`: its field is private, and `bounded` cannot be called from another crate. |
 | `only the packet constructor can pair the signed witness with its ordered paths` | A `compile_fail` doctest that builds a `SealedFrames` literal. |
 
+| Prior law of `edep-upper-bound` and `owner-edep` | What enforces it now |
+| --- | --- |
+| `D5 records first presence and only strict increases` and `R103 only a strictly greater stamp raises the owner register` | The register holds a `ValueLine`, whose entries are private to `history/value_line.rs`. `join_at` matches all four answers of `ValueLine::rise`, whose Verus contract is `rise_of`, and `ValueLine::enter` refuses a version that the line already reaches. |
+| `D5 checkpoint validates both coordinate and dependency order` | The decoder has no other way to build a line than `rise` and `enter`. |
+| `D5 trim retains the predecessor at the floor` | The Verus contract of `ValueLine::trim_below`: what stays is `kept`, which answers each cut from the floor on as before (`kept_reads`). |
+| `R103 a read uses the retained prefix at its cut` | The Verus contract of `ValueLine::at`. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

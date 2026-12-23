@@ -1,0 +1,124 @@
+{
+  "summary": "A value that changes along one version line: a cut reads the last entry at or below it, a rewind to a cap reads as the line did at the cap, a trim to a floor changes no answer from the floor on, and an entry never goes back. A value that rises with its versions enters only where it is higher at a later version.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/custody_edep.rs",
+    "rust/crates/fold-persisted/src/history/global_generations.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::value_line::part_rises": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::entry_rises": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::reached_stands": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::same_side": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::rewound": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::entered": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::kept_reads": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::kept_from": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::new": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::is_empty": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::entries": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::reaching": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::entry_at": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::at": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::since": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::last_version": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::ends_by": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::enter": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::restate_last": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::rewind": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::trim_below": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::rise": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::laws::the_value_at_the_floor_stays": "verification/verus/value_line/laws.rs",
+    "proof::laws::an_undone_value_is_gone": "verification/verus/value_line/laws.rs",
+    "proof::laws::a_higher_value_enters": "verification/verus/value_line/laws.rs"
+  },
+  "controls": {
+    "a_cut_reads_the_first_entry": {
+      "defect": "A cut reads the first entry instead of the last one it reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(&self.entries[count - 1])",
+          "replace": "Some(&self.entries[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "entry_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_entry_counts_as_entered": {
+      "defect": "An entry at a version that the line already reaches is reported as entered.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(last) if at.0 <= last.0 => false,",
+          "replace": "Some(last) if at.0 <= last.0 => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_keeps_an_unreadable_entry": {
+      "defect": "A trim keeps an entry that no cut from the floor on reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if count > 1 {",
+          "replace": "if count > 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "trim_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewind_drops_every_entry": {
+      "defect": "A restore drops the entries at or below its cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "self.entries.truncate(count);",
+          "replace": "self.entries.truncate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "rewind",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_equal_value_rises": {
+      "defect": "A repeated value counts as an increase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if value <= self.entries[count - 1].1 { return Rise::Held; }",
+          "replace": "if value < self.entries[count - 1].1 { return Rise::Held; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

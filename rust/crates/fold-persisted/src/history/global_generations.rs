@@ -7,7 +7,7 @@ use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use rtdb_typed::submit::GlobalRef;
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
 
-use super::snapshots::{invalid, malformed};
+use super::{snapshots::{invalid, malformed}, value_line::ValueLine};
 use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET_GLOBALS_ID, SET_GLOBALS_NAME}};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl Schema for SetGlobals {
 /// The newest generation at a cut is the map's value there.
 /// Older versions are retained so an in-place restore can rewind a root that stands above its cap.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GlobalGenerations(BTreeMap<Vec<u8>, Vec<Version>>);
+pub struct GlobalGenerations(BTreeMap<Vec<u8>, ValueLine<()>>);
 
 fn ordered_key<V>(map: &BTreeMap<Vec<u8>, V>, key: &[u8]) -> bool {
     !key.is_empty() && key.len() <= rtdb_typed::model::MAX_KEY_BYTES
@@ -70,16 +70,14 @@ impl GlobalGenerations {
 
     pub(super) fn fold(&mut self, record: &SetGlobals, version: Version) {
         for key in record.0.keys() {
-            let history = self.0.entry(key.clone()).or_default();
-            if let Err(at) = history.binary_search(&version) {
-                history.insert(at, version);
-            }
+            // A key that this version already set is on the line.
+            self.0.entry(key.clone()).or_default().enter(version, ());
         }
     }
 
     pub(super) fn rewind(&mut self, cap: Version) {
         self.0.retain(|_, history| {
-            history.truncate(history.partition_point(|version| *version <= cap));
+            history.rewind(cap);
             !history.is_empty()
         });
     }
@@ -97,7 +95,7 @@ impl Schema for GlobalGenerations {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::GlobalGenerations { keys: self.0.iter().map(|(key, history)| proto::global_generations::Key {
-            key: key.clone(), versions: history.iter().map(|version| version.0).collect(),
+            key: key.clone(), versions: history.entries().iter().map(|(version, ())| version.0).collect(),
         }).collect() }.encode_to_vec())
     }
 
@@ -105,12 +103,13 @@ impl Schema for GlobalGenerations {
         let wire = proto::GlobalGenerations::decode(bytes).map_err(malformed)?;
         let mut generations = BTreeMap::new();
         for key in wire.keys {
+            let mut history = ValueLine::new();
             if !ordered_key(&generations, &key.key) || key.versions.first().is_none_or(|first| *first == 0)
-                || !key.versions.windows(2).all(|pair| pair[0] < pair[1])
+                || !key.versions.into_iter().all(|version| history.enter(Version(version), ()))
             {
                 return Err(invalid("Global generations must name distinct ordered keys and increasing versions"));
             }
-            generations.insert(key.key, key.versions.into_iter().map(Version).collect());
+            generations.insert(key.key, history);
         }
         if generations.is_empty() { return Err(invalid("An empty global generation snapshot must be absent")); }
         Ok(Self(generations))
@@ -126,8 +125,7 @@ impl super::DbHead {
     }
 
     pub fn named_generation(&self, key: &[u8], through: Version) -> Option<Version> {
-        let history = self.index.global_generations.0.get(key)?;
-        history[..history.partition_point(|version| *version <= through)].last().copied()
+        self.index.global_generations.0.get(key)?.since(through)
     }
 
     /// The named-global projection through the applied version of this Home stream.
@@ -146,8 +144,8 @@ impl super::DbHead {
         };
         page(head, floor, after, keys, |key, after, through| {
             self.index.global_generations.0.get(key).into_iter().flat_map(move |history| {
-                let start = history.partition_point(|version| *version <= after);
-                history[start..].iter().copied().take_while(move |version| *version <= through)
+                history.entries()[history.reaching(after)..].iter().map(|(version, ())| *version)
+                    .take_while(move |version| *version <= through)
             })
         })
     }
