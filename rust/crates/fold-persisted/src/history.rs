@@ -1847,7 +1847,8 @@ mod tests {
     fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
         let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
         assert!(SectionFamily::HistoryFloorRaised.is_control());
-        let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
+        let cut = TimedCut { basis: Cut::new([1; 16], 7), system_time: Timestamp(70) };
+        let head = DbHead::genesis([1; 16]).advance(cut).unwrap().fold_control(&raise(5, 50), 7).unwrap();
         assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();

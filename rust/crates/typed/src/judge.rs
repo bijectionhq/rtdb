@@ -541,7 +541,7 @@ fn added_row(mut row: Row, add: &BoundedAdd, next: i64, expires: Option<i64>) ->
 #[test]
 fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
     let add = BoundedAdd {
-        table: TableName::new("public", "notes").unwrap(),
+        table: TableName::new("app", "notes").unwrap(),
         place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
         delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
         units_on_create: BTreeSet::new(), bindings: Vec::new(), bound_debits: Default::default(),

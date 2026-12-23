@@ -3093,7 +3093,7 @@ mod tests {
             let (writer, _, _seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let cancellation = CancellationToken::new();
-            let table = rtdb_typed::model::TableName::new("public", "undefined").unwrap();
+            let table = rtdb_typed::model::TableName::new("app", "undefined").unwrap();
             let undefined = writer.adapter_definition(&table, &cancellation).await.unwrap_err();
             assert_eq!(undefined.code, rtdb_typed::errors::UNKNOWN_TABLE);
             let held = writer.handle().applied_head().await.unwrap().cut();

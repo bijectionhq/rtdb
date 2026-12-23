@@ -100,7 +100,7 @@ mod tests {
     use crate::{model::{Row, ValidTime}, submit::VersionAt};
     use rtdb_value::timestamp::Timestamp;
 
-    fn docs() -> TableName { TableName::new("public", "docs").unwrap() }
+    fn docs() -> TableName { TableName::new("app", "docs").unwrap() }
 
     fn erase(id: &[u8], versions: usize) -> Write {
         let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();

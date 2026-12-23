@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::slot_end::SlotEnd::displaced": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::above": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::told": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::is_at": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::is_sealed": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::is_live": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
@@ -37,6 +38,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
           "function": "displaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_commit_is_not_told": {
+      "defect": "An end that the floor absorbed names no commit, so an edit of the floor commit seems to have hit no sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::Sealed => Some(floor),",
+          "replace": "SlotEnd::Sealed => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "told",
           "category": "postcondition not satisfied"
         }
       ]

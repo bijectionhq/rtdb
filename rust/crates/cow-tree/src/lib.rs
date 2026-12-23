@@ -16,7 +16,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_value::{index_key::prefix_range, object::PhysicalObjectName};
 use rtdb_format::cow_page::{
-    DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
+    BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, encode,
 };
 use {
@@ -514,6 +514,7 @@ fn collect(charge: &mut Arc<MemoryReservation>, rows: &mut Vec<Row>, row: Row) -
     Ok(true)
 }
 
+/// Visits the rows of `range` in key order, until `row` answers `false`. An empty end is no end, as in every key range.
 pub async fn visit(
     store: &dyn PageReader,
     root: &RootRef,
@@ -521,28 +522,21 @@ pub async fn visit(
     memory: &Arc<MemoryBudget>,
     mut row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
-    if range.start >= range.end {
-        return Ok(());
-    }
-    visit_page(store, root, None, Keys::In(&range), memory, &mut row).await?;
+    let Some(keys) = Keys::of(&range) else { return Ok(()) };
+    visit_page(store, root, None, keys, memory, &mut row).await?;
     Ok(())
 }
 
 /// [`visit`] of every key that begins with `prefix`.
 pub async fn visit_prefix(
     store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
-    mut row: impl FnMut(Row) -> Result<bool> + Send,
+    row: impl FnMut(Row) -> Result<bool> + Send,
 ) -> Result<()> {
     let (start, end) = prefix_range(prefix);
-    // No key lies above the ones that such a prefix begins.
-    if end.is_empty() {
-        visit_page(store, root, None, Keys::From(&start), memory, &mut row).await?;
-        return Ok(());
-    }
     visit(store, root, start..end, memory, row).await
 }
 
-/// The keys that a visit selects.
+/// The keys that a visit or a comparison selects.
 #[derive(Clone, Copy)]
 enum Keys<'a> {
     All,
@@ -551,9 +545,27 @@ enum Keys<'a> {
 }
 
 impl<'a> Keys<'a> {
-    fn range(self) -> Option<&'a Range<Vec<u8>>> { if let Self::In(range) = self { Some(range) } else { None } }
+    /// The keys of `range`, or none where it holds no key. An empty end is no end, so a prefix of 0xff alone selects its keys.
+    fn of(range: &'a Range<Vec<u8>>) -> Option<Self> {
+        if range.end.is_empty() { return Some(Self::From(&range.start)); }
+        (range.start < range.end).then_some(Self::In(range))
+    }
 
-    fn reach(self, last: &[u8]) -> bool { if let Self::From(start) = self { last >= start } else { true } }
+    fn rows(self, leaf: LeafRows) -> Vec<Row> {
+        match self {
+            Self::All => leaf.into_rows(None),
+            Self::In(range) => leaf.into_rows(Some(range)),
+            Self::From(start) => leaf.into_rows(None).into_iter().filter(|row| row.key.as_slice() >= start).collect(),
+        }
+    }
+
+    fn edges(self, branch: BranchRows) -> Vec<Edge> {
+        match self {
+            Self::All => branch.into_edges(None),
+            Self::In(range) => branch.into_edges(Some(range)),
+            Self::From(start) => branch.into_edges(None).into_iter().filter(|child| child.last.as_slice() >= start).collect(),
+        }
+    }
 }
 
 /// Visits every leaf row in key order without collecting the tree into memory.
@@ -578,7 +590,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
         match page {
             DecodedPage::Leaf(rows) => {
                 // Release the page owner's storage reservation before the visitor does its own admission.
-                for value in rows.into_rows(keys.range()).into_iter().filter(|row| keys.reach(&row.key)) {
+                for value in keys.rows(rows) {
                     if !row(value)? {
                         return Ok(false);
                     }
@@ -586,8 +598,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             }
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
-                let mut children = children.into_edges(keys.range());
-                children.retain(|child| keys.reach(&child.last));
+                let children = keys.edges(children);
                 if rtdb_effects::buggify!("cow_tree::pause_branch_descent") {
                     rtdb_effects::yield_now().await;
                 }
@@ -646,9 +657,7 @@ pub async fn diff(
     memory: &Arc<MemoryBudget>,
     mut difference: impl FnMut(Difference) -> Result<bool> + Send,
 ) -> Result<()> {
-    if range.start >= range.end {
-        return Ok(());
-    }
+    let Some(keys) = Keys::of(&range) else { return Ok(()) };
     let mut base = DiffCursor::new(base);
     let mut head = DiffCursor::new(head);
     loop {
@@ -674,9 +683,9 @@ pub async fn diff(
             }
             (left, right) => {
                 if DiffItem::expands_before(left, right) {
-                    base.expand(store, &range, memory).await?;
+                    base.expand(store, keys, memory).await?;
                 } else {
-                    head.expand(store, &range, memory).await?;
+                    head.expand(store, keys, memory).await?;
                 }
                 None
             }
@@ -759,7 +768,7 @@ impl DiffCursor {
         Ok(row)
     }
 
-    async fn expand(&mut self, store: &dyn PageReader, range: &Range<Vec<u8>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+    async fn expand(&mut self, store: &dyn PageReader, keys: Keys<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (root, edge) = match self.pending.pop() {
             Some(DiffItem::Root(root)) => (root, None),
             Some(DiffItem::Subtree(edge)) => (edge.root.clone(), Some(edge)),
@@ -768,10 +777,10 @@ impl DiffCursor {
         let (page, charge) = load(store, &root, edge.as_ref(), Some(memory)).await?;
         match page {
             DecodedPage::Branch(children) => {
-                self.pending.extend(children.into_edges(Some(range)).into_iter().rev().map(DiffItem::Subtree));
+                self.pending.extend(keys.edges(children).into_iter().rev().map(DiffItem::Subtree));
             }
             DecodedPage::Leaf(rows) => {
-                let rows = rows.into_rows(Some(range));
+                let rows = keys.rows(rows);
                 if !rows.is_empty() {
                     self.leaf = charge;
                 }
@@ -1419,7 +1428,7 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        for range in [Vec::new()..vec![u8::MAX; 6], key(17)..key(MAX_LEAF_ROWS + 3), key(count)..key(count + 300)] {
+        for range in [Vec::new()..vec![u8::MAX; 6], key(17)..Vec::new(), key(17)..key(MAX_LEAF_ROWS + 3), key(count)..key(count + 300)] {
             let expected = naive_differences(&store, Some(&base), Some(&head), range.clone(), &memory).await;
             assert_eq!(differences(&store, Some(&base), Some(&head), range.clone(), &memory).await, expected);
             assert_eq!(differences(&store, Some(&base), Some(&rebuilt), range.clone(), &memory).await, expected);
