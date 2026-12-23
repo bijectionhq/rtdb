@@ -52,4 +52,10 @@ pub fn only_a_read_needs_a_witness(verb: Verb) {
     assert(out ==> work(verb) is Reads);
 }
 
+/// The executor of a writer read hands its handler a call that cannot append, so its verb is a read.
+pub fn a_writer_read_changes_nothing(read: WriterRead) {
+    let out = is_mutating(writer_read_verb(read));
+    assert(!out);
+}
+
 }

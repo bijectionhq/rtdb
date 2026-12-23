@@ -158,3 +158,21 @@ pub(super) fn enter(holds: bool, named: Option<bool>, of_pool: bool) -> Entry {
         None => Entry::Admitted,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writer_call_has_the_verb_of_its_name() {
+        for call in [
+            WriterVerb::Place { binds_unit: true }, WriterVerb::AdmitPublicationPart, WriterVerb::Publish, WriterVerb::PublishPages,
+            WriterVerb::Abandon, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister, WriterVerb::Handoff,
+            WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor, WriterVerb::SwapFenceLineage,
+            WriterVerb::Submit { writes: true },
+        ] {
+            let name = format!("{call:?}");
+            assert_eq!(name.split(' ').next(), Some(format!("{:?}", verb_of(call)).as_str()));
+        }
+    }
+}

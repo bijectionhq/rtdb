@@ -35,6 +35,7 @@ impl DataService {
                 ).await;
             }
         };
+        call.permit_change().map_err(refused)?;
         crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;

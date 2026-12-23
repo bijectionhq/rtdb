@@ -19,7 +19,8 @@
     "proof::laws::only_a_crossing_path_trusts_the_home": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_plain_call_is_authorized_on_its_target": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_writer_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
-    "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs"
+    "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::a_writer_read_changes_nothing": "verification/verus/ingress_route/laws.rs"
   },
   "controls": {
     "a_lost_unknown_path_is_settled": {
@@ -86,6 +87,28 @@
         {
           "file": "verification/verus/ingress_route/laws.rs",
           "function": "a_writer_read_needs_a_witness",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_read_is_a_change": {
+      "defect": "The read of the fences counts as a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "        Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed",
+          "replace": "        Verb::ReadFences | Verb::SwapFenceLineage | Verb::AdmitPublicationPart | Verb::Abandon | Verb::PinFeed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "only_a_read_needs_a_witness",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/ingress_route/laws.rs",
+          "function": "a_writer_read_changes_nothing",
           "category": "assertion failed"
         }
       ]

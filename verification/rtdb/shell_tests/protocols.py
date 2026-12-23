@@ -341,6 +341,16 @@ class ProtocolsShellTests(ShellCase):
             ("(database_id, self.footprint(default_database, grant).await)",),
         )
 
+    def test_a_call_appends_only_under_a_verb_that_changes(self):
+        law = "a call appends only under a verb that the table calls a change"
+        for original, mutants in (
+            ("let changes = verb_of(call).is_mutating();", ("let changes = true;",)),
+            ("if self.changes { Ok(()) } else { Err(Reason::Internal(proto::Empty {})) }", ("Ok(())",)),
+            ("        self.permit_change()?;\n        self.bound_scope().await?;\n        self.raise_floor_bound(requested).await",
+             ("        self.bound_scope().await?;\n        self.raise_floor_bound(requested).await",)),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, mutants)
+
     def test_handoff_binds_the_database_predecessor_and_successor(self):
         law = "handoff dispatches the admitted predecessor and checks the returned successor"
         for original, mutants in (

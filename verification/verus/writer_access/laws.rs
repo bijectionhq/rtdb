@@ -69,4 +69,11 @@ pub fn a_capability_of_another_pool_is_refused(holds: bool, named: bool) {
     assert(!(out is Admitted));
 }
 
+/// The right to move the writer opens the handoff, and nothing else opens it.
+pub fn only_the_handoff_asks_to_move_the_writer(call: WriterVerb) {
+    let out = needs(call);
+    let verb = verb_of(call);
+    assert((out.grant is HandoffWriter) == (verb is Handoff));
+}
+
 }

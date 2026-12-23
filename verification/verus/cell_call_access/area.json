@@ -22,7 +22,8 @@
     "proof::laws::a_reader_and_writer_orders_nothing": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::only_a_copy_or_an_attach_asks_for_a_fork": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::who_drops_a_database_lists_its_forks": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs"
+    "proof::laws::nobody_seals_a_terminal_without_children": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::without_recover_only_a_copy_an_attach_or_a_split_is_ordered": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
     "a_capability_reads_a_restore_chain": {
@@ -90,6 +91,11 @@
           "file": "verification/verus/cell_call_access/laws.rs",
           "function": "only_a_copy_or_an_attach_asks_for_a_fork",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "category": "assertion failed"
         }
       ]
     },
@@ -112,6 +118,11 @@
           "file": "verification/verus/cell_call_access/laws.rs",
           "function": "who_drops_a_database_lists_its_forks",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "category": "assertion failed"
         }
       ]
     },
@@ -128,6 +139,11 @@
         {
           "file": "verification/verus/cell_call_access/laws.rs",
           "function": "only_a_copy_or_an_attach_asks_for_a_fork",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
           "category": "assertion failed"
         }
       ]
@@ -146,6 +162,50 @@
           "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
           "function": "copies_to_fresh_audience",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shaper_drops": {
+      "defect": "A Drop asks for the access of a split.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "Verb::Drop => Some(AccessVerb::Drop),",
+          "replace": "Verb::Drop => Some(AccessVerb::Split),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "who_drops_a_database_lists_its_forks",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reader_restores": {
+      "defect": "A Restore asks for Read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "Verb::Restore => Some(AccessVerb::Restore),",
+          "replace": "Verb::Restore => Some(AccessVerb::Read),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_reader_and_writer_orders_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "without_recover_only_a_copy_an_attach_or_a_split_is_ordered",
+          "category": "assertion failed"
         }
       ]
     }

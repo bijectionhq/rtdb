@@ -25,7 +25,8 @@
     "proof::laws::no_writer_verb_opens_speculatively": "verification/verus/writer_access/laws.rs",
     "proof::laws::holds_and_handoff_are_for_the_whole_database": "verification/verus/writer_access/laws.rs",
     "proof::laws::nothing_passes_without_its_grant": "verification/verus/writer_access/laws.rs",
-    "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
+    "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs",
+    "proof::laws::only_the_handoff_asks_to_move_the_writer": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
     "a_reader_pins": {
@@ -154,6 +155,57 @@
           "file": "rust/crates/adapter-server/src/data/writer_step.rs",
           "function": "read_needs",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_hands_off": {
+      "defect": "The handoff asks for the right to write.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "Needs { grant: Grant::HandoffWriter, whole: true,",
+          "replace": "Needs { grant: Grant::Write, whole: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_the_handoff_asks_to_move_the_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_mover_changes_the_history": {
+      "defect": "Publications, the floor and the fence lineage ask for the right to move the writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "        | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>\n            Needs { grant: Grant::Write,",
+          "replace": "        | WriterVerb::RaiseFloor | WriterVerb::SwapFenceLineage =>\n            Needs { grant: Grant::HandoffWriter,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_the_handoff_asks_to_move_the_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_restricted_reader_lists_the_holds": {
+      "defect": "A caller that sees only some labels reads the pin register.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: true,",
+          "replace": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "holds_and_handoff_are_for_the_whole_database",
+          "category": "assertion failed"
         }
       ]
     }

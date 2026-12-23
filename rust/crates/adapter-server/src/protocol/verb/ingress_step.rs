@@ -108,6 +108,39 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage
         | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane
         | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
-        _ => false,
+        Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
+        | Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
+        | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::AdmitPublicationPart | Verb::Publish
+        | Verb::PublishPages | Verb::Abandon | Verb::Changes | Verb::SealedChanges | Verb::SealedRead
+        | Verb::PendingRowDues | Verb::ReactionDebt | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
+        | Verb::Handoff | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
+        | Verb::RaiseFloor | Verb::LogicalCensus | Verb::Capabilities | Verb::ReadCellRecovery
+        | Verb::ReadSurvivingRecoveryCertificate | Verb::FenceRegionLoss | Verb::ImportRegionLoss
+        | Verb::RecordDestroyedRegion | Verb::SetCellAccount | Verb::GetCellAccount | Verb::ListCellAccounts
+        | Verb::ResolveFenceActor | Verb::RebuildFenceRegisters | Verb::ReadFenceRebuild
+        | Verb::DisposeFenceRebuildMember | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
+        | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::RotateGrantRoot | Verb::FeedPosition | Verb::PoolWatch
+        | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::PendingOwnerCounterWakes | Verb::FiredDeadlines
+        | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::RetirePool | Verb::RouteChanges
+        | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Create | Verb::Drop | Verb::Fork
+        | Verb::DiscardFork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::Suspend
+        | Verb::ReadSuspension | Verb::ListForks | Verb::Resume | Verb::ReadLossHolds | Verb::DecideLossHolds
+        | Verb::CreateInstallation | Verb::DeleteInstallation | Verb::ReadGrantRoots | Verb::RegisterGrantRoot
+        | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writer_read_has_the_verb_of_its_name() {
+        for read in [
+            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::WatchIndexCoverage,
+            WriterRead::LookupReactionLane, WriterRead::LookupReactionLayout, WriterRead::ReadRecoveryCertificate,
+        ] {
+            assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));
+        }
     }
 }

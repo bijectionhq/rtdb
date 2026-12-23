@@ -25,7 +25,7 @@ use crate::protocol::pages::{
     TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
     typed_read_page,
 };
-use super::writer_step::{Grant, WriterVerb, needs};
+use super::writer_step::{Grant, WriterVerb, needs, verb_of};
 pub use super::writer_step::WriterPurpose;
 use crate::verbs;
 use crate::protocol::{
@@ -234,6 +234,8 @@ pub(crate) struct Call<D> {
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
     pub(super) descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+    /// Whether the verb table says that the verb of the call changes state ([`WriteCall::permit_change`]).
+    changes: bool,
 
     /// Test only: where a race test holds a change poll between its captured page and its final scope check. Only
     /// [`Call::paused_after_capture`], itself test only, sets it.
@@ -280,7 +282,7 @@ impl Call<()> {
     ) -> Self {
         Self {
             monotonic, wall, database: (), capability_scope: None, principal, cancellation, writer_epoch,
-            descendant_reader: None,
+            descendant_reader: None, changes: false,
             #[cfg(test)]
             captured: None,
         }
@@ -299,12 +301,13 @@ impl Call<()> {
 
     /// A writer call, under the right that `call` needs.
     pub(super) fn bind_writer(self, database: Arc<dyn ServingAttachment>, call: WriterVerb) -> rtdb_value::error::Result<WriteCall> {
-        self.bind(database, right_of(needs(call).grant))
+        let changes = verb_of(call).is_mutating();
+        Ok(Call { changes, ..self.bind(database, right_of(needs(call).grant))? })
     }
 
     fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
-            monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, descendant_reader, changes,
             #[cfg(test)]
             captured,
         } = self;
@@ -319,7 +322,7 @@ impl Call<()> {
             None
         };
         Ok(Call {
-            monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, descendant_reader,
+            monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, descendant_reader, changes,
             #[cfg(test)]
             captured,
         })
@@ -1602,8 +1605,15 @@ impl WriteCall {
         self.erase_status_bound(request).await
     }
 
+    /// Refuses a change under a verb that the verb table calls a read. The effect of a lost call follows from that table,
+    /// so such a change could be lost and still answer NOT_APPLIED.
+    pub(super) fn permit_change(&self) -> Outcome<()> {
+        if self.changes { Ok(()) } else { Err(Reason::Internal(proto::Empty {})) }
+    }
+
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
     pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
+        self.permit_change()?;
         self.bound_scope().await?;
         self.raise_floor_bound(requested).await
     }
@@ -1623,6 +1633,9 @@ impl WriteCall {
             work: None,
         };
         if let Err(reason) = self.check_reader_authority().await {
+            return unsettled(reason);
+        }
+        if let Err(reason) = self.permit_change() {
             return unsettled(reason);
         }
         if let Ok(transaction) = &order.transaction
@@ -1701,6 +1714,7 @@ impl WriteCall {
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
     pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+        self.permit_change()?;
         self.bound_scope().await?;
         self.handoff_bound(predecessor, successor).await
     }
@@ -1712,6 +1726,7 @@ impl WriteCall {
     pub(crate) async fn pin_feed(
         &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
     ) -> Outcome<proto::Cut> {
+        self.permit_change()?;
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let principal = crate::protocol::principal::submit_principal(&self.principal);
@@ -1758,6 +1773,7 @@ impl WriteCall {
 
     /// Releases the caller's feed pin. An absent pin succeeds.
     pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> Outcome<()> {
+        self.permit_change()?;
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, pin_id);
         self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))

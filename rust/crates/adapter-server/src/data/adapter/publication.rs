@@ -167,6 +167,7 @@ impl WriteCall {
         &self, verb: Verb, target: &PublicationTarget,
     ) -> Result<(WriterBinding, PublicationId), Status> {
         let pre = |reason| refusal(verb, reason, false);
+        self.permit_change().map_err(pre)?;
         if target.database != self.database_id() {
             return Err(rebound_publication(verb, self.database_id()));
         }

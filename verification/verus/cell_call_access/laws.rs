@@ -76,4 +76,16 @@ pub fn nobody_seals_a_terminal_without_children() {
     assert(access is None);
 }
 
+/// A grant without Recover orders no act that ends, stops or rewinds a database. What each access needs is the proved table of
+/// `rtdb-trust`.
+pub fn without_recover_only_a_copy_an_attach_or_a_split_is_ordered(verb: Verb, reach: Reach)
+    requires !copies(verb), !(verb is Attach), !(verb is Split),
+{
+    if let Some(access) = needed(verb) {
+        assert(7u8 & 8u8 == 0) by (bit_vector);
+        let out = lifecycle_admits(reach, 7, access);
+        assert(!out);
+    }
+}
+
 }
