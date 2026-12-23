@@ -15,7 +15,7 @@ use vstd::prelude::*;
 
 use crate::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{be_number, prefixed_field};
+use crate::field::prefixed_field;
 
 #[cfg(verus_keep_ghost)]
 verus! {
