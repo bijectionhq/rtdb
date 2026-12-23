@@ -1132,6 +1132,53 @@ async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
     assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE, "{refused}");
 }
 
+/// The counts that the fork would have to record with any write to the text table fit no record.
+#[tokio::test(start_paused = true)]
+async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
+
+    const TERMS: usize = 30_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut plain = adapter_definition();
+    plain.expires = true;
+    let mut text = plain.clone();
+    text.table = TableName::new(&plain.table.schema, "texts").unwrap();
+    text.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    text.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let texts = text.table.clone();
+    let define = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(plain), adapter::Mutation::Define(text),
+        expiring_put(ADAPTER_PLACE, b"before", 2_000), expiring_put(ADAPTER_PLACE, b"behind", 2_200),
+    ]);
+    assert!(matches!(submit(&mut parent, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    for id in 1..=5u8 {
+        let adapter::Mutation::Put { mut row, .. } = put_value(&[id], b"row") else { unreachable!() };
+        row.expires = (id == 1).then_some(adapter::Instant::At(2_100));
+        let words = (0..TERMS).map(|term| format!("t{:x}", usize::from(id) * TERMS + term)).collect::<Vec<_>>().join(" ");
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(words)));
+        let write = submission(&cell, &parent, 1 + id, vec![], vec![adapter::Mutation::Put { table: texts.clone(), row }]);
+        assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })), "row {id}");
+    }
+
+    let (mut child, _) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    cell.at(3_000);
+    let mut steps = Vec::new();
+    for _ in 0..5 {
+        let wrote = child.sweep_row_expiry_page().await.unwrap();
+        steps.push((wrote, cell.incidents.count(crate::incidents::ROW_EXPIRY_STUCK_TOTAL)));
+    }
+    assert_eq!(steps, [(true, 0), (false, 1), (true, 1), (false, 1), (false, 2)]);
+    assert_eq!(child.row_expiry_due(), Some(2_100));
+}
+
 #[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;

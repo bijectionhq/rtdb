@@ -1062,7 +1062,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "automatic-expiry", "the single owner nominates exclusively from its fired deadline page (R69)",
-            "index.fired_automatic_expiries(roots, through, PAGE).await?",
+            "index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?",
             ("enumerate_places(roots).await?",),
         )
         self.check_rejected_replacements(
@@ -1071,8 +1071,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "automatic-expiry", "the serving expiry pass never walks an index by place, table, or head version (R69)",
-            "let deadlines = {",
-            ("let _ = expiry_indexes(&self.head()).count();\n        let deadlines = {",),
+            "let mut deadlines = {",
+            ("let _ = expiry_indexes(&self.head()).count();\n        let mut deadlines = {",),
         )
 
     def test_history_pin_stops_holding_at_the_witnessed_expiry(self):

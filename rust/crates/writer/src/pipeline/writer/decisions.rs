@@ -8,9 +8,10 @@ use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
 mod member_step;
+pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
-    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, evidence_charge, fewer_rows, holds_to_horizon,
-    smaller_part, window_check,
+    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, evidence_charge, holds_to_horizon, smaller_part,
+    window_check,
 };
 
 /// The bound that the keepers judge for a record whose objects a collector may take from `end` on.

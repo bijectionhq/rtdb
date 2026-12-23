@@ -421,6 +421,11 @@ What to do: tell the owner of the database that those totals are lower bounds. T
 What to do: before somebody forks or restores this database to write there, plan to drop the text indexes of that table in the copy, because it takes no write to the table until then. Reads and searches of the copy work. The log line names the database, the table and the bytes. The size is that before compression, so a table whose rows share most of their words can be told of early.
 |`RtdbTextCountsOutgrown`
 
+|`rtdb_row_expiry_stuck_total`
+|The removal of one expired row fits no log record or no memory, even alone. Counted at most once a minute for each such row. No read shows the row, but it stays stored past its lifetime, and a bound that counted it stays charged. The sweep goes on with the other expired rows.
+What to do: the log line names the database, the table and the reason. In a fork or after a restore the reason can be the counts of the table's text indexes: drop those indexes there. If the reason is memory, give the node more.
+|`RtdbRowExpiryStuck`
+
 |`rtdb_root_page_large_total`
 |A part of the root of a database is larger than 60 MiB. Counted with each root, about once a minute while the database takes writes, and also when a root is refused because of it. The log line names the database, the part, its largest section with its bytes, and what makes that section smaller.
 Each node that opens the database holds all of it in memory. The schema page and the statistics page have a hard limit besides: above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included. The registers beside the pages have no such limit.

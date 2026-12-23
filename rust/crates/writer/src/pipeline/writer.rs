@@ -27,6 +27,7 @@ use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
 use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake};
 use cut_slot::cut_phase;
 use decisions::resolve_prefetched;
+pub(in crate::pipeline) use decisions::fewer_rows;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
 pub(in crate::pipeline) use stages::Unsent;

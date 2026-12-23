@@ -171,6 +171,10 @@ groups:
         expr: increase(rtdb_text_counts_outgrown_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: The text indexes of a table count more than the first write of a fork or a restored database may be able to record. Nothing is wrong in this database. In a fork or after a restore, every write to the table can be refused until its text indexes are dropped. The log line names the database and the table
+      - alert: RtdbRowExpiryStuck
+        expr: increase(rtdb_row_expiry_stuck_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: An expired row can not be removed, because its removal alone fits no log record or no memory. No read shows the row, but it stays stored past its lifetime, and the bound that counted it stays charged. The other expired rows are removed. The log line names the database, the table and the reason
       - alert: RtdbRootPageLarge
         expr: increase(rtdb_root_page_large_total{job="rtdb"}[1h]) > 0
         annotations:
