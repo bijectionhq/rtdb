@@ -15,6 +15,7 @@ use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 
 use super::{
+    Instants,
     BlockSource, InstantSeriesDelta, InstantSeriesKey, InstantSeriesManifest, InstantSeriesStats, PersistedTimeSeriesBlock,
     PersistedTimeSeriesStore, ZoneMapPruningStats, admit_cut,
 };
@@ -338,7 +339,18 @@ impl InstantSeriesCatalog {
         timestamps: &[i64],
         committed_at: Version,
     ) -> Result<InstantSeriesRetractReceipt> {
-        let Some((&min_ts, &max_ts)) = timestamps.iter().min().zip(timestamps.iter().max()) else {
+        self.retract(storage, memory, key, Instants::Named(timestamps), committed_at).await
+    }
+
+    async fn retract(
+        &self,
+        storage: &Arc<BufferPool>,
+        memory: &Arc<MemoryBudget>,
+        key: &InstantSeriesKey,
+        instants: Instants<'_>,
+        committed_at: Version,
+    ) -> Result<InstantSeriesRetractReceipt> {
+        let Some((first, last)) = instants.span() else {
             return Ok(InstantSeriesRetractReceipt::default());
         };
         let candidates: Vec<PersistedTimeSeriesBlock> = {
@@ -352,7 +364,7 @@ impl InstantSeriesCatalog {
                 .filter(|entry| {
                     entry.created_at <= committed_at
                         && entry
-                            .decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted())
+                            .decision_for_span(first, last, &ZoneMapFilter::unrestricted())
                             .may_match()
                 })
                 .cloned()
@@ -361,7 +373,7 @@ impl InstantSeriesCatalog {
         let mut masks = Vec::with_capacity(candidates.len());
         for entry in candidates {
             let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let mask = block.build_retraction_mask(timestamps).into_roaring();
+            let mask = instants.mask(&block);
             if !mask.is_empty() {
                 masks.push((entry.block_id, mask));
             }
@@ -385,8 +397,7 @@ impl InstantSeriesCatalog {
         Ok(receipt)
     }
 
-    /// Range-retracts all timestamps in inclusive `[t0, t1]` at MVCC version `committed_at`,
-    /// returning durable [`InstantSeriesDelta`]s without holding locks across `.await`.
+    /// Retracts the timestamps of the inclusive range `[t0, t1]` as [`Self::retract_batch`] retracts named ones.
     pub async fn retract_range(
         &self,
         storage: &Arc<BufferPool>,
@@ -396,50 +407,6 @@ impl InstantSeriesCatalog {
         t1: i64,
         committed_at: Version,
     ) -> Result<InstantSeriesRetractReceipt> {
-        if t0 > t1 {
-            return Ok(InstantSeriesRetractReceipt::default());
-        }
-        let candidates: Vec<PersistedTimeSeriesBlock> = {
-            let guard = self.manifest.read();
-            let Some(store) = guard.series.get(key) else {
-                return Ok(InstantSeriesRetractReceipt::default());
-            };
-            store
-                .blocks
-                .iter()
-                .filter(|entry| {
-                    entry.created_at <= committed_at
-                        && entry
-                            .decision_for_span(t0, t1, &ZoneMapFilter::unrestricted())
-                            .may_match()
-                })
-                .cloned()
-                .collect()
-        };
-        let mut masks = Vec::with_capacity(candidates.len());
-        for entry in candidates {
-            let (block, _charge) = entry.load_raw(storage, memory).await?;
-            let mask = block.build_range_retraction_mask(t0, t1);
-            if !mask.is_empty() {
-                masks.push((entry.block_id, mask));
-            }
-        }
-        let mut receipt = InstantSeriesRetractReceipt::default();
-        let mut guard = self.manifest.write();
-        if let Some(store) = guard.series.get_mut(key) {
-            for (block_id, mask) in masks {
-                if let Some(&index) = store.by_id.get(&block_id)
-                    && let Some((added, cut_delta)) = store.block_mut(index)?.retract_at(committed_at, mask)?
-                {
-                    store.refresh_masks(index, &cut_delta.retracted);
-                    receipt.retracted_rows += added;
-                    receipt.deltas.push(InstantSeriesDelta::RetractBlock {
-                        key: key.clone(),
-                        delta: cut_delta,
-                    });
-                }
-            }
-        }
-        Ok(receipt)
+        self.retract(storage, memory, key, Instants::Between(t0, t1), committed_at).await
     }
 }
