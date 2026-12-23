@@ -16,6 +16,28 @@ Put the proofs in `areas/<area>/Equivalences.lean` under `RTDB.Link.<area>`, wit
 Import `RTDB.Link.Generated` and the Lean reference modules.
 Update the [inventory](inventory.md) with the projections and contracts the link relies on.
 
+## Start an area from a Rust module
+
+`python3 -B verification/scaffold_link.py --file rust/crates/<crate>/src/<module>.rs --area <name>` prints the files that a decision module needs here as one diff, and `--write` writes them.
+It runs no compiler, prover or test.
+
+* In the module: a contract for each `pub fn` without one, over a specification whose body is `arbitrary()`, and a marker above each open specification that the generator can translate and above each type that it names.
+* In Lean: the mirrors of those types and a definition for each specification with the body `sorry`, in `RTDB/<Subsystem>/<Name>.lean`, with its import below `RTDB.lean`.
+* Here: `areas/<area>/Equivalences.lean` with a map for each type and a theorem for each definition, `controls.json`, and the row of the [inventory](inventory.md).
+* In `verification/verus/<area>/`: `proof.rs`, `laws.rs` and `area.json` with its callers, required functions and controls. An area that exists gets the module as one more mount.
+* In `verification/rtdb/inventory.tsv`: every row that `check_inventory.py` asks for.
+
+A second run adds only what is missing, so run it again after the module gains a function or a specification gets its body.
+`--lean` names another namespace, `--link-area` another Link area, `--carrier Rust=Lean` a type that Lean has already, and `--owner` the owner of the rows.
+
+Lines that begin with `open:` say what the tool left out and why: a function that writes through `&mut`, a method (the generator reads none), a specification that the generator refuses, a function without a line to mutate, or an import that `proof.rs` must stand in for.
+Every text that begins with `TODO` is the author's to write.
+Each control is a guess: check that its defect is real, that the contract refuses it, and that the category is the one that Verus reports.
+The area fails until every `arbitrary()` and `sorry` is replaced.
+The tables that `proof_index.py` renders and the entry in `VERIFY-DEBT.md` are not written.
+
+## Controls
+
 A control identifies a unique text mutation in a selected Rust source or in the area's Lean proof file.
 The runner requires the mutated generated module to elaborate and then requires the named equivalence proof to fail.
 All generation and mutations happen in a temporary Lake package.

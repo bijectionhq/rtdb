@@ -25,7 +25,7 @@ LINK = HERE / "link"
 sys.path.append(str(LINK))
 from registry import load_specs  # noqa: E402  (the Link registry)
 LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefile.lean", "lake-manifest.json")}
-# Code that runs proofs and judges them, with the self-test that covers it.
+# Code that runs proofs and judges them or writes their boilerplate, with the self-test that covers it.
 RUNNERS = {
     "verification/rtdb/debt.py": "verification/rtdb/debt_selftest.py",
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
@@ -36,6 +36,8 @@ RUNNERS = {
     "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/run_area.py": "verification/run.py --selftest-verus-coverage",
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
+    "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
+    "verification/scaffold_link.py": "verification/scaffold_selftest.py",
 }
 
 

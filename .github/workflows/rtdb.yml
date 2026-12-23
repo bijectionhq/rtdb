@@ -54,6 +54,10 @@ jobs:
           python3 -B verification/unsafe_sites.py
       - name: Repair of negative controls
         run: python3 -B verification/heal_controls_selftest.py
+      - name: Scaffolder of proof areas
+        run: |
+          python3 -B verification/scaffold_selftest.py
+          python3 -B verification/test_scaffold_estate.py
       - name: Reviewed shells
         run: |
           (cd verification/rtdb && python3 -B -m unittest test_shell_audit)
