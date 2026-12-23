@@ -57,7 +57,20 @@ impl LeafColumns {
         }
     }
 
+    /// The summaries of one page, whose children count from the first of them.
     pub fn new(columns: Vec<Value>) -> Self { Self(Arc::new(LeafSource::Decoded(columns))) }
+
+    /// The place that this leaf's children count from: that of its first summary in the file it was made for.
+    fn base(&self) -> usize {
+        match self.0.as_ref() {
+            LeafSource::Decoded(_) => 0,
+            LeafSource::Page(_, _, base) => *base,
+            LeafSource::Stored { statistics: Some(stats), .. } => stats.rows.start,
+            LeafSource::Stored { field, columns, offset, .. } => ArrowCell { field, array: columns.as_ref(), row: *offset }
+                .sequence_range().map_or(0, |(_, _, rows)| rows.start),
+        }
+    }
+
     pub fn values(&self) -> Result<std::borrow::Cow<'_, [Value]>> {
         match self.0.as_ref() {
             LeafSource::Decoded(columns) => Ok(std::borrow::Cow::Borrowed(columns)),
@@ -81,7 +94,7 @@ impl LeafColumns {
 /// A leaf's column statistics borrowed by the scan.
 pub struct LeafStatistics<'a>(StatisticsSource<'a>);
 enum StatisticsSource<'a> {
-    Values(std::borrow::Cow<'a, [Value]>),
+    Values { values: std::borrow::Cow<'a, [Value]>, base: usize },
     /// Every row of a measured page's statistics, whose children count from `base`.
     Page { records: &'a StructArray, base: usize },
     Arrow { field: &'a Field, records: &'a dyn Array, rows: std::ops::Range<usize>, base: usize },
@@ -114,7 +127,7 @@ impl LeafColumns {
             }
             LeafSource::Decoded(_) => {}
         }
-        self.values().map(|values| LeafStatistics(StatisticsSource::Values(values)))
+        self.values().map(|values| LeafStatistics(StatisticsSource::Values { values, base: self.base() }))
     }
 }
 
@@ -123,7 +136,7 @@ impl LeafStatistics<'_> {
         match &self.0 {
             StatisticsSource::Page { records, .. } => records.len(),
             StatisticsSource::Arrow { rows, .. } => rows.len(),
-            StatisticsSource::Values(values) => values.len(),
+            StatisticsSource::Values { values, .. } => values.len(),
         }
     }
 
@@ -131,8 +144,7 @@ impl LeafStatistics<'_> {
 
     fn base_offset(&self) -> usize {
         match &self.0 {
-            StatisticsSource::Page { base, .. } | StatisticsSource::Arrow { base, .. } => *base,
-            StatisticsSource::Values(_) => 0,
+            StatisticsSource::Page { base, .. } | StatisticsSource::Arrow { base, .. } | StatisticsSource::Values { base, .. } => *base,
         }
     }
 
@@ -143,7 +155,7 @@ impl LeafStatistics<'_> {
                 field, array: *records, row: rows.start + position,
             }),
             StatisticsSource::Page { records, .. } => StatisticCell::Record(records, position),
-            StatisticsSource::Values(values) => StatisticCell::Value(values.get(position)?),
+            StatisticsSource::Values { values, .. } => StatisticCell::Value(values.get(position)?),
         }))
     }
 
@@ -1223,14 +1235,28 @@ fn build_struct(field: &Field, arrays: Vec<ArrayRef>, nulls: Option<NullBuffer>,
     Ok(Arc::new(StructArray::try_new_with_length(fields.clone(), arrays, nulls, len).map_err(invalid)?))
 }
 
+/// `array`, a leaf's summaries whose children count from `base`, with children that count from `place`.
+fn placed_children(array: ArrayRef, base: usize, place: i32) -> Result<ArrayRef> {
+    let records = array.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Column metadata must be a struct"))?;
+    let shift = i64::from(place) - i64::try_from(base).map_err(invalid)?;
+    if shift == 0 || !crate::statistics::has_child_offsets(records) { return Ok(array); }
+    Ok(Arc::new(crate::statistics::offset_page_children(records, i32::try_from(shift).map_err(invalid)?)?))
+}
+
+/// The summaries of `leaves`, one leaf after another. A leaf from another file, or behind a leaf that changed its number of
+/// summaries, has its children counted from its place in this one.
 fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef> {
     let item = list_item(field)?;
     if leaves.is_empty() {
         return build_list(field, vec![0], arrow_array::new_empty_array(item.data_type()));
     }
     if supports_direct_statistics(item.data_type()) {
+        let mut place = 0;
         let spans: Option<Vec<_>> = leaves.iter().map(|columns| match columns.0.as_ref() {
-            LeafSource::Page(page, _, _) => Some(StatisticsSpan::Present(page)),
+            LeafSource::Page(page, _, base) if *base == place || !crate::statistics::has_child_offsets(page) => {
+                place += page.len();
+                Some(StatisticsSpan::Present(page))
+            }
             _ => None,
         }).collect();
         if let Some(spans) = spans {
@@ -1248,6 +1274,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
             LeafSource::Page(page, _, _) => align_statistics(item, page),
             _ => build_field_values(item, &columns.values()?),
         }?;
+        let array = placed_children(array, columns.base(), indices_end(&ends)?)?;
         push_statistics_offset(&mut ends, array.len())?;
         Ok(array)
     }).collect::<Result<Vec<_>>>()?;
@@ -1263,8 +1290,12 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     build_list(field, ends, values)
 }
 
+fn indices_end(ends: &[i32]) -> Result<i32> {
+    ends.last().copied().ok_or_else(|| invalid("Metadata statistics have no first offset"))
+}
+
 fn push_statistics_offset(ends: &mut Vec<i32>, len: usize) -> Result<()> {
-    let end = ends.last().ok_or_else(|| invalid("Metadata statistics have no first offset"))?;
+    let end = indices_end(ends)?;
     let next = end.checked_add(i32::try_from(len).map_err(invalid)?)
         .ok_or_else(|| invalid("Metadata statistics row offset overflow"))?;
     ends.push(next);
@@ -1680,11 +1711,19 @@ mod metadata_wave_tests {
                     },
                     node => node.clone(),
                 }).collect::<Vec<_>>();
-                let legacy = MetadataFile::from_nodes(old_nodes.clone(), recency).unwrap();
+                let legacy = MetadataFile::from_nodes(old_nodes, recency).unwrap();
                 assert_eq!(file.schema(), legacy.schema());
                 let bytes = file.write().unwrap();
                 assert_eq!(bytes, crate::ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()]).unwrap());
-                let mut mixed = old_nodes;
+                let mut mixed = file.nodes.iter().map(|node| match node {
+                    MetadataNode::Leaf { data_page_index, columns } => {
+                        let LeafSource::Page(records, physical, base) = columns.0.as_ref() else { panic!("expected page statistics") };
+                        let records = crate::statistics::offset_page_children(records, -i32::try_from(*base).unwrap()).unwrap();
+                        let own = LeafColumns(Arc::new(LeafSource::Page(records, Arc::clone(physical), 0)));
+                        MetadataNode::Leaf { data_page_index: *data_page_index, columns: LeafColumns::new(own.values().unwrap().into_owned()) }
+                    }
+                    node => node.clone(),
+                }).collect::<Vec<_>>();
                 mixed[1] = file.nodes[1].clone();
                 mixed[5] = file.nodes[5].clone();
                 let mixed = MetadataFile::from_nodes(mixed, recency).unwrap();
@@ -1845,6 +1884,49 @@ mod metadata_wave_tests {
                 _ => None,
             }).unwrap();
             assert_eq!(columns.statistics().unwrap().list_element_column("_units").is_some(), one);
+        }
+    }
+
+    #[test]
+    fn a_rebuilt_leaf_and_the_leaves_behind_it_keep_their_own_element_summaries() {
+        let seed = StatsSeed::from_subkey(&[0x3c; 32]);
+        let page = |iid: u8, unit: &[u8], wide: bool| {
+            let mut row = StructFields::from([("_units".to_owned(), Value::list(vec![Value::Binary(unit.to_vec())]))]);
+            if wide { row.insert("a".to_owned(), Value::list(vec![Value::Binary(b"other".to_vec())])); }
+            let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
+            let events = [StoredEvent {
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([iid; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+                operation: StoredOperation::Put(row), recency: None,
+            }];
+            crate::batch::build_event_batch(&events, Some(fields), None).unwrap()
+        };
+        let units = |file: &MetadataFile| file.nodes().iter().filter_map(|node| match node {
+            MetadataNode::Leaf { columns, .. } => {
+                let statistics = columns.statistics().unwrap();
+                let (least, greatest) = statistics.list_element_column("_units").unwrap().byte_bounds().unwrap();
+                assert_eq!(least, greatest);
+                Some(least.to_vec())
+            }
+            _ => None,
+        }).collect::<Vec<_>>();
+        for (before, after) in [(false, true), (true, false), (false, false)] {
+            let mut builder = MetadataBuilder::new(false, true, seed);
+            let leaves = [(0x10, &b"first"[..], false), (0x50, &b"second"[..], before), (0x90, &b"third"[..], false)]
+                .map(|(iid, unit, wide)| builder.write_leaf(&page(iid, unit, wide)).unwrap());
+            builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
+            let (built, _) = builder.finish(35 * 86_400_000_000).unwrap();
+            let read = MetadataFile::read(built.write().unwrap().into()).unwrap();
+            for original in [&built, &read] {
+                assert_eq!(units(original), [b"first".to_vec(), b"second".to_vec(), b"third".to_vec()]);
+                let mut nodes = original.nodes().to_vec();
+                let summaries = crate::statistics::columns_for_event_page(&page(0x50, b"patched", after), true, seed).unwrap();
+                nodes[leaves[1]] = MetadataNode::Leaf { data_page_index: 1, columns: LeafColumns::new(summaries) };
+                let rebuilt = MetadataFile::from_nodes(nodes, false).unwrap();
+                let expected = [b"first".to_vec(), b"patched".to_vec(), b"third".to_vec()];
+                assert_eq!(units(&rebuilt), expected);
+                assert_eq!(units(&MetadataFile::read(rebuilt.write().unwrap().into()).unwrap()), expected);
+            }
         }
     }
 

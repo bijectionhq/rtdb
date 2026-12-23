@@ -107,13 +107,17 @@ pub(crate) fn page_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) ->
     build_statistics(&columns)
 }
 
+/// Whether the column statistic `name` names other summaries of its leaf by their places.
+fn names_children(name: &str) -> bool { matches!(name, "list" | "set" | "struct") }
+
 pub(crate) fn has_child_offsets(columns: &StructArray) -> bool {
-    columns.columns().iter().any(|array| matches!(array.data_type(), DataType::Int32 | DataType::List(_)))
+    columns.fields().iter().any(|field| names_children(field.name()))
 }
 
 pub(crate) fn offset_page_children(columns: &StructArray, base: i32) -> Result<StructArray> {
     let shift = |index: i32| index.checked_add(base).ok_or_else(|| invalid("Statistics child offset overflow"));
-    let arrays = columns.columns().iter().map(|array| -> Result<ArrayRef> {
+    let arrays = columns.fields().iter().zip(columns.columns()).map(|(field, array)| -> Result<ArrayRef> {
+        if !names_children(field.name()) { return Ok(Arc::clone(array)); }
         if let Some(children) = array.as_any().downcast_ref::<Int32Array>() {
             let values = children.iter().map(|index| index.map(shift).transpose()).collect::<Result<Int32Array>>()?;
             return Ok(Arc::new(values));

@@ -1125,6 +1125,7 @@ invariant ReplacedRegionIsOutstanding {
 -- A patch refuses a page that differs from its published digest, since the patch would give the changed page a digest of its own.
 -- Erase and tombstone slots keep the original physical IIDs and page row counts.
 -- A metadata overlay verifies and preserves the original exact IID blocks under its new seal, replaces the changed page digests and drops prior column sketches.
+-- In the replacement, each leaf names the summaries of its nested columns by their places in that file, also a leaf behind one that changed its number of summaries.
 -- A legacy overlay without exact membership cannot acquire a partial index from patched pages.
 -- Following a metadata successor exposes only derived files built for the resolved view.
 -- An erase adds one link to a file's chain of successors, and a reader refuses a chain of more than 64 links as corrupt.
