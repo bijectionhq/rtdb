@@ -74,7 +74,7 @@ The merge keeps versions and ordinals, and it is published like any other replac
 |---|---|
 | A feed that is far behind | It reads the runs between its cursor and the head by version. It is answered more slowly and never with "expired" |
 | A read at an older time | It opens the runs whose times and versions meet the question, and leaves out samples of later versions |
-| Removal of samples | It is an edit in the head. A mask over older runs moves with it, and a merge applies it once no cut and no feed can ask for the state before |
+| Removal of samples | It is an edit in the head. A mask over older runs moves with it, and a merge applies it once no cut and no feed can ask for the state before, and no hold keeps the sample ([below](#trimmed-samples-have-to-go)) |
 | Erase of a sample | The value lies in one place, the block, and no longer in an edit as well. The run is written again without it, and the key of the old pages is destroyed. An erase of a place touches each run that holds the place, so the merge by series makes it cheaper |
 | Raised history floor | The history of versions below it settles. Samples that still stand are current data and **stay**, unlike row addresses, which go |
 | Fork | The child reads the runs of its parent up to its own birth, like the files of rows. Collection has to keep them for it |
@@ -82,6 +82,23 @@ The merge keeps versions and ordinals, and it is published like any other replac
 | Expiry of samples | A run in which every sample is past its lifetime, and which no cut can ask for, is dropped whole |
 
 So the difference to the row addresses is that a run of samples holds current data. Forks, masks, erases and merges are the work here, and the list of runs is the small part.
+
+## Trimmed samples have to go
+
+**Today a removed sample frees nothing until its unit is erased, its value included.**
+`merge_settled` packs it again as a closed slot and drops none, also after the history floor has passed the removal.
+A raised floor frees only the retained edits (`compact_through`), and a table of series cannot be dropped.
+So a series with steady writes and trims grows until puts are refused at 64 MiB.
+
+The new form frees a removed sample once the floor has passed its removal. Three readers rest on the closed slot today, and each needs an answer first:
+
+| Reader | What it takes from the slot | What the form has to keep |
+|---|---|---|
+| Erase of a unit | the address of the series, found by the units in the slots | Nothing that names the place or the series stays without a unit by which an erase finds it. The address goes with the last sample |
+| Erase of retained edits (`forget_edits`) | the set of erased samples, by which it blanks the edits | An edit that is still kept, such as a second trim, does not outlive the last slot that names its unit |
+| Legal hold (`retained_samples`) | the removed samples of a held unit | The samples of a held unit stay |
+
+An erase also compares an image with its own rewrite, so it sees only what the rewrite finds by units. It cannot report an entry that was left without one.
 
 ## Is there a step before a reset
 
@@ -101,6 +118,7 @@ So the whole form should be built once. It does not depend on the joint reset. I
 
 ## Not examined
 
+- Whether the present form can free a trimmed sample already, before the runs exist. The three readers above need the same answers there.
 - How a merge of runs is scheduled beside the merges of files, and which budget it takes.
 - Whether the row files of an ordinary table could hold samples as well. Then one form would serve both, and this page would be unnecessary.
 - The size that the application states. It is taken as given.
