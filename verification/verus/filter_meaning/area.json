@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault. A null operand is of every kind, and a null within a list or a struct is a fault. A row passes the live term of an instant exactly where it lives at it, and the expiry window of a commit exactly where it ends after the read and through the commit.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,7 +9,9 @@
     "--verify-module",
     "mask",
     "--verify-module",
-    "kind"
+    "kind",
+    "--verify-module",
+    "expiry"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
@@ -22,6 +24,11 @@
     "rust/crates/typed/src/filter/operand.rs"
   ],
   "required_functions": {
+    "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_live_term_keeps_what_lives": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::a_window_keeps_what_ends_in_it": "verification/verus/filter_meaning/expiry.rs",
+    "proof::expiry::two": "verification/verus/filter_meaning/expiry.rs",
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::connectives": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::a_true_test_names_its_id": "rust/crates/typed/src/filter/meaning.rs",
@@ -55,6 +62,40 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "a_row_lives_at_its_own_end": {
+      "defect": "A strict comparison holds of equal operands, so a row lives at the instant at which it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "        Compare::Gt => ordering == Ordering::Greater,",
+          "replace": "        Compare::Gt => ordering != Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "a_live_term_keeps_what_lives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_an_end_is_no_null": {
+      "defect": "A row without an expiry fails `IS NULL`, so no read keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Filter::IsNull(column) => Some(null(row(column))),",
+          "replace": "Filter::IsNull(column) => Some(!null(row(column))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "only_a_missing_expiry_is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_keeps_a_null_outside_a_list": {
       "defect": "NOT IN over a page keeps the rows without the field.",
       "mutate": [

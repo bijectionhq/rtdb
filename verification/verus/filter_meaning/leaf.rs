@@ -7,6 +7,7 @@ use vstd::prelude::*;
 use crate::filter::{Column, Keyset, OrderKey};
 use crate::meaning::{holds_value, null};
 use crate::model::Value;
+use crate::term::ordered;
 
 verus! {
 
@@ -35,6 +36,10 @@ pub axiom fn ties(left: Value, right: Value)
         (order(left, right) == Ordering::Equal) == (order(right, left) == Ordering::Equal),
         order(left, right) == Ordering::Equal ==> null(left) == null(right),
         order(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@));
+
+/// The canonical order of two timestamps is the order of their instants. `compare_values` has no contract that says so.
+pub axiom fn instants(left: i64, right: i64)
+    ensures order(Value::Timestamp(left), Value::Timestamp(right)) == ordered(left, right);
 
 pub uninterp spec fn prefixed(value: Value, prefix: Value) -> bool;
 
