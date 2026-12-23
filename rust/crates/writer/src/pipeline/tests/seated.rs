@@ -8048,6 +8048,36 @@ async fn an_interrupted_parked_restore_resumes_after_its_receipt_or_its_evidence
     }
 }
 
+/// The order names no retry key. The head version that it names is what tells a second send from a second restore.
+#[tokio::test]
+async fn a_parked_restore_that_landed_is_refused_when_the_same_order_is_sent_again() {
+    let cell = Cell::new();
+    let (log, mut writer, kept) = restorable(&cell).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    let (restored, _) = restorer.forks().restore_cold(&log, kept, base.version).await.unwrap();
+    drop(restorer);
+    let marker = named_restore(&log).await;
+    assert!(marker.is_some());
+
+    let mut woken = wake(&cell, &log, restored).await;
+    cell.at(400);
+    woken.apply_transaction(&put(3, 3, "after the restore")).await.unwrap();
+    let parked = woken.seat_lifecycle().park_cold().await.unwrap();
+    let after = woken.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(woken);
+    let mut again = cell.storage.recorded_reader_state_at_head(log.clone(), after.clone()).await.unwrap();
+    let refused = again.forks().restore_cold(&log, kept, base.version).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::RESTORE_HEAD_MOVED);
+    drop(again);
+
+    assert_eq!((log.head().await.unwrap(), named_restore(&log).await), (after.clone(), marker));
+    let woken = wake(&cell, &log, after).await;
+    assert_eq!(super::visible_docs(&woken).await, 2, "the write after the restore stands");
+}
+
 /// The first caller never returns. A later act knows neither its retry nor its target: the head goes back when no record
 /// was committed, and the restore is finished from its own record otherwise.
 #[tokio::test]
