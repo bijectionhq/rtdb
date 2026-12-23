@@ -5224,3 +5224,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The decision is the same, and the `multi-replay` rule and two of its mutants follow the new text.
   Owes a build, `cargo test --locked -p rtdb-writer prewarm`, the area with its controls, the shell tests that read `multi-replay`, clippy and the census. The index tables are owed.
 - fix(tx): replay claims the owner counter section of a transaction. The writer appended an owner counter add or settlement beside its batch, and every replay of that record refused it as an unclaimed section, so no reader, follower or next writer could pass the record. The section now stands with the other owner sections. Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer an_owner_counter_add_replays_with_its_batch`, `-p rtdb-tx replay` and the shell `authz-ordered-admission`.
+- - `feat(cell)` gives a retained footprint the order time of its cut (`HeadObservation::order_time`, field 6 of `RetainedFootprint`).
+  Owes a build, `cargo test --locked -p rtdb-adapter-server footprint`, `-p rtdb-adapter-server restorable_floors`, clippy and the census.

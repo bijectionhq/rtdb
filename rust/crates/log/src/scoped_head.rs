@@ -51,6 +51,8 @@ use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use rtdb_value::error::Anomaly;
+use rtdb_value::order_time::OrderTime;
+use rtdb_value::timestamp::Timestamp;
 use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
@@ -484,6 +486,13 @@ impl HeadObservation {
     pub fn last_restore(&self, db: &DbRef) -> rtdb_value::error::Result<Option<LastRestoreEvidence>> {
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
             .map(|evidence| evidence.last))
+    }
+
+    /// The order time of the recorded cut. An in-place restore records the time of the cut that it restored, and its own commit
+    /// is timed after every batch that it took back.
+    pub fn order_time(&self, db: &DbRef) -> rtdb_value::error::Result<Option<OrderTime>> {
+        let restored = self.last_restore(db)?.and_then(|restore| restore.restore_time_micros());
+        Ok(self.cut.time_micros.max(restored).map(|time| OrderTime::of_head(Timestamp(time))))
     }
 
     pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {

@@ -458,6 +458,13 @@ message RetainedFootprint {
   Cut restorable_floor = 4;
   // Set for every non-exact bound.
   BoundReason bound_reason = 5;
+  // The order time of cut, to compare with the end of a window: no batch up to cut is later, those that an in-place
+  // restore took back included. It is never below cut.time_micros, which is the time of the data and goes back with a
+  // restore. It does not go back while the database lives.
+  // It is of the recorded cut, so it can lie below the ReadPage.order_time_micros of a serving head.
+  // A commit can be timed ahead of true time, so this is no keeper witness.
+  // Absent where neither the cut nor a restore has a time, and from a server that predates the field. No seal covers it.
+  optional sint64 order_time_micros = 6;
 }
 
 message RetainedFootprintReply {

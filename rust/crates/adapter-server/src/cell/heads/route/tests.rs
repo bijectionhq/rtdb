@@ -2165,6 +2165,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, 1);
+    assert_eq!((footprint.cut.as_ref().unwrap().time_micros, footprint.order_time_micros), (Some(9), Some(9)));
     assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::LowerBound(stored.len() as u64)));
     assert!(fixture.take().0.is_empty());
 

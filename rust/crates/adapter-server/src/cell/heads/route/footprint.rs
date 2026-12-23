@@ -138,6 +138,7 @@ impl BoundHeads {
             restorable_floor: cut(footprint.restorable_floor.position, footprint.restorable_floor.time_micros),
             retained_bytes: Some(proto::WorkBound { bound: Some(bound) }),
             bound_reason: reason.into(),
+            order_time_micros: footprint.order_time.map(|time| time.as_micros()),
         }, release))
     }
 

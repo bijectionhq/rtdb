@@ -316,6 +316,7 @@ pub(crate) fn footprint_reply(
                 let reason = BoundReason::try_from(footprint.bound_reason).map_err(|_| invalid())?;
                 if entry.database_id.len() != 16 || footprint.head_version == 0
                     || !cut(footprint.cut.as_ref()) || !cut(footprint.restorable_floor.as_ref())
+                    || footprint.cut.as_ref().is_some_and(|cut| footprint.order_time_micros < cut.time_micros)
                     || matches!(bound, Bound::Exact(_)) != (reason == BoundReason::Unspecified)
                 {
                     return Err(invalid());

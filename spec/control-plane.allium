@@ -1424,6 +1424,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
 -- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
+-- A RetainedFootprint answer gives the order time of its recorded cut beside the time of the data, as the later of that time and the commit time of the newest in-place restore.
+-- It is never below the time of the data and does not go back with a restore, and it is absent only where neither time is recorded.
 -- On Data and Cell the LogicalCensus, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
