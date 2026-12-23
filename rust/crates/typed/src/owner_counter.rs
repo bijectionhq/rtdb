@@ -8,6 +8,8 @@ use crate::{fence::FenceActor, model::MAX_KEY_BYTES};
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub window_end_micros: i64,
+    /// An opaque value that the client chooses, such as a random identifier. No erase reaches it, so it must not hold a row
+    /// key, a name or anything else about a person, and no unkeyed hash of one. Nothing checks this.
     pub scope: Vec<u8>,
 }
 

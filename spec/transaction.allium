@@ -2263,6 +2263,7 @@ rule RefuseIncompatibleDefinition {
 --
 -- The selected arm's valid blind adds fold in the same ordered record as its row effects and retry receipt.
 -- The counter address is the logical database, deciding owner, writer tenure, stable actor, window end and opaque metering scope.
+-- The caller chooses the scope, and no erase reaches it. It must therefore hold no row key, no name and nothing else about a person, and no unkeyed hash of one. Nothing refuses such a scope.
 -- The actor is the authenticated stable actor that also owns fence lineages, so it survives a rotated key and a narrower grant.
 -- An add names no actor and takes its caller's, so nobody raises, closes or uses up the counter of another actor.
 -- A caller without a stable actor adds to no counter.

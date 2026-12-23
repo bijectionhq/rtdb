@@ -828,6 +828,19 @@ A maintenance rewrite may have removed the row since. Erase the unit again to ob
 No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
 A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. The error text says what to do: delete the row, and put its content again through a typed submission.
 
+=== The scope of an owner counter must be opaque
+
+`OwnerCounterAdd.scope` is chosen by the client, and no erase reaches it.
+Give it a random identifier. It must not hold a row key, a name, an address or anything else about a person, and no unkeyed hash of one.
+The Store does not check this, and nothing changed in how it treats a scope.
+Check the scopes that your client writes today. One that breaks the rule stays until its counter is retired and its history has passed.
+
+=== Old history and the cold archive
+
+After an ordered raise of the history floor, a database with `domainStorage.coldTier` moves a file to the archive only if its first version starts at the floor or after it.
+A file with an older version stays in hot storage.
+One that was archived before the raise keeps its old versions, and `RetainedFloor.collected_before` stays below the raise while a root names it.
+
 === What a put replaced
 
 A put could say `REPLACED_NOTHING` or `REPLACED_SHOWN` where an erase after the end of the page had removed the stored image that it replaced. A put of a row that a later erase touched now says `REPLACED_UNSPECIFIED`, unless it names a hidden image.

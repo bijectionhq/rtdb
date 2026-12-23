@@ -154,6 +154,9 @@ message ReadFenceActorReply {
 // the counter of another actor. The add names no data cell.
 message OwnerCounterAdd {
   sint64 window_end_micros = 1;
+  // An opaque value that the client chooses. It must not hold a row key, a name, an address or anything else about a
+  // person, and no unkeyed hash of one: no erase finds a counter by its scope, so what stands here stays until the
+  // counter is retired and its history has passed. The Store does not check this. Use a random identifier.
   bytes scope = 2;
   sint64 close_at_micros = 3;
   uint64 amount = 4;

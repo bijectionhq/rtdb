@@ -300,6 +300,14 @@ So an upload whose claim the listing finds opens nowhere, however late it lands.
 1. A record that the second listing ran and destroyed everything it found. It names the lease deadline that it waited for and the witnessed time at which it ran. A listing that met a damaged key writes none.
 2. A fence against the late claim. The collector writes it for the database before it lists. The writer reads it after its claim and before it creates the keyring, and stops if it stands. Then one of the two always sees the other, and no clock is needed. Staged payloads need the same read after their custody record. It costs one read for each keyring that a writer creates.
 
+**Can the claim carry the check itself, so that it costs no read?** No, not with the names of today. A create-only write fails only where its own name is taken, so the disposal would have to take the name of the late claim beforehand:
+
+- The name of a claim holds a fresh object and a fresh keyring, both random. Nobody can take it in advance.
+- A name that can be foreseen would have to be numbered, claim after claim, for each writer. The disposal then takes the next numbers. But the nodes and workers of one epoch claim beside each other and share no counter, and a claim is deleted once a root holds its object, so the listing does not show which number is next. It would need a counter that every claim changes, and that costs more than the read.
+- The keyring has a random name too. Its lineage key does fail by itself once it is destroyed, but it belongs to the whole fork family. So nothing escapes after the last member of a family has gone, and only a family that still lives has this gap.
+
+So the gap stays a stated limit, unless the owner wants the read.
+
 Without the second, a signed statement can be wrong about one upload of a writer that slept. An erase is less exposed, because each later erase that counts this member lists again.
 
 ### Form b: the receipt of the erase names the member
