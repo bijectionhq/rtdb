@@ -3242,6 +3242,41 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"fixture/u3")], &writer), Err(Refusal::Duplicate { .. })));
 }
 
+/// Each condition counts the keys of its own tuple: a row that moves off it, one that moves onto it, and one that the batch
+/// changes twice, which counts once by what it held before and holds after.
+#[test]
+fn many_unique_conditions_of_one_batch_each_count_the_rows_that_it_moved() {
+    use rtdb_typed::submit::UniqueCondition;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1"), put(2, "owl", b"fixture/u2")]);
+    let unique = |body: &str| Mutation::RequireUnique(UniqueCondition {
+        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
+    });
+    let submit = |db: &mut MemoryDatabase, time, ops| {
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+    let duplicate = |mutation| Err(Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(mutation) });
+
+    assert_eq!(submit(&mut db, 3, vec![unique("fox"), unique("owl"), put(1, "owl", b"fixture/u1")]), duplicate(1));
+    assert_eq!(submit(&mut db, 4, vec![
+        unique("fox"), unique("owl"), put(1, "hawk", b"fixture/u1"), put(1, "owl", b"fixture/u1"),
+    ]), duplicate(1));
+    assert!(matches!(submit(&mut db, 5, vec![
+        unique("fox"), unique("owl"), unique("hawk"),
+        put(1, "hawk", b"fixture/u1"), put(1, "owl", b"fixture/u1"), put(2, "fox", b"fixture/u2"),
+    ]), Ok(Evidence::Applied { .. })));
+    assert_eq!(submit(&mut db, 6, vec![unique("hawk"), unique("fox"), put(3, "fox", b"fixture/u3")]), duplicate(1));
+}
+
 #[test]
 fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility() {
     use rtdb_typed::submit::UniqueCondition;

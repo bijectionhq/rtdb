@@ -1998,10 +1998,11 @@ fn materialize<'v, V: Predecessor>(
             append(&mut overlay, &mut writes, write)?;
         }
     }
+    let mut changed_holders = ChangedHolders::of(&overlay);
     let mut unread_unique = BTreeSet::new();
     for (mutation, op) in ops.iter().enumerate() {
         if let Mutation::RequireUnique(condition) = op {
-            match check_unique(&overlay, condition, mutation) {
+            match check_unique(&mut changed_holders, condition, mutation) {
                 Err(Refusal::UniqueUnread(reads)) => unread_unique.extend(reads),
                 Err(cause) if unread_unique.is_empty() => return Err(cause),
                 Err(_) => break,
@@ -2035,7 +2036,7 @@ fn materialize<'v, V: Predecessor>(
         let mut duplicate = false;
         let mut unread = BTreeSet::new();
         for tuple in condition.unique_conditions() {
-            match check_unique(&overlay, tuple, 0) {
+            match check_unique(&mut changed_holders, tuple, 0) {
                 Ok(()) => {}
                 Err(Refusal::Duplicate { .. }) => duplicate = true,
                 Err(Refusal::UniqueUnread(reads)) => unread.extend(reads),
@@ -2145,9 +2146,56 @@ impl<'a> UniqueTuple<'a> {
     }
 }
 
-fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
+/// The keys that a batch changed, by the tuple that each held or holds. A batch can ask many unique conditions, and each reads
+/// only the keys of its own tuple. It borrows the overlay, so no later write of the batch can escape it.
+struct ChangedHolders<'o, 'v, V> {
+    overlay: &'o Overlay<'v, V>,
+    /// By the table and the columns of an index, then by tuple: whether a key held it before the batch, and whether it holds
+    /// it after, in the order of the keys.
+    by_index: BTreeMap<(TableName, Vec<String>), BTreeMap<Vec<u8>, Vec<(bool, bool)>>>,
+}
+
+impl<'o, 'v, V: Predecessor> ChangedHolders<'o, 'v, V> {
+    fn of(overlay: &'o Overlay<'v, V>) -> Self { Self { overlay, by_index: BTreeMap::new() } }
+
+    /// The changed keys of `table` that held or hold the tuple whose ordered key is `prefix`.
+    fn of_tuple(&mut self, table: &TableName, columns: &[String], prefix: &[u8]) -> Result<&[(bool, bool)], Refusal> {
+        use std::collections::btree_map::Entry;
+
+        let by_tuple = match self.by_index.entry((table.clone(), columns.to_vec())) {
+            Entry::Occupied(read) => read.into_mut(),
+            Entry::Vacant(unread) => unread.insert(changed_by_tuple(self.overlay, table, columns)?),
+        };
+        Ok(by_tuple.get(prefix).map_or(&[][..], Vec::as_slice))
+    }
+}
+
+fn changed_by_tuple<V: Predecessor>(
+    overlay: &Overlay<'_, V>, table: &TableName, columns: &[String],
+) -> Result<BTreeMap<Vec<u8>, Vec<(bool, bool)>>, Refusal> {
+    let time = overlay.view.time;
+    let fresh = overlay.fresh.contains(table);
+    // A row whose tuple has no ordered key holds none that a condition can name.
+    let held = |rows: &[Row]| -> BTreeSet<Vec<u8>> {
+        rows.iter().filter(|row| row.valid.contains(time) && row.live_at(time)).filter_map(|row| {
+            crate::seek::ordered_tuple_key(&row.place, columns.iter().map(|column| row.columns.get(column).unwrap_or(&Value::Null)))
+        }).collect()
+    };
+    let mut by_tuple = BTreeMap::<_, Vec<_>>::new();
+    for ((_, key), after) in overlay.rows.range((table.clone(), Vec::new())..).take_while(|((name, _), _)| name == table) {
+        let before = if fresh { BTreeSet::new() } else { held(&overlay.view.view.versions(table, key)?) };
+        let after = held(after);
+        for tuple in before.union(&after) {
+            by_tuple.entry(tuple.clone()).or_default().push((before.contains(tuple), after.contains(tuple)));
+        }
+    }
+    Ok(by_tuple)
+}
+
+fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
     use crate::{index_projection, model::{IndexKind, MAX_KEY_BYTES, PLACE}};
 
+    let overlay = changed.overlay;
     let UniqueCondition { table, index, place, values } = condition;
     let invalid = || Refusal::InvalidMutation { mutation };
     let def = overlay.defined(table)?;
@@ -2179,7 +2227,7 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
     };
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
-    let tuple = UniqueTuple::admitted(&def, columns, place, values, time).ok_or_else(invalid)?;
+    UniqueTuple::admitted(&def, columns, place, values, time).ok_or_else(invalid)?;
     let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     let label_column = overlay.label_column(table);
     let label = match label_column {
@@ -2191,14 +2239,11 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
         None => None,
     };
     overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
-    let fresh_table = overlay.fresh.contains(table);
-    let mut count = if fresh_table { 0 } else {
-        overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced })?
+    let mut count = if overlay.fresh.contains(table) { 0 } else {
+        overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?
     };
-    let matches = |rows: &[Row]| rows.iter().any(|row| tuple.held_by(row));
-    for ((_, key), after) in overlay.rows.range((table.clone(), Vec::new())..).take_while(|((name, _), _)| name == table) {
-        let before = !fresh_table && matches(&overlay.view.view.versions(table, key)?);
-        count = unique::counted(count, before, matches(after)).ok_or(Refusal::EvidenceUnavailable)?;
+    for &(before, after) in changed.of_tuple(table, columns, &prefix)? {
+        count = unique::counted(count, before, after).ok_or(Refusal::EvidenceUnavailable)?;
     }
     if count > 1 { return Err(Refusal::Duplicate {
         table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
