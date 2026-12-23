@@ -251,6 +251,39 @@ def logkeeper_sources(config):
     return paths
 
 
+def macro_inputs(config):
+    """What the derives that an area names under `macros` are built from."""
+    return {Path("rust/crates") / crate / file for crate in config.get("macros", []) for file in ("Cargo.toml", "src/lib.rs")}
+
+
+def macro_flags(args, config, scratch):
+    """The derives that an area expands. Each is built once in a run, with the repository's Rust, which is that of Verus."""
+    flags = []
+    for crate in config.get("macros", []):
+        package = f"rtdb-{crate}"
+        library = package.replace("-", "_")
+        directory = scratch / "macros" / crate
+        built = directory / "library"
+        if not built.is_file():
+            directory.mkdir(parents=True, exist_ok=True)
+            command = ["cargo", "build", "--locked", "--package", package, "--target-dir", str(directory / "target"),
+                       "--message-format=json-render-diagnostics"]
+            if slot := getattr(args, "verus_slot", None):
+                command = slot(command)
+            output = run_case_with_timeout(command, ROOT, args.evidence, f"macro-{crate}", getattr(args, "verus_env", None), 600)
+            if output.returncode:
+                raise ValueError(f"{package} does not build:\n{output.stderr[-2000:]}")
+            messages = [json.loads(line) for line in output.stdout.splitlines() if line.startswith("{")]
+            found = [name for message in messages if message.get("reason") == "compiler-artifact"
+                     and message["target"]["name"] == library
+                     for name in message["filenames"] if Path(name).suffix in {".dylib", ".so"}]
+            if len(found) != 1:
+                raise ValueError(f"{package} built {found}, not one procedural macro")
+            built.write_text(found[0])
+        flags += ["--extern", f"{library}={built.read_text()}"]
+    return flags
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None,
                  case_records=None, jobs=1, on_area_pass=None, keep_going=False):
     """Verify each area's baseline as a whole, and each control in the narrowest scope that can judge it.
@@ -268,6 +301,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
             continue
         manifest_bytes = manifest.read_bytes()
         config = json.loads(manifest_bytes)
+        config["flags"] = [*config["flags"], *macro_flags(args, config, scratch)]
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
@@ -619,6 +653,25 @@ def verus_coverage_selftest():
             with self.assertRaisesRegex(ValueError, "replace the baseline"):
                 self.verify_area({"controls": {"baseline": {}}}, [])
 
+        def test_a_derive_is_built_once_and_given_to_the_verifier(self):
+            config = {"macros": ["codec-derive"]}
+            built = json.dumps({"reason": "compiler-artifact", "target": {"name": "rtdb_codec_derive"},
+                                "filenames": ["/built/librtdb_codec_derive.so"]})
+            result = SimpleNamespace(returncode=0, stdout=f"{built}\n", stderr="")
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                scratch = Path(temp)
+                options = SimpleNamespace(evidence=scratch)
+                with patch(__name__ + ".run_case_with_timeout", return_value=result) as build:
+                    flags = [macro_flags(options, config, scratch) for _ in range(2)]
+                self.assertEqual(flags, [["--extern", "rtdb_codec_derive=/built/librtdb_codec_derive.so"]] * 2)
+                build.assert_called_once()
+                empty = SimpleNamespace(returncode=0, stdout="", stderr="")
+                with patch(__name__ + ".run_case_with_timeout", return_value=empty), \
+                        self.assertRaisesRegex(ValueError, "not one procedural macro"):
+                    macro_flags(options, config, scratch / "other")
+            self.assertEqual({str(path) for path in macro_inputs(config)},
+                             {"rust/crates/codec-derive/Cargo.toml", "rust/crates/codec-derive/src/lib.rs"})
+
         def test_required_function_needs_its_own_successful_solver_result(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
             unrelated = {"function": "proof::other::required", "mode:": "proof", "success": True}
@@ -962,6 +1015,7 @@ def main():
         source_paths.update(ROOT / relative for relative in verus_paths(manifest))
         config = json.loads(manifest.read_bytes())
         source_paths.update(ROOT / path for path in config.get("caller_sources", []))
+        source_paths.update(ROOT / path for path in macro_inputs(config))
         if config.get("foreign_contracts"):
             source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
     source_paths.update(ROOT / path for path in (

@@ -70,8 +70,9 @@ def pinned_sources(objects, manifests):
 
 
 def area_inputs(manifest):
-    callers = json.loads(manifest.read_bytes()).get("caller_sources", [])
-    return {manifest, *(ROOT / path for path in run.verus_paths(manifest)), *(ROOT / path for path in callers)}
+    config = json.loads(manifest.read_bytes())
+    paths = {*run.verus_paths(manifest), *run.macro_inputs(config), *config.get("caller_sources", [])}
+    return {manifest, *(ROOT / path for path in paths)}
 
 
 def affected_areas(paths, available):

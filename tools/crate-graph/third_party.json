@@ -16,8 +16,11 @@
   "anyhow": "*",
   "async-stream": ["query"],
   "async-trait": "*",
+  "proc-macro2": ["codec-derive"],
   "prost-build": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
   "protoc-bin-vendored": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
+  "quote": ["codec-derive"],
+  "syn": ["codec-derive"],
   "thiserror": "*",
   "tonic-prost": []
  },

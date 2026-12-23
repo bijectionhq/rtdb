@@ -20,6 +20,7 @@
         "rtdb_cell_due": [],
         "rtdb_cell_membership": [],
         "rtdb_cell_records": [],
+        "rtdb_codec_derive": [],
         "rtdb_columnar": [],
         "rtdb_cow_tree": [],
         "rtdb_crypto": [],

@@ -1,0 +1,118 @@
+{
+  "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
+  "macros": [
+    "codec-derive"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "codec",
+    "--verify-module",
+    "samples",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::codec::image": "rust/crates/value/src/codec.rs",
+    "proof::codec::read_image": "rust/crates/value/src/codec.rs",
+    "proof::codec::tag_commit": "rust/crates/value/src/codec.rs",
+    "proof::codec::split_tag": "rust/crates/value/src/codec.rs",
+    "proof::codec::tagged_exact": "rust/crates/value/src/codec.rs",
+    "proof::laws::a_written_record_reads_back": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::a_longer_record_is_refused": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::no_two_records_share_their_bytes": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::each_form_reads_back": "verification/verus/canonical_codec/laws.rs",
+    "proof::samples::a_hidden_record_reads_back": "verification/verus/canonical_codec/samples.rs"
+  },
+  "controls": {
+    "bytes_behind_a_record_are_ignored": {
+      "defect": "A record is read from the front of longer bytes, so one value has many forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    if !rest.is_empty() {\n",
+          "replace": "    if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "read_image",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_other_byte_is_true": {
+      "defect": "A truth value is read from any byte, so one value has many forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "            Some((1, rest)) => Ok((true, rest)),\n            Some((tag, _)) => Err(ImageError::Tag(tag)),\n",
+          "replace": "            Some((_, rest)) => Ok((true, rest)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_items_are_not_consumed": {
+      "defect": "The bytes of a list are read again as the field behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        Ok((items, rest))\n",
+          "replace": "        Ok((items, body))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_does_not_say_how_long_it_is": {
+      "defect": "A list is written without the number of its items.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "        (self.len() as u64).commit(out);\n",
+          "replace": "        0u64.commit(out);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_says_nothing": {
+      "defect": "A reader may refuse the bytes of a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "    out is Err ==> forall|value: T| value.fits() ==> #[trigger] image_spec(&value) != bytes@,\n",
+          "replace": "    true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "a_written_record_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

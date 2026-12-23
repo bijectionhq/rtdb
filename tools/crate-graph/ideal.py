@@ -15,7 +15,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'budget codec-derive columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',

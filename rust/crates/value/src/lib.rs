@@ -3,6 +3,10 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+// The derived codecs of the tests name this crate by its public path.
+#[cfg(test)]
+extern crate self as rtdb_value;
+
 pub mod algebra;
 pub mod aligned;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -22,6 +26,8 @@ pub mod calendar_value;
 pub mod canonical_size;
 pub mod compat;
 pub mod claim;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod codec;
 pub mod coord;
 pub mod counter;
 pub mod cut_selection;

@@ -1,0 +1,584 @@
+//! Derives the codec of a stored record, with the proof that its bytes determine it.
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+use proc_macro::TokenStream;
+use proc_macro2::TokenStream as Tokens;
+use quote::{format_ident, quote};
+use syn::{Attribute, Data, DataEnum, DeriveInput, Fields, Ident, LitInt, Member, Type, Visibility, parse_macro_input};
+
+/// Implements `rtdb_value::codec::CanonicalCodec`: the writer and the reader of one record, in declaration order.
+///
+/// An enum writes one tag byte first: the declaration index of its variant, or the tag that each variant declares.
+/// A struct with a tag starts with that byte, which is then the version of its stored form.
+///
+/// ```text
+/// #[codec(tag = 3)]
+/// ```
+///
+/// Verus checks for each type that
+///
+/// - what the writer wrote reads back as the same fields,
+/// - an answer has exactly the bytes that were read, so no value has two forms,
+/// - an error means that no value has these bytes, so no variant is left out, and
+/// - no two values share their bytes.
+///
+/// The fields go through a balanced tree of opaque pairs and each variant through a function of its own, so the solver
+/// sees two fields and one variant at a time.
+///
+/// Generic types are refused. The compiler applies `cfg` before a derive sees the item, so a record must not gate a field
+/// or a variant: two builds would then give it two forms.
+#[proc_macro_derive(CanonicalCodec, attributes(codec))]
+pub fn derive_canonical_codec(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    canonical_codec(&input).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// One struct or variant: its constructor, its fields and their types.
+struct Shape<'a> {
+    path: Tokens,
+    fields: Vec<Member>,
+    types: Vec<&'a Type>,
+}
+
+impl<'a> Shape<'a> {
+    fn read(path: Tokens, fields: &'a Fields) -> syn::Result<Self> {
+        for field in fields {
+            if declared_tag(&field.attrs)?.is_some() {
+                return Err(syn::Error::new_spanned(field, "A field has no tag"));
+            }
+        }
+        Ok(Self { path, fields: fields.members().collect(), types: fields.iter().map(|field| &field.ty).collect() })
+    }
+
+    /// The pattern that binds each field to a name, and these names. As an expression it builds the value again.
+    fn bind(&self) -> (Tokens, Vec<Ident>) {
+        let names: Vec<_> = (0..self.fields.len()).map(|at| format_ident!("__field_{at}")).collect();
+        let (path, fields) = (&self.path, &self.fields);
+        (quote! { #path { #(#fields: #names),* } }, names)
+    }
+}
+
+/// A balanced tree of `rtdb_value::codec::Pair` over `leaves`.
+fn packed(leaves: &[Tokens]) -> Tokens {
+    match leaves {
+        [] => quote! { () },
+        [only] => only.clone(),
+        many => {
+            let (left, right) = many.split_at(many.len() / 2);
+            let (left, right) = (packed(left), packed(right));
+            quote! { ::rtdb_value::codec::Pair(#left, #right) }
+        },
+    }
+}
+
+/// The type of `packed`.
+fn packed_type(leaves: &[Tokens]) -> Tokens {
+    match leaves {
+        [] => quote! { () },
+        [only] => only.clone(),
+        many => {
+            let (left, right) = many.split_at(many.len() / 2);
+            let (left, right) = (packed_type(left), packed_type(right));
+            quote! { ::rtdb_value::codec::Pair<#left, #right> }
+        },
+    }
+}
+
+fn declared_tag(attrs: &[Attribute]) -> syn::Result<Option<u8>> {
+    let mut tag = None;
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("codec")) {
+        attr.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("tag") || tag.is_some() {
+                return Err(meta.error("Expected one `tag = N`"));
+            }
+            tag = Some(meta.value()?.parse::<LitInt>()?.base10_parse::<u8>()?);
+            Ok(())
+        })?;
+    }
+    Ok(tag)
+}
+
+/// The tag of each variant, in declaration order: the ones that the variants declare, or their positions if none does.
+fn variant_tags(data: &DataEnum) -> syn::Result<Vec<u8>> {
+    let mut tags = Vec::with_capacity(data.variants.len());
+    let mut declares = None;
+    for (at, variant) in data.variants.iter().enumerate() {
+        let declared = declared_tag(&variant.attrs)?;
+        if *declares.get_or_insert(declared.is_some()) != declared.is_some() {
+            return Err(syn::Error::new_spanned(variant, "Either every variant declares its tag or none does"));
+        }
+        let tag = match declared {
+            Some(tag) => tag,
+            None => u8::try_from(at).map_err(|_| syn::Error::new_spanned(variant, "An enum has at most 256 variants"))?,
+        };
+        if tags.contains(&tag) {
+            return Err(syn::Error::new_spanned(variant, "Two variants cannot have one tag"));
+        }
+        tags.push(tag);
+    }
+    Ok(tags)
+}
+
+/// How far the generated spec functions are visible. A reader outside the module may unfold only a record that is public with
+/// every field, because an open function cannot name anything less visible.
+struct Openness {
+    /// Of the implementation of `Image`, a public trait.
+    image: Tokens,
+    /// Of the functions of the type itself.
+    inherent: Tokens,
+}
+
+impl Openness {
+    fn of(input: &DeriveInput) -> Self {
+        let public = |vis: &Visibility| matches!(vis, Visibility::Public(_));
+        let fields = match &input.data {
+            Data::Struct(data) => data.fields.iter().all(|field| public(&field.vis)),
+            _ => true,
+        };
+        if public(&input.vis) && fields {
+            Self { image: quote! { open }, inherent: quote! { pub open } }
+        } else {
+            Self { image: quote! { closed }, inherent: quote! {} }
+        }
+    }
+}
+
+fn canonical_codec(input: &DeriveInput) -> syn::Result<Tokens> {
+    let name = &input.ident;
+    if !input.generics.params.is_empty() {
+        return Err(syn::Error::new_spanned(name, "A stored record is a concrete type"));
+    }
+    let tag = declared_tag(&input.attrs)?;
+    match &input.data {
+        Data::Struct(data) => {
+            let shape = Shape::read(quote! { #name }, &data.fields)?;
+            match tag {
+                Some(tag) => Ok(tagged(name, &Openness::of(input), &[(tag, shape)])),
+                None if shape.fields.is_empty() =>
+                    Err(syn::Error::new_spanned(name, "A record of no bytes needs a tag")),
+                None => Ok(untagged(name, &Openness::of(input), &shape)),
+            }
+        },
+        Data::Enum(data) => {
+            if tag.is_some() {
+                return Err(syn::Error::new_spanned(name, "The variants of an enum have the tags"));
+            }
+            if data.variants.is_empty() {
+                return Err(syn::Error::new_spanned(name, "An enum without variants has no value to store"));
+            }
+            let arms = variant_tags(data)?.into_iter().zip(&data.variants).map(|(tag, variant)| {
+                let label = &variant.ident;
+                Ok((tag, Shape::read(quote! { #name::#label }, &variant.fields)?))
+            }).collect::<syn::Result<Vec<_>>>()?;
+            Ok(tagged(name, &Openness::of(input), &arms))
+        },
+        Data::Union(_) => Err(syn::Error::new_spanned(name, "A union does not say which field it holds")),
+    }
+}
+
+/// The two packs of one shape. The writer packs borrowed fields and the reader owned ones.
+struct Packs {
+    /// The pattern of the shape, over the names that `value` packs.
+    fields: Tokens,
+    value: Tokens,
+    borrowed: Tokens,
+    owned: Tokens,
+    /// The lifetime of the borrowed fields, and the receiver that has it.
+    lifetime: Tokens,
+    receiver: Tokens,
+}
+
+impl Packs {
+    fn of(shape: &Shape<'_>) -> Self {
+        let (fields, names) = shape.bind();
+        let value = packed(&names.iter().map(|name| quote! { #name }).collect::<Vec<_>>());
+        let borrowed = packed_type(&shape.types.iter().map(|ty| quote! { &'a #ty }).collect::<Vec<_>>());
+        let owned = packed_type(&shape.types.iter().map(|ty| quote! { #ty }).collect::<Vec<_>>());
+        let (lifetime, receiver) = if names.is_empty() {
+            (quote! {}, quote! { &self })
+        } else {
+            (quote! { <'a> }, quote! { &'a self })
+        };
+        Self { fields, value, borrowed, owned, lifetime, receiver }
+    }
+}
+
+/// A struct without a tag has the bytes of its pack.
+fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
+    let Openness { image, inherent } = openness;
+    let Packs { fields, value, borrowed, owned, lifetime, receiver } = Packs::of(shape);
+    quote! {
+        #[cfg(verus_keep_ghost)]
+        ::vstd::prelude::verus! {
+            impl #name {
+                #[verifier::opaque]
+                #inherent spec fn __codec_pack #lifetime (#receiver) -> #borrowed {
+                    match self { #fields => #value }
+                }
+
+                spec fn __codec_owned(self) -> #owned {
+                    match self { #fields => #value }
+                }
+
+                proof fn __codec_alike(self, rest: ::vstd::prelude::Seq<u8>)
+                    ensures
+                        ::rtdb_value::codec::Image::fits(&self)
+                            == ::rtdb_value::codec::Image::fits(&self.__codec_owned()),
+                        ::rtdb_value::codec::Image::ahead(&self, rest)
+                            == ::rtdb_value::codec::Image::ahead(&self.__codec_owned(), rest),
+                {
+                    reveal(#name::__codec_pack);
+                    reveal(::rtdb_value::codec::Pair::__fits);
+                    reveal(::rtdb_value::codec::Pair::__ahead);
+                }
+            }
+
+            impl ::rtdb_value::codec::Image for #name {
+                #image spec fn same(&self, other: &Self) -> bool {
+                    ::rtdb_value::codec::Image::same(&self.__codec_pack(), &other.__codec_pack())
+                }
+
+                #image spec fn fits(&self) -> bool {
+                    ::rtdb_value::codec::Image::fits(&self.__codec_pack())
+                }
+
+                #image spec fn ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
+                    ::rtdb_value::codec::Image::ahead(&self.__codec_pack(), rest)
+                }
+
+                proof fn exact(
+                    &self, other: &Self, rest: ::vstd::prelude::Seq<u8>, tail: ::vstd::prelude::Seq<u8>,
+                ) {
+                    ::rtdb_value::codec::Image::exact(&self.__codec_pack(), &other.__codec_pack(), rest, tail);
+                }
+            }
+        }
+
+        #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
+        impl ::rtdb_value::codec::Committed for #name {
+            fn commit(&self, out: &mut ::rtdb_value::framing::Framing) {
+                match self {
+                    #fields => {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! { reveal(#name::__codec_pack); }
+                        ::rtdb_value::codec::Committed::commit(&#value, out);
+                    }
+                }
+            }
+        }
+
+        #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
+        impl ::rtdb_value::codec::CanonicalCodec for #name {
+            fn restore(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
+                let (__pack, __rest) = match <#owned as ::rtdb_value::codec::CanonicalCodec>::restore(bytes) {
+                    ::core::result::Result::Ok(__read) => __read,
+                    ::core::result::Result::Err(__error) => {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! {
+                            assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                                ::rtdb_value::codec::Image::fits(&value) implies
+                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                                value.__codec_alike(rest);
+                            }
+                        }
+                        return ::core::result::Result::Err(__error);
+                    }
+                };
+                let #value = __pack;
+                let __value = #fields;
+                #[cfg(verus_keep_ghost)]
+                ::vstd::prelude::proof! { __value.__codec_alike(__rest@); }
+                ::core::result::Result::Ok((__value, __rest))
+            }
+        }
+    }
+}
+
+/// An enum, or a struct with a tag, has its tag in front of the bytes of its pack.
+fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens {
+    let Openness { image, inherent } = openness;
+    // The compiler refuses a last arm that nothing reaches.
+    let several = arms.len() > 1;
+    let otherwise = |body: Tokens| if several { quote! { _ => #body, } } else { quote! {} };
+    let arbitrary = otherwise(quote! { ::vstd::prelude::arbitrary() });
+    let differs = otherwise(quote! { false });
+    let nothing = otherwise(quote! { {} });
+
+    let (mut ghosts, mut execs) = (Vec::new(), Vec::new());
+    let (mut tags, mut firsts, mut sames, mut fits, mut aheads, mut exacts, mut writes, mut reads) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (at, (tag, shape)) in arms.iter().enumerate() {
+        let path = &shape.path;
+        let any = quote! { #path { .. } };
+        let Packs { fields, value, borrowed, owned, lifetime, receiver } = Packs::of(shape);
+        let pack = format_ident!("__codec_pack_{at}");
+        let own = format_ident!("__codec_owned_{at}");
+        let alike = format_ident!("__codec_alike_{at}");
+        let write = format_ident!("__codec_write_{at}");
+        let read = format_ident!("__codec_read_{at}");
+        let ahead = quote! { ::rtdb_value::codec::Image::ahead(&self.#pack(), rest) };
+
+        tags.push(quote! { #any => #tag });
+        firsts.push(quote! { #any => { ::rtdb_value::codec::tagged_first(#tag, #ahead); } });
+        sames.push(quote! {
+            #any => match other {
+                #any => ::rtdb_value::codec::Image::same(&self.#pack(), &other.#pack()),
+                #differs
+            }
+        });
+        fits.push(quote! { #any => ::rtdb_value::codec::Image::fits(&self.#pack()) });
+        aheads.push(quote! { #any => ::rtdb_value::codec::tagged(#tag, #ahead) });
+        exacts.push(quote! {
+            #any => match other {
+                #any => { ::rtdb_value::codec::tagged_exact(#tag, &self.#pack(), &other.#pack(), rest, tail); }
+                #nothing
+            }
+        });
+        writes.push(quote! { #any => self.#write(out) });
+        reads.push(quote! { #tag => Self::#read(__body) });
+
+        ghosts.push(quote! {
+            #[verifier::opaque]
+            #inherent spec fn #pack #lifetime (#receiver) -> #borrowed {
+                match self { #fields => #value, #arbitrary }
+            }
+
+            spec fn #own(self) -> #owned {
+                match self { #fields => #value, #arbitrary }
+            }
+
+            proof fn #alike(self, rest: ::vstd::prelude::Seq<u8>)
+                requires self.__codec_tag() == #tag,
+                ensures
+                    ::rtdb_value::codec::Image::fits(&self) == ::rtdb_value::codec::Image::fits(&self.#own()),
+                    ::rtdb_value::codec::Image::ahead(&self, rest)
+                        == ::rtdb_value::codec::tagged(#tag, ::rtdb_value::codec::Image::ahead(&self.#own(), rest)),
+            {
+                reveal(#name::#pack);
+                reveal(#name::__codec_fits);
+                reveal(#name::__codec_ahead);
+                reveal(::rtdb_value::codec::Pair::__fits);
+                reveal(::rtdb_value::codec::Pair::__ahead);
+            }
+        });
+        execs.push(quote! {
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(
+                requires self.__codec_tag() == #tag,
+                ensures
+                    ::rtdb_value::codec::Image::fits(self),
+                    forall|rest: ::vstd::prelude::Seq<u8>|
+                        #[trigger] (final(out)@ + rest) == old(out)@ + ::rtdb_value::codec::Image::ahead(self, rest),
+            ))]
+            fn #write(&self, out: &mut ::rtdb_value::framing::Framing) {
+                match self {
+                    #fields => {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! {
+                            reveal(#name::#pack);
+                            reveal(#name::__codec_fits);
+                            reveal(#name::__codec_ahead);
+                        }
+                        ::rtdb_value::codec::tag_commit(out, #tag, &#value);
+                    }
+                    #nothing
+                }
+            }
+
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(out => ensures
+                out matches ::core::result::Result::Ok(read) ==> ::rtdb_value::codec::Image::fits(&read.0)
+                    && ::rtdb_value::codec::tagged(#tag, bytes@) == ::rtdb_value::codec::Image::ahead(&read.0, read.1@),
+                out is Err ==> forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                    ::rtdb_value::codec::Image::fits(&value) && value.__codec_tag() == #tag ==>
+                    #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest)
+                        != ::rtdb_value::codec::tagged(#tag, bytes@),
+            ))]
+            fn #read(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
+                let (__pack, __rest) = match <#owned as ::rtdb_value::codec::CanonicalCodec>::restore(bytes) {
+                    ::core::result::Result::Ok(__read) => __read,
+                    ::core::result::Result::Err(__error) => {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! {
+                            assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                                ::rtdb_value::codec::Image::fits(&value) && value.__codec_tag() == #tag implies
+                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest)
+                                    != ::rtdb_value::codec::tagged(#tag, bytes@) by {
+                                value.#alike(rest);
+                                let held = ::rtdb_value::codec::Image::ahead(&value.#own(), rest);
+                                if ::rtdb_value::codec::tagged(#tag, held)
+                                    == ::rtdb_value::codec::tagged(#tag, bytes@) {
+                                    ::rtdb_value::codec::tagged_same(#tag, #tag, held, bytes@);
+                                }
+                            }
+                        }
+                        return ::core::result::Result::Err(__error);
+                    }
+                };
+                let #value = __pack;
+                let __value = #fields;
+                #[cfg(verus_keep_ghost)]
+                ::vstd::prelude::proof! { __value.#alike(__rest@); }
+                ::core::result::Result::Ok((__value, __rest))
+            }
+        });
+    }
+    // An enum with a variant for each byte needs no last arm.
+    let unknown = (arms.len() < 256).then(|| quote! {
+        __other => ::core::result::Result::Err(::rtdb_value::codec::ImageError::Tag(__other)),
+    });
+    quote! {
+        #[cfg(verus_keep_ghost)]
+        ::vstd::prelude::verus! {
+            impl #name {
+                #inherent spec fn __codec_tag(&self) -> u8 {
+                    match self { #(#tags,)* }
+                }
+
+                #[verifier::opaque]
+                #inherent spec fn __codec_same(&self, other: &Self) -> bool {
+                    match self { #(#sames,)* }
+                }
+
+                #[verifier::opaque]
+                #inherent spec fn __codec_fits(&self) -> bool {
+                    match self { #(#fits,)* }
+                }
+
+                #[verifier::opaque]
+                #inherent spec fn __codec_ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
+                    match self { #(#aheads,)* }
+                }
+
+                proof fn __codec_first(&self, rest: ::vstd::prelude::Seq<u8>)
+                    ensures
+                        ::rtdb_value::codec::Image::ahead(self, rest).len() > 0,
+                        ::rtdb_value::codec::Image::ahead(self, rest)[0] == self.__codec_tag(),
+                {
+                    reveal(#name::__codec_ahead);
+                    match self { #(#firsts,)* }
+                }
+
+                #(#ghosts)*
+            }
+
+            impl ::rtdb_value::codec::Image for #name {
+                #image spec fn same(&self, other: &Self) -> bool { self.__codec_same(other) }
+
+                #image spec fn fits(&self) -> bool { self.__codec_fits() }
+
+                #image spec fn ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
+                    self.__codec_ahead(rest)
+                }
+
+                proof fn exact(
+                    &self, other: &Self, rest: ::vstd::prelude::Seq<u8>, tail: ::vstd::prelude::Seq<u8>,
+                ) {
+                    self.__codec_first(rest);
+                    other.__codec_first(tail);
+                    assert(self.__codec_tag() == other.__codec_tag());
+                    reveal(#name::__codec_same);
+                    reveal(#name::__codec_fits);
+                    reveal(#name::__codec_ahead);
+                    match self { #(#exacts,)* }
+                }
+            }
+        }
+
+        #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
+        impl #name { #(#execs)* }
+
+        #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
+        impl ::rtdb_value::codec::Committed for #name {
+            fn commit(&self, out: &mut ::rtdb_value::framing::Framing) {
+                match self { #(#writes,)* }
+            }
+        }
+
+        #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
+        impl ::rtdb_value::codec::CanonicalCodec for #name {
+            fn restore(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
+                let (__tag, __body) = match ::rtdb_value::codec::split_tag(bytes) {
+                    ::core::option::Option::Some(__read) => __read,
+                    ::core::option::Option::None => {
+                        #[cfg(verus_keep_ghost)]
+                        ::vstd::prelude::proof! {
+                            assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                                ::rtdb_value::codec::Image::fits(&value) implies
+                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                                value.__codec_first(rest);
+                            }
+                        }
+                        return ::core::result::Result::Err(::rtdb_value::codec::ImageError::Truncated);
+                    }
+                };
+                let __out = match __tag { #(#reads,)* #unknown };
+                #[cfg(verus_keep_ghost)]
+                ::vstd::prelude::proof! {
+                    if __out is Err {
+                        assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                            ::rtdb_value::codec::Image::fits(&value) implies
+                            #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                            value.__codec_first(rest);
+                            ::rtdb_value::codec::tagged_first(__tag, __body@);
+                            if ::rtdb_value::codec::Image::ahead(&value, rest) == bytes@ {
+                                assert(value.__codec_tag() == __tag);
+                            }
+                        }
+                    }
+                }
+                __out
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refusal(source: &str) -> String {
+        canonical_codec(&syn::parse_str(source).unwrap()).expect_err("the declaration is refused").to_string()
+    }
+
+    #[test]
+    fn a_declaration_that_has_no_one_form_is_refused() {
+        for (source, said) in [
+            ("enum Act { #[codec(tag = 1)] A, #[codec(tag = 1)] B }", "Two variants"),
+            ("enum Act { #[codec(tag = 1)] A, B }", "Either every variant"),
+            ("enum Act { A, #[codec(tag = 1)] B }", "Either every variant"),
+            ("enum Act { #[codec(tag = 1, tag = 2)] A }", "Expected one"),
+            ("enum Act { #[codec(name = 1)] A }", "Expected one"),
+            ("#[codec(tag = 1)] enum Act { A }", "The variants"),
+            ("enum Act {}", "without variants"),
+            ("struct Row<T> { at: T }", "concrete"),
+            ("struct Row { #[codec(tag = 1)] at: u64 }", "A field has no tag"),
+            ("struct Row {}", "needs a tag"),
+            ("union Row { at: u64 }", "union"),
+        ] {
+            let found = refusal(source);
+            assert!(found.contains(said), "{source}: {found}");
+        }
+        assert!(syn::parse_str::<DeriveInput>("enum Act { #[codec(tag = 256)] A }")
+            .is_ok_and(|input| canonical_codec(&input).is_err()), "a tag is one byte");
+        let wide = (0..257).map(|at| format!("V{at},")).collect::<String>();
+        assert!(refusal(&format!("enum Act {{ {wide} }}")).contains("256"));
+    }
+
+    #[test]
+    fn each_declaration_that_has_one_form_expands_to_items() {
+        let full = (0..256).map(|at| format!("V{at},")).collect::<String>();
+        for source in [
+            "struct Row { at: u64, by: [u8; 16], more: Vec<u64> }".to_owned(),
+            "pub struct Row(pub u64);".to_owned(),
+            "#[codec(tag = 3)] struct Row { at: u64 }".to_owned(),
+            "#[codec(tag = 3)] struct Row;".to_owned(),
+            "enum Act { A, B { at: u64 }, C(u64, bool) }".to_owned(),
+            "enum Act { #[codec(tag = 7)] A }".to_owned(),
+            format!("enum Act {{ {full} }}"),
+        ] {
+            let tokens = canonical_codec(&syn::parse_str(&source).unwrap()).unwrap();
+            syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
+        }
+    }
+}
