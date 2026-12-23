@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::activation_step;
+pub use crate::activation_step::Preparation;
+
 /// Whether a preparation is before its exclusive deadline in history time.
 pub fn stage_live_at(decision_time: i64, expires_at_micros: i64) -> bool {
     decision_time < expires_at_micros
@@ -31,24 +34,12 @@ pub struct SectionCoverage {
 }
 
 impl SectionCoverage {
-    pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }
-}
-
-/// The preparation admitted by the dialect's ordered declaration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Preparation {
-    MatchingLiveStage,
-    TypedEvolutionWithoutStage,
-    SqlDeclarationWithoutStage,
+    pub fn complete(self) -> bool { activation_step::covered(self.owners, self.missing) }
 }
 
 impl Preparation {
     pub fn allows_activation(self, coverage: SectionCoverage) -> bool {
-        coverage.complete() && match self {
-            Self::MatchingLiveStage => true,
-            Self::TypedEvolutionWithoutStage => false,
-            Self::SqlDeclarationWithoutStage => coverage.held == 0,
-        }
+        activation_step::activates(self, coverage.held, coverage.missing, coverage.owners)
     }
 }
 

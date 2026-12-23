@@ -51,4 +51,17 @@ pub fn a_merged_segment_has_no_gap(older: Option<u64>, held: bool, last: u64, ge
     assert(!merged);
 }
 
+// LAW S2: a section is recorded without the mark only where the segment has a row of the generation. So a gap that
+// `apply_group` carries from write to write stays one, as `a_gap_stays_a_gap` says.
+pub fn a_recorded_gap_has_a_row_of_the_generation(
+    last: Option<u64>, complete: bool, indexed: bool, position: u64, generation: u64,
+)
+    requires
+        complete || indexed || (last matches Some(at) && generation <= at),
+        last matches Some(at) ==> at <= position,
+{
+    let mark = marked(last, complete, indexed, position, generation);
+    if !mark { assert(generation <= position); }
+}
+
 }

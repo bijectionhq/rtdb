@@ -94,9 +94,9 @@
         "rust/crates/index/src/lifecycle.rs"
       ],
       "require": {
-        "typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)": "impl SectionCoverage \\{\\s*pub fn complete\\(self\\) -> bool \\{ self\\.owners > 0 && self\\.missing == 0 \\}",
+        "typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)": "impl SectionCoverage \\{\\s*pub fn complete\\(self\\) -> bool \\{ activation_step::covered\\(self\\.owners, self\\.missing\\) \\}",
         "preparation ends at the exclusive history-time deadline": "pub fn stage_live_at\\(decision_time: i64, expires_at_micros: i64\\) -> bool \\{\\s*decision_time < expires_at_micros\\s*\\}",
-        "the shared activation rule checks coverage and the dialect's preparation requirement": "coverage\\.complete\\(\\) && match self \\{\\s*Self::MatchingLiveStage => true,\\s*Self::TypedEvolutionWithoutStage => false,\\s*Self::SqlDeclarationWithoutStage => coverage\\.held == 0,"
+        "the shared activation rule checks coverage and the dialect's preparation requirement": "activation_step::activates\\(self, coverage\\.held, coverage\\.missing, coverage\\.owners\\)"
       }
     },
     {

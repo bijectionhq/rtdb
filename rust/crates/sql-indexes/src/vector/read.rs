@@ -67,7 +67,7 @@ impl IndexReader for VectorReader {
                 let scope = &router.generation.id().scope;
                 scope.table == target.key.table && scope.projection == target.key.identity
                     && scope.table_generation == target.key.generation && scope.place.as_slice() == place
-                    && router.activation().is_some_and(|activation| activation <= partition.partition.cut().basis.version())
+                    && router.serves_at(partition.partition.cut().basis.version())
             }).max_by_key(|router| router.activation()).filter(|router| router.calibration.is_some())
         };
         let all = (Vec::new(), Vec::new());

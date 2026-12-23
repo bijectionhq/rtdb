@@ -25,7 +25,7 @@ has the entry of each event that it owns. This file shows that each step that ma
 * A merge under an erase carries no entry of an erased version, and the count of every other version stays
   (`a_carried_section_names_no_erased_version`, `a_carry_keeps_each_count`).
 * Where each run has the section or predates the generation, no read is refused (`a_covered_index_is_served`). An
-  activation asks for this, but a wrong answer to it costs a repair and never a row.
+  activation asks for this (`an_activated_index_is_served`), but a wrong answer to it costs a repair and never a row.
 
 A table that is defined again has a new generation, so the rows of the older one derive no entry, which is the premise
 `earlier`. An index that is defined again with the same projection has the same key, and its older sections still hold
@@ -306,6 +306,56 @@ theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Vers
     | predates => exact ⟨later, by simp [OrderedPostings.read, is, found]⟩
     | advertised => exact ⟨run.carries ++ later, by simp [OrderedPostings.read, is, found]⟩
 
+/-- `Preparation`: a stage that is still live, a typed evolution without one, or a SQL declaration without one. -/
+inductive Prepared where
+  | staged
+  | evolved
+  | declared
+
+/-- Rust `activation_step::covered`, by link area `section_activation`. -/
+def covered (owners missing : Nat) : Bool := decide (0 < owners) && decide (missing = 0)
+
+/-- Rust `activation_step::activates`, by link area `section_activation`. -/
+def activates (prepared : Prepared) (held missing owners : Nat) : Bool :=
+  covered owners missing && match prepared with
+    | .staged => true
+    | .evolved => false
+    | .declared => decide (held = 0)
+
+/-- Whether a router that is active since `activated` serves a read at `cut`. Rust `activation_step::serves`, by link area
+`section_activation`. -/
+def serves (activated : Option Nat) (cut : Nat) : Bool :=
+  match activated with
+  | some at_ => decide (at_ ≤ cut)
+  | none => false
+
+/-- How many runs lack the section. -/
+def lacking (generation : Nat) : List (Run Version) → Nat
+  | [] => 0
+  | run :: rest =>
+    (if SectionStatus.status run.advertised run.lastWritten generation = .missing then 1 else 0) + lacking generation rest
+
+theorem none_lacks {generation : Nat} : ∀ {runs : List (Run Version)}, lacking generation runs = 0 →
+    ∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing
+  | [], _, _, held => nomatch held
+  | first :: rest, none, run, held => by
+    unfold lacking at none
+    rcases List.mem_cons.mp held with here | later
+    · subst here
+      intro is
+      simp only [is, if_true] at none
+      omega
+    · exact none_lacks (by omega) run later
+
+/-- Where the coverage counts every run of the cut, an index that becomes active refuses no read of them. -/
+theorem an_activated_index_is_served {generation : Nat} {runs : List (Run Version)} {prepared : Prepared}
+    {held owners : Nat} (active : activates prepared held (lacking generation runs) owners = true) :
+    ∃ served, OrderedPostings.read generation runs = some served := by
+  have complete : covered owners (lacking generation runs) = true := by
+    unfold activates at active
+    exact (Bool.and_eq_true_iff.mp active).1
+  exact a_covered_index_is_served runs (none_lacks (of_decide_eq_true (Bool.and_eq_true_iff.mp complete).2))
+
 /-! ## Controls -/
 
 /-- An index is dropped and defined again with one write between. The segment stays incomplete for its life. If the last
@@ -333,5 +383,6 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms a_carry_keeps_each_count
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
+#print axioms an_activated_index_is_served
 
 end RTDB.Read.SectionHistory

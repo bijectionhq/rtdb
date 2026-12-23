@@ -16,7 +16,8 @@
     "proof::production::marked": "rust/crates/fold-persisted/src/index/section_status.rs",
     "proof::laws::a_gap_stays_a_gap": "verification/verus/section_status/laws.rs",
     "proof::laws::the_first_indexed_write_of_a_generation_is_complete": "verification/verus/section_status/laws.rs",
-    "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs"
+    "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs",
+    "proof::laws::a_recorded_gap_has_a_row_of_the_generation": "verification/verus/section_status/laws.rs"
   },
   "controls": {
     "unknown_bound_predates": {

@@ -325,7 +325,7 @@ pub async fn captured_router_sections(
 ) -> Result<IndexSections> {
     let id = router.generation.id();
     if !owns_sql_place(partition, &declaration.table, &id.scope.place)
-        || router.activation().is_none_or(|activation| activation > partition.cut().basis.version())
+        || !router.serves_at(partition.cut().basis.version())
     {
         return Err(section_missing(&declaration.table));
     }

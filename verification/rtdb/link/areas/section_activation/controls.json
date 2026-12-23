@@ -1,0 +1,23 @@
+[
+  {
+    "name": "an_unanswered_coverage_is_complete",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "    owners > 0 && missing == 0\n",
+    "replace": "    missing == 0\n",
+    "theorem": "link_covered_spec"
+  },
+  {
+    "name": "a_populated_declaration_needs_no_stage",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "    covered_spec(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => held == 0,",
+    "replace": "    covered_spec(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => true,",
+    "theorem": "link_activates_spec"
+  },
+  {
+    "name": "a_router_serves_before_its_activation",
+    "file": "rust/crates/index/src/activation_step.rs",
+    "find": "spec fn serves_spec(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => at <= cut,",
+    "replace": "spec fn serves_spec(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => true,",
+    "theorem": "link_serves_spec"
+  }
+]

@@ -450,6 +450,11 @@ impl CommittedRouter {
             RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
         }
     }
+
+    /// Whether this router is active and was activated at or below `cut`.
+    pub fn serves_at(&self, cut: Version) -> bool {
+        crate::activation_step::serves(self.activation().map(|at| at.0), cut.0)
+    }
 }
 
 pub fn invalid_record() -> Anomaly {

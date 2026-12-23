@@ -1,0 +1,71 @@
+{
+  "summary": "When an index becomes active and from which cut on an active router serves. No preparation activates an index that some run lacks, and a router serves at no cut below its activation.",
+  "caller_sources": [
+    "rust/crates/index/src/lifecycle.rs",
+    "rust/crates/index/src/router.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::covered": "rust/crates/index/src/activation_step.rs",
+    "proof::production::activates": "rust/crates/index/src/activation_step.rs",
+    "proof::production::serves": "rust/crates/index/src/activation_step.rs",
+    "proof::laws::an_uncovered_index_stays_inactive": "verification/verus/section_activation/laws.rs",
+    "proof::laws::a_populated_index_needs_a_stage": "verification/verus/section_activation/laws.rs",
+    "proof::laws::a_router_serves_from_its_activation_on": "verification/verus/section_activation/laws.rs"
+  },
+  "controls": {
+    "an_unanswered_coverage_is_complete": {
+      "defect": "The answer of no owner covers the index, so it becomes active although nothing was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "-> bool { owners > 0 && missing == 0 }",
+          "replace": "-> bool { missing == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_populated_declaration_needs_no_stage": {
+      "defect": "A SQL declaration without a stage activates an index of a populated table.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "-> bool {\n    covered(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => held == 0,",
+          "replace": "-> bool {\n    covered(owners, missing) && match preparation {\n        Preparation::MatchingLiveStage => true,\n        Preparation::TypedEvolutionWithoutStage => false,\n        Preparation::SqlDeclarationWithoutStage => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "activates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_router_serves_before_its_activation": {
+      "defect": "A router serves at a cut below its activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "pub fn serves(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(at) => at <= cut,",
+          "replace": "pub fn serves(activated_at: Option<u64>, cut: u64) -> bool {\n    match activated_at {\n        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/activation_step.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

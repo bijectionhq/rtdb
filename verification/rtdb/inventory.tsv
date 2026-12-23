@@ -4035,6 +4035,13 @@ verification/verus/block_dates/laws.rs	-	verus	keep	r-w2-fold	which dates the sa
 verification/verus/block_dates/laws.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/proof.rs	-	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 verification/verus/block_dates/proof.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
+rust/crates/index/src/activation_step.rs	section_activation	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/area.json	section_activation	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/laws.rs	section_activation	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
+verification/verus/section_activation/proof.rs	section_activation	verus	keep	r-w4-query	RTDB.Read.SectionHistory (covered, activates, serves, an_activated_index_is_served)	design	active
 rust/crates/maintenance/src/carry_step.rs	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
 verification/verus/section_carry/area.json	section_carry	verus	keep	r-w4-query	RTDB.Read.SectionHistory (carries, keepsEntry, a_carried_section_names_no_erased_version, a_carry_keeps_each_count)	design	active
