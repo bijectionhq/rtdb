@@ -34,6 +34,25 @@
       "require": {
         "a process advertises only what its certificate lets it run as": "if !certified\\.runs\\(self\\.process\\(\\)\\) \\{\\s*return Err\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/keeper/read_only.rs"
+      ],
+      "require": {
+        "a process that writes no database sends a keeper only reads": "fn\\s*call\\(\\&self,\\s*keeper:\\s*KeeperId,\\s*request:\\s*SegRequest\\)\\s*\\->\\s*BoxFuture<'_,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call\\(keeper,\\s*request\\)",
+        "a process that writes no database sends a member of a segment only reads": "fn\\s*call_member\\(\\&self,\\s*member:\\s*\\&Member,\\s*request:\\s*SegRequest\\)\\s*\\->\\s*BoxFuture<'_,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call_member\\(member,\\s*request\\)",
+        "a process that writes no database writes no head": "fn\\s*put_if<'a>\\(\\&'a\\s*self,\\s*key:\\s*\\&'a\\s*str,\\s*_:\\s*Bytes,\\s*_:\\s*Condition\\)\\s*\\->\\s*BoxFuture<'a,\\s*Result<Tag,\\s*RegisterError>>\\s*\\{\\s*Box::pin\\(async\\s*move\\s*\\{\\s*Err\\(RegisterError::Denied\\s*\\{",
+        "both ports of such a process are the read-only ones": "KeeperBoundary::Standard\\s*\\{\\s*port:\\s*Arc::new\\(ReadPort\\(port\\)\\),\\s*placement\\s*\\},[\\s\\S]*?\\(keepers,\\s*Arc::new\\(ReadHeads\\(heads\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/logkeeper_logs.rs"
+      ],
+      "require": {
+        "without a member's certificate the log tier gets only the read-only ports": "if\\s*let\\s*Some\\(member\\)\\s*=\\s*identity\\.member\\(\\)\\s*\\{\\s*return\\s*\\(Self::Pool\\(member\\),\\s*keepers,\\s*heads\\);\\s*\\}\\s*let\\s*\\(keepers,\\s*heads\\)\\s*=\\s*rtdb_log::keeper::read_only\\(keepers,\\s*heads\\);\\s*\\(Self::Nothing,\\s*keepers,\\s*heads\\)[\\s\\S]*?let\\s*\\(writes,\\s*keepers,\\s*heads\\)\\s*=\\s*KeeperWrites::bound\\(identity,\\s*keepers,\\s*heads\\);"
+      }
     }
   ]
 }

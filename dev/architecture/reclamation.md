@@ -722,6 +722,27 @@ A later pass still waits for staging and lineage holds to clear before requestin
 Discharging the last provider handle alone cannot authorize series destruction.
 A loss whose roots, retirement and lineage have been collected cannot start release again.
 
+## Records without a write identity
+
+A register whose every write carries a `WriteId`, and that is never deleted, does not return to bytes it held (`RTDB.System.Multi.DurableRegister.a_register_never_returns`).
+The records below carry none, or are deleted.
+For each the question is what a write does that lands late: a replacement over bytes that came back, or a create after the delete.
+The answers come from reading the source.
+
+| Record | Can its bytes come back? | What a late write does |
+| --- | --- | --- |
+| Segment drop journal, `DisposalReady`, seal archive index, head of the erase ledger, hold-fence slot, keeper release, `LossHolds` | Not while it exists: each write moves a state, a mark or a counter forward. | A late replacement finds other bytes and changes nothing. |
+| Fork list page (`custody.rs`, only its head was read) | Not while it exists: a floor and the children only grow. | The same. |
+| `KeySweepCursor`, `SegmentDropCursor` | Yes, a sweep starts over. | A sweep looks again, or looks in another order. |
+| Hold lease under one `seq` | Yes, after two recoveries. | It lowers `sent_through`, but only below frames that were gated under the same fence, so no frame escapes the fence. |
+| Flags of unread relatives and owed erases | Yes, by a pass that writes its own statement again. | The next pass writes its statement again. |
+| `Retirement` | Yes, a root can be published again after its record was collected. | It adds candidates, and each is decided again by reachability. A publisher checks every object it adds after the join, so nothing rests on the absence of the record. |
+| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release row | Yes, by a create after the delete. | A later pass finds the entry and removes it. |
+| Hold lease of a disposed fork | Yes, by a stale writer. | `retire_slot` removes it, because the id of its stream is spent. |
+| Segment journal, `LogKeysRetired`, cursors and tombstone of a settled database | Yes, by a create after the delete. | It stays as litter. The receipt decides, and no pass reads the litter against it. |
+
+Not read for this question: births of root objects by `Passthrough` beyond the rows above, and `custody.rs` beyond the head of its page.
+
 ## Exact census and first moments
 
 Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
