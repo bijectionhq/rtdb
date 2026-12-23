@@ -353,6 +353,12 @@ impl CatalogTrie {
     /// [`TrieKey::current_until`] for this file as it is read: unknown under a cap.
     pub fn bounding_recency(&self) -> Option<Timestamp> { self.fork_cap.is_none().then(|| self.key.current_until()) }
 
+    /// The last position whose rows this file holds in the history that reads it. Unknown for a file that a fork or a
+    /// restore reads under a cap, and for one read at some cells only: its key counts the positions of another history.
+    pub fn written_through(&self) -> Option<Version> {
+        (self.fork_cap.is_none() && self.owned.is_none()).then(|| self.key.through())
+    }
+
     /// This trie read under a fork's cap.
     pub fn with_fork_cap(mut self, cap: Option<ForkCap>) -> Self {
         self.fork_cap = cap;

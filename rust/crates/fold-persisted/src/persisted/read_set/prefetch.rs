@@ -4,7 +4,7 @@ use super::*;
 /// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
-/// historical runs), while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
+/// historical runs), a `Believed` key reads back to the version that settles its row, while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
 /// knows a tighter valid-time lower bound that soundly excludes aged runs.
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
@@ -12,7 +12,7 @@ pub async fn prefetch(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let set: ReadSet = basis.into();
-    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
+    let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Believed { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
         Timestamp::MIN
     } else {
         set.cut.system_time
@@ -61,6 +61,18 @@ pub async fn prefetch_from(
                 let histories = reader.point_histories(table, &iids, &mut |event| charge.event(event)).await?;
                 for (iid, events) in iids.into_iter().zip(histories) {
                     set.points.insert((table.clone(), iid), events);
+                }
+            }
+            ReadKey::Believed { table, iid } => {
+                let mut iids = vec![*iid];
+                while let Some(ReadKey::Believed { table: next, iid }) = keys.peek().copied() {
+                    if next != table { break; }
+                    iids.push(*iid);
+                    keys.next();
+                }
+                let histories = reader.believed_histories(table, &iids, &mut |event| charge.event(event)).await?;
+                for (iid, events) in iids.into_iter().zip(histories) {
+                    set.believed.insert((table.clone(), iid), events);
                 }
             }
             ReadKey::Range { table, lo, hi } => {

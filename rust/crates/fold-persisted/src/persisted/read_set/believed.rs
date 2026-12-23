@@ -1,0 +1,324 @@
+//! The read of a row that a write of it depends on ([`ReadKey::Believed`]).
+//!
+//! A row that every commit writes again has one version that stands, and all its history behind it. The read takes the live
+//! versions first and then the files, the one written last first, and leaves each file whose last position is below the
+//! version that settles the row. So it reads what the decision needs, not what the history holds.
+
+use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
+
+use super::*;
+use crate::persisted::{
+    cold_manifests::matching_cold_tries,
+    page_reader::{KeyedTrie, point_cancelled, route_pages},
+    point_routes::Files,
+    visible::BelievedHistory,
+};
+use rtdb_format::{page_ids, page_walk::leaves_out};
+use rtdb_value::coord::Version;
+
+/// The rows of one read: their ids, in order, and what is held of each.
+struct Rows<'i> {
+    iids: &'i [Iid],
+    histories: Vec<BelievedHistory>,
+}
+
+impl Rows<'_> {
+    /// The rows that a file in `part` whose last position is `last` may still add to.
+    fn open_to(&self, part: &[u8], last: Option<u64>) -> Vec<Iid> {
+        self.iids.iter().zip(&self.histories)
+            .filter(|(iid, history)| path_contains(part, **iid) && history.takes_file(last))
+            .map(|(iid, _)| *iid)
+            .collect()
+    }
+
+    /// Whether a page of rows within `bounds` whose newest version has the system time `newest` may still add to one.
+    fn takes_page(&self, bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>) -> bool {
+        let (start, end) = page_ids::selected_on(self.iids, bounds);
+        self.histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| history.takes_page(newest)))
+    }
+
+    /// The least position of the versions that settle the rows, or 0 while one of them is open.
+    fn settled_from(&self) -> Version {
+        Version(self.histories.iter().map(|history| history.settled_at().unwrap_or(0)).min().unwrap_or(0))
+    }
+}
+
+impl Reader<'_> {
+    /// The versions of each of `iids` that stand at the cut, newest first: down to the one that settles the row over all of
+    /// valid time, or to its newest erase. The caller supplies distinct ids in increasing order.
+    pub(super) async fn believed_histories(
+        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<BelievedHistory>()))?;
+        let mut rows = Rows { iids, histories: iids.iter().map(|_| BelievedHistory::default()).collect() };
+        for segment in self.snapshot.iter_segments(table) {
+            for (&iid, history) in iids.iter().zip(&mut rows.histories) {
+                let mut located = Vec::new();
+                for source in segment.iid_sources(iid, &self.memory)? {
+                    let (header, row) = source?;
+                    if self.admits_header(header) { located.push((header, row)); }
+                }
+                located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
+                let read = |row: crate::live::RowSource| row.batch.view().read_event_with_put_columns(row.row, None).map(Some);
+                self.take_wanted(table, history, located, read, charge)?;
+            }
+        }
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            let point = if let [one] = iids { Some(*one) } else { None };
+            let mut files = self.files(table, point)?;
+            // A file without a known last position is always opened. Behind the others, its pages can be left by their times.
+            files.sort_by_key(|file| std::cmp::Reverse((file.written_through(), file.key.through())));
+            for file in files {
+                self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
+            }
+            // The key of an archived run says nothing of this history where a fork or a restore inherits runs.
+            let inherits = self.snapshot.inherited_cold_cap(table, Version(0)).is_some();
+            let written = if inherits { Version(0) } else { rows.settled_from() };
+            let cold = matching_cold_tries(
+                &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), written,
+                |entry| Ok(iids.iter().any(|&iid| entry.matches_iid(iid))), None,
+            ).await?;
+            for file in cold.iter().rev() {
+                self.take_file(table, &entry.slug, file, &mut rows, charge).await?;
+            }
+        }
+        Ok(rows.histories.into_iter().map(BelievedHistory::into_events).collect())
+    }
+
+    /// Adds what one file holds of the rows that are open to it.
+    async fn take_file(
+        &self, table: &TableRef, slug: &TableSlug, file: &CatalogTrie, rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<()> {
+        let open = rows.open_to(file.key.part(), file.written_through().map(|last| last.0));
+        let selected = match open.as_slice() {
+            [] => return Ok(()),
+            [one] => EventSelection::Span(*one, *one),
+            many => EventSelection::Selected(many),
+        };
+        let check = || if self.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
+        check()?;
+        let evidence = &self.snapshot.live().point_routes;
+        let pool = self.storage.read_memory();
+        let files = Files::of(file);
+        let seen = SeenFile { trie: file, partition: None, evidence, pool, files };
+        if leaves_out(&seen, &selected, selected.small_points()) { return Ok(()); }
+        let mut routed = route_pages(self.storage, &self.memory, check, slug, file, |first, last| selected.meets(first, last)).await?;
+        let learning = learned_route(evidence, pool, selected, files, file, &routed);
+        if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }
+        if routed.is_indexed() && routed.pages.len() <= open.len() {
+            let pages: Vec<usize> = routed.pages.keys().copied().collect();
+            for page in pages {
+                check()?;
+                let (events, sorted, _charge) = routed.routed_page(page, &self.memory).await?;
+                self.take_page(table, file, (&events, sorted, None), rows, charge)?;
+            }
+            return Ok(());
+        }
+        // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
+        drop(routed);
+        let mut keyed = KeyedTrie::open(self.storage, &self.memory, slug, file).await?;
+        let mut pages: Vec<_> = matching_pages(&keyed.pages, &open)
+            .map(|page| (page.page, page.iids, page.times.max_system_from))
+            .collect();
+        pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(newest.unwrap_or(Timestamp::MAX)));
+        for (page, bounds, newest) in pages {
+            check()?;
+            if !rows.takes_page(bounds, newest) || !keyed.admits_points(page, &open, &self.memory).await? { continue; }
+            let (events, sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, None).await?;
+            self.storage.record_page_visit(|| events.arrow().get_array_memory_size());
+            self.take_page(table, file, (&events, sorted, bounds), rows, charge)?;
+        }
+        Ok(())
+    }
+
+    /// Adds the versions that stand on one page, given with whether its rows are in the order of their ids and with its bounds.
+    fn take_page(
+        &self, table: &TableRef, file: &CatalogTrie, (events, sorted, bounds): (&EventBatch, bool, Option<(Iid, Iid)>),
+        rows: &mut Rows<'_>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<()> {
+        let mut held = collect_matching_page_rows(file, events, sorted, rows.iids, bounds, &|header| self.admits_header(header))?;
+        held.sort_by_key(|(index, _, header)| (*index, std::cmp::Reverse(header.precedence())));
+        for one in held.chunk_by(|(left, ..), (right, ..)| left == right) {
+            let Some((index, ..)) = one.first() else { continue };
+            let located: Vec<(EventHeader, usize)> = one.iter().map(|(_, row, header)| (*header, *row)).collect();
+            let history = numbered_mut(&mut rows.histories, *index)?;
+            self.take_wanted(table, history, located, |row| Ok(file.clip_event(events.read_event(row)?)), charge)?;
+        }
+        Ok(())
+    }
+
+    /// Reads those versions of one source, newest first, that stand beside the ones held, and leaves the rest undecoded.
+    /// A version that an erase redacted still stands in its place, so none below it shows.
+    fn take_wanted<R>(
+        &self, table: &TableRef, history: &mut BelievedHistory, located: Vec<(EventHeader, R)>,
+        mut read: impl FnMut(R) -> Result<Option<StoredEvent>>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<()> {
+        if located.is_empty() { return Ok(()); }
+        let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
+        let wanted = history.wanted(&headers);
+        let erased = self.snapshot.lineage_erasures();
+        let mut events = Vec::with_capacity(wanted);
+        for (_, row) in located.into_iter().take(wanted) {
+            let Some(event) = read(row)?.and_then(|event| masked_stored_event(erased, table, event)) else { continue };
+            charge(&event)?;
+            events.push(event);
+        }
+        history.take(events);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
+    use rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS;
+    use rtdb_format::{
+        batch::build_event_batch_with_recency, ipc::{pages::ARROW_FILE, write_file}, metadata::MetadataBuilder,
+        page_directory::PageDirectory, table_keys::TrieKey, trie::TrieConfig,
+    };
+    use rtdb_unit_store::unit_name::UnitName;
+    use rtdb_value::{calendar::CivilDate, id::StatsSeed, object::PhysicalObjectName, position::TxId, time::{EventPosition, Interval}};
+
+    use super::*;
+    use crate::live::LiveIndex;
+
+    const ROW: Iid = Iid([0x42; 16]);
+
+    fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            admission: None, origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time, operation,
+        }
+    }
+
+    fn put(at: i64) -> StoredOperation { StoredOperation::Put(StructFields::from([("v".into(), Value::I64(at))])) }
+
+    struct Store {
+        storage: Arc<BufferPool>,
+        memory: Arc<MemoryBudget>,
+        table: TableRef,
+    }
+
+    impl Store {
+        fn new() -> Self {
+            Self {
+                storage: Arc::new(BufferPool::new(rtdb_unit_store::memory::writer(), 64 << 20, rtdb_effects::system::monotonic())),
+                memory: MemoryBudget::new(256 << 20), table: TableRef::new("app", "rows"),
+            }
+        }
+
+        /// Publishes `pages` as the file `key`. The pages of a dated file part one row by time.
+        async fn file(&self, sequence: u64, key: TrieKey, mut pages: Vec<Vec<StoredEvent>>) -> CatalogTrie {
+            let dated = key.recency().is_some();
+            if dated {
+                for event in pages.iter_mut().flatten() { event.recency = Some(Timestamp(event.system_from.0 + 1)); }
+            }
+            let mut metadata = MetadataBuilder::new(dated, false, StatsSeed::from_subkey(&[0; 32]));
+            let mut batches = Vec::new();
+            let mut leaves = Vec::new();
+            for page in &pages {
+                let batch = build_event_batch_with_recency(page, None, None, dated).unwrap();
+                let upper = page.iter().filter_map(|event| event.recency).max().unwrap_or(Timestamp::MAX);
+                leaves.push((upper, metadata.write_leaf(&batch).unwrap()));
+                batches.push(batch);
+            }
+            if dated { metadata.write_recency_branch(leaves).unwrap(); }
+            let data = write_file(&batches[0].schema(), &batches).unwrap();
+            let directory = PageDirectory::capture_bytes(&data, &self.memory).unwrap();
+            let (metadata, _) = metadata.finish(VALID_TIME_GRAIN_MICROS).unwrap();
+            let metadata = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+            let producer: PhysicalObjectName = "~objects/00000000000040008000000000000007/00".parse().unwrap();
+            let mut stored = Vec::new();
+            for (offset, bytes) in [data, metadata].into_iter().enumerate() {
+                let name = PhysicalObjectName { sequence: sequence * 2 + offset as u64, ..producer };
+                let unit = UnitName::new(ObjectKey::new(name.to_string()).unwrap()).unwrap();
+                let object = self.storage.object_store().put_unit(&unit, &ARROW_FILE, bytes.into()).await.unwrap();
+                stored.push(publication::PhysicalObject {
+                    name: Some(name.history_name().into()), sha256: Some(object.sha256.to_vec()), length: Some(object.length),
+                    version: None, sealed: sealed_under(object.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                });
+            }
+            let mut stored = stored.into_iter();
+            CatalogTrie::published(&publication::File {
+                data: stored.next(), metadata: stored.next(), trie_key: Some(key.to_string()), ..Default::default()
+            }).unwrap()
+        }
+
+        fn snapshot(&self, files: Vec<CatalogTrie>) -> Snapshot {
+            let tables = TableCatalog::default().with_entries_for([self.table.clone()]).unwrap();
+            let tries = TrieCatalog::default().with_live_tries(self.table.clone(), files).unwrap();
+            Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(LiveIndex::new(None, TrieConfig::default())), rtdb_keys::memory::lineage_keys())
+        }
+
+        /// The row's believed versions, and the pages that the read visited.
+        async fn read(&self, files: Vec<CatalogTrie>) -> (Vec<StoredEvent>, u64) {
+            let (storage, io) = self.storage.observe_io();
+            let reader = Reader::whole(self.snapshot(files), &storage, Arc::clone(&self.memory));
+            let mut histories = reader.believed_histories(&self.table, &[ROW], &mut |_| Ok(())).await.unwrap();
+            (histories.remove(0), io.visited_pages())
+        }
+
+        async fn believed_times(&self, files: Vec<CatalogTrie>) -> (Vec<i64>, u64) {
+            let (events, visited) = self.read(files).await;
+            (events.iter().map(|event| event.system_from.0).collect(), visited)
+        }
+
+        async fn whole(&self, files: Vec<CatalogTrie>) -> Vec<StoredEvent> {
+            let reader = Reader::whole(self.snapshot(files), &self.storage, Arc::clone(&self.memory));
+            reader.point_histories(&self.table, &[ROW], &mut |_| Ok(())).await.unwrap().remove(0)
+        }
+    }
+
+    fn dated(through: u64) -> TrieKey { TrieKey::new(1, Some(CivilDate::from_epoch_day(0).unwrap()), Vec::new(), Version(through)).unwrap() }
+
+    fn current(through: u64) -> TrieKey { TrieKey::new(1, None, Vec::new(), Version(through)).unwrap() }
+
+    #[tokio::test]
+    async fn a_write_of_a_row_with_a_hundred_thousand_versions_reads_one_page() {
+        let store = Store::new();
+        let pages = (0..100).map(|page| {
+            (1..=1_000).rev().map(|at| version(page * 1_000 + at, Interval::ALL, put(at))).collect()
+        }).collect();
+        let history = store.file(1, dated(100_000), pages).await;
+
+        assert_eq!(store.believed_times(vec![history.clone()]).await, (vec![100_000], 1), "the newest page settles the row");
+
+        let newest = version(100_001, Interval::ALL, put(1));
+        let head = store.file(2, current(100_001), vec![vec![newest]]).await;
+        assert_eq!(store.believed_times(vec![history.clone(), head]).await, (vec![100_001], 1), "the history stays closed");
+
+        let deleted = version(100_002, Interval::ALL, StoredOperation::DELETE);
+        let head = store.file(3, current(100_002), vec![vec![deleted]]).await;
+        assert_eq!(store.believed_times(vec![history, head]).await, (vec![100_002], 1), "a delete settles its row");
+    }
+
+    #[tokio::test]
+    async fn random_histories_in_files_leave_what_the_whole_history_shows() {
+        let store = Store::new();
+        let mut seed = 0xD1CE_F00D_u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for round in 0..40_u64 {
+            let count = 3 + next(12) as i64;
+            let mut parts = [Vec::new(), Vec::new(), Vec::new()];
+            for at in (1..=count).rev() {
+                let from = next(20) as i64;
+                let valid = if next(3) == 0 { Interval::ALL } else { Interval::from_micros(from, from + 1 + next(10) as i64).unwrap() };
+                let operation = if next(4) == 0 { StoredOperation::DELETE } else { put(at) };
+                parts[next(3) as usize].push(version(at, valid, operation));
+            }
+            let mut files = Vec::new();
+            for (part, events) in parts.into_iter().enumerate() {
+                let Some(last) = events.first().map(|event| event.system_from.0 as u64) else { continue };
+                let key = if part == 0 { dated(last) } else { TrieKey::l0(Version(last)).unwrap() };
+                files.push(store.file(10 + round * 3 + part as u64, key, vec![events]).await);
+            }
+            let whole = store.whole(files.clone()).await;
+            assert_eq!(whole.len(), count as usize);
+            assert_eq!(store.read(files).await.0, visible::believed(&whole));
+        }
+    }
+}

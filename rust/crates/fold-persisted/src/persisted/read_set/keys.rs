@@ -5,6 +5,9 @@ use super::*;
 pub enum ReadKey {
     /// Every version of one entity.
     Point { table: TableRef, iid: Iid },
+    /// The versions of one entity that stand at the cut over all of valid time: the newest ones, down to the one that settles
+    /// the row or to its newest erase. A write of the row is decided on these ([`ReadSet::believed`]).
+    Believed { table: TableRef, iid: Iid },
 
     /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
     Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
@@ -29,7 +32,7 @@ impl ReadKey {
     /// The table whose files the key reads.
     pub fn table(&self) -> TableRef {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
+            Self::Point { table, .. } | Self::Believed { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
             Self::Receipt { .. } => receipts_table(),
             Self::BatchTime { .. } => batches_table(),
         }

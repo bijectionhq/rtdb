@@ -103,6 +103,39 @@ pub(crate) fn page_may_add(last: Option<i64>, newest: Option<i64>) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A version of a row and the position of the commit that wrote it.
+pub(super) struct Placed {
+    pub position: u64,
+    pub offer: Offer,
+}
+
+/// Along one history the times rise with the positions (`StampedHistory.monotone`): an earlier commit wrote no newer version.
+pub(super) open spec fn in_step(earlier: Placed, later: Placed) -> bool {
+    earlier.position < later.position ==> !earlier.offer.newer(later.offer)
+}
+
+}
+
+/// Whether a file may hold a version that a history still takes. `last` bounds the positions of the file, and `settled` is
+/// the position of the last version of a settled history. A file or a version that records no position leaves it open, and
+/// then the file is read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        settled is None || last is None ==> out,
+        !out ==> settled is Some && last is Some
+            && forall|kept: Placed, held: Placed| kept.position <= last->Some_0 && held.position == settled->Some_0
+                && #[trigger] in_step(kept, held) ==> !kept.offer.newer(held.offer),
+))]
+pub(crate) fn file_may_add(settled: Option<u64>, last: Option<u64>) -> bool {
+    match (settled, last) {
+        (Some(settled), Some(last)) => settled <= last,
+        _ => true,
+    }
+}
+
 /// Where `offer` goes among the versions held, newest first: after each that is not older.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(view): Ghost<View<E>>
@@ -139,7 +172,7 @@ fn place<E, Project: Fn(&E) -> Offer>(events: &[E], offer: Offer, project: Proje
             && forall|at: int| from <= at < to ==> #[trigger] defined(events@.map_values(view), count as int, at),
         out is None && events@.len() > 0 ==> !covers(events@.map_values(view), from as int, to as int),
 ))]
-fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, project: Project) -> Option<usize> {
+pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, project: Project) -> Option<usize> {
     let mut timeline = Timeline::new();
     let mut count: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

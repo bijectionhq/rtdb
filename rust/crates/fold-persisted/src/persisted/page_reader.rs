@@ -1516,6 +1516,36 @@ impl RoutedPages {
         check()
     }
 
+    /// Leaves the pages that may hold a row of `iids`, which `learning` observes. A file without membership blocks keeps its
+    /// pages and teaches nothing here.
+    pub(super) async fn retain_points(
+        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>, iids: &[Iid],
+        learning: Option<super::point_routes::Learning>,
+    ) -> Result<Option<super::point_routes::Learning>> {
+        if self.membership.is_none() { return Ok(None); }
+        let mut learning = learning;
+        self.retain_matching(memory, check, |block| {
+            if let Some(route) = &mut learning { route.observe_block(block); }
+            block.intersects(iids)
+        }).await?;
+        Ok(learning)
+    }
+
+    /// Decodes a routed page whole, and says whether its rows are in the order of their ids.
+    pub(super) async fn routed_page(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
+        if self.file.ensure_parquet(memory).await?.is_none() { self.file.open(memory).await?; }
+        self.file.storage().record_batch_requested();
+        let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true, None).await?;
+        self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
+        if rows.is_some_and(|count| count != read.0.len()) {
+            return Err(self.file.damaged("Data page differs from its published row count"));
+        }
+        Ok(read)
+    }
+
     /// Prunes routed pages in O(1) using `RTDBDIR3` per-page zone maps BEFORE fetching or decoding any page.
     /// Legacy tries without zone maps retain every routed page with zero false negatives.
     /// Returns the number of pages skipped.

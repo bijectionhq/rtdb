@@ -22,12 +22,12 @@ impl Selection for EventSelection<'_> {
 }
 
 /// A file as a read of selected ids judges it.
-struct SeenFile<'a> {
-    trie: &'a CatalogTrie,
-    partition: Option<(Iid, Iid)>,
-    evidence: &'a crate::persisted::point_routes::PointRoutes,
-    pool: &'a Arc<MemoryBudget>,
-    files: Option<crate::persisted::point_routes::Files>,
+pub(super) struct SeenFile<'a> {
+    pub(super) trie: &'a CatalogTrie,
+    pub(super) partition: Option<(Iid, Iid)>,
+    pub(super) evidence: &'a crate::persisted::point_routes::PointRoutes,
+    pub(super) pool: &'a Arc<MemoryBudget>,
+    pub(super) files: Option<crate::persisted::point_routes::Files>,
 }
 
 impl Bounds for SeenFile<'_> {
@@ -157,7 +157,7 @@ impl<'a> Reader<'a> {
 
     /// Whether the read sees the event at all. A put of an earlier table of the name nominates no key, counts for no limit
     /// and covers no valid time, so every read answers as if the drop had deleted it.
-    fn admits_header(&self, header: EventHeader) -> bool {
+    pub(super) fn admits_header(&self, header: EventHeader) -> bool {
         header.system_from <= self.cut.system_time
             && header.position.is_none_or(|position| position.transaction.0 <= self.position)
             && !crate::census::hidden_by_drop(header, self.shown_from)
@@ -390,7 +390,6 @@ impl<'a> Reader<'a> {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
             let files = Files::of(trie);
-            let point = selected.point().zip(files);
             let partition = match captured_cold {
                 Some(_) => Some(rtdb_format::metadata::iid_path::path_range(trie.key.part())?),
                 None => None,
@@ -407,11 +406,7 @@ impl<'a> Reader<'a> {
             }
             // Do not publish negative point-route evidence when a caller-scoped zone-map filter prunes pages.
             let mut learning = if zone_map_filter.is_none() {
-                point.and_then(|(iid, files)| {
-                    if !routed.is_indexed() || trie.run_index.is_none() { return None; }
-                    let rows = routed.pages.values().try_fold(0usize, |n, (_, rows)| n.checked_add((*rows)?))?;
-                    evidence.learn(pool, files, iid, routed.branch_depth, rows)
-                })
+                learned_route(evidence, pool, selected, files, trie, &routed)
             } else {
                 None
             };
@@ -1677,6 +1672,17 @@ pub(super) fn newest_first(events: &mut [StoredEvent]) {
     events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
 }
 
+/// What a read of one id may learn of the pages that `file` routes it to.
+pub(super) fn learned_route(
+    evidence: &crate::persisted::point_routes::PointRoutes, pool: &Arc<MemoryBudget>, selected: EventSelection<'_>,
+    files: Option<crate::persisted::point_routes::Files>, file: &CatalogTrie, routed: &crate::persisted::page_reader::RoutedPages,
+) -> Option<crate::persisted::point_routes::Learning> {
+    let (iid, files) = selected.point().zip(files)?;
+    if !routed.is_indexed() || file.run_index.is_none() { return None; }
+    let rows = routed.pages.values().try_fold(0usize, |total, (_, rows)| total.checked_add((*rows)?))?;
+    evidence.learn(pool, files, iid, routed.branch_depth, rows)
+}
+
 /// Which versions of each key a seek resolves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SeekVersions {
@@ -1702,7 +1708,7 @@ pub(super) enum SoughtHistory<E> {
 }
 
 /// The pages that may hold a row of a selected id. They stand in any order and may overlap.
-fn matching_pages<'a>(
+pub(super) fn matching_pages<'a>(
     pages: &'a [super::super::page_reader::KeyedPage], iids: &'a [Iid],
 ) -> impl Iterator<Item = &'a super::super::page_reader::KeyedPage> {
     pages.iter().enumerate().filter_map(move |(index, page)| {
@@ -1714,7 +1720,7 @@ fn matching_pages<'a>(
 }
 
 /// Merge the sorted IID column with the selection, decoding headers only for matches.
-fn collect_matching_page_rows(
+pub(super) fn collect_matching_page_rows(
     trie: &CatalogTrie,
     events: &EventBatch,
     iids_sorted: bool,

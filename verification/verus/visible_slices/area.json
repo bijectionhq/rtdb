@@ -1,5 +1,5 @@
 {
-  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for.",
+  "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for. A file whose last position is older than the version that settles a row holds nothing newer (RTDB.Read.BelievedRead).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -26,6 +26,7 @@
     "proof::gather::newer": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::wanted": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::page_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+    "proof::gather::file_may_add": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::place": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::settles": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::gather": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
@@ -500,6 +501,57 @@
         {
           "file": "rust/crates/typed/src/changes/window_step.rs",
           "function": "first_holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_at_the_settling_position_is_skipped": {
+      "defect": "A file whose last position is that of the settling version stays closed, though one commit can write a row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "(Some(settled), Some(last)) => settled <= last,",
+          "replace": "(Some(settled), Some(last)) => settled < last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "file_may_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_without_a_position_is_skipped": {
+      "defect": "A file that names no last position stays closed, so the newest version in it is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "settled <= last,\n        _ => true,",
+          "replace": "settled <= last,\n        _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "file_may_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_settled_one_version_too_early": {
+      "defect": "The walk stops one version before the one that completes the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "            return Some(count);",
+          "replace": "            return Some(count - 1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "settles",
           "category": "postcondition not satisfied"
         }
       ]

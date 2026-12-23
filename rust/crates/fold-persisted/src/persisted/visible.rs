@@ -12,6 +12,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
+mod believed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gather;
 mod receipt;
@@ -21,6 +22,7 @@ mod start;
 
 pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
+pub(super) use believed::{BelievedHistory, believed, is_whole};
 pub(super) use gather::page_may_add;
 
 /// Select the newest event covering the requested valid time before

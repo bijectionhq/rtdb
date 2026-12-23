@@ -243,7 +243,7 @@ impl FootprintIndex {
             || reads.batch_times.keys().any(|pos| *pos > snapshot)
             || reads.counts.keys().any(|(table, range)| range.valid_at().is_none() || self.table_touched_after(table, snapshot))
             || reads.coverages.keys().any(|(table, _, _)| self.table_touched_after(table, snapshot))
-            || reads.points.keys().any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
+            || reads.points.keys().chain(reads.believed.keys()).any(|(table, iid)| self.row_touched_after(table, *iid, snapshot))
     }
 
     fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
@@ -287,7 +287,7 @@ impl ReadSet {
         let mut selected = BTreeMap::new();
         for key in touched {
             let (table, iid) = match key {
-                ReadKey::Point { table, iid } => (table.clone(), *iid),
+                ReadKey::Point { table, iid } | ReadKey::Believed { table, iid } => (table.clone(), *iid),
                 ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => {
                     selected.insert(table.clone(), EventSelection::Table);
                     continue;
@@ -352,7 +352,7 @@ impl ReadSet {
 impl ReadSet {
     /// The keys of this set, fetched at the speculative head of `snapshot` (the position its cut ends at), that a write
     /// staged above it may have changed: `written` is the footprint of every write staged in `(snapshot, head]`, in
-    /// position order. A point is changed by a write of its entity, a range or seek (every retained version of the
+    /// position order. A point, whole or believed, is changed by a write of its entity, a range or seek (every retained version of the
     /// entities in its bounds) by a put whose `_id` key lies in its bounds or a write of an entity it holds, a count by
     /// any row of its table, and a batch or cut time above `snapshot` by any write at all. A receipt, and a count taken
     /// at the cut's own time, are read at that time, which every later write advances, so any write changes them.
@@ -364,6 +364,11 @@ impl ReadSet {
         for ((table, iid), _) in &self.points {
             if written.iter().any(|write| write.meets_row(table, *iid)) {
                 touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
+            }
+        }
+        for (table, iid) in self.believed.keys() {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::Believed { table: table.clone(), iid: *iid });
             }
         }
         for ((table, lo, hi), held) in &self.ranges {
@@ -475,6 +480,35 @@ impl ReadSet {
                         }
                     }
                     newest_first(history);
+                }
+                ReadKey::Believed { table, iid } => {
+                    let row = (table.clone(), *iid);
+                    let (Some(Some(written)), Some(history)) = (events.get_mut(table), self.believed.get_mut(&row)) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    // A point precedes its believed versions in ReadKey order, so a held one is already brought forward.
+                    if let Some(whole) = self.points.get(&row) {
+                        let standing = visible::believed(whole);
+                        for event in standing { charge.event(event)?; }
+                        *history = standing.to_vec();
+                        continue;
+                    }
+                    let rows = match written {
+                        ForwardEvents::Points(points) => points.remove(iid).unwrap_or_default(),
+                        ForwardEvents::Shared(all) => all.iter().filter(|event| event.iid == *iid).cloned().collect(),
+                    };
+                    for event in &rows { charge.event(event)?; }
+                    let mut whole = std::mem::take(history);
+                    let was_whole = visible::is_whole(&whole);
+                    whole.extend(rows);
+                    newest_first(&mut whole);
+                    *history = visible::believed(&whole).to_vec();
+                    // A range that this row enters needs its whole history, which a row that nothing settled still gives.
+                    if was_whole && matches!(written, ForwardEvents::Shared(_)) {
+                        for event in &whole { charge.event(event)?; }
+                        self.points.insert(row, whole);
+                    }
                 }
                 ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
                     let is_seek = matches!(&key, ReadKey::Seek { .. });
