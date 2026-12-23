@@ -40,7 +40,8 @@ impl RetentionSnapshot {
 
     /// The lower of `after` and the fence of a standing suspension. Whoever decides over the suspended database reads at the
     /// fence, however long the suspension stands, and an inherited erase moves the time that the window is measured from.
-    /// Only the automatic floor stops there. An ordered raise passes the fence and ends its hold.
+    /// No ordered raise passes it, because a suspended writer admits none. A raise that an earlier build let pass left nothing
+    /// to hold.
     fn fenced(&self, after: Option<Version>) -> Result<Option<Version>> {
         let Some(fence) = self.fence else { return Ok(after) };
         let at = self.stream.version(Lsn(fence.position))?;

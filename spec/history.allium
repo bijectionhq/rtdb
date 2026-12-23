@@ -662,7 +662,7 @@ entity RaisedFloor {
     -- A time-based hold strictly inside a refused AsOf interval holds the restore cap the refusal identifies.
     -- A linked fork child holds its birth cut.
     -- A disposed, unlinked child holds nothing.
-    -- The fence of a suspension holds no ordered raise, because the raise is an ordered destruction. Reads at the fence are then refused CutRetired, and only a resume and a new suspension give a readable fence again.
+    -- No ordered raise passes the fence of a standing suspension. The writer refuses every raise while the database is suspended, so the caller resumes it first.
     -- The answer names the holder that clamped it.
     -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
     -- A raise to or below the floor in force changes nothing and logs nothing.
@@ -1368,7 +1368,7 @@ rule RaiseFloor {
     -- Before the first child is linked only the history window keeps the closing cut.
     -- They stop at the fence of a standing suspension too, whoever ordered it. The fence is where a decision over the suspended database reads, such as the look for legal holds before a drop, and an inherited erase moves the head whose time the window is measured from.
     -- That hold stays across an erase, a floor raise, a pool move and an unfinished resume, and it ends with the suspension: when a resume completes, a restore replaces the head or the database ends. A declared loss ends the database, and its successor is born without a suspension.
-    -- The hold delays no destruction, with one exception: a replaced census declaration whose edit has the time of the fence (CensusForgetsReplacedDeclarations). What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). An ordered raise passes the fence, and the fence holds nothing from then on (RaisedFloor).
+    -- The hold delays no destruction, with one exception: a replaced census declaration whose edit has the time of the fence (CensusForgetsReplacedDeclarations). What an erase has to remove goes at its deadline from the kept history as well, and a read at the fence shows it as erased (erasure.allium PurgeWaitsForDeadlineCopies). No ordered raise is admitted while the suspension stands (RaisedFloor).
     -- A suspension that stands for longer than the history window is told to an operator (rtdb_suspension_outlasts_window_total).
     -- An owner's raise is clamped by every linked child, whatever the parent decided (RaisedFloor).
     -- An incremental index retains bounded evidence for actual batch positions and the gaps each predecessor covers.
@@ -1470,7 +1470,7 @@ rule CensusForgetsReplacedDeclarations {
     -- As the read floor rises, by a published root or by RaiseFloor, the head drops each declaration whose successor came before the floor. Every root it cuts does the same at its own floor.
     -- It is a function of the log alone, so writer, followers and roots agree on it, and no later edit is needed.
     -- An edit with the time of the floor keeps the declaration it replaced: a commit of the same time lies below the edit and is still readable.
-    -- So where the edit has the time of the fence of a standing suspension, the replaced declaration stays until the suspension ends or RaiseFloor passes the fence, and an erase that reaches a key it names waits for that (erasure.allium PurgeWaitsForCensusKeys).
+    -- So where the edit has the time of the fence of a standing suspension, the replaced declaration stays until the suspension ends, and an erase that reaches a key it names waits for that (erasure.allium PurgeWaitsForCensusKeys).
     -- The declaration a filtered birth was counted under goes when the floor passes the birth's cut. The birth's position stays.
     when: ReadFloorRose(fold, floor)
 

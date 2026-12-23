@@ -232,7 +232,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
 }
 
 #[tokio::test]
-async fn a_suspended_writer_admits_restorable_floor_raises_while_refusing_writes() {
+async fn a_suspended_writer_advances_its_automatic_floor_while_refusing_writes() {
     let cell = Cell::new();
     let (mut writer, _) = suspended_writer(&cell).await;
     let epoch = writer.authority().unwrap();

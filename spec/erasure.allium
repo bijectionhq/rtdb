@@ -1305,7 +1305,7 @@ rule PurgeWaitsForCensusKeys {
     -- Bijection does: it declares two groups whose names, tables and places are constants of its code, declares no counter and never edits the register.
     -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
     -- The operator replaces the register without the entry, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
-    -- The fence of a suspension can hold the floor at an edit of the same time. That is the one place where a suspension holds an erase, and the same RaiseFloor ends it.
+    -- The fence of a suspension can hold the floor at an edit of the same time. That is the one place where a suspension holds an erase. No RaiseFloor is admitted there, so the end of the suspension ends it.
     -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
     -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
     -- A group's place has to have a live row, whenever it was written.

@@ -859,7 +859,7 @@ async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_lo
 
 /// Unrun.
 #[tokio::test]
-async fn the_automatic_floor_stops_at_the_fence_of_a_suspension_and_an_ordered_raise_passes_it() {
+async fn no_floor_passes_the_fence_of_a_standing_suspension() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -878,8 +878,8 @@ async fn the_automatic_floor_stops_at_the_fence_of_a_suspension_and_an_ordered_r
     let held = writer.fork_history().project_floor(through, Duration::ZERO, None).await.unwrap();
     assert!(held.position <= fence.basis.position(), "the fence stays readable: {held:?}");
 
-    let raised = writer.raise_floor(later.basis.position()).await.unwrap();
-    assert_eq!((raised.raised_to, raised.clamp), (later.basis.position(), None), "the fence delays no ordered raise");
-    assert!(refused_below_the_floor(&writer, fence));
-    assert_eq!(writer.history_lane(through, Duration::ZERO).await.unwrap(), None, "the fence holds nothing any more");
+    let refused = writer.raise_floor(later.basis.position()).await.unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
+    assert!(!refused_below_the_floor(&writer, fence));
+    assert_eq!(writer.history_lane(through, Duration::ZERO).await.unwrap(), Some(fence.basis.version()));
 }

@@ -599,7 +599,8 @@ message RestorableFloorsReply {
 // floor of the root it publishes (writer_history_floor), and a Changes feed
 // on the database receives one RestorableFloorsAdvanced for it.
 // Admitted under Write as EraseStatus is: one under the database's own
-// authority wakes a parked database, and a suspended one is still raised.
+// authority wakes a parked database. A suspended one refuses every raise,
+// because none passes the fence of a standing suspension: resume it first.
 // Refuses InvalidRequest for a cut past the head.
 
 message RaiseFloorRequest {

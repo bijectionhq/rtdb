@@ -1,7 +1,7 @@
 //! How low a restorable floor must stay, and whether this database's own log can record it.
 //!
 //! History below the floor can go, so each hold keeps the floor at or below what it reads. A floor that the owner raised
-//! stands above every hold, also above the fence of a suspension, since an ordered raise is an ordered destruction.
+//! stands above every hold. No raise is admitted while a suspension stands, so none passes its fence.
 //! `verification/verus/retention_floor` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -120,7 +120,7 @@ pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> 
 }
 
 /// The lowest version that `after` or the `fence` of a standing suspension needs. A fence whose history is gone holds nothing:
-/// the owner `raised` the floor past it, or its time was `retired`.
+/// an earlier build `raised` the floor past it, or its time was `retired`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(after, fence, raised, retired)))]
 pub fn fenced_lane(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
     let unraised = match raised {
@@ -155,11 +155,11 @@ fn a_birth_cut_holds_only_while_nothing_after_it_was_decided() {
 }
 
 #[test]
-fn a_fence_holds_until_an_ordered_raise_passes_it() {
+fn a_fence_holds_while_its_history_stands() {
     assert_eq!(fenced_lane(None, 7, None, false), Some(7));
     assert_eq!(fenced_lane(Some(9), 7, Some(7), false), Some(7), "a raise to the fence leaves it readable");
     assert_eq!(fenced_lane(Some(5), 7, None, false), Some(5));
-    assert_eq!(fenced_lane(Some(9), 7, Some(8), false), Some(9), "an ordered raise ends the hold");
+    assert_eq!(fenced_lane(Some(9), 7, Some(8), false), Some(9), "a raise of an earlier build past the fence left nothing to hold");
     assert_eq!(fenced_lane(None, 7, None, true), None);
 }
 

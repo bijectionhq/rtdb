@@ -19,16 +19,16 @@ use raise_step::{clamps_further, needs_record, raise_end, unfinished};
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
     /// The raise is clamped to the lowest cut a live hold, a scoped hold, a pinned read or a fork child's birth still
-    /// reads; a clamped raise goes as far as the clamp and says what held it. The fence of a suspension clamps no raise: the
-    /// raise is an ordered destruction, and a read at the fence is refused from then on.
+    /// reads; a clamped raise goes as far as the clamp and says what held it.
     /// Above the floor in force it logs a `HistoryFloorRaised`, whose fold refuses every read below it from the record
     /// on, raises the head annex's restorable floor, and publishes a root at the head that records it as its
     /// `writer_history_floor`; the roots, files and log below it are then collectable. At or below the floor in force it
     /// changes nothing. A repeat after an interrupted raise finishes it.
-    /// Admitted as erasure, so a suspended database is still purged. Refuses `rtdb.multi/floor-past-head` for a cut past
-    /// the head.
+    /// No ordered raise passes the fence of a standing suspension, so a suspended writer refuses every raise and the caller
+    /// resumes first. What an erase has to remove goes at its deadline without one. Refuses `rtdb.multi/floor-past-head` for a
+    /// cut past the head.
     pub async fn raise_floor(&mut self, requested: u64) -> Result<FloorRaise> {
-        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
+        self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;
         let writer_epoch = self.authority()?;
         let head = self.require_prefix()?.transactions.head().clone();
