@@ -24,7 +24,7 @@
       ],
       "require": {
         "a grant request carries the window of its own submission": "let grant = writer\\.grant_witnessed\\(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;",
-        "the upper-bound shortcut needs an assigned instant inside the submitted window": "Some\\(_\\) if window\\.not_before\\.is_none\\(\\) => \\{\\s*let provisional = writer\\.grant_at_floor\\(stream, census_moment\\.max\\(lower\\), window\\)\\?;\\s*provisional\\.time\\.assigned\\(\\)\\.is_ok\\(\\) && provisional\\.fit == rtdb_tx::time_window::WindowFit::Inside\\s*\\}"
+        "the upper-bound shortcut needs an assigned instant inside the submitted window": "WindowCheck::Judge => \\{\\s*let provisional = writer\\.grant_at_floor\\(stream, census_moment\\.max\\(lower\\), window\\)\\?;\\s*provisional\\.time\\.assigned\\(\\)\\.is_ok\\(\\) && provisional\\.fit == rtdb_tx::time_window::WindowFit::Inside\\s*\\}"
       }
     }
   ]

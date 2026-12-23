@@ -1,0 +1,128 @@
+{
+  "summary": "What one member of a decision group is decided on. append_may_witness and window_check say when the append alone may witness its time, append_ceiling the latest keeper reading that still lies by the time it was granted, holds_to_horizon when its retry key still holds, brings_forward which prepared reads the head can use, evidence_charge what they cost, and smaller_part and fewer_rows how a record that was too large is tried again. The clock bounds themselves, the staged suffix that brings the reads forward and the grant are facts of the caller.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/decisions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::member_step::append_may_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::window_check": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::holds_to_horizon": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::append_ceiling": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::laws::an_accepted_append_lies_by_its_assigned_time": "verification/verus/group_member/laws.rs",
+    "proof::laws::a_member_that_may_erase_takes_a_round": "verification/verus/group_member/laws.rs",
+    "proof::laws::a_lower_bound_takes_a_round": "verification/verus/group_member/laws.rs",
+    "proof::laws::unchanged_reads_belong_to_the_head": "verification/verus/group_member/laws.rs",
+    "proof::laws::every_try_is_smaller": "verification/verus/group_member/laws.rs"
+  },
+  "controls": {
+    "an_erase_is_not_stamped": {
+      "defect": "A request that may erase takes the append-bound path, which has no ceiling for its stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    append_witness && !erase_waits && !erases\n",
+          "replace": "    append_witness && !erase_waits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "append_may_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lower_bound_is_not_proven": {
+      "defect": "A member with a lower bound is judged at a time no round proved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    if lower_bound {\n        WindowCheck::Stamped\n    } else if upper_bound {",
+          "replace": "    if upper_bound {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "window_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lagging_keeper_is_forgotten": {
+      "defect": "A keeper that lags accepts an append whose true time is past the granted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "else { assigned - behind }\n}\n\n/// Whether reads",
+          "replace": "else { assigned }\n}\n\n/// Whether reads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "append_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_of_another_branch": {
+      "defect": "Reads of another cut at the same position are used although nothing was staged since.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    read_at == mark && (written || same_cut)\n",
+          "replace": "    read_at == mark\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "brings_forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_part_again": {
+      "defect": "A record that was too large is tried again unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "Some(budget / 2)",
+          "replace": "Some(budget)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "smaller_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_half": {
+      "defect": "A single row is split into nothing and itself, so the tries never end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "if rows > 1 {",
+          "replace": "if rows > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "fewer_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

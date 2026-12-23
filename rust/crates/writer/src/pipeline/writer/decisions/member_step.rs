@@ -1,0 +1,106 @@
+//! What one member of a decision group is decided on: its clock, its prepared reads, and how much of its work one record takes.
+//!
+//! `verification/verus/group_member` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a member's own time window asks before its append alone may witness its time.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum WindowCheck {
+    /// The member names no window.
+    Open,
+    /// The time the member would be granted has to lie inside its window.
+    Judge,
+    /// The member names a lower bound, which only a witness round proves.
+    Stamped,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn ceiling(assigned: int, behind: int) -> int {
+    if assigned - behind < i64::MIN { i64::MIN as int } else { assigned - behind }
+}
+
+} // verus!
+
+/// Whether the append itself may witness the member's time. A request that may erase is stamped at a round's ceiling, which
+/// this path does not have, and while an erase waits for its stamp every member takes a round.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (append_witness && !erase_waits && !erases)))]
+pub(super) fn append_may_witness(append_witness: bool, erase_waits: bool, erases: bool) -> bool {
+    append_witness && !erase_waits && !erases
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Stamped <==> lower_bound,
+        out is Open <==> !lower_bound && !upper_bound,
+))]
+pub(super) fn window_check(lower_bound: bool, upper_bound: bool) -> WindowCheck {
+    if lower_bound {
+        WindowCheck::Stamped
+    } else if upper_bound {
+        WindowCheck::Judge
+    } else {
+        WindowCheck::Open
+    }
+}
+
+/// Whether a retry key that lapses at `horizon` still holds at the `assigned` time. `lower` is the keepers' proven lower
+/// bound, which is the least time while no keeper answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (lower > i64::MIN && assigned < horizon)))]
+pub(super) fn holds_to_horizon(lower: i64, assigned: i64, horizon: i64) -> bool {
+    lower > i64::MIN && assigned < horizon
+}
+
+/// The latest raw clock reading at which a keeper may accept the append of a member granted `assigned`. An honest keeper's
+/// clock is at most `behind` behind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires 0 <= behind, ensures out == ceiling(assigned as int, behind as int)))]
+pub(super) fn append_ceiling(assigned: i64, behind: i64) -> i64 {
+    if assigned < i64::MIN + behind { i64::MIN } else { assigned - behind }
+}
+
+/// Whether reads prepared at a snapshot can be brought forward to the head. `read_at` is their position, `mark` the
+/// snapshot's, `same_cut` says that they were read at the head's cut, and `written` that a decision was staged since.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read_at == mark && (written || same_cut))))]
+pub(super) fn brings_forward(read_at: u64, mark: u64, same_cut: bool, written: bool) -> bool {
+    read_at == mark && (written || same_cut)
+}
+
+/// What the prepared reads take from the member's budget. What their snapshot reserved counts only while they are used at
+/// that same cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= bytes,
+        !same_cut ==> out == bytes,
+        same_cut ==> out == u64::MAX || out == bytes + reserved,
+))]
+pub(super) fn evidence_charge(bytes: u64, reserved: u64, same_cut: bool) -> u64 {
+    if same_cut { bytes.saturating_add(reserved) } else { bytes }
+}
+
+/// The budget of the next try after a record of `budget` was too large, or `None` once a smaller one cannot help.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(next) => next < budget && least / 2 <= next,
+        None => budget <= least,
+    },
+))]
+pub(super) fn smaller_part(budget: u64, least: u64) -> Option<u64> {
+    if budget > least { Some(budget / 2) } else { None }
+}
+
+/// How many of `rows` the next try keeps after a record of all of them was too large. A single row cannot be split.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(kept) => 0 < kept < rows,
+        None => rows <= 1,
+    },
+))]
+pub(super) fn fewer_rows(rows: usize) -> Option<usize> {
+    if rows > 1 { Some(rows / 2) } else { None }
+}

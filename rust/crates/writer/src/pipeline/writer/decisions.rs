@@ -7,6 +7,15 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+mod member_step;
+use member_step::{
+    WindowCheck, append_ceiling, append_may_witness, brings_forward, evidence_charge, fewer_rows, holds_to_horizon, smaller_part,
+    window_check,
+};
+
+/// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
+const LEAST_PART_BYTES: u64 = 64 << 10;
+
 /// `PinFenceSettlement`: a fresh attempt under a key a history pin is armed on is ordered only if its window ends by the
 /// earliest fence armed on it, so no grant orders it once the folded keeper-witnessed lower bound reaches that fence
 /// (`TimeWindowFilledAtGrant`) and the register's settlement of the key there is final. An unbounded window is refused.
@@ -190,7 +199,7 @@ impl MemberClock {
                 // `max_behind_us` so every honest accepting keeper satisfies
                 // `t_decision <= raw_at + max_behind_us <= assigned`.
                 let assigned = grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                Ok((Some(assigned.0.saturating_sub(max_behind_us)), Some(decided_wall_us)))
+                Ok((Some(append_ceiling(assigned.0, max_behind_us)), Some(decided_wall_us)))
             }
             MemberWitness::Stamped => Ok((None, None)),
         }
@@ -230,7 +239,7 @@ impl GroupClock {
         // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
         let erase_waits = database.write_state.erase_hold
             .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.lower()));
-        if append_witness && !erase_waits && !request.uses_erasure() && let Some(bounds) = authenticated_bounds {
+        if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let local = database.options.wall.now().as_micros();
@@ -250,20 +259,20 @@ impl GroupClock {
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
             let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
             let window = rtdb_tx::time_window::TimeWindow::of(request);
-            let fits_before = match window.before {
-                None => window.not_before.is_none(),
-                Some(_) if window.not_before.is_none() => {
+            let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
+                WindowCheck::Open => true,
+                WindowCheck::Judge => {
                     let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
                     provisional.time.assigned().is_ok() && provisional.fit == rtdb_tx::time_window::WindowFit::Inside
                 }
-                Some(_) => false,
+                WindowCheck::Stamped => false,
             };
             let fits_horizon = fits_before && match request.retry_horizon() {
                 None => true,
                 Some(horizon) => {
                     let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
                     let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                    lower > Timestamp::MIN && assigned < horizon
+                    holds_to_horizon(lower.0, assigned.0, horizon.0)
                         && request.admit_key(lower, writer.pipeline.meta()).is_ok()
                 }
             };
@@ -376,15 +385,17 @@ impl Writes<'_> {
     /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
     pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
-        /// A record names this much of any row, so a part that is refused below it is refused for another reason.
-        const LEAST_PART_BYTES: u64 = 64 << 10;
         let read = self.database.missed_prefix();
         let mut part = resolution.clone();
         let applied = loop {
-            match Box::pin(self.apply_resolution_once(&part)).await {
-                // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE && part.budget > LEAST_PART_BYTES => part.budget /= 2,
+            let refused = match Box::pin(self.apply_resolution_once(&part)).await {
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
                 applied => break applied,
+            };
+            // The budget counts neither the bounds nor the expiries a part settles. A smaller part leaves more to the next.
+            match smaller_part(part.budget, LEAST_PART_BYTES) {
+                Some(budget) => part.budget = budget,
+                None => break Err(refused),
             }
         };
         let result = match applied {
@@ -405,22 +416,24 @@ impl Writes<'_> {
     /// takes fewer: a write answers the copies it left, and the caller goes on with those. Like a resolution it holds no
     /// family closure first, because holding the closure is what removes unfinished copies.
     pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed::model::Row>)> {
-        /// A removal names this much of any copy, as a part of a resolution does.
-        const LEAST_PART_BYTES: u64 = 64 << 10;
         let read = self.database.missed_prefix();
         let mut left = Vec::new();
         let applied = loop {
-            match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
-                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => match &mut record.work {
-                    HeldCopiesWork::Write { copies, .. } if copies.len() > 1 => {
-                        let mut rest = copies.split_off(copies.len() / 2);
-                        rest.append(&mut left);
-                        left = rest;
-                    }
-                    HeldCopiesWork::Remove { budget } if *budget > LEAST_PART_BYTES => *budget /= 2,
-                    _ => break Err(refused),
-                },
+            let refused = match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
+                Err(refused) if refused.code == rtdb_log::errors::RECORD_TOO_LARGE => refused,
                 applied => break applied,
+            };
+            match &mut record.work {
+                HeldCopiesWork::Write { copies, .. } => {
+                    let Some(kept) = fewer_rows(copies.len()) else { break Err(refused) };
+                    let mut rest = copies.split_off(kept);
+                    rest.append(&mut left);
+                    left = rest;
+                }
+                HeldCopiesWork::Remove { budget } => match smaller_part(*budget, LEAST_PART_BYTES) {
+                    Some(smaller) => *budget = smaller,
+                    None => break Err(refused),
+                },
             }
         };
         let result = match applied {
@@ -917,8 +930,8 @@ impl Writes<'_> {
             if !request_matched { break; }
             let Some(writer) = self.database.seat.phase.serving() else { break; };
             if request.admit_key(now, writer.pipeline.meta()).is_err() { break; }
-            let charge = (prepared.reads.bytes() as u64).saturating_add(
-                if prepared.reads.cut() == initial_predecessor { prepared.admission.charged() } else { 0 },
+            let charge = evidence_charge(
+                prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == initial_predecessor,
             );
             let staging_room = admission.staging_room().saturating_sub(charge);
             let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { base_features };
@@ -1100,8 +1113,8 @@ fn try_resolve_preresolved(
     if resolved.mark != prepared.mark {
         return Ok(None);
     }
-    let charge = (prepared.reads.bytes() as u64).saturating_add(
-        if prepared.reads.cut() == pipeline.predecessor() { prepared.admission.charged() } else { 0 },
+    let charge = evidence_charge(
+        prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == pipeline.predecessor(),
     );
     let Some(candidate) = pipeline.judge_preresolved(
         resolved,
@@ -1196,7 +1209,7 @@ fn first_reads(
     let Some((written, staged)) = pipeline.staged_since(mark) else {
         return Ok(ReadRound::missing(head, keys));
     };
-    if reads.cut().basis.position() != mark.position || (written.is_empty() && reads.cut() != cut) {
+    if !brings_forward(reads.cut().basis.position(), mark.position, reads.cut() == cut, !written.is_empty()) {
         return Ok(ReadRound::missing(head, keys));
     }
     let valid_from = rtdb_tx::decide::read_valid_from(head, kernel);

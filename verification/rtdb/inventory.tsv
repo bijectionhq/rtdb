@@ -3986,6 +3986,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/writer/src/pipeline/writer/decisions/member_step.rs	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/area.json	-	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/area.json	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/laws.rs	-	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/laws.rs	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/proof.rs	-	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
+verification/verus/group_member/proof.rs	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
 verification/verus/request_charge/area.json	-	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
 verification/verus/request_charge/area.json	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active

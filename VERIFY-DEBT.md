@@ -5305,3 +5305,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   The answers are the same; the two debug lines of a restart are one.
   Owes a build, `cargo test --locked -p rtdb-session restart`, the area with its controls, clippy and the census.
 - `refactor(typed)`: `ordered_merge/position.rs` decides what a row position carries and compares positions for the sort and the continuation alike (READ-PAGE-11 and READ-PAGE-12 in `ordered_selection`). Not run: Verus with its three new controls, `cargo test --locked -p rtdb-typed filter`. That the order of `Value` is mirrored and transitive is a premise of READ-PAGE-11, and that `Binary` and `Timestamp` values compare as bytes and as numbers is read, not proved. The index tables are owed.
+- `refactor(writer)` decides in `pipeline/writer/decisions/member_step.rs` what a member of a decision group is decided on (Verus area `group_member`, 8 functions, 5 laws, 6 controls).
+  The behaviour is the same. The two `group-commit` rules on `first_reads` follow the new text.
+  Owes a build, `cargo test --locked -p rtdb-writer decisions`, the area with its controls, the shell tests that read `group-commit`, clippy and the census. The index tables are owed.
