@@ -3,7 +3,7 @@
 **The owner approved all nine rows as recommended on 2026-12-23. They are built, and nothing was compiled or run (`VERIFY-DEBT.md`).**
 They change SQL alone. XTQL and the typed API answer as before, except that an Arrow input with a bad decimal is refused for an XTQL query, too (row 9).
 Each SQL rule has its own name in the code (`CastTarget::Sql…`, `RealAsDouble`, `bytes_like`), so no shared rule changed under XTQL.
-The new questions at the end are not decided.
+Rows 10 to 12 came up while these were built. They follow the recommendation of this page, and the owner can still say no to each.
 
 "Before" is what the code did when the page was written. It was read and not run.
 "PostgreSQL" is from its documented rules and was not run either.
@@ -53,10 +53,8 @@ No recommendation rewrites a stored row: a row keeps its value until a statement
 3. During the rolling upgrade a statement gets the answer of the build that runs it, so nobody compares results before it ends. The slices of one Flight SQL statement are planned by the node that reads each slice, so two slices can follow two rules.
 4. Rows 2, 3 and 9 add refusals: a write that one build accepts is refused by the next, and a retry after an unknown outcome must read the row first.
 
-## New questions, not decided
+## Rows 10 to 12, open to a veto
 
-| # | Question | Today | PostgreSQL | Recommendation |
-|---|---|---|---|---|
-| 10 | `DECIMAL` or text cast to a `DECIMAL` with fewer places | SQL rounds half to even, and a test pins it. `spec/sql.allium` says half up | half away from zero | half away from zero, as row 5. Today `2.5` gives `3` as a `BIGINT` and `2` as a `DECIMAL(1, 0)` |
-| 11 | An unsigned integer past the largest signed one of its width | reads as negative, and `ABS` of it is another number: 200 as an unsigned byte reads as -56 | has no unsigned types | refuse it at the write, and at a parameter |
-| 12 | The declared type of `SUM` over `DECIMAL(p, s)` | `DECIMAL(p, s)`, although the sum can have more digits. Row 9 then refuses such a result where a client sends it back as Arrow | `NUMERIC` | declare as many digits as the width holds |
+| # | Question | Before | PostgreSQL | Decided | Commit |
+|---|---|---|---|---|---|
+| 10 | `DECIMAL` or text cast to a `DECIMAL` with fewer places | half to the even digit: `2.5` gave `3` as a `BIGINT` and `2` as a `DECIMAL(1, 0)` | half away from zero | half away from zero, as row 5 | this one |

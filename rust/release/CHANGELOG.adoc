@@ -286,6 +286,10 @@ Compute again: a column of an integer type that a statement filled from a `REAL`
 `CAST('2.5'::DECIMAL(3, 1) AS INTEGER)` is `3`, and was `2`. `CAST('-0.5'::DECIMAL(3, 1) AS INTEGER)` is `-1`, and was `0`.
 The range is judged after the rounding here too.
 Compute again: a column of an integer type that a statement filled from a `DECIMAL`.
+* A cast to a `DECIMAL` with fewer decimal places rounds a half away from zero, and used to round it to the even digit.
+`CAST('1.245' AS DECIMAL(5, 2))` is `1.25`, and was `1.24`. `CAST('-1.245' AS DECIMAL(5, 2))` is `-1.25`, and was `-1.24`.
+A half that rounds up can need one more digit: `CAST('8.5' AS DECIMAL(1, 0))` is `9`, and was `8`.
+Compute again: a `DECIMAL` column that a statement filled from a value with more decimal places.
 * A `DOUBLE`, a `DECIMAL` or a text outside the range of `REAL` is refused where it is cast to `REAL`.
 `CAST('1e39' AS REAL)` was infinity, and `CAST('1e-50' AS REAL)` was zero.
 The same holds for a `REAL` parameter that a client sends as text, and for a list of doubles that it binds as `REAL[]`.

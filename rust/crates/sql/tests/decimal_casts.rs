@@ -53,10 +53,14 @@ async fn decimal_casting_preserves_original_values_precision_scale_and_width_ass
 }
 
 #[tokio::test]
-async fn explicit_decimal_cast_uses_half_even_rounding_and_preserves_nulls() {
-    for (text, coefficient) in [("1.245", 124), ("1.255", 126), ("-1.245", -124), ("-1.255", -126)] {
+async fn explicit_decimal_cast_rounds_a_half_away_from_zero_and_preserves_nulls() {
+    for (text, coefficient) in [("1.245", 125), ("1.255", 126), ("1.2449", 124), ("-1.245", -125), ("-1.255", -126), ("-1.2449", -124), ("-0.005", -1), ("0.004", 0)] {
         assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
+        assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(9, 4)::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
     }
+    assert_eq!(query("SELECT '2.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(3, 1, 0, 128));
+    assert_eq!(query("SELECT '9.4'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(9, 1, 0, 128));
+    assert!(query("SELECT '9.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.is_err());
     assert_eq!(query("SELECT NULL::DECIMAL(5, 2)").await.unwrap(), (LogicalType::Null, Value::Null));
     assert_eq!(query("SELECT NULL::DECIMAL(0, 3)").await.unwrap(), (LogicalType::Null, Value::Null));
     assert!(query("SELECT 1000::DECIMAL(3)").await.is_err());
@@ -87,9 +91,9 @@ async fn a_decimal_reaches_an_integer_and_its_negation_without_a_double() {
 #[tokio::test]
 async fn array_decimal_casts_apply_options_and_preserve_element_nulls() {
     assert_eq!(query("SELECT ARRAY['1.245', NULL, '1.255']::DECIMAL(5,2)[]").await.unwrap(),
-        (LogicalType::list(LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: 2, bit_width: 128 }).maybe()), Value::list(vec![decimal(124, 5, 2, 128), Value::Null, decimal(126, 5, 2, 128)])));
+        (LogicalType::list(LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: 2, bit_width: 128 }).maybe()), Value::list(vec![decimal(125, 5, 2, 128), Value::Null, decimal(126, 5, 2, 128)])));
     assert_eq!(query("SELECT '{1.245,NULL,1.255}'::DECIMAL(5,2)[]").await.unwrap().1,
-        Value::list(vec![decimal(124, 5, 2, 128), Value::Null, decimal(126, 5, 2, 128)]));
+        Value::list(vec![decimal(125, 5, 2, 128), Value::Null, decimal(126, 5, 2, 128)]));
 }
 
 #[tokio::test]

@@ -231,7 +231,7 @@ A parenthesized length after any of these type names is a syntax error.
 
 `DECIMAL`, `NUMERIC`, and `DEC` retain existing decimal precision and scale when no precision is supplied.
 Other numeric and text inputs use precision 64, scale 9, and 256-bit storage.
-Explicit precision selects 128-bit storage through precision 32 and 256-bit storage through precision 64, with scale zero when omitted and half-even rounding.
+Explicit precision selects 128-bit storage through precision 32 and 256-bit storage through precision 64, with scale zero when omitted, and a half rounds away from zero.
 Array casts apply these rules recursively and preserve element nullability.
 Precision zero accepts null-only results; a non-null coefficient requires at least one digit.
 Scales larger than precision are valid when the unscaled coefficient fits, such as `0.001::DECIMAL(1,3)`.

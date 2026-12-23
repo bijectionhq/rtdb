@@ -104,8 +104,9 @@
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
 -- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
--- The bound decimal cast carries the dialect rule for rounding ties: SQL uses half up and XTQL uses half even.
--- Decimal ROUND at a fixed scale preserves the decimal representation and rounds ties half up.
+-- The bound decimal cast carries the dialect rule for rounding ties: SQL rounds a half away from zero, so -1.245 gives -1.25 at two places, and XTQL rounds a half to the even digit.
+-- The digits are counted after the rounding, so 9.5 does not fit one digit.
+-- Decimal ROUND at a fixed scale preserves the decimal representation and rounds a half away from zero.
 
 ---- Result typing
 
