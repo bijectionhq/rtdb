@@ -986,32 +986,20 @@ impl RebindableAppend {
                     Ok::<_, Anomaly>(write.map(|write| (record, Arc::new(write), ())))
                 })?;
                 let Some((judged, ())) = moved else { return Ok(None) };
-                let TransactionRecord::Tx(tx) = judged.record();
-                let next_meta = meta.advance_at(cut, census_moment)?;
-                let structural = crate::record_effect::structural_change(
-                    &[],
-                    &tx.effects,
-                    &|table| next_meta.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()),
-                );
-                let mut next_meta = next_meta.with_structural_change(structural);
-                let census = next_meta.census_fold_mut();
+                let mut census_ops = Vec::with_capacity(rows.len());
                 for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
                     let row_id = (table_id, row.iid);
-                    match row.kind {
-                        MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
-                            census.apply_measured_put(
-                                row_id, bucket, &counter_slots, counter, size,
-                                cut.system_time, valid_time, cut.basis.position(), ordinal as u64,
-                            )?;
-                        }
-                        MeasuredCensusKind::Delete => {
-                            census.apply_measured_delete(row_id, cut.system_time, valid_time)?;
-                        }
+                    census_ops.push(match row.kind {
+                        MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => ReboundCensusOp::Put {
+                            row_id, bucket, counter_slots, counter, size, valid_time, ordinal: ordinal as u64,
+                        },
+                        MeasuredCensusKind::Delete => ReboundCensusOp::Delete { row_id, valid_time },
                         MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                    }
+                    });
                 }
                 footprint.rebind_position(cut.basis.position());
-                Ok(Some((PreparedAppend { judged, meta: Arc::new(next_meta), sections, looked_up }, footprint)))
+                ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses: None, census_ops }
+                    .finish_meta(meta).map(Some)
             }
             RebindableKind::Adapter(adapter_state) => {
                 let Some(payload) = Self::rebind_adapter_body(
@@ -1038,7 +1026,7 @@ impl RebindableAppend {
         predecessor: Cut,
         tx_basis: Option<rtdb_value::position::TransactionKey>,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<ReboundAdapterPayload>> {
+    ) -> Result<Option<ReboundAppend>> {
         let Self {
             prepared, footprint, kind, snapshot_cut, original_request, ..
         } = self;
@@ -1071,7 +1059,7 @@ impl RebindableAppend {
         meta_for_checks: Option<&DbHead>,
         tx_basis: Option<rtdb_value::position::TransactionKey>,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<ReboundAdapterPayload>> {
+    ) -> Result<Option<ReboundAppend>> {
         let AdapterRebindable {
             split_frame,
             tables,
@@ -1289,7 +1277,7 @@ impl RebindableAppend {
             }
         }
         footprint.rebind_position(cut.basis.position());
-        Ok(Some(ReboundAdapterPayload {
+        Ok(Some(ReboundAppend {
             judged,
             sections,
             looked_up,
@@ -1316,9 +1304,9 @@ enum ReboundCensusOp {
     },
 }
 
-/// The pure, order-rebound payload produced by [`RebindableAppend::rebind_adapter_parallel`], ready
-/// to be folded sequentially onto the live [`DbHead`] in exact commit order.
-pub struct ReboundAdapterPayload {
+/// A decision moved to its new position, whose metadata is not folded yet. [`Self::finish_meta`] is the only way from
+/// here to a [`PreparedAppend`], and it reads the cut, the census moment and the effects from the moved record itself.
+pub struct ReboundAppend {
     judged: Judged<TransactionRecord, Arc<StagedWrite>>,
     sections: super::MetadataSections,
     looked_up: super::receipts::LookedUp,
@@ -1327,9 +1315,10 @@ pub struct ReboundAdapterPayload {
     census_ops: Vec<ReboundCensusOp>,
 }
 
-impl ReboundAdapterPayload {
+impl ReboundAppend {
     pub fn retained_batch_bytes(&self) -> u64 { self.judged.rows().retained_batch_bytes() }
 
+    /// Folds the moved record over `meta`, the head it follows in commit order.
     pub fn finish_meta(
         self,
         meta: &DbHead,

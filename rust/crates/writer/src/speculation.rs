@@ -589,7 +589,7 @@ impl SpeculativeHead {
         &self,
         identity: TxKey,
         frame: Frame,
-        payload: rtdb_tx::transact::ReboundAdapterPayload,
+        payload: rtdb_tx::transact::ReboundAppend,
         request: &GuardedWrite,
     ) -> Result<UnpublishedDecision> {
         self.require_append_room()?;

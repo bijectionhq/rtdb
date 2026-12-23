@@ -5024,3 +5024,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Every delay is the same as before.
   Owes `cargo test --locked -p rtdb-log a_retry_pauses`, a build of `rtdb-lineage`, `rtdb-cell` and `rtdb-writer`, and Verus `pause_step` with its 3 controls over the moved file.
 - refactor(fold-persisted): one verified file, `history/named_cut.rs`, decides where a named cut lies on the line of a head and what a definition lookup at it reads. `IndexHead` owns the lookups of definitions and `DbHead` passes them on, so neither has a copy. Three rules of `fold-meta` read `history.rs` now, and one new rule says that the database head passes its lookups on. Nothing was compiled, proved or tested. Owes `verus` for the area `named_cut` with its three controls, `cargo test --locked -p rtdb-fold-persisted --lib named_cut` (new) and `history`, the shell gate and `test_definition_lookups_use_the_head_and_requested_basis`, the census and the index tables.
+- A decision that moves to a later position gets its metadata in one place, `ReboundAppend::finish_meta`, for a plain write as for a typed one.
+  The plain path no longer folds its own copy of the head, the structural change and the census.
+  Nothing was compiled or run. Owed: `cargo test --locked -p rtdb-tx rebind` and `-p rtdb-writer speculation`.
