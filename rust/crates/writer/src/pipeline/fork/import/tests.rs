@@ -1187,7 +1187,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
         let held = sealed.erasure_reader.current();
         assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
         assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
-        assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()).unwrap(), imported.owed, "a root recovered from this history carries the debt");
+        assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()), imported.owed, "a root recovered from this history carries the debt");
     }
 
     let mut broken = head;
@@ -1260,6 +1260,38 @@ async fn a_boundary_recovery_hands_an_unresolved_imported_erase_to_the_loss_succ
             .fork_lost(&log, &recovered, SUCCESSOR, Timestamp(1_000), None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
         assert_eq!(born.decode().unwrap().owed(), owed, "the successor is born owing what the lost database owed");
     }
+}
+
+/// The first writer stops after its genesis, and the next one opens its segment with a boundary cut, above which it resolves
+/// the erase the database was born owing. The root at the boundary lies below the resolution, so it still owes the erase.
+#[tokio::test]
+async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_boundary() {
+    use rtdb_fold_persisted::durable_roots::{newest_root, root_objects};
+
+    let (_source_cell, mut image, _) = source().await;
+    let cell = partner().await;
+    let erase = FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [OWED_UNIT].into() };
+    image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
+    let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let interrupted = cell.writer(REPLACEMENT, 1).await;
+    let boundary = interrupted.state().head;
+    drop(interrupted);
+
+    let mut next = cell.writer(REPLACEMENT, 2).await;
+    next.flush_writer().flush().await.unwrap();
+    let roots: Vec<_> = root_objects(cell.store.as_ref(), REPLACEMENT).await.unwrap().into_iter()
+        .filter_map(|(_, root)| match root.unwrap() { ColdRoot::Root(root) => Some(root), _ => None }).collect();
+    let at_boundary = roots.iter().find(|root| root.through == boundary).expect("the boundary cut published its root");
+    assert_eq!(at_boundary.owed, imported.owed);
+
+    next.erasure_work().hold_family_closure().await.unwrap();
+    assert!(next.erasure_reader.current().unresolved().is_empty());
+    next.apply_transaction(&put(4, 4, "own")).await.unwrap();
+    next.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let newest = newest_root(cell.store.as_ref(), REPLACEMENT).await.unwrap().unwrap();
+    assert!(newest.through > boundary && newest.owed.is_empty(), "a root above the resolution owes nothing");
 }
 
 /// The first writer of a database has woken and committed nothing. No frame and no signed birth states the version line, and

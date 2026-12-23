@@ -173,14 +173,12 @@ impl WriterCore {
         self.erasure_work().finish_sealed_erasure(&HotTenure { log, segment, epoch }).await
     }
 
-    /// The family erases this database was born owing and has not resolved at the state it holds, which a root recovered
-    /// without its writer carries on.
-    pub(super) fn unresolved_birth_erases(&self, through: Version) -> Result<Vec<AppliedClosure>> {
-        let opening = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
+    /// The family erases this database was born owing and had not resolved at `through`. Each root cut there carries them.
+    pub(in crate::pipeline) fn unresolved_birth_erases(&self, through: Version) -> Vec<AppliedClosure> {
         let masks = self.erasure_reader.current();
-        Ok(opening.root.root().owed().iter().filter(|owed| {
+        self.seat.opening_debt.iter().filter(|owed| {
             !masks.resolved_by(owed.issuer.into_bytes(), owed.position, through)
-        }).cloned().collect())
+        }).cloned().collect()
     }
 
     /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` do not cover an erase
@@ -246,7 +244,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version)? })
+        Ok(RootRef { history: self.flush_read().root_checkpoint(end)?, root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: self.unresolved_birth_erases(version) })
     }
 
     /// Resume K4 from the very image replay opened. Listing again can select another

@@ -250,6 +250,9 @@ struct RootBasis {
     previous: Option<(Lsn, ObjectRef)>,
     existing: Option<RootPublish>,
     erase: rtdb_fold_core::erasure::LedgerMark,
+    /// The family erases the database was born owing and had not resolved at the cut. A resolution above the cut, as after
+    /// a boundary cut that opened a segment, leaves them owed here.
+    owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
 }
 
 impl RootBasis {
@@ -552,7 +555,7 @@ impl RetentionPlan {
             }
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);
-        let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: Vec::new() };
+        let root = RootRef { history: basis.history.clone(), root_publish: publish, through: basis.through, last_masking, depth: basis.meta.fork_depth(), owed: basis.owed.clone() };
         let certificate = certify_root(seat, Some(self.tip), self.consumed, &root).await?;
         #[cfg(test)]
         if let Some(gate) = self.gate {
@@ -1468,6 +1471,7 @@ impl FlushWriter<'_> {
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
             erase: self.database.erasure_reader.mark(),
+            owed: self.database.unresolved_birth_erases(through),
         };
         Ok(Checkpoint {
             basis, catalogs: self.database.catalogs().clone(), since: state.delta_base().cloned(),
@@ -2660,7 +2664,8 @@ impl FlushRead<'_> {
         let state = self.database.require_prefix()?;
         let cut = state.cut.as_ref().filter(|cut| cut.through() == root_publish.frontier.0);
         let (tip, consumed) = cut.map_or_else(|| (None, state.consumed()), |cut| (Some(cut.tip), cut.consumed));
-        let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed: Vec::new() };
+        let owed = self.database.unresolved_birth_erases(root_publish.frontier);
+        let root = RootRef { history: self.root_checkpoint(through)?, root_publish, through, last_masking, depth, owed };
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = certify_root(seat, tip, consumed, &root).await?;
         self.store_certified(writer_epoch, &root, checkpoint, upload_expires).await

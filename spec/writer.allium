@@ -115,6 +115,7 @@
 -- A recovery image export reads one database at a committed cut only from durable state: the newest root object at or below the cut, the catalog closure that root names, and the committed records above it read back from the keepers through its own reader seat.
 -- The exported closure also holds every file a catalog publication among those records names, so a flush or compaction whose root object is not the newest at or below the cut never leaves the suffix naming a file outside the image.
 -- A database born on an imported root that owes family erases resolves each before it serves, and refuses its first root of its own until it has.
+-- A root whose cut lies below a resolution still owes that erase and says so, as the root at the boundary that opens a segment does.
 -- Repeated takeover compares next packet admission, receipt continuations and the ordered queue.
 -- The first admitted frame identifies the predecessor head, transaction position and time.
 -- If no packet runs, this replay observer cannot distinguish predecessors from their coordinates alone.

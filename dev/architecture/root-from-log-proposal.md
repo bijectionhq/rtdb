@@ -23,7 +23,7 @@
 
 - **The masking position.** Too low a value says that nothing was erased above it, and a later reader could then show erased rows. The value of an older root is too low by construction. If one record between the segment's base and the position is gone, the open is refused as it is today.
   The keepers' own answer about their newest masking position is no substitute: it speaks of the end of the log and not of the root.
-- **The owed erases.** That a publication means "none owed" rests on two facts. `RecordSections::root` alone makes such a record, which the type and shell `native-decisions` keep. The roots that the writer stores for it are written with an empty `owed` (`flush.rs`), which has no check yet.
+- **The owed erases.** A publication does not say "none owed". A root at a boundary cut lies below the resolution that the writer appends after it, and only its object says what it owes. So the open takes the debt of the older image it starts from and leaves out what the database's own ledger resolved at or below the publication, as `WriterCore::unresolved_birth_erases` does.
 - **The seal.** It is never made up from the publication. A root that was parked and not followed by another stays refused.
 - **The digest of the object.** The register names it. The open does not write another object under that name.
 

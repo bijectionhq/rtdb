@@ -524,10 +524,12 @@ This preload can be the only refresh before genesis.
 `ErasureReader::owe_from_birth` folds the borrowed closures before taking the cache lock and invalidates the merged capture on a change to the full birth mask.
 An invalid closure leaves the previous capture intact and fails opening.
 The root codec requires strict issuer and position order, so no additional queue ordinal is needed.
-`WriterCore::unresolved_birth_erases` still filters the opening root in its original order, preserving individual deadlines even where the mask records only a minimum.
+`WriterCore::unresolved_birth_erases` still filters the opening root's debt in its original order, preserving individual deadlines even where the mask records only a minimum.
 The first mask closes the units even if the writer stops there.
 After a local resolution the mask still closes them, and `resolved_by` leaves the obligation outstanding at earlier cuts.
-A root a seated writer cuts owes nothing, so its bytes are unchanged.
+A writer can cut a root below its own resolution: the boundary cut is the first record of a segment, and the resolution comes after it.
+That boundary root carries the debt too, by the same function.
+A root cut above the resolution owes nothing.
 
 Two kinds of object are stored before a root names them and hold no row file.
 

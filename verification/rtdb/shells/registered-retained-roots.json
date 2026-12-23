@@ -47,7 +47,7 @@
       "require": {
         "ordinary retirement requires the applied control beyond the opening": "(?s)fn covering\\(state: &Committed\\).*?let newest = state\\.newest_root\\(\\)\\.filter\\(\\|newest\\| newest\\.releases_log\\(\\)\\)\\?;\\s+let publish = &newest\\.root_publish;\\s+\\(state\\.contains_root_publish\\(publish\\) && state\\.root_history\\.covers\\(\\(publish\\.through\\.0, publish\\.root\\)\\)\\)\\s+\\.then\\(\\|\\| publish\\.clone\\(\\)\\).*?covering: SegmentScan::covering\\(self\\.database\\.require_prefix\\(\\)\\?\\)",
         "park registration derives the catalog from the installed head": "(?s)async\\s+fn\\s+register_parked_root\\(.*?let\\s+image\\s+=\\s+rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head\\(&head\\.value\\).*?let\\s+published\\s+=\\s+image\\.parked_publication\\(db\\)\\?;\\s+let\\s+checkpoint\\s+=\\s+image\\.basis\\.checkpoint\\(\\).*?\\.park_checkpoint\\(db,\\s+writer_epoch,\\s+published,\\s+checkpoint,\\s+admission,\\s+stored\\)\\.await",
-        "the seated writer certifies a root free of inherited erases": "let root = RootRef \\{ history: basis\\.history\\.clone\\(\\), root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: Vec::new\\(\\) \\};\\s+let certificate = certify_root\\(seat, Some\\(self\\.tip\\), self\\.consumed, &root\\)\\.await\\?;",
+        "the seated writer certifies a root that tells the inherited erases it still owes": "let root = RootRef \\{ history: basis\\.history\\.clone\\(\\), root_publish: publish, through: basis\\.through, last_masking, depth: basis\\.meta\\.fork_depth\\(\\), owed: basis\\.owed\\.clone\\(\\) \\};\\s+let certificate = certify_root\\(seat, Some\\(self\\.tip\\), self\\.consumed, &root\\)\\.await\\?;",
         "the writer withholds before append and clears only for its covered winner": "(?s)self\\.database\\.flush_cut\\.sketches_dropped = true;\\s+self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+Ok\\(\\(\\)\\).*?async fn append_root\\(.*?let root = \\(stored\\.named\\(\\)\\.through\\.0, stored\\.named\\(\\)\\.root\\);.*?let Some\\(root_published\\) = self\\.database\\.writes\\(\\)\\.append_root_record\\(writer_epoch, stored\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s+(?://[^\\n]*\\n\\s*)*if let Err\\(error\\) = self\\.database\\.erasure_work\\(\\)\\.cover_unrooted\\(root\\)\\.await .*?if !owes_jobs\\(self\\.database\\.flush_cut\\.unrooted\\.is_some\\(\\), self\\.database\\.flush_cut\\.sketches_dropped\\) \\{\\s+let covered = rtdb_fold_persisted::sections::RootCovered \\{\\s+publication: root_published\\.0, through: root\\.0, root: root\\.1,\\s+\\};\\s+let sections = rtdb_history::Entry::single\\(&covered\\)\\?;\\s+self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[sections\\]\\)\\.await\\?;\\s+\\}\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?if roots\\.overtaken_by\\(winner\\) \\{"
       }
     },
@@ -302,6 +302,25 @@
       ],
       "forbid": {
         "a root publication reaches the log from another place": "Entry::single\\(\\s*&[\\w:]*RootPublish\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a root owes what was unresolved at its own cut": "owed: self\\.database\\.unresolved_birth_erases\\(through\\),\\s*\\};[\\s\\S]*?let owed = self\\.database\\.unresolved_birth_erases\\(root_publish\\.frontier\\);\\s*let root = RootRef \\{ history: self\\.root_checkpoint\\(through\\)\\?, root_publish, through, last_masking, depth, owed \\};"
+      },
+      "forbid": {
+        "no root of the writer states a debt of its own": "\\bowed: Vec::new\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "the debt that a cut root carries is the debt of the root the database opened from": "fn hold_birth_erases\\(&mut self, root: &ColdRoot\\) -> Result<\\(\\)> \\{\\s*self\\.erasure_reader\\.owe_from_birth\\(root\\.owed\\(\\)\\)\\?;\\s*self\\.seat\\.opening_debt = root\\.owed\\(\\)\\.to_vec\\(\\);"
       }
     }
   ]

@@ -1210,8 +1210,12 @@ class HistoryShellTests(ShellCase):
 
     def test_hot_publication_uses_the_cas_winner_before_fork(self):
         for law, original, mutant in (
-            ("the seated writer certifies a root free of inherited erases",
-             "depth: basis.meta.fork_depth(), owed: Vec::new()", "depth: basis.meta.fork_depth(), owed: inherited"),
+            ("the seated writer certifies a root that tells the inherited erases it still owes",
+             "depth: basis.meta.fork_depth(), owed: basis.owed.clone()", "depth: basis.meta.fork_depth(), owed: inherited"),
+            ("a root owes what was unresolved at its own cut",
+             "self.database.unresolved_birth_erases(root_publish.frontier)", "Vec::new()"),
+            ("the debt that a cut root carries is the debt of the root the database opened from",
+             "self.seat.opening_debt = root.owed().to_vec();", ""),
             ("writerless promotion requires the exact still protected identity at that epoch",
              "self.observe_boundary(database, authority, record, true).await",
              "self.observe_boundary(database, authority, record, false).await"),

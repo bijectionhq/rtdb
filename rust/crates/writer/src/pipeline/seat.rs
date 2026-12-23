@@ -3,6 +3,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
+use rtdb_keys::family_head::recovery::image::AppliedClosure;
 use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
@@ -87,6 +88,9 @@ pub(super) struct WriterState {
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
     pub(super) opening_root: Option<OpeningRoot>,
+    /// The family erases that the root this database opened from still owed. A root that it cuts carries those that were not
+    /// resolved at its cut ([`WriterCore::unresolved_birth_erases`]).
+    pub(super) opening_debt: Vec<AppliedClosure>,
     /// The prefix actually installed before suffix replay, absent on a birth or unfinished open.
     writer_opening: Option<WriterOpening>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
@@ -114,6 +118,7 @@ impl WriterState {
             register: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
+            opening_debt: Vec::new(),
             writer_opening: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
@@ -590,11 +595,12 @@ impl SeatStatus<'_> {
 impl WriterCore {
     /// Holds the family erases `root` still owes ([`ColdRoot::owed`]) in this database's erasure reader, so its reads
     /// admit them under the family mask from its first read and its writer resolves each in its own history before it
-    /// cuts a root. A regional replacement's imported birth root carries them (RG-833), and so do the boundary root
-    /// recovered from its history without a writer and a fork born on that root. A root a writer cut owes none, its own
-    /// ledger recording every resolution.
-    pub(super) fn hold_birth_erases(&self, root: &ColdRoot) -> Result<()> {
-        self.erasure_reader.owe_from_birth(root.owed())
+    /// serves. A regional replacement's imported birth root carries them (RG-833), and so does each root cut below their
+    /// resolution, with a writer or without one, and a fork born on such a root.
+    pub(super) fn hold_birth_erases(&mut self, root: &ColdRoot) -> Result<()> {
+        self.erasure_reader.owe_from_birth(root.owed())?;
+        self.seat.opening_debt = root.owed().to_vec();
+        Ok(())
     }
 
     pub(super) async fn prepare_birth_append(
