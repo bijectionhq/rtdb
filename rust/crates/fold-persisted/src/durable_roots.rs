@@ -27,10 +27,12 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 mod fork_catalog;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod object_frame;
 pub mod publication;
 pub mod retained;
 mod root_choice;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
 pub mod staged_selection;
 

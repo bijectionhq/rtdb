@@ -1,8 +1,12 @@
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod boundary;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod coverage;
 mod event_revision;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod install;
 mod transaction;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod relation;
 mod rows;
 mod state;

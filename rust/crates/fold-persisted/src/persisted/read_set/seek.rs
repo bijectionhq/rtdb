@@ -290,7 +290,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + size_of::<Vec<ProjectedEvent<T>>>();
-    let scratch = if iids.windows(2).any(|pair| pair[0] >= pair[1]) {
+    let scratch = if !iids.is_sorted_by(|left, right| left < right) {
         Some(reader.memory.reserve(iids.len().saturating_mul(scratch_per_key))?)
     } else {
         None
@@ -313,23 +313,26 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     Ok((histories, work))
 }
 
+#[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
 fn distinct_iids(iids: &[Iid], order: &[usize]) -> Vec<Iid> {
     let mut unique: Vec<_> = order.iter().map(|&index| iids[index]).collect();
     unique.dedup();
     unique
 }
 
+#[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
 fn restore_order<T: Clone>(
     iids: &[Iid], order: &[usize], histories: Vec<Vec<T>>, mut charge: impl FnMut(&T) -> Result<()>,
 ) -> Result<Vec<Vec<T>>> {
     let mut output = vec![Vec::new(); iids.len()];
     let groups = order.chunk_by(|&a, &b| iids[a] == iids[b]);
     for (group, history) in groups.zip(histories) {
-        for &index in &group[1..] {
+        let [last, others @ ..] = group else { continue };
+        for &index in others {
             for event in &history { charge(event)?; }
             output[index] = history.clone();
         }
-        output[group[0]] = history;
+        output[*last] = history;
     }
     Ok(output)
 }
@@ -374,11 +377,8 @@ pub async fn seek_iid_window<T: Send>(
 
     let wanted = target.get() + 1;
     let mut iids = reader.iid_prefix(table, (lo, hi), &tries, &mut keyed, wanted).await?;
-    let next = if iids.len() < wanted {
-        None
-    } else {
-        let first = iids[0].cell();
-        let boundary = iids[target.get()].cell();
+    let next = if let (Some(first), Some(boundary)) = (iids.first(), iids.get(target.get())) {
+        let (first, boundary) = (first.cell(), boundary.cell());
         if first == boundary {
             // A dense first cell is indivisible, even when the caller's target is one.
             let (cell_lo, cell_hi) = (Iid((u128::from(first) << 64).to_be_bytes()),
@@ -392,6 +392,8 @@ pub async fn seek_iid_window<T: Send>(
             iids.truncate(iids.partition_point(|iid| iid.cell() < boundary));
             Some(boundary)
         }
+    } else {
+        None
     };
     if iids.is_empty() { return Ok(IidWindow { histories: Vec::new(), next }); }
     let mut decoded = BTreeMap::new();

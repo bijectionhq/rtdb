@@ -15,6 +15,7 @@ use rtdb_value::{coord::Version, error::Result, schema::Framed};
 
 use crate::HeadState;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod decision;
 pub use decision::{Held, Settled, Settlement};
 

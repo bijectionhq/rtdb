@@ -133,13 +133,13 @@ impl StagedWrite {
         let row_count = batch.len();
         if valid_times.is_some_and(|valids| valids.len() != row_count) { return Ok(None); }
         let mut headers = batch.headers().to_vec();
-        let op_kind = headers[0].op;
+        let Some(op_kind) = headers.first().map(|header| header.op) else { return Ok(None) };
         for (ordinal, header) in headers.iter_mut().enumerate() {
             header.system_from = tx_key.system_time;
             header.position = Some(EventPosition { transaction: tx_key.tx_id, ordinal: ordinal as u64 });
-            if let Some(valids) = valid_times {
-                header.valid_time = valids[ordinal];
-            }
+        }
+        if let Some(valids) = valid_times {
+            for (header, valid) in headers.iter_mut().zip(valids) { header.valid_time = *valid; }
         }
         let schema = Arc::clone(batch.funded().schema());
         let mut columns = batch.funded().columns().to_vec();
@@ -173,17 +173,17 @@ impl StagedWrite {
             None
         };
         let (slab_buf, slab_owner) = slab.freeze(memory)?;
-        columns[pos_idx] = slice_positions(&slab_buf, pos_slice, slab_owner.clone())?;
-        columns[sys_idx] = slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone());
+        set_column(&mut columns, pos_idx, slice_positions(&slab_buf, pos_slice, slab_owner.clone())?)?;
+        set_column(&mut columns, sys_idx, slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone()))?;
         if let (Some(vf_i), Some(vt_i), Some((vf_s, vt_s))) = (vf_idx, vt_idx, valid_slices) {
-            columns[vf_i] = slice_timestamps(&slab_buf, vf_s, row_count, slab_owner.clone());
-            columns[vt_i] = slice_timestamps(&slab_buf, vt_s, row_count, slab_owner.clone());
+            set_column(&mut columns, vf_i, slice_timestamps(&slab_buf, vf_s, row_count, slab_owner.clone()))?;
+            set_column(&mut columns, vt_i, slice_timestamps(&slab_buf, vt_s, row_count, slab_owner.clone()))?;
         }
         if let (Some(op), Some(plan)) = (op_idx, basis_plan) {
             let Some(patched_op) = patch_put_written_basis_slab(
-                &columns[op], plan, row_count, &slab_buf, slab_owner.clone(), memory,
+                column_at(&columns, op)?, plan, row_count, &slab_buf, slab_owner.clone(), memory,
             )? else { return Ok(None) };
-            columns[op] = patched_op;
+            set_column(&mut columns, op, patched_op)?;
         }
         let funded = FundedBatch::from_columns(schema, columns, row_count)?;
         row.batch = Some(IndexBatch::from_rebound(batch, funded, headers, memory)?);
@@ -282,14 +282,14 @@ impl StagedWrite {
                         None
                     };
                     let (slab_buf, slab_owner) = slab.freeze(memory)?;
-                    columns[pos_idx] = slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?;
-                    columns[sys_idx] = slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone());
+                    set_column(&mut columns, pos_idx, slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?)?;
+                    set_column(&mut columns, sys_idx, slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone()))?;
                     if let Some(plan) = basis_plan {
                         let op = schema.index_of("op").map_err(invalid)?;
                         let Some(patched_op) = patch_put_written_basis_slab(
-                            &columns[op], plan, put_count, &slab_buf, slab_owner.clone(), memory,
+                            column_at(&columns, op)?, plan, put_count, &slab_buf, slab_owner.clone(), memory,
                         )? else { return Ok(None) };
-                        columns[op] = patched_op;
+                        set_column(&mut columns, op, patched_op)?;
                     }
                 }
                 TableRebind::Index => {
@@ -303,15 +303,15 @@ impl StagedWrite {
                         BasisPlan::Generic(ty, basis_bytes)
                     };
                     let (slab_buf, slab_owner) = slab.freeze(memory)?;
-                    columns[pos_idx] = slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?;
+                    set_column(&mut columns, pos_idx, slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?)?;
                     let sys_col = slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone());
-                    columns[sys_idx] = sys_col.clone();
-                    columns[schema.index_of("_valid_from").map_err(invalid)?] = sys_col;
+                    set_column(&mut columns, sys_idx, sys_col.clone())?;
+                    set_column(&mut columns, schema.index_of("_valid_from").map_err(invalid)?, sys_col)?;
                     let op = schema.index_of("op").map_err(invalid)?;
                     let Some(patched_op) = patch_put_written_basis_slab(
-                        &columns[op], basis_plan, row_count, &slab_buf, slab_owner.clone(), memory,
+                        column_at(&columns, op)?, basis_plan, row_count, &slab_buf, slab_owner.clone(), memory,
                     )? else { return Ok(None) };
-                    columns[op] = patched_op;
+                    set_column(&mut columns, op, patched_op)?;
                 }
                 TableRebind::Changes { pos_offsets } => {
                     if pos_offsets.len() != row_count || headers.iter().any(|h| h.op != EventOp::Put) {
@@ -320,7 +320,7 @@ impl StagedWrite {
                     for header in &mut headers { header.valid_time = from_commit; }
                     let op = schema.index_of("op").map_err(invalid)?;
                     let (id_slot, basis_slot, iid_slice, id_slices, basis_plan) = {
-                        let original_op = &columns[op];
+                        let original_op = column_at(&columns, op)?;
                         let Some(union) = original_op.array().as_any().downcast_ref::<UnionArray>() else { return Ok(None) };
                         let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None) };
                         let Some((_, (tag, _))) = fields.iter().enumerate().find(|(_, (_, field))| field.name() == "put")
@@ -328,7 +328,7 @@ impl StagedWrite {
                         let Some(put) = union.child(tag).as_any().downcast_ref::<StructArray>() else { return Ok(None) };
                         if put.len() != row_count { return Ok(None) };
                         let Some(id_slot) = put.fields().iter().position(|field| field.name() == "_id") else { return Ok(None) };
-                        let Some(id_array) = put.columns()[id_slot].as_any().downcast_ref::<BinaryArray>() else { return Ok(None) };
+                        let Some(id_array) = put.column(id_slot).as_any().downcast_ref::<BinaryArray>() else { return Ok(None) };
                         let basis_name = rtdb_format::SystemColumn::WrittenBasis.name();
                         let Some(basis_slot) = put.fields().iter().position(|field| field.name() == basis_name) else { return Ok(None) };
                         let Some(basis_ty) = batch.put_types().get(basis_name) else { return Ok(None) };
@@ -338,13 +338,11 @@ impl StagedWrite {
                         let iid_start = slab.bytes.len();
                         for (row_idx, (header, &pos_offset)) in headers.iter_mut().zip(pos_offsets).enumerate() {
                             let old_id = id_array.value(row_idx);
-                            if pos_offset.checked_add(8).is_none_or(|end| end > old_id.len())
-                                || &old_id[pos_offset..pos_offset + 8] != old_pos_bytes.as_slice()
-                            {
-                                return Ok(None);
-                            }
                             let mut updated = old_id.to_vec();
-                            updated[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                            let Some(position) = updated.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>())
+                                else { return Ok(None) };
+                            if *position != old_pos_bytes { return Ok(None); }
+                            *position = new_pos_bytes;
                             let new_iid = table_iids.of(&EntityId::Binary(updated.clone()));
                             header.iid = new_iid;
                             slab.bytes.extend_from_slice(&new_iid.0);
@@ -360,17 +358,16 @@ impl StagedWrite {
                         (id_slot, basis_slot, iid_slice, id_slices, basis_plan)
                     };
                     let (slab_buf, slab_owner) = slab.freeze(memory)?;
-                    columns[pos_idx] = slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?;
+                    set_column(&mut columns, pos_idx, slice_positions(&slab_buf, pos_offset_start, slab_owner.clone())?)?;
                     let sys_col = slice_timestamps(&slab_buf, sys_slice, row_count, slab_owner.clone());
-                    columns[sys_idx] = sys_col.clone();
-                    columns[schema.index_of("_valid_from").map_err(invalid)?] = sys_col;
+                    set_column(&mut columns, sys_idx, sys_col.clone())?;
+                    set_column(&mut columns, schema.index_of("_valid_from").map_err(invalid)?, sys_col)?;
                     let iid_array = FixedSizeBinaryArray::try_new(
                         16,
                         slab_buf.slice_with_length(iid_slice.0, iid_slice.1),
                         None,
                     ).map_err(invalid)?;
-                    columns[schema.index_of("_iid").map_err(invalid)?] =
-                        FundedColumn::from_funded_copies(Arc::new(iid_array), slab_owner.clone());
+                    set_column(&mut columns, schema.index_of("_iid").map_err(invalid)?, FundedColumn::from_funded_copies(Arc::new(iid_array), slab_owner.clone()))?;
                     let id_col_array = slice_binary(&slab_buf, id_slices, row_count)?;
                     let (basis_col_array, extra_owner) = match basis_plan {
                         BasisPlan::Slab(slices) => (slice_binary(&slab_buf, slices, row_count)?, slab_owner.clone()),
@@ -378,7 +375,8 @@ impl StagedWrite {
                             let value = Value::Binary(bytes.to_vec());
                             let refs = vec![&value; row_count];
                             let col = rtdb_columnar::copy_funded_column_refs(ty, &refs, memory)?;
-                            let mut combined_op = columns[op].with_replaced_array(Arc::clone(columns[op].array()), slab_owner.clone());
+                            let combined_op = column_at(&columns, op)?;
+                            let mut combined_op = combined_op.with_replaced_array(Arc::clone(combined_op.array()), slab_owner.clone());
                             for owner in col.owners() {
                                 combined_op = combined_op.with_replaced_array(Arc::clone(combined_op.array()), Some(Arc::clone(owner)));
                             }
@@ -387,18 +385,18 @@ impl StagedWrite {
                                 &[(id_slot, id_col_array), (basis_slot, Arc::clone(col.array()))],
                                 None,
                             )? else { return Ok(None) };
-                            columns[op] = patched;
+                            set_column(&mut columns, op, patched)?;
                             let funded = FundedBatch::from_columns(schema, columns, row_count)?;
                             row.batch = Some(IndexBatch::from_rebound(batch, funded, headers, memory)?);
                             continue;
                         }
                     };
                     let Some(patched_op) = patch_put_struct_column(
-                        &columns[op],
+                        column_at(&columns, op)?,
                         &[(id_slot, id_col_array), (basis_slot, basis_col_array)],
                         extra_owner,
                     )? else { return Ok(None) };
-                    columns[op] = patched_op;
+                    set_column(&mut columns, op, patched_op)?;
                 }
             }
             let funded = FundedBatch::from_columns(schema, columns, row_count)?;
@@ -442,14 +440,14 @@ impl StagedWrite {
                         let Some(ver_start) = entry.key.len().checked_sub(VersionId::ENCODED + 16) else { return Ok(None) };
                         let mut old_ver = Vec::with_capacity(VersionId::ENCODED);
                         entry.version.encode(&mut old_ver);
-                        if &entry.key[ver_start..ver_start + VersionId::ENCODED] != old_ver.as_slice() {
-                            return Ok(None);
-                        }
+                        let Some(slice) = entry.key.get_mut(ver_start..)
+                            .and_then(|tail| tail.first_chunk_mut::<{ VersionId::ENCODED }>()) else { return Ok(None) };
+                        if slice.as_slice() != old_ver.as_slice() { return Ok(None); }
                         entry.version.version = new_position;
                         entry.version.system_from = new_time;
                         let mut new_ver = Vec::with_capacity(VersionId::ENCODED);
                         entry.version.encode(&mut new_ver);
-                        entry.key[ver_start..ver_start + VersionId::ENCODED].copy_from_slice(&new_ver);
+                        slice.copy_from_slice(&new_ver);
                     } else {
                         entry.version.version = new_position;
                         entry.version.system_from = new_time;
@@ -684,7 +682,7 @@ impl RebindSlab {
         let mut blocks = try_funded_vec_with_capacity::<AlignedBlock64>(num_blocks, credit.allocator())?;
         for chunk in self.bytes.chunks(64) {
             let mut block = AlignedBlock64([0u8; 64]);
-            block.0[..chunk.len()].copy_from_slice(chunk);
+            block.0.split_at_mut(chunk.len()).0.copy_from_slice(chunk);
             blocks.push(block);
         }
         Ok(FundedAllocation::from_aligned_blocks(blocks, byte_len, None))
@@ -738,6 +736,16 @@ fn slice_binary(
     Ok(Arc::new(array))
 }
 
+/// The column a schema placed at `at`.
+fn column_at(columns: &[FundedColumn], at: usize) -> Result<&FundedColumn> {
+    columns.get(at).ok_or_else(|| invalid("A staged batch has no column where its schema places one"))
+}
+
+fn set_column(columns: &mut [FundedColumn], at: usize, column: FundedColumn) -> Result<()> {
+    *columns.get_mut(at).ok_or_else(|| invalid("A staged batch has no column where its schema places one"))? = column;
+    Ok(())
+}
+
 fn patch_put_struct_column(
     original_op: &FundedColumn,
     replacements: &[(usize, ArrayRef)],
@@ -750,15 +758,15 @@ fn patch_put_struct_column(
     let Some(put) = union.child(tag).as_any().downcast_ref::<StructArray>() else { return Ok(None) };
     let mut put_arrays = put.columns().to_vec();
     for (slot, replacement) in replacements {
-        put_arrays[*slot] = Arc::clone(replacement);
+        *put_arrays.get_mut(*slot).ok_or_else(|| invalid("A put has no column for its replacement"))? = Arc::clone(replacement);
     }
-    let mut new_put: Option<ArrayRef> = Some(Arc::new(
+    let new_put: ArrayRef = Arc::new(
         StructArray::try_new(put.fields().clone(), put_arrays, put.nulls().cloned()).map_err(invalid)?,
-    ));
+    );
     let mut children = Vec::with_capacity(fields.len());
     for (i, (id, _)) in fields.iter().enumerate() {
         if i == index {
-            children.push(new_put.take().expect("put leg appears once"));
+            children.push(Arc::clone(&new_put));
         } else {
             children.push(Arc::clone(union.child(id)));
         }
@@ -824,7 +832,7 @@ fn patch_receipt_table(
     let receipt_schema = Arc::clone(original.funded().schema());
     let mut receipt_columns = original.funded().columns().to_vec();
     let receipt_op = receipt_schema.index_of("op").map_err(invalid)?;
-    let original_op = &receipt_columns[receipt_op];
+    let original_op = column_at(&receipt_columns, receipt_op)?;
     let Some(union) = original_op.array().as_any().downcast_ref::<UnionArray>() else { return Ok(false) };
     let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(false) };
     let Some((_, (tag, _))) = fields.iter().enumerate().find(|(_, (_, field))| field.name() == "put")
@@ -842,11 +850,9 @@ fn patch_receipt_table(
     let Some(new_receipt_op) = patch_put_struct_column(original_op, &[(slot, body_array)], slab_owner.clone())? else {
         return Ok(false);
     };
-    receipt_columns[receipt_schema.index_of(rtdb_format::event::EVENT_POSITION_FIELD).map_err(invalid)?] =
-        slice_positions(&slab_buf, pos_slice, slab_owner.clone())?;
-    receipt_columns[receipt_schema.index_of("_system_from").map_err(invalid)?] =
-        slice_timestamps(&slab_buf, sys_slice, 1, slab_owner);
-    receipt_columns[receipt_op] = new_receipt_op;
+    set_column(&mut receipt_columns, receipt_schema.index_of(rtdb_format::event::EVENT_POSITION_FIELD).map_err(invalid)?, slice_positions(&slab_buf, pos_slice, slab_owner.clone())?)?;
+    set_column(&mut receipt_columns, receipt_schema.index_of("_system_from").map_err(invalid)?, slice_timestamps(&slab_buf, sys_slice, 1, slab_owner))?;
+    set_column(&mut receipt_columns, receipt_op, new_receipt_op)?;
     let receipt_funded = FundedBatch::from_columns(receipt_schema, receipt_columns, 1)?;
     ledger.batch = Some(IndexBatch::from_rebound(original, receipt_funded, vec![receipt_header], memory)?);
     Ok(true)

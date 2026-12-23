@@ -59,11 +59,15 @@ mod publication_step;
 pub mod publication_view;
 pub mod read;
 mod root;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod address;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod head;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk;
 mod extension;
 mod census_pages;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod census_shape;
 mod kept_page;
 mod masks;

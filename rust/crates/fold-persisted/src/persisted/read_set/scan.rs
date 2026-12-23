@@ -236,7 +236,7 @@ impl SelectedLabels {
         }
         for (iid, labels) in written {
             for (label, first) in labels {
-                for &at in changes[&iid].range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
+                for &at in changes.get(&iid).ok_or_else(miss)?.range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
             }
         }
         Ok(())
@@ -392,13 +392,14 @@ async fn rows_at_cut(
     events.reverse();
     let mut rows = LiveTable::new(table.clone(), TrieConfig::default());
     for batch in events.chunk_by(|left, right| left.system_from == right.system_from) {
+        let [first, ..] = batch else { continue };
         let columns = if batch_times {
             rtdb_fold_core::temporal::time_map::batches_columns()
         } else {
             IndexBatch::inferred_event_put_types(batch).unwrap_or_default()
         };
         let copied = IndexBatch::copy_events(batch, &columns, memory)?;
-        rows = rows.append(&TableWrite::new(columns, Some(copied)), batch[0].system_from)?;
+        rows = rows.append(&TableWrite::new(columns, Some(copied)), first.system_from)?;
     }
     Ok(AccountedRows { rows, account })
 }

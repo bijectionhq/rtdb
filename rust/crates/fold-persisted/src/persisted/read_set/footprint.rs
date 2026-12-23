@@ -367,14 +367,7 @@ impl ReadSet {
         namespace: Option<[u8; 32]>,
         key: &[u8],
     ) -> bool {
-        match self.receipts.len() {
-            0 => true,
-            1 => {
-                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
-                *a == anchor && *ns == namespace && k.as_slice() == key
-            }
-            _ => false,
-        }
+        self.receipts.keys().all(|(a, ns, k)| *a == anchor && *ns == namespace && k.as_slice() == key)
     }
 
     /// Indexed O(read_keys) variant of [`Self::only_receipt_touched`] for a single generation's
@@ -403,17 +396,8 @@ impl ReadSet {
         {
             return None;
         }
-        let receipt_touched = match self.receipts.len() {
-            0 => false,
-            1 => {
-                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
-                if *a != anchor || *ns != namespace || k.as_slice() != key {
-                    return None;
-                }
-                true
-            }
-            _ => return None,
-        };
+        if !self.receipts_match_only(anchor, namespace, key) { return None; }
+        let receipt_touched = !self.receipts.is_empty();
         if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
             .any(|(table, range)| range.valid_at().is_none() || index.table_touched_after(table, snapshot))
         {
@@ -522,17 +506,8 @@ impl ReadSet {
         {
             return None;
         }
-        let receipt_touched = match self.receipts.len() {
-            0 => false,
-            1 => {
-                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
-                if *a != anchor || *ns != namespace || k.as_slice() != key {
-                    return None;
-                }
-                true
-            }
-            _ => return None,
-        };
+        if !self.receipts_match_only(anchor, namespace, key) { return None; }
+        let receipt_touched = !self.receipts.is_empty();
         if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
             .any(|(table, range)| range.valid_at().is_none() || written.clone().into_iter().any(|write| write.meets_table(table)))
         {

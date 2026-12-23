@@ -83,8 +83,8 @@ impl PointRoutes {
         if entries.routes.contains_key(&learned.key) { return; }
         let limit = Self::limit(route.charge.budget());
         while entries.bytes + route.charge.bytes() > limit {
-            let key = entries.order.pop_front().expect("a retained route owns the charge");
-            entries.bytes -= entries.routes.remove(&key).expect("a queued route is retained").charge.bytes();
+            let Some(key) = entries.order.pop_front() else { return };
+            if let Some(route) = entries.routes.remove(&key) { entries.bytes -= route.charge.bytes(); }
         }
         entries.bytes += route.charge.bytes();
         entries.order.push_back(learned.key);

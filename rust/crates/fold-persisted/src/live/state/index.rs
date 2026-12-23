@@ -45,9 +45,8 @@ impl BatchHistory {
         }
         // Even a flush larger than the index leaves the previous crossing and
         // its left neighbour resident. At most two disjoint ranges qualify.
-        while self.ranges.len() == Self::LIMIT {
-            let oldest = self.insertion_order.pop_front().expect("each range has one insertion");
-            let (end, _) = self.ranges[&oldest];
+        while self.ranges.len() == Self::LIMIT && let Some(oldest) = self.insertion_order.pop_front() {
+            let Some(&(end, _)) = self.ranges.get(&oldest) else { continue };
             if self.crossing.is_some_and(|at| oldest <= at.0 && end >= at.0.saturating_sub(1)) {
                 self.insertion_order.push_back(oldest);
             } else {
@@ -375,7 +374,7 @@ impl LiveIndex {
     /// one clone of the live index, one bulk table append and trie insertion per touched table,
     /// and one batched delta update per touched index section.
     pub fn apply_group(&self, staged_writes: &[&StagedWrite]) -> Result<Self> {
-        let Some(&first) = staged_writes.first() else {
+        let (Some(&first), Some(&last)) = (staged_writes.first(), staged_writes.last()) else {
             return Ok(self.clone());
         };
         if staged_writes.len() == 1 {
@@ -458,7 +457,6 @@ impl LiveIndex {
             next.active.sections.insert(key, LiveSection { entries, complete });
         }
         next.active.rows = next.active.rows.checked_add(added_rows).ok_or_else(|| invalid("Live row count overflow"))?;
-        let last = *staged_writes.last().expect("nonempty group");
         next.active.span = Some((self.active.span.map_or(first.tx_key(), |(first, _)| first), last.tx_key()));
         for (&staged, &at) in staged_writes.iter().zip(&positions) {
             let system_time = staged.tx_key().system_time;

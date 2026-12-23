@@ -9,6 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, Schema
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
 mod body;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod custody;
 mod extensions;
 mod fold_set;

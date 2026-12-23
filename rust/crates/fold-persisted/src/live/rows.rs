@@ -488,6 +488,7 @@ struct Batches {
 
 impl Stack<(u32, Arc<IndexBatch>)> for Batches {
     fn count(&self) -> usize { self.held.len() }
+    #[allow(clippy::indexing_slicing, reason = "The contract of `Stack::at` requires an index below `count`.")]
     fn at(&self, index: usize) -> &(u32, Arc<IndexBatch>) { &self.held[index] }
     fn add(&mut self, item: (u32, Arc<IndexBatch>)) {
         self.retained_bytes += item.1.retained_bytes();
@@ -500,6 +501,7 @@ impl Stack<(u32, Arc<IndexBatch>)> for Batches {
 
 impl Stack<u32> for Arc<Vec<u32>> {
     fn count(&self) -> usize { self.len() }
+    #[allow(clippy::indexing_slicing, reason = "The contract of `Stack::at` requires an index below `count`.")]
     fn at(&self, index: usize) -> &u32 { &self[index] }
     fn add(&mut self, item: u32) { Arc::make_mut(self).push(item); }
     fn remove(&mut self) { Arc::make_mut(self).pop(); }

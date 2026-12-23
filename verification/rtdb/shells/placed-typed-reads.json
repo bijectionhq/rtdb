@@ -15,7 +15,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "(?s)let ordered_live = seeks\\.iter\\(\\)\\.all\\(.*?seek\\.payload\\(\\)\\.is_some\\(\\)\\).*?segment\\.has_binary_keys\\(\\)\\);.*?if !ordered_live \\{\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{.*?segment\\.ordered_events\\(\\)\\?.*?if ordered_live \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.expect\\(\"checked binary bounds\"\\);\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{\\s*let mut keys = segment\\.binary_ids\\(lo, hi\\);.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\)"
+        "hosted typed binary seeks nominate live keys from bounded ranges without walking live rows (R75)": "(?s)let ordered_live = seeks\\.iter\\(\\)\\.all\\(.*?seek\\.payload\\(\\)\\.is_some\\(\\)\\).*?segment\\.has_binary_keys\\(\\)\\);.*?if !ordered_live \\{\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{.*?segment\\.ordered_events\\(\\)\\?.*?if ordered_live \\{\\s*let \\(lo, hi\\) = seek\\.payload\\(\\)\\.ok_or_else\\(miss\\)\\?;\\s*for segment in self\\.snapshot\\.iter_segments\\(table\\) \\{\\s*let mut keys = segment\\.binary_ids\\(lo, hi\\);.*?while seek\\.wanted\\.is_none_or\\(\\|wanted\\| counted < wanted\\)"
       }
     },
     {

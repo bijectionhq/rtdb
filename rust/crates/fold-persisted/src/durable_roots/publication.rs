@@ -11,6 +11,7 @@
 
 mod files;
 mod published;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod stored;
 pub use files::{FileRecords, InStore, Output};
 pub use published::PublishedCheckpoint;

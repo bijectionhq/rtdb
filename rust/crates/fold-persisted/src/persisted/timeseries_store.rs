@@ -46,8 +46,10 @@ use crate::{
 
 use super::page_reader::ZoneMapPruningStats;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_end;
 use slot_end::{SlotEnd, SlotEnds, mask_follows};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod undone;
 use undone::UndoneVersions;
 
@@ -294,6 +296,14 @@ impl PersistedTimeSeriesStore {
         self.blocks.is_empty()
     }
 
+    /// A block numbered by `by_id` or `slots`.
+    #[allow(clippy::indexing_slicing, reason = "`append_registered` numbers a block as it adds it, and `rewind` drops the numbers of the blocks it drops.")]
+    fn block(&self, index: usize) -> &PersistedTimeSeriesBlock { &self.blocks[index] }
+
+    fn block_mut(&mut self, index: usize) -> Result<&mut PersistedTimeSeriesBlock> {
+        self.blocks.get_mut(index).ok_or_else(|| invalid("A numbered block is absent from its series"))
+    }
+
     /// Rewind can unmask old values. Reconstruct only from retained blocks.
     /// No partial index is available if a block cannot be decoded.
     fn rebuild_evidence(&mut self) {
@@ -312,11 +322,18 @@ impl PersistedTimeSeriesStore {
     /// bitmap may include earlier masks, but never an unmasked slot at since.
     fn refresh_masks(&mut self, block: usize, mask: &RoaringBitmap) {
         let Some(evidence) = &mut self.evidence else { return };
-        evidence.since = evidence.since.max(self.blocks[block].last_change());
-        let starts = &self.inline[block].starts;
+        // Without the index a read searches the blocks. An index that missed a mask would show a retracted row.
+        let (Some(masked), Some(extent)) = (self.blocks.get(block), self.inline.get(block)) else {
+            self.evidence = None;
+            return;
+        };
+        evidence.since = evidence.since.max(masked.last_change());
         for slot in mask.iter() {
-            let at = starts[slot as usize];
-            if self.slots[&at].last() == Some(&(block, slot)) {
+            let Some(&at) = extent.starts.get(slot as usize) else {
+                self.evidence = None;
+                return;
+            };
+            if self.slots.get(&at).and_then(|chain| chain.last()) == Some(&(block, slot)) {
                 evidence.index.remove(at, at);
             }
         }
@@ -330,7 +347,7 @@ impl PersistedTimeSeriesStore {
     fn append_registered(&mut self, entry: PersistedTimeSeriesBlock, registered_at: Version) -> Result<()> {
         entry.validate()?;
         if let Some(&index) = self.by_id.get(&entry.block_id) {
-            let existing = &self.blocks[index];
+            let existing = self.block(index);
             if existing.source != entry.source
                 || existing.encoded_bytes != entry.encoded_bytes
                 || existing.row_count != entry.row_count
@@ -339,7 +356,7 @@ impl PersistedTimeSeriesStore {
                 return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id"));
             }
             for (ver, bm) in entry.retractions.deltas() {
-                if self.blocks[index].retractions.record_delta(*ver, bm.clone()) != 0 {
+                if self.block_mut(index)?.retractions.record_delta(*ver, bm.clone()) != 0 {
                     self.refresh_masks(index, bm);
                 }
             }
@@ -382,7 +399,7 @@ impl PersistedTimeSeriesStore {
             }
             for sample in &samples {
                 if let Some(&(prior, slot)) = self.slots.get(&sample.at_micros).and_then(|chain| chain.last())
-                    && !self.blocks[prior].retractions.is_retracted_at(slot, entry.created_at)
+                    && !self.block(prior).retractions.is_retracted_at(slot, entry.created_at)
                 {
                     return Err(invalid("Overlapping instant series incarnations"));
                 }
@@ -545,7 +562,7 @@ impl PersistedTimeSeriesStore {
         let mut outcome = StoreRetractOutcome::default();
         // Publish each mask and its evidence together before the next await.
         for index in 0..self.blocks.len() {
-            let entry = &mut self.blocks[index];
+            let entry = self.block_mut(index)?;
             if entry.created_at > committed_at {
                 continue;
             }
@@ -579,7 +596,7 @@ impl PersistedTimeSeriesStore {
         let mut outcome = StoreRetractOutcome::default();
         // Publish each mask and its evidence together before the next await.
         for index in 0..self.blocks.len() {
-            let entry = &mut self.blocks[index];
+            let entry = self.block_mut(index)?;
             if entry.created_at > committed_at {
                 continue;
             }
@@ -601,7 +618,7 @@ impl PersistedTimeSeriesStore {
     pub fn apply_retraction_delta(&mut self, delta: &CutRetractionDelta) -> Result<usize> {
         let &index = self.by_id.get(&delta.block_id)
             .ok_or_else(|| invalid("CutRetractionDelta references an unknown block_id"))?;
-        let added = self.blocks[index].apply_retraction_delta(delta)?;
+        let added = self.block_mut(index)?.apply_retraction_delta(delta)?;
         if added != 0 { self.refresh_masks(index, &delta.retracted); }
         Ok(added)
     }
@@ -806,8 +823,10 @@ impl PersistedTimeSeriesStore {
         for entry in &mut self.blocks {
             entry.compact_through(floor);
         }
-        if let Some(view) = &mut self.evidence {
-            view.since = self.blocks.iter().map(PersistedTimeSeriesBlock::last_change).max().expect("inline evidence");
+        if let Some(view) = &mut self.evidence
+            && let Some(last) = self.blocks.iter().map(PersistedTimeSeriesBlock::last_change).max()
+        {
+            view.since = last;
         }
     }
 }
@@ -988,7 +1007,7 @@ impl PersistedTimeSeriesStore {
             let ends = block.inline_mask_positions(floor)?;
             let crossing = undone.reach(block.created_at.0, prior.saturating_add(1));
             let decoded = (crossing || block.created_at == floor).then(|| block.sample_block(held_by_the_head)).transpose()?;
-            for (slot, &start) in self.inline[index].starts.iter().enumerate() {
+            for (slot, &start) in self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.starts.iter().enumerate() {
                 let end = ends.of(slot);
                 let sealed = end.is_sealed();
                 if let Some(columns) = &decoded {
@@ -1236,7 +1255,7 @@ impl InstantSeriesManifest {
                             }
                         }
                         for (index, mask) in masks {
-                            if store.blocks[index].retract_at(*version, mask)?.is_some()
+                            if store.block_mut(index)?.retract_at(*version, mask)?.is_some()
                                 && let Some(view) = &mut store.evidence
                             {
                                 view.since = view.since.max(*version);
@@ -1795,7 +1814,7 @@ impl InstantSeriesCatalog {
         if let Some(store) = guard.series.get_mut(key) {
             for (block_id, mask) in masks {
                 if let Some(&index) = store.by_id.get(&block_id)
-                    && let Some((added, cut_delta)) = store.blocks[index].retract_at(committed_at, mask)?
+                    && let Some((added, cut_delta)) = store.block_mut(index)?.retract_at(committed_at, mask)?
                 {
                     store.refresh_masks(index, &cut_delta.retracted);
                     receipt.retracted_rows += added;
@@ -1853,7 +1872,7 @@ impl InstantSeriesCatalog {
         if let Some(store) = guard.series.get_mut(key) {
             for (block_id, mask) in masks {
                 if let Some(&index) = store.by_id.get(&block_id)
-                    && let Some((added, cut_delta)) = store.blocks[index].retract_at(committed_at, mask)?
+                    && let Some((added, cut_delta)) = store.block_mut(index)?.retract_at(committed_at, mask)?
                 {
                     store.refresh_masks(index, &cut_delta.retracted);
                     receipt.retracted_rows += added;
@@ -2476,7 +2495,7 @@ fn encode_sample(row: &Sample) -> proto::instant_series_edit::Sample {
 }
 
 fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
-    if !row.units.windows(2).all(|pair| pair[0] < pair[1]) {
+    if !row.units.is_sorted_by(|left, right| left < right) {
         return Err(invalid("Noncanonical sample unit set"));
     }
     Ok(Sample {
@@ -2535,7 +2554,7 @@ impl PersistedTimeSeriesBlock {
     }
 
     fn sample_columns(samples: &[Sample], origins: Vec<i64>) -> Result<TimeSeriesBlock> {
-        if samples.is_empty() || !samples.windows(2).all(|pair| pair[0].at_micros < pair[1].at_micros) {
+        if samples.is_empty() || !samples.is_sorted_by(|left, right| left.at_micros < right.at_micros) {
             return Err(invalid("A transaction block requires distinct ordered instants"));
         }
         let values = samples.iter().map(|row| row.value.as_slice()).collect::<Vec<_>>();
@@ -2575,7 +2594,7 @@ impl PersistedTimeSeriesBlock {
     fn sample_block(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<TimeSeriesBlock> {
         let BlockSource::Inline(bytes) = &self.source else { return Err(invalid("Expected a transaction block")); };
         let (block, ()) = TimeSeriesExtents::read(bytes)?.decode_within(charge)?;
-        if block.len() != self.row_count || !block.timestamps().windows(2).all(|pair| pair[0] < pair[1]) {
+        if block.len() != self.row_count || !block.timestamps().is_sorted_by(|left, right| left < right) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
         Ok(block)

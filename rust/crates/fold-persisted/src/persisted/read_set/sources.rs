@@ -69,7 +69,7 @@ impl Sources {
                 }
             }
         };
-        Ok(&mut self.counts[place].tally)
+        Ok(&mut self.counts.get_mut(place).ok_or_else(|| unaccounted("A file of the table has no count"))?.tally)
     }
 
     pub(super) fn keep(&mut self, file: Option<&CatalogTrie>) -> Result<()> {

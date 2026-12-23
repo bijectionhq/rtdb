@@ -28,9 +28,9 @@ impl PendingTable {
     }
 
     pub(super) fn compatible_runs_since(&self, written: WritePosition) -> Option<&[PendingBatch]> {
-        let runs = &self.batches[written.batches..];
-        if written.events != self.events.len() || runs.len() < 2 { return None; }
-        let first = &runs[0].batch;
+        let runs = self.batches.get(written.batches..)?;
+        let [PendingBatch { batch: first, .. }, _, ..] = runs else { return None; };
+        if written.events != self.events.len() { return None; }
         let schema = first.arrow().schema_ref();
         (first.put_types() == &self.declared && runs.iter().all(|run| {
             run.can_concat && run.batch.arrow().schema_ref() == schema
@@ -56,8 +56,9 @@ impl PendingTable {
     }
 
     pub(super) fn assemble_since(&self, written: WritePosition, budget: &Arc<MemoryBudget>) -> Result<Arc<IndexBatch>> {
-        let events = &self.events[written.events..];
-        let batches = &self.batches[written.batches..];
+        let unwritten = || invalid("A write position is past the rows of its table");
+        let events = self.events.get(written.events..).ok_or_else(unwritten)?;
+        let batches = self.batches.get(written.batches..).ok_or_else(unwritten)?;
         if batches.is_empty() {
             return IndexBatch::copy_events(events, &self.declared, budget);
         }
@@ -87,7 +88,7 @@ impl PendingTable {
         let mut document_types = Vec::new();
         let mut next_event = written.events;
         for (upto, batch) in positions() {
-            for event in &self.events[next_event..upto] {
+            for event in self.events.get(next_event..upto).ok_or_else(unwritten)? {
                 if let StoredOperation::Put(document) = &event.operation {
                     document_types.push(document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect());
                 }
@@ -107,7 +108,7 @@ impl PendingTable {
         let mut ordered = Vec::with_capacity(event_count);
         for (upto, batch) in positions() {
             if next_event != upto {
-                let rows = &self.events[next_event..upto];
+                let rows = self.events.get(next_event..upto).ok_or_else(unwritten)?;
                 let batch = owned_event_batch(rows, has_put.then(|| fields.clone()), true, budget)?;
                 EventBatch::new(batch.as_record_batch().clone())?.extend_page_events(&mut ordered)?;
             }

@@ -96,7 +96,7 @@ fn event_batch_iids_sorted(events: &EventBatch) -> bool {
         rtdb_columnar::IidView::Plain(values) => {
             let offset = values.offset();
             let len = values.len();
-            let raw = &values.value_data()[offset * 16..(offset + len) * 16];
+            let Some(raw) = values.value_data().get(offset * 16..(offset + len) * 16) else { return false };
             let (keys, tail) = raw.as_chunks::<16>();
             tail.is_empty() && keys.is_sorted()
         }
@@ -142,19 +142,25 @@ struct ResidentPointDirectory {
     charge_bytes: usize,
 }
 
+/// The first and second eight bytes of a digest, as little-endian words.
+fn digest_words(digest: &[u8; 32]) -> (u64, u64) {
+    let (mut first, mut second) = ([0; 8], [0; 8]);
+    first.copy_from_slice(&digest[..8]);
+    second.copy_from_slice(&digest[8..16]);
+    (u64::from_le_bytes(first), u64::from_le_bytes(second))
+}
+
 fn metadata_cache_fingerprint(object_digest: &[u8; 32], length: u64) -> u64 {
     // Domain tag 0x04 distinguishes decoded trie metadata from data pages (0x01/0x02) and index sections (0x03).
     // Exact collision resistance is enforced by full 32-byte `object_digest` + `length` checks in `get_decoded`.
-    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
-    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    let (a, b) = digest_words(object_digest);
     a.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b.rotate_left(17) ^ length.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ 0x0404_0404_0404_0404
 }
 
 fn point_directory_cache_fingerprint(object_digest: &[u8; 32], length: u64, prefix_length: u32) -> u64 {
     // Domain tag 0x06 distinguishes compact run-index point directories.
     // Exact collision resistance is enforced by full 32-byte `object_digest`, `length`, and `prefix_length`.
-    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
-    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    let (a, b) = digest_words(object_digest);
     a.wrapping_mul(0x9e37_79b9_7f4a_7c15)
         ^ b.rotate_left(29)
         ^ length.wrapping_mul(0xbf58_476d_1ce4_e5b9)
@@ -172,10 +178,10 @@ pub fn resident_trie_leases(
 ) -> Option<(u64, Vec<(ObjectKey, rtdb_unit_store::cache::DecodedLease)>)> {
     let generation = storage.budget().fill_generation();
     let full_identity = data_projection_fingerprint(DataProjection::Full);
-    let full_fp = u64::from_le_bytes(full_identity[..8].try_into().expect("digest prefix"));
+    let (full_fp, _) = digest_words(&full_identity);
     let id_col = ["_id".to_owned()];
     let id_identity = data_projection_fingerprint(DataProjection::PutColumns(&id_col));
-    let id_fp = u64::from_le_bytes(id_identity[..8].try_into().expect("digest prefix"));
+    let (id_fp, _) = digest_words(&id_identity);
 
     let mut leases = Vec::with_capacity(tries.len().saturating_mul(2));
     for trie in tries {
@@ -232,8 +238,7 @@ pub fn resident_trie_leases(
 fn membership_cache_fingerprint(object_digest: &[u8; 32], page: usize, range: &std::ops::Range<u64>) -> u64 {
     // Domain tag 0x05 distinguishes verified IID membership blocks.
     // Exact collision resistance is enforced by full 32-byte `object_digest` + `range` checks in `get_decoded`.
-    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
-    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    let (a, b) = digest_words(object_digest);
     a.wrapping_mul(0x9e37_79b9_7f4a_7c15)
         ^ b.rotate_left(23)
         ^ (page as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
@@ -321,7 +326,7 @@ pub(crate) struct PreparedProjection<'a> {
 impl<'a> PreparedProjection<'a> {
     pub(crate) fn new(projection: DataProjection<'a>) -> Self {
         let identity = data_projection_fingerprint(projection);
-        let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
+        let (fp, _) = digest_words(&identity);
         Self { projection, identity, fp }
     }
 }
@@ -620,7 +625,7 @@ impl PageReader {
             _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
         });
         self.opened = Some(OpenedLayout {
-            layout, _opening: query_charge.expect("the directory reserves its layout"),
+            layout, _opening: query_charge.ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page directory reserved no memory for its layout"))?,
         });
         Ok(self)
     }
@@ -651,7 +656,7 @@ impl PageReader {
     }
 
     pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         let range = opened.layout.decoder.page_range(page)?;
         let bytes = match self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await {
             Ok(bytes) => bytes,
@@ -672,7 +677,11 @@ impl PageReader {
             let (layout, opening) = self.open_layout(memory).await?;
             self.opened = Some(OpenedLayout { layout, _opening: opening });
         }
-        Ok(self.opened.as_ref().expect("the data file is open"))
+        self.open_layout_held()
+    }
+
+    fn open_layout_held(&self) -> Result<&OpenedLayout> {
+        self.opened.as_ref().ok_or_else(|| invalid(crate::errors::PAGE_DIRECTORY, "A page was read before its data file was opened"))
     }
 
     pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
@@ -680,7 +689,7 @@ impl PageReader {
             return parquet.page_rows(page);
         }
         self.open(memory).await?;
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         self.opened_page_rows(page, memory, &opened.layout.decoder).await
     }
 
@@ -711,7 +720,7 @@ impl PageReader {
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
         include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         let layout = &opened.layout;
         let reader = &layout.decoder;
         let PreparedProjection { projection, identity, fp } = prepared;
@@ -842,7 +851,7 @@ impl PageReader {
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         let reader = &opened.layout.decoder;
         let bytes = self.read_page(page, memory).await?;
         let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
@@ -866,7 +875,7 @@ impl PageReader {
             return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
         }
         self.open(memory).await?;
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         let reader = &opened.layout.decoder;
         let selected = put_columns();
         let narrow = reader.narrow_put_projection(&selected);
@@ -904,7 +913,7 @@ impl PageReader {
     pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
-        let opened = self.opened.as_ref().expect("the data file is open");
+        let opened = self.open_layout_held()?;
         let reader = &opened.layout.decoder;
         let wire = self.read_page(page, memory).await?;
         if !wire.as_slice().starts_with(expected_metadata) {
@@ -1018,7 +1027,7 @@ async fn visit_opened_pages_prefetched<M>(
         }
         while let Some(&(page, _)) = pending.peek() {
             let Some(place) = ahead.start(lookahead, memory_left(memory), file.estimated_page_bytes(page)) else { break };
-            let (page, meta) = pending.next().expect("peeked page exists");
+            let Some((page, meta)) = pending.next() else { break };
             file.storage().record_batch_requested();
             if !in_flight.is_empty() { file.storage().record_lookahead(); }
             in_flight.push_back(async move {
@@ -1251,6 +1260,7 @@ impl<'a> Topology<'a> {
         }.checked_sub(1)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Opening either index refuses a child that names no node, and the root is the last node.")]
     fn route(&self, node: usize) -> PointRoute<'a> {
         match self {
             Self::Compact(nodes) => PointRoute::from(&nodes[node]),
@@ -1277,6 +1287,7 @@ impl Nodes for Topology<'_> {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The walk asks only for slots below `fan`.")]
     fn child(&self, node: usize, slot: usize) -> Option<usize> {
         match self.route(node) {
             PointRoute::Nil | PointRoute::Leaf { .. } => None,
@@ -1314,11 +1325,15 @@ impl MembershipReader {
         point.has_membership().then(|| Self { key, length, point: Arc::clone(point), meta_digest })
     }
 
+    fn block(&self, page: usize) -> Result<&rtdb_format::run_index::IidBlock> {
+        self.point.iid_block(page)?.ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "A point directory lacks the membership block of a leaf"))
+    }
+
     async fn admits(
         &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
         matches: impl FnOnce(&Membership<'_>) -> bool,
     ) -> Result<bool> {
-        let block = self.point.iid_block(page)?.expect("v2 has a block for every leaf");
+        let block = self.block(page)?;
         let range = block.range();
         if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
         let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
@@ -1328,7 +1343,7 @@ impl MembershipReader {
     async fn admits_points(
         &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
     ) -> Result<bool> {
-        let block = self.point.iid_block(page)?.expect("v2 has a block for every leaf");
+        let block = self.block(page)?;
         let range = block.range();
         if range.is_empty() {
             return Ok(block.verify(&[])?.intersects(keys));
@@ -1725,7 +1740,8 @@ pub async fn held_versions_of(
             };
             if carries {
                 let header = event.header();
-                let charge = Arc::get_mut(&mut found._memory).expect("held selection owns its charge");
+                let charge = Arc::get_mut(&mut found._memory)
+                    .ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "An erase selection shares its charge before it is whole"))?;
                 charge.grow_to(charge.bytes().saturating_add(128))?;
                 found.versions.entry(header.iid).or_default().insert(EraseMark {
                     time: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),

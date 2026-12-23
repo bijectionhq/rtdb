@@ -11,6 +11,7 @@ use rtdb_format::event::{DecisionBinding, EventAdmission};
 use clearance::TotalClearance;
 use named_cut::Place;
 mod addresses;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod declared_line;
 mod definitions;
 pub mod custody_edep;
@@ -61,6 +62,7 @@ pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;
 mod unit_scope;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod value_line;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};

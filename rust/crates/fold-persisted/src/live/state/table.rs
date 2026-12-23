@@ -259,7 +259,8 @@ impl LiveTable {
                 TrieNode::Leaf(leaf) => break Some(leaf),
                 TrieNode::Branch { path, children } => {
                     let bucket = Bucketer::DEFAULT.bucket(iid, path.len())? as usize;
-                    let Some(child) = &children[bucket] else { break None; };
+                    let child = children.get(bucket).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
+                    let Some(child) = child else { break None; };
                     node = child;
                 }
             }
@@ -277,18 +278,20 @@ impl LiveTable {
         };
         let (first, end) = rows.as_ref().map_or((0, 0), |rows| {
             let first = rows.headers.partition_point(|header| header.iid < iid);
-            let end = first + rows.headers[first..].partition_point(|header| header.iid == iid);
+            let end = first + rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
             (first, end)
         });
         Ok((rows, first..end))
     }
 
     /// Returns the stored headers for an IID in the live snapshot's history order.
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "`iid_rows` returns a range other than `0..0` only inside the leaf it returns.")]
     pub fn iid_headers(&self, iid: Iid) -> Result<impl Iterator<Item = EventHeader>> {
         let (rows, range) = self.iid_rows(iid, None)?;
         Ok(range.map(move |row| rows.as_ref().expect("nonempty history has a leaf").headers[row]))
     }
 
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "`iid_rows` returns a range other than `0..0` only inside the leaf it returns.")]
     pub fn iid_sources(&self, iid: Iid, memory: &Arc<MemoryBudget>) -> Result<impl Iterator<Item = Result<(EventHeader, RowSource)>>> {
         let (rows, range) = self.iid_rows(iid, memory.is_prepaid().then_some(memory))?;
         Ok(range.map(move |row| {
@@ -370,11 +373,12 @@ impl LiveTable {
         if !masked { return Ok(None); }
         let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
         for group in events.chunk_by(|a, b| a.0.system_from == b.0.system_from) {
+            let [(first, _), ..] = group else { continue };
             let group_events: Vec<StoredEvent> = group.iter().map(|(event, _)| event.clone()).collect();
             let group_horizons: Vec<Option<Timestamp>> = group.iter().map(|(_, horizon)| *horizon).collect();
             let rows = IndexBatch::copy_events_with_retry_horizons(&group_events, &self.column_types, &group_horizons, memory)?;
             let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
-            rebuilt = rebuilt.append(&write, group_events[0].system_from)?;
+            rebuilt = rebuilt.append(&write, first.system_from)?;
         }
         Ok(Some((rebuilt, tombstones)))
     }
@@ -599,8 +603,7 @@ impl IidReader for FlatIids<'_> {
         // starting at or before `row`, and `row`'s offset in it. The relation's starts ascend.
         let (idx, offset) = crate::row_address::last_started_chunk(self.0, row)
             .ok_or_else(|| invalid("Live table row has no owning batch"))?;
-        let (_, headers) = self.0[idx];
-        headers.get(offset as usize)
+        self.0.get(idx).and_then(|(_, headers)| headers.get(offset as usize))
             .map(|header| header.iid)
             .ok_or_else(|| invalid("Live table row exceeds its owning batch"))
     }
@@ -694,10 +697,12 @@ impl BlockPages<'_> {
             slots.insert(chunk, aligned.len());
             aligned.push(columns);
         }
-        let positions = positions.into_iter().map(|(chunk, row)| Some((slots[&chunk], row))).collect::<Vec<_>>();
+        let unaligned = || invalid("A selected live row has no aligned column");
+        let positions = positions.into_iter()
+            .map(|(chunk, row)| slots.get(&chunk).map(|slot| Some((*slot, row))).ok_or_else(unaligned)).collect::<Result<Vec<_>>>()?;
         let mut columns = Vec::with_capacity(self.schema.fields().len());
         for (index, field) in self.schema.fields().iter().enumerate() {
-            let arrays = aligned.iter().map(|columns| columns[index].as_ref()).collect::<Vec<_>>();
+            let arrays = aligned.iter().map(|columns| columns.get(index).map(|column| column.as_ref()).ok_or_else(unaligned)).collect::<Result<Vec<_>>>()?;
             let column = if field.name() == "op" {
                 self.copy_operations(field, &arrays, &positions)?
             } else {
@@ -719,12 +724,13 @@ impl BlockPages<'_> {
         let mut tags = FundedBufferBuilder::<i8>::with_capacity(&credit, positions.len())?;
         let mut offsets = FundedBufferBuilder::<i32>::with_capacity(&credit, positions.len())?;
         for &(source, row) in positions.iter().flatten() {
-            let tag = ops[source].type_id(row);
-            let index = legs.iter().position(|(candidate, _)| candidate == tag)
+            let op = ops.get(source).ok_or_else(|| invalid("A selected live row has no source batch"))?;
+            let tag = op.type_id(row);
+            let (_, picked) = legs.iter().zip(&mut picks).find(|((candidate, _), _)| *candidate == tag)
                 .ok_or_else(|| invalid("Live operations have an unknown leg"))?;
             tags.append(tag)?;
-            offsets.append(i32::try_from(picks[index].len()).map_err(invalid)?)?;
-            picks[index].push(Some((source, ops[source].value_offset(row))));
+            offsets.append(i32::try_from(picked.len()).map_err(invalid)?)?;
+            picked.push(Some((source, op.value_offset(row))));
         }
         let children = legs.iter().zip(picks).map(|((tag, field), picks)| {
             if field.data_type() == &DataType::Null {
@@ -779,11 +785,12 @@ impl BlockPages<'_> {
     ) -> Result<Option<ArrayRef>> {
         let DataType::Union(source_legs, UnionMode::Dense) = source.data_type() else { return Ok(None); };
         let DataType::Union(target_legs, UnionMode::Dense) = target.data_type() else { return Ok(None); };
+        let unknown_tag = || invalid("Live operations have an unknown leg");
         let mut target_tags = [0; 128];
         let mut remap = false;
         for (source_tag, field) in source_legs.iter() {
             let Some((target_tag, _)) = target_legs.iter().find(|(_, target)| target.name() == field.name()) else { return Ok(None); };
-            target_tags[source_tag as usize] = target_tag;
+            *target_tags.get_mut(source_tag as usize).ok_or_else(unknown_tag)? = target_tag;
             remap |= source_tag != target_tag;
         }
         let ops = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Live operations must be a union"))?;
@@ -815,7 +822,7 @@ impl BlockPages<'_> {
         let tags = if remap {
             let bytes = ByteSum::of(ops.len()).plus(1024).get().ok_or_else(|| invalid("Page operation allocation overflow"))?;
             scratch.push(self.memory.reserve(bytes)?);
-            ops.type_ids().iter().map(|&tag| target_tags[tag as usize]).collect::<Vec<_>>().into()
+            ops.type_ids().iter().map(|&tag| target_tags.get(tag as usize).copied().ok_or_else(unknown_tag)).collect::<Result<Vec<_>>>()?.into()
         } else {
             ops.type_ids().clone()
         };
@@ -829,12 +836,13 @@ pub(super) fn copy_block_column(
 ) -> Result<FundedColumn> {
     let mut bound = ByteSum::of(4096);
     for &(source, row) in positions.iter().flatten() {
-        bound = bound.with(ByteSum::of(estimate_event_copy_cell_bytes(field, arrays[source], row)?).times(4));
+        let array = arrays.get(source).ok_or_else(|| invalid("A selected live row has no source batch"))?;
+        bound = bound.with(ByteSum::of(estimate_event_copy_cell_bytes(field, *array, row)?).times(4));
     }
     let mut charge = memory.reserve(bound.get().ok_or_else(|| invalid("Page row allocation overflow"))?)?;
     let built = copy_event_cells(arrays, positions)?;
     let retained = built.get_array_memory_size();
-    let grant = Arc::get_mut(&mut charge).expect("block column owns its reservation");
+    let grant = Arc::get_mut(&mut charge).ok_or_else(|| invalid("A page row reservation is shared before its column is built"))?;
     if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
     FundedColumn::admit_transport(built, charge, None)
 }

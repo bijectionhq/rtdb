@@ -12,8 +12,10 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gather;
 mod receipt;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 mod start;
 
@@ -162,6 +164,7 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
 /// undecided, with the least instant it may still start at. A newer version that no longer stands in the window can be
 /// the one the row starts after, so the versions read for the window alone do not decide the start. `None` when no such
 /// version is left to look for.
+#[allow(clippy::indexing_slicing, reason = "`by_valid` numbers the given headers, and an edge names one of its numbers.")]
 pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<(i64, EventHeader)> {
     let index = by_valid(headers);
     let edge = rtdb_typed::changes::window_edges(&index, from, to).find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;

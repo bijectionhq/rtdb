@@ -26,9 +26,12 @@ use rtdb_catalog::ForkCap;
 use super::lineage::EvictedRestore;
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
 pub use chain::MAX_RESTORES;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod feed_page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod lookup;
 pub(super) use lookup::Asked;
 

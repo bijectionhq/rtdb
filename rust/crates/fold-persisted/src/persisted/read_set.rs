@@ -262,5 +262,15 @@ impl ReadSet {
     }
 }
 
+/// The entry a read gave the number `at`. Without it the read could lack a row, so the read stops.
+fn numbered<T>(entries: &[T], at: usize) -> Result<&T> { entries.get(at).ok_or_else(miss) }
+
+fn numbered_mut<T>(entries: &mut [T], at: usize) -> Result<&mut T> { entries.get_mut(at).ok_or_else(miss) }
+
+/// The history held for `iid`, one of the sorted `iids`.
+fn history_of<'h, T>(iids: &[Iid], histories: &'h mut [T], iid: &Iid) -> Result<&'h mut T> {
+    iids.binary_search(iid).ok().and_then(|at| histories.get_mut(at)).ok_or_else(miss)
+}
+
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 

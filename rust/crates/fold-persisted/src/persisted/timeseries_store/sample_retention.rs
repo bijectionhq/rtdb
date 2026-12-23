@@ -37,31 +37,37 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             return Err(invalid("Expected a transaction block"));
         }
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
-            let end = chain.partition_point(|(index, _)| blocks[*index].created_at <= self.cut);
-            let Some(&(index, slot)) = chain[..end].last() else { continue };
-            let block = &blocks[index];
+            let end = chain.partition_point(|(index, _)| self.store.block(*index).created_at <= self.cut);
+            let Some(&(index, slot)) = chain.split_at(end).0.last() else { continue };
+            let block = self.store.block(index);
             // Admission requires every older incarnation masked by the next creation.
             let masked = match &self.decoded {
                 Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
                 _ => block.retractions.is_retracted_at(slot, self.cut),
             };
             if masked { continue; }
-            if self.decoded.as_ref().is_none_or(|(held, ..)| *held != index) {
-                if !block.overlaps(lo, hi, self.zones) { continue; }
-                self.decoded = None;
-                let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-                let decoded = block.sample_block(|need| {
-                    let bytes = extent.max(need as u64);
-                    if bytes > *scratch {
-                        budget.charge(bytes - *scratch)?;
-                        *scratch = bytes;
+            let opened = match self.decoded.take() {
+                Some(opened) if opened.0 == index => opened,
+                other => {
+                    if !block.overlaps(lo, hi, self.zones) {
+                        self.decoded = other;
+                        continue;
                     }
-                    Ok(())
-                })?;
-                let mask = (!reverse && lo < hi).then(|| block.retractions.effective_at(self.cut));
-                self.decoded = Some((index, decoded, mask));
-            }
-            let (_, decoded, _) = self.decoded.as_ref().expect("loaded transaction block");
+                    drop(other);
+                    let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
+                    let decoded = block.sample_block(|need| {
+                        let bytes = extent.max(need as u64);
+                        if bytes > *scratch {
+                            budget.charge(bytes - *scratch)?;
+                            *scratch = bytes;
+                        }
+                        Ok(())
+                    })?;
+                    let mask = (!reverse && lo < hi).then(|| block.retractions.effective_at(self.cut));
+                    (index, decoded, mask)
+                }
+            };
+            let (_, decoded, _) = self.decoded.insert(opened);
             let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, block.created_at)?;
             if sample.at_micros != instant { return Err(invalid("Invalid transaction slot")); }
             return Ok(Some((origin, self.sample.insert(sample))));
@@ -119,7 +125,7 @@ impl InstantSeriesManifest {
         }
         let compare = |a: &Held, b: &Held| address(a).cmp(&address(b));
         found.sort_unstable_by(compare);
-        if found.windows(2).any(|pair| compare(&pair[0], &pair[1]).is_eq()) {
+        if !found.is_sorted_by(|left, right| !compare(left, right).is_eq()) {
             return Err(invalid("Duplicate retained series start at one version"));
         }
         let block_count = found.len();
@@ -135,11 +141,12 @@ impl InstantSeriesManifest {
                 admission.charge(bytes as u64)?;
                 let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
                 let target = (&key, version, sample.at_micros);
-                if let Ok(index) = found[..block_count].binary_search_by(|row| address(row).cmp(&target))
-                    && !matched[index]
+                if let Ok(index) = found.split_at(block_count).0.binary_search_by(|row| address(row).cmp(&target))
+                    && let Some(matched) = matched.get_mut(index)
+                    && !*matched
                 {
-                    matched[index] = true;
-                    if &found[index].3 != sample {
+                    *matched = true;
+                    if found.get(index).is_none_or(|(.., held)| held != sample) {
                         return Err(invalid("Retained series event disagrees with its block"));
                     }
                     continue;

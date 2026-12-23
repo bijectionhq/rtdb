@@ -56,8 +56,10 @@ impl Schema for RootCovered {
 }
 
 mod cut;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cut_wire;
 mod encoder;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod head_wire;
 pub use cut::{BATCH_SEAL_BYTES, FlushCut};
 pub use encoder::FOLD_ENCODER;

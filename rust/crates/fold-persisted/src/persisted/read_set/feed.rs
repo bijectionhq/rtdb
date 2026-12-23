@@ -115,7 +115,7 @@ impl<'a> FeedReader<'a> {
         self.reader.visit_feed(self.table, selection(iids), &sources.cold, self.columns.as_deref(),
             &self.identity, &mut |event| {
                 let index = iids.binary_search(&event.iid).map_err(|_| inconsistent_key())?;
-                let events = &mut histories[index];
+                let events = numbered_mut(&mut histories, index)?;
                 charge.hold(feed_event_bytes(&event)?)?;
                 if events.len() == events.capacity() {
                     let more = events.len().max(1);
@@ -189,7 +189,7 @@ impl<'a> FeedReader<'a> {
 
     fn finish(mut self, mut rows: RangeEntries) -> Result<FeedRanges> {
         rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-        if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(inconsistent_key()); }
+        if !rows.is_sorted_by(|left, right| left.0 != right.0) { return Err(inconsistent_key()); }
         Ok(FeedRanges { rows, bytes: std::mem::take(&mut self.charge.bytes) })
     }
 
@@ -278,7 +278,7 @@ fn selection(iids: &[Iid]) -> EventSelection<'_> {
 
 pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool {
     let end = intervals.partition_point(|&(lo, _)| lo <= key);
-    intervals[..end].last().is_some_and(|&(_, hi)| hi.is_empty() || key < hi)
+    intervals.split_at(end).0.last().is_some_and(|&(_, hi)| hi.is_empty() || key < hi)
 }
 
 fn merge_intervals(intervals: &mut Vec<(&[u8], &[u8])>) {
@@ -381,8 +381,8 @@ impl FeedRanges {
     /// Intersect with the nominated union. Only the original bounds have full coverage.
     pub fn selected(&self, lo: &[u8], hi: &[u8]) -> &[(Vec<u8>, Vec<StoredEvent>)] {
         let start = self.rows.partition_point(|(key, _)| key.as_slice() < lo);
-        let rows = &self.rows[start..];
-        if hi.is_empty() { rows } else { &rows[..rows.partition_point(|(key, _)| key.as_slice() < hi)] }
+        let (_, rows) = self.rows.split_at(start);
+        if hi.is_empty() { rows } else { rows.split_at(rows.partition_point(|(key, _)| key.as_slice() < hi)).0 }
     }
 }
 

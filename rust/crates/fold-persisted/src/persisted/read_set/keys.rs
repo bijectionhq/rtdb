@@ -75,6 +75,7 @@ impl CountRange {
         }
     }
 
+    #[allow(clippy::unreachable, reason = "`Reader::count` answers these ranges from signed sections. An answer here would count the wrong rows.")]
     pub(super) fn matches(&self, cells: &StructFields<Value>) -> bool {
         match self {
             Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(index_key).is_some_and(|key| {

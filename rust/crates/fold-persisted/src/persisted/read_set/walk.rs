@@ -70,7 +70,7 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
                 handle.extend_from_slice(key);
                 if !self.seek.settled(&handle, following, None) { break; }
                 take()?;
-                self.live[run].next();
+                numbered_mut(&mut self.live, run)?.next();
                 took = true;
                 if !self.resolved.contains(&iid) {
                     hold(handle.len())?;
@@ -80,7 +80,7 @@ impl<'q, 'k, L: Iterator<Item = (&'k [u8], Iid)>> RangeWalk<'q, 'k, L> {
             match walk_step(took, settled, room, self.read < self.pages.len()) {
                 WalkStep::Recount => continue,
                 WalkStep::ReadPage => {
-                    let (trie, page, _) = &self.pages[self.read];
+                    let (trie, page, _) = numbered(&self.pages, self.read)?;
                     return Ok(Turn::Page { trie: *trie, page: *page });
                 }
                 WalkStep::Resolve => {
