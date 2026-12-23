@@ -277,10 +277,10 @@ def parse_bounds(c: Cursor):
 
 class Fn:
     __slots__ = ("name", "line", "generics", "params", "receiver", "ret", "is_async", "attrs",
-                 "span", "module", "impl", "file", "row", "spec")
+                 "span", "module", "impl", "file", "row", "spec", "body")
 
     def __init__(self, **kw):
-        self.row = None
+        self.row = self.body = None
         for k, v in kw.items():
             setattr(self, k, v)
 
@@ -1093,3 +1093,37 @@ class BodyReader:
                 e = ("try", e)
             else:
                 return e
+
+
+# ---------------------------------------------------------------- one file
+
+class Tree:
+    """What one file holds: its items, with the body of each function read, and what it says of macros."""
+
+    def __init__(self, module: Module, reader: ItemReader):
+        self.module, self.macros = module, reader.macros
+        self.macro_traits, self.derives = reader.macro_traits, reader.derives
+
+
+def read_tree(text: str, macros) -> Tree | None:
+    """The items of a file, or None when its brackets do not pair up. The tree does not say which
+    crate, module or path the file is: `glue.Index` places it.
+
+    `body` of a function becomes its block, or the reason it decides something."""
+    try:
+        reader = ItemReader(text, "")
+    except Unreadable:
+        return None
+    module = Module("", (), "", None)
+    reader.items(reader.cursor(), module)
+    bodies, pending = BodyReader(reader.tokens, reader.pairs, set(macros)), [module]
+    while pending:
+        here = pending.pop()
+        pending += [child for _, _, child in here.children if child.file is not None]
+        for fn in here.fns:
+            if fn.span:
+                try:
+                    fn.body = bodies.body(fn.span)
+                except Decides as reason:
+                    fn.body = str(reason)
+    return Tree(module, reader)

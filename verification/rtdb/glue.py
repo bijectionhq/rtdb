@@ -24,8 +24,7 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, ItemReader, Module, TRACE_MACROS, Trait,
-                      BodyReader, Unreadable)
+from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Module, TRACE_MACROS, Trait, read_tree)
 
 COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
@@ -98,14 +97,20 @@ class Scope:
         self.module, self.self_ty, self.generics, self.impl = module, self_ty, generics or {}, impl
 
 
+class Refusal:
+    """A kept `Decides`."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+
+
 class Index:
     """The repository's modules, types, traits and impls."""
 
-    def __init__(self, root: Path, files, wanted, macros, library_dirs=()):
-        """`files` are the production sources; bodies are read for the (path, line) in `wanted`."""
-        self.root, self.files = root, set(files)
-        self.wanted, self.listed_macros = wanted, set(macros)
-        self.bodies: dict[int, object] = {}          # id(Fn) -> block, or the reason it decides
+    def __init__(self, root: Path, files, macros, library_dirs=(), tree=None):
+        """`files` are the production sources. `tree` answers a new `rust_ast.Tree` of one of them."""
+        self.root, self.files, self.listed_macros = root, set(files), set(macros)
+        self.tree = tree or (lambda path: read_tree((root / path).read_text(errors="replace"), self.listed_macros))
         self.fns: dict[tuple[str, int, str], list[Fn]] = defaultdict(list)
         self.crates: dict[str, Module] = {}           # crate id -> root module
         self.externs: dict[str, dict[str, object]] = {}  # crate id -> extern name -> crate id or None (library)
@@ -113,6 +118,9 @@ class Index:
         self.unseen_traits: set[str] = set()          # traits a macro or a derive may implement
         self.modules: list[Module] = []
         self.found: dict = {}
+        # Answers that depend on nothing but their arguments once every module is read. A refusal
+        # is kept as its message. Callers change none of them.
+        self.kept: dict[tuple, object] = {}
         self.library_dirs = tuple(library_dirs)
         self.read_crates()
         self.macros_ok = self.listed_macros - self.macro_names
@@ -167,36 +175,39 @@ class Index:
                 externs[names[data["package"]["name"]]] = path
             self.externs[crate] = externs
         for crate, source in roots.items():
-            root = Module(crate, (), source, None)
-            self.crates[crate] = root
-            self.load(root, source, str(Path(source).parent))
+            self.crates[crate] = self.load(Module(crate, (), source, None), source, str(Path(source).parent))
 
-    def load(self, module: Module, source: str, directory: str):
-        """Read `source` into `module`; its child modules live under `directory`."""
-        module.file = source
-        try:
-            reader = ItemReader((self.root / source).read_text(errors="replace"), source)
-        except Unreadable:
+    def load(self, module: Module, source: str, directory: str) -> Module:
+        """Read `source` as `module`; its child modules live under `directory`."""
+        tree = self.tree(source)
+        if tree is None:
+            module.file = source
             module.unread += 1
-            return
-        reader.items(reader.cursor(), module)
-        self.macro_names |= reader.macros
-        self.unseen_traits |= reader.macro_traits | (reader.derives - STD_DERIVES)
-        body = BodyReader(reader.tokens, reader.pairs, self.listed_macros)
-        self.adopt(module, source, directory, body)
+            return module
+        read = tree.module
+        read.crate, read.path, read.parent = module.crate, module.path, module.parent
+        self.macro_names |= tree.macros
+        self.unseen_traits |= tree.macro_traits | (tree.derives - STD_DERIVES)
+        self.adopt(read, source, directory)
+        return read
 
-    def adopt(self, module: Module, source: str, directory: str, body: BodyReader):
+    def adopt(self, module: Module, source: str, directory: str):
+        """Place a module of `source`, and every module below it, in its crate."""
+        module.file = source
         self.modules.append(module)
+        for items in module.items.values():
+            for item in items:
+                if isinstance(item, (Adt, Trait)):
+                    item.key = (module.crate, module.path, item.name)
+        for im in module.impls:
+            im.file = source
         for fn in module.fns:
+            fn.file = source
             self.fns[(source, fn.line, fn.name)].append(fn)
-            if (source, fn.line) in self.wanted and fn.span:
-                try:
-                    self.bodies[id(fn)] = body.body(fn.span)
-                except Decides as reason:
-                    self.bodies[id(fn)] = str(reason)
         for name, path, child in module.children:
+            child.crate, child.path = module.crate, module.path + (name,)
             if child.file is not None:
-                self.adopt(child, source, f"{directory}/{name}", body)
+                self.adopt(child, source, f"{directory}/{name}")
                 continue
             here = str(Path(source).parent)
             options = [f"{here}/{path}"] if path else [f"{directory}/{name}.rs", f"{directory}/{name}/mod.rs"]
@@ -204,7 +215,8 @@ class Index:
                 option = os.path.normpath(option)
                 if option in self.files:
                     own = Path(option).name == "mod.rs" or path
-                    self.load(child, option, str(Path(option).parent) if own else str(Path(option).with_suffix("")))
+                    read = self.load(child, option, str(Path(option).parent if own else Path(option).with_suffix("")))
+                    module.items[name] = [read if item is child else item for item in module.items[name]]
                     break
             else:
                 module.unread += 1
@@ -234,6 +246,18 @@ class Index:
                     self.blanket.append(im)
                 elif head is not None:
                     self.of_type[head].append(im)
+
+    def once(self, key: tuple, compute):
+        """The answer of `compute()`, or its refusal, made at most once for `key`."""
+        if key not in self.kept:
+            try:
+                self.kept[key] = compute()
+            except Decides as reason:
+                self.kept[key] = Refusal(str(reason))
+        answer = self.kept[key]
+        if isinstance(answer, Refusal):
+            raise Decides(answer.reason)
+        return answer
 
     @staticmethod
     def trait_key(trait):
@@ -392,6 +416,10 @@ class Index:
         return {name: ("param", name, self.traits(b, scope)) for name, b in generics.items()}
 
     def impl_scope(self, im: Impl) -> Scope:
+        """The scope of an impl's header. It is shared: a caller that adds to it takes a copy."""
+        return self.once(("impl", id(im)), lambda: self.read_impl_scope(im))
+
+    def read_impl_scope(self, im: Impl) -> Scope:
         scope = Scope(im.module, impl=im)
         scope.generics = self.bounds(im.generics, scope)
         scope.self_ty = self.type(im.self_ty, scope)
@@ -400,7 +428,8 @@ class Index:
     def scope(self, fn: Fn) -> Scope:
         """The scope of a function's own signature and body."""
         if isinstance(fn.impl, Impl):
-            scope = self.impl_scope(fn.impl)
+            held = self.impl_scope(fn.impl)
+            scope = Scope(held.module, held.self_ty, held.generics, held.impl)
         else:
             scope = Scope(fn.module, impl=fn.impl)
             if isinstance(fn.impl, Trait):
@@ -428,6 +457,9 @@ class Index:
         return scope
 
     def result(self, fn: Fn, receiver=None):
+        return self.once(("result", id(fn), receiver), lambda: self.read_result(fn, receiver))
+
+    def read_result(self, fn: Fn, receiver):
         ty = self.type(fn.ret, self.callee_scope(fn, receiver))
         return lib(FUTURE, ty) if fn.is_async else ty
 
@@ -435,6 +467,10 @@ class Index:
 
     def of_trait(self, trait, name: str) -> list[Fn]:
         """Every production function a call of `name` through `trait` may run."""
+        key = id(trait) if isinstance(trait, Trait) else trait
+        return self.once(("trait", key, name), lambda: self.find_of_trait(trait, name))
+
+    def find_of_trait(self, trait, name: str) -> list[Fn]:
         key = self.trait_key(trait)
         if (trait.name if isinstance(trait, Trait) else key) in self.unseen_traits:
             raise Decides(f"calls {name} through {key[-1] if isinstance(key, tuple) else key}, "
@@ -458,6 +494,10 @@ class Index:
 
     def excluded(self, im: Impl) -> bool:
         """An impl every function of which the census leaves out (test code)."""
+        return self.once(("excluded", id(im)), lambda: self.is_excluded(im))
+
+    @staticmethod
+    def is_excluded(im: Impl) -> bool:
         fns = [fn for group in im.fns.values() for fn in group]
         return bool(fns) and all(fn.row is not None and fn.row["status"] == "out-of-scope" for fn in fns)
 
@@ -475,6 +515,11 @@ class Index:
     def methods(self, ty, name: str, argument=None):
         """The functions `name` runs on exactly `ty` (no dereference): a list, "derived"
         for a derived impl, or None when the type has no such function."""
+        # Of the argument only its head is read, and only by `from`.
+        source = (self.head(argument),) if name == "from" and argument is not None else None
+        return self.once(("methods", ty, name, source), lambda: self.find_methods(ty, name, argument))
+
+    def find_methods(self, ty, name: str, argument):
         if ty is None:
             return None
         if ty[0] in ("param", "dyn"):
@@ -1115,7 +1160,7 @@ class Judge:
         return lib(RESULT, value, answer[2] if answer and answer[0] == "value" else None)
 
 
-def certify(rows, config: dict, root: Path, files, library_dirs=()) -> None:
+def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -> None:
     """Mark mechanical functions `glue`; leave the reason on every other open one.
 
     `files` are all production sources, also those without a function: module
@@ -1123,7 +1168,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=()) -> None:
     live = [r for r in rows if r["kind"] == "fn"]
     wanted = {(r["path"], r["line"]): r for r in live if r["status"] == "open" and not r["item"].get("divergent")}
     own = [f for f in files if not f.startswith(tuple(library_dirs))]
-    index = Index(root, own, wanted, config.get("macros", ()), library_dirs)
+    index = Index(root, own, config.get("macros", ()), library_dirs, tree)
     for r in live:
         for fn in index.fns.get((r["path"], r["line"], r["name"]), ()):
             fn.row = r
@@ -1134,7 +1179,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=()) -> None:
         try:
             fns = index.fns.get((path, line, r["name"]))
             for fn in fns or ():
-                block = index.bodies.get(id(fn), "has no readable body")
+                block = "has no readable body" if fn.body is None else fn.body
                 if isinstance(block, str):
                     raise Decides(block)
                 needs += Judge(index, config, fn).judge(block)
@@ -1142,18 +1187,33 @@ def certify(rows, config: dict, root: Path, files, library_dirs=()) -> None:
                 calls[id(r)] = (r, needs)
         except Decides as reason:
             r["reason"] = str(reason)
-    pending = list(calls.values())
-    while pending:
-        waiting = []
-        for r, needs in pending:
-            if all(fn.row is not None and fn.row["status"] in COVERED for fn in needs):
-                r["status"], r["basis"] = "glue", BASIS
-                r.pop("reason")
-            else:
-                waiting.append((r, needs))
-        if len(waiting) == len(pending):
-            break
-        pending = waiting
-    for r, needs in pending:
+    settle(calls.values())
+    for r, needs in calls.values():
+        if r["status"] == "glue":
+            continue
         blocked = next(fn for fn in needs if fn.row is None or fn.row["status"] not in COVERED)
         r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
+
+
+def settle(judged) -> None:
+    """Mark each row whose every callee is covered, until no more follow: the least fixpoint."""
+    waits: dict[int, tuple[dict, set[int]]] = {}
+    users: dict[int, list[int]] = defaultdict(list)
+    ready = []
+    for r, needs in judged:
+        # A callee without a row is never covered.
+        open_ = {id(fn.row) for fn in needs if fn.row is None or fn.row["status"] not in COVERED}
+        waits[id(r)] = (r, open_)
+        for callee in open_:
+            users[callee].append(id(r))
+        if not open_:
+            ready.append(id(r))
+    while ready:
+        done = ready.pop()
+        r = waits[done][0]
+        r["status"], r["basis"] = "glue", BASIS
+        r.pop("reason")
+        for user in users.get(done, ()):
+            waits[user][1].discard(done)
+            if not waits[user][1]:
+                ready.append(user)
