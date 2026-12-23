@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
+use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, StructArray, UnionArray,
@@ -6,6 +6,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field as ArrowField};
 use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use crate::memory::sole_charge;
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
 use crate::{
@@ -108,11 +109,11 @@ impl RowExpansion {
             Self::JoinProbe(runs) => (0, runs.input_row(row)),
             Self::PageSpans(spans) => spans.position(row),
             Self::NullableSpans(spans) => spans.position(row),
-            Self::UnnestParents(runs) => (0, runs.groups[runs.group_at(row)].parent),
+            Self::UnnestParents(runs) => (0, runs.group(runs.group_at(row)).parent),
             Self::UnnestGroups(runs) => (0, runs.group_at(row)),
             Self::UnnestChildren(runs) => {
                 let group = runs.group_at(row);
-                runs.groups[group].child.map_or((0, 0), |(source, start)| {
+                runs.group(group).child.map_or((0, 0), |(source, start)| {
                     (source, start + (row - runs.group_start(group)))
                 })
             }
@@ -126,14 +127,14 @@ impl RowExpansion {
             Self::RepeatEach(1) => {}
             Self::RepeatPage(width) if rows.len() <= width - start => {}
             Self::JoinProbe(runs) if runs.contiguous(&rows) => {}
-            Self::PageSpans(spans) if rows.end <= spans.ends[source] => {}
+            Self::PageSpans(spans) if spans.contains(source, rows.end) => {}
             Self::NullableSpans(spans) if spans.contains(source, rows.end) => {}
             Self::UnnestChildren(runs) if source != 0 => {
                 let first = runs.group_at(rows.start);
                 let last = runs.group_at(rows.end - 1);
                 for group in first + 1..=last {
                     let offset = runs.group_start(group) - rows.start;
-                    if runs.groups[group].child != Some((source, start.checked_add(offset)?)) { return None; }
+                    if runs.group(group).child != Some((source, start.checked_add(offset)?)) { return None; }
                 }
             }
             _ if rows.len() == 1 => {}
@@ -164,10 +165,15 @@ impl PageSpans {
         Self { ends, reservation }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`partition_point` returns at most the number of pages, so the page before it exists.")]
     fn position(&self, row: usize) -> (usize, usize) {
         let page = self.ends.partition_point(|&end| end <= row);
         let start = page.checked_sub(1).map_or(0, |previous| self.ends[previous]);
         (page, row - start)
+    }
+
+    fn contains(&self, page: usize, end: usize) -> bool {
+        self.ends.get(page).is_some_and(|&page_end| end <= page_end)
     }
 }
 
@@ -233,18 +239,21 @@ impl UnnestRows {
 
     fn group_at(&self, row: usize) -> usize { self.groups.partition_point(|group| group.end <= row) }
 
+    #[allow(clippy::indexing_slicing, reason = "The runs cover each row that a selection reads, and a row past them must not read as null.")]
+    fn group(&self, group: usize) -> &UnnestGroup { &self.groups[group] }
+
     fn group_start(&self, group: usize) -> usize {
-        group.checked_sub(1).map_or(0, |prev| self.groups[prev].end)
+        group.checked_sub(1).map_or(0, |prev| self.group(prev).end)
     }
 
     pub fn candidate_window(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let first_group = self.group_at(rows.start);
         let mut window = Self::new(memory)?;
         let mut group_start = self.group_start(first_group);
-        for group in &self.groups[first_group..] {
+        for group in self.groups.iter().skip(first_group) {
             let start = rows.start.max(group_start) - group_start;
             let end = rows.end.min(group.end) - group_start;
-            let (source, child_start) = group.child.expect("Candidate runs contain real list elements");
+            let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
             window.push_run(group.parent, Some((source, child_start + start..child_start + end)),
                 group.ordinal_start + start, memory)?;
             if group.end >= rows.end { break; }
@@ -272,7 +281,7 @@ impl UnnestRows {
                 if start >= group.end { break; }
                 let start = start.max(group_start) - group_start;
                 let stop = end.min(group.end) - group_start;
-                let (source, child_start) = group.child.expect("Candidate runs contain real list elements");
+                let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
                 self.fill_unmatched_until(group.parent, context)?;
                 self.push_surviving_run(group.parent, source, child_start + start..child_start + stop,
                     group.ordinal_start + start, context.memory())?;
@@ -321,6 +330,7 @@ impl SelectedRows {
         }
     }
 
+    #[allow(clippy::expect_used, reason = "An expansion covers every row of its selection, and a missing row must not shorten the column.")]
     pub fn iter(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
         let probe = self.join_probe_rows(0..self.len());
         let (picks, span, expanded, apply, window) = match self {
@@ -352,6 +362,7 @@ impl SelectedRows {
         })
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Callers slice within the rows of the page, and a shorter column would misplace the rows after it.")]
     pub fn slice(&self, rows: Range<usize>) -> Self {
         match self {
             Self::Picks(cells) => Self::Picks(Arc::new(cells[rows].to_vec())),
@@ -368,9 +379,10 @@ impl SelectedRows {
         match self {
             Self::Span(span) => Some((0, span.start + rows.start..span.start + rows.end)),
             Self::Picks(cells) => {
-                let (source, start) = cells[rows.start];
-                let end = start.checked_add(rows.len())?;
-                cells[rows].iter().copied().eq((start..end).map(|row| (source, row))).then_some((source, start..end))
+                let cells = cells.get(rows)?;
+                let &(source, start) = cells.first()?;
+                let end = start.checked_add(cells.len())?;
+                cells.iter().copied().eq((start..end).map(|row| (source, row))).then_some((source, start..end))
             }
             Self::Apply(selection) => selection.contiguous(rows),
             Self::Expanded { expansion, rows: span, input } => {
@@ -399,9 +411,13 @@ impl SelectedColumn {
         Self { sources: Arc::new(sources), cells: SelectedRows::Picks(cells) }
     }
 
+    /// The vector that a cell names, or `None` where it is absent.
+    #[allow(clippy::indexing_slicing, reason = "The cells of a column name its own sources, and one that does not must not read as absent.")]
+    pub(crate) fn vector(&self, source: usize) -> Option<&StoredVector> { self.sources[source].as_ref() }
+
     pub fn source(&self, row: usize) -> Result<Option<(&StoredVector, usize)>> {
-        let (source, offset) = self.cells.get(row).ok_or_else(|| invalid(crate::errors::COLUMN_ROW, "Column row is outside its page"))?;
-        Ok(self.sources[source].as_ref().map(|source| (source, offset)))
+        let (source, offset) = self.cells.get(row).ok_or_else(row_error)?;
+        Ok(self.vector(source).map(|source| (source, offset)))
     }
 
     pub fn source_layouts(&self) -> impl Iterator<Item = (&dyn Array, &ArrowField, Option<&LogicalType>)> {
@@ -410,12 +426,13 @@ impl SelectedColumn {
 
     pub fn arrow_cells(&self) -> impl Iterator<Item = Option<(&dyn Array, &ArrowField, Option<&LogicalType>, usize)>> {
         self.cells.iter().map(|(source, row)| {
-            self.sources[source].as_ref().map(|(array, field, logical, _)| {
+            self.vector(source).map(|(array, field, logical, _)| {
                 (array.as_ref(), field.as_ref(), logical.as_ref(), row)
             })
         })
     }
 
+    #[allow(clippy::expect_used, reason = "A filter has one bit for each row of its page, and dropping a selected row would misplace the others.")]
     fn select(self, selection: &PredicateSelection, span: Option<&Range<usize>>) -> Self {
         let cells = if let Some(rows) = span {
             self.cells.slice(rows.clone())
@@ -431,7 +448,7 @@ impl SelectedColumn {
 
     pub fn fragment_boundaries(&self, boundaries: &mut [bool]) {
         if self.sources.len() <= 1 || matches!(&self.cells, SelectedRows::Span(_)) { return; }
-        let layout = |source: usize| self.sources[source].as_ref().map(|(_, field, logical, _)| (field, logical));
+        let layout = |source: usize| self.vector(source).map(|(_, field, logical, _)| (field, logical));
         let mut cells = self.cells.iter().map(|(source, _)| source);
         let Some(mut left) = cells.next() else { return; };
         for (boundary, right) in boundaries.iter_mut().skip(1).zip(cells) {
@@ -449,7 +466,7 @@ impl SelectedColumn {
         type Leg = (ArrayRef, Arc<ArrowField>, Arc<MemoryReservation>);
 
         fn union(name: &str, mut legs: Vec<Leg>, memory: &Arc<MemoryBudget>) -> Result<Leg> {
-            if legs.len() == 1 { return Ok(legs.into_iter().next().unwrap()); }
+            if legs.len() == 1 && let Some(leg) = legs.pop() { return Ok(leg); }
             let rows = legs.iter().try_fold(0usize, |rows, (array, _, _)| rows.checked_add(array.len()).ok_or_else(size_error))?;
             let metadata = legs.iter().try_fold(rows.checked_mul(16).ok_or_else(size_error)?, |bytes, (_, field, _)| {
                 bytes.checked_add(field.size().checked_mul(4).ok_or_else(size_error)?).ok_or_else(size_error)
@@ -471,9 +488,9 @@ impl SelectedColumn {
                 .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?);
             let field = Arc::new(ArrowField::new(name, array.data_type().clone(), array.is_nullable()));
             let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
-            let lease = Arc::get_mut(&mut reservation).expect("A list union owns its reservation");
+            let lease = sole_charge(&mut reservation)?;
             for (_, _, charge) in &mut legs {
-                lease.absorb(Arc::get_mut(charge).expect("A list union owns each fragment reservation"))?;
+                lease.absorb(sole_charge(charge)?)?;
             }
             if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
             Ok((array, field, reservation))
@@ -531,9 +548,10 @@ impl SelectedColumn {
     }
 
     /// As `fragment_vector`, `Ok(None)` where the rows' sources differ in layout.
+    #[allow(clippy::expect_used, reason = "A fragment lies within the rows of this column, and a missing row must not read as null.")]
     pub fn uniform_fragment_vector(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>)
         -> Result<Option<(ArrowVector, Arc<MemoryReservation>)>> {
-        let layout = |source: usize| self.sources[source].as_ref().map(|(_, field, logical, _)| (field, logical));
+        let layout = |source: usize| self.vector(source).map(|(_, field, logical, _)| (field, logical));
         let mut probe = self.cells.join_probe_rows(rows.clone());
         let cells = rows.clone().map(move |row| {
             match &mut probe {
@@ -545,7 +563,7 @@ impl SelectedColumn {
             && cells.clone().any(|(source, _)| layout(source) != layout(first)) {
             return Ok(None);
         }
-        let first = cells.clone().next().and_then(|(source, _)| self.sources[source].as_ref());
+        let first = cells.clone().next().and_then(|(source, _)| self.vector(source));
         let Some((_, field, logical, _)) = first else {
             let name = self.sources.iter().flatten().next().map_or("", |(_, field, ..)| field.name());
             let array = Arc::new(arrow_array::NullArray::new(rows.len())) as ArrayRef;
@@ -559,7 +577,7 @@ impl SelectedColumn {
             .and_then(|bytes| field.size().checked_mul(8).and_then(|schema| bytes.checked_add(schema)))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let bound = cells.clone().try_fold(base, |bytes, (source, row)| {
-            let (array, field, ..) = self.sources[source].as_ref().ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "Fragment rows differ in layout"))?;
+            let (array, field, ..) = self.vector(source).ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "Fragment rows differ in layout"))?;
             crate::estimate_copy_cell_bytes(field, array.as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
@@ -568,16 +586,18 @@ impl SelectedColumn {
         let mut positions = BTreeMap::new();
         let mut picks = Vec::with_capacity(cells.len());
         for (source, row) in cells {
-            let position = *positions.entry(source).or_insert_with(|| {
-                let (array, ..) = self.sources[source].as_ref().expect("The selection was checked");
-                let position = inputs.len();
-                inputs.push(array.as_ref());
-                position
-            });
+            let position = match positions.entry(source) {
+                Entry::Occupied(entry) => *entry.get(),
+                Entry::Vacant(entry) => {
+                    let (array, ..) = self.vector(source).ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "Fragment rows differ in layout"))?;
+                    inputs.push(array.as_ref());
+                    *entry.insert(inputs.len() - 1)
+                }
+            };
             picks.push((position, row));
         }
         let output = copy_selected_cells(&inputs, &picks)?;
-        let lease = Arc::get_mut(&mut reservation).expect("A fragment vector owns its reservation");
+        let lease = sole_charge(&mut reservation)?;
         lease.shrink_to(output.get_array_memory_size())?;
         Ok(Some(((output, Arc::clone(field), logical.clone()), reservation)))
     }
@@ -740,7 +760,7 @@ impl ColumnBatch {
             .checked_add(metadata)
             .and_then(|bytes| bytes.checked_add(size_of::<Column>() + size_of::<Arc<MemoryReservation>>() + 256))
             .ok_or_else(size_error)?;
-        let lease = Arc::get_mut(&mut reservation).expect("An appended column owns its reservation");
+        let lease = sole_charge(&mut reservation)?;
         if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
         self.append_funded_column(column, reservation, memory)
     }
@@ -770,6 +790,12 @@ impl ColumnBatch {
         Self { columns, len, reservation, appended }
     }
 
+    /// The column at `position`, refusing a position past the page's columns.
+    pub(crate) fn column_at(&self, position: usize) -> Result<&Column> {
+        self.columns.get(position).ok_or_else(|| invalid(crate::errors::COLUMN_INDEX, "Column index exceeds batch width"))
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "The appended charges belong to the last columns, so a position among the columns is among them.")]
     pub fn column_reservation(&self, position: usize) -> &Arc<MemoryReservation> {
         let offset = self.columns.len() - self.appended.len();
         position.checked_sub(offset).map_or(&self.reservation, |position| &self.appended[position])
@@ -977,11 +1003,12 @@ impl BatchReadCheck<'_> {
                     None => column.cells.get(row),
                 };
                 let Some((source, offset)) = cell else { return Ok(()); };
-                let Some((array, field, logical, _)) = &column.sources[source] else { return Ok(()); };
-                if let Some(check) = &checks[source] {
+                let Some((array, field, logical, _)) = column.vector(source) else { return Ok(()); };
+                let slot = checks.get_mut(source).ok_or_else(row_error)?;
+                if let Some(check) = slot {
                     check.validate(array.as_ref(), offset)
                 } else {
-                    checks[source] = Some(admit_cell_read(field, array.as_ref(), logical.as_ref(), offset, memory)?);
+                    *slot = Some(admit_cell_read(field, array.as_ref(), logical.as_ref(), offset, memory)?);
                     Ok(())
                 }
             }
@@ -1024,10 +1051,12 @@ pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReser
     if first.backing().is_empty() && leases.peek().is_none() { return Ok(first.bytes()); }
     let mut seen = BTreeSet::new();
     let mut scratch = memory.reserve(0)?;
-    let scratch = Arc::get_mut(&mut scratch).expect("Charge inventory owns its reservation");
+    let scratch = sole_charge(&mut scratch)?;
     let first = count(first, &mut seen, scratch)?;
     leases.try_fold(first, |bytes, lease| bytes.checked_add(count(lease, &mut seen, scratch)?).ok_or_else(size_error))
 }
+
+fn row_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::COLUMN_ROW, "Column row is outside its page") }
 
 pub fn expansion_source(array: &ArrayRef, field: &Arc<ArrowField>, logical: &Option<LogicalType>, owner: &Arc<MemoryReservation>) -> Option<StoredVector> {
     let absent = array.data_type() == &DataType::Null && field.is_nullable() && logical.as_ref() != Some(&LogicalType::Nothing);
@@ -1105,7 +1134,7 @@ pub fn gather_column_rows_iter<'a>(
 pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     pages: &[ColumnBatch], memory: &Arc<MemoryBudget>, pause: impl Fn() -> F,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let [Column::Arrow { field, logical, .. }] = pages[0].columns.as_slice() else { return Ok(None); };
+    let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
     let span_bytes = pages.len().checked_mul(size_of::<usize>())
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
@@ -1114,7 +1143,7 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
         .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
     let bound = span_bytes.checked_add(source_bytes).ok_or_else(size_error)?;
     let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None) };
-    let reservation = Arc::get_mut(&mut charge).expect("List spans own their metadata").split_off(span_bytes)?;
+    let reservation = sole_charge(&mut charge)?.split_off(span_bytes)?;
     let mut ends = Vec::with_capacity(pages.len());
     let mut sources = Vec::with_capacity(pages.len());
     let mut end = 0usize;
@@ -1138,8 +1167,8 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
 pub fn gather_list_pages(
     pages: &[ColumnBatch], rows: usize, context: &dyn BatchWork,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
-    let positions = pages.iter().flat_map(|page| {
-        let column = &page.columns[0];
+    let columns = pages.iter().map(|page| page.column_at(0)).collect::<Result<Vec<_>>>()?;
+    let positions = pages.iter().zip(columns).flat_map(|(page, column)| {
         let owner = page.column_reservation(0);
         (0..page.len).map(move |row| Some((column, owner, row)))
     });
@@ -1159,7 +1188,7 @@ pub fn gather_nullable_column_iter<'a>(
     let count = rows.len();
     let (column, mut reservation) = gather_column_cells(source, rows, count, position, true, memory)?;
     let bytes = column.retained_bytes()?;
-    let lease = Arc::get_mut(&mut reservation).expect("A nullable gather owns its reservation");
+    let lease = sole_charge(&mut reservation)?;
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
     Ok((column, reservation))
 }
@@ -1170,13 +1199,11 @@ pub fn gather_join_probe(
 ) -> Result<()> {
     if width == 0 { return Ok(()); }
     let memory = Arc::clone(lease.budget());
-    let probe = probe.map(|(batch, runs)| (batch, Arc::new(runs)));
-    let expansion = probe.as_ref().map(|(_, runs)| RowExpansion::JoinProbe(Arc::clone(runs)));
+    let probe = probe.map(|(batch, runs)| (batch, RowExpansion::JoinProbe(Arc::new(runs))));
     for position in 0..width {
         let (column, mut charge) = match &probe {
-            Some((batch, _)) => {
-                let expansion = expansion.as_ref().expect("A present probe has an expansion");
-                expanded_column(&batch.columns[position], batch.column_reservation(position), expansion, count, &memory)?
+            Some((batch, expansion)) => {
+                expanded_column(batch.column_at(position)?, batch.column_reservation(position), expansion, count, &memory)?
             }
             None => {
                 let charge = memory.reserve(512)?;
@@ -1186,7 +1213,7 @@ pub fn gather_join_probe(
             },
         };
         let bytes = column.retained_bytes()?;
-        let charge = Arc::get_mut(&mut charge).expect("The probe gather owns its output reservation");
+        let charge = sole_charge(&mut charge)?;
         if bytes <= charge.bytes() { charge.shrink_to(bytes)?; } else { charge.grow_to(bytes)?; }
         lease.absorb(charge)?;
         columns.push(column);
@@ -1194,6 +1221,7 @@ pub fn gather_join_probe(
     Ok(())
 }
 
+#[allow(clippy::indexing_slicing, reason = "The plan bound each position to the schema of the batches it gathers.")]
 pub fn gather_column_cells<'a>(
     source: impl Fn(usize) -> &'a ColumnBatch, rows: impl Iterator<Item = Option<(usize, usize)>> + Clone, count: usize,
     position: usize, retain_sources: bool, memory: &Arc<MemoryBudget>,
@@ -1212,7 +1240,7 @@ pub fn take_arrow_rows<'a>(
     let base = count.checked_mul(std::mem::size_of::<(usize, usize)>())
         .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
     let mut scratch = memory.reserve(base)?;
-    let lease = Arc::get_mut(&mut scratch).expect("An Arrow gather owns its reservation");
+    let lease = sole_charge(&mut scratch)?;
     let mut sources = Vec::new();
     let mut positions = BTreeMap::new();
     let mut cells = Vec::with_capacity(count);
@@ -1244,8 +1272,8 @@ pub fn take_arrow_rows<'a>(
             }
             Column::Selected(column) => {
                 keep_selection = true;
-                let (source, offset) = column.cells.get(row).expect("A gather position is inside its source");
-                let stored = column.sources[source].as_ref();
+                let (source, offset) = column.cells.get(row).ok_or_else(row_error)?;
+                let stored = column.vector(source);
                 let vector = stored.map(|(array, field, logical, _)| (array, field, logical));
                 if let Some((_, field, _)) = vector { name = field.name(); }
                 (source, offset, vector, stored.map(|(_, _, _, owner)| owner.as_ref().unwrap_or(reservation)))
@@ -1277,7 +1305,7 @@ pub fn take_arrow_rows<'a>(
     } else {
         let base = cells.len().checked_mul(64).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(size_error)?;
         let bound = cells.iter().try_fold(base, |bound, &(source, row)| {
-            let Some((array, field, ..)) = &sources[source] else { return Ok(bound) };
+            let Some((array, field, ..)) = sources.get(source).ok_or_else(row_error)? else { return Ok(bound) };
             flat_copy_bytes(field, array.as_ref(), row)?.checked_mul(4)
                 .and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)
         })?;
@@ -1351,8 +1379,9 @@ pub(crate) fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize
         }
     }
     let selected: Vec<_> = cells.iter().map(|&(source, row)| {
-        if children[source].is_some() { (source, row) } else { (children.len(), 0) }
-    }).collect();
+        let child = children.get(source).ok_or_else(row_error)?;
+        Ok(if child.is_some() { (source, row) } else { (children.len(), 0) })
+    }).collect::<Result<_>>()?;
     let nulls = arrow_array::new_null_array(field.data_type(), usize::from(children.iter().any(Option::is_none)));
     let arrays: Vec<_> = children.iter().map(|child| child.as_ref().map_or(nulls.as_ref(), |(array, ..)| array.as_ref()))
         .chain(std::iter::once(nulls.as_ref())).collect();
@@ -1363,6 +1392,7 @@ pub(crate) fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "The leg tables span the greatest leg id, and each cell names one of the children.")]
 pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, usize)], name: &str) -> Result<Option<Column>> {
     enum Layout<'a> { Missing, Scalar(i8, &'a dyn Array), Union(&'a UnionArray, Vec<Option<i8>>) }
     let mut logicals = Vec::with_capacity(children.len());
@@ -1526,7 +1556,7 @@ impl SelectedColumn {
         let mut widen = Vec::new();
         let mut bytes = base;
         for (row, (source, offset)) in self.cells.iter().enumerate() {
-            let vector = self.sources[source].as_ref();
+            let vector = self.vector(source);
             let direct = vector.and_then(|(array, source, logical, _)| {
                 exact_result_cell(crate::ArrowCell { array: array.as_ref(), field: source, row: offset }, logical.as_ref(), target, field, memory)
             });
@@ -1559,8 +1589,9 @@ impl SelectedColumn {
             let Some(output) = selected.relayout(target, field, memory, true, false)? else { return Ok(None); };
             Some(output)
         };
+        let declined_row = |row: usize| declined.get(row).copied().ok_or_else(row_error);
         let (adapted, _adapted_charge) = crate::copy_evaluated_cells(target, declined.len(), memory,
-            |row| column.bound(declined[row]), |row| column.value(declined[row]))?;
+            |row| column.bound(declined_row(row)?), |row| column.value(declined_row(row)?))?;
         let widened_array = widened.as_ref().map_or(adapted.as_ref(), |(array, _)| array.as_ref());
         for array in std::iter::once(adapted.as_ref()).chain(widened.as_ref().map(|(array, _)| array.as_ref())) {
             for row in 0..array.len() {
@@ -1569,7 +1600,7 @@ impl SelectedColumn {
             }
         }
         let arrays = [adapted.as_ref(), widened_array].into_iter().chain(arrays).collect::<Vec<_>>();
-        Arc::get_mut(&mut scratch).expect("Mixed selection owns its scratch").grow_to(bytes)?;
+        sole_charge(&mut scratch)?.grow_to(bytes)?;
         let array = copy_selected_cells(&arrays, &picks)?;
         Ok(Some((array, scratch)))
     }
@@ -1579,7 +1610,7 @@ impl SelectedColumn {
         if let Some(output) = self.relayout(target, field, memory, compact_sources, false)? {
             return Ok(Some(output));
         }
-        if self.cells.iter().any(|(source, _)| self.sources[source].as_ref().is_some_and(|(_, field, _, _)| has_run_end_child(field)))
+        if self.cells.iter().any(|(source, _)| self.vector(source).is_some_and(|(_, field, _, _)| has_run_end_child(field)))
             && let Ok(Some(output)) = self.relayout(target, field, memory, compact_sources, true)
         {
             return Ok(Some(output));
@@ -1602,14 +1633,14 @@ impl SelectedColumn {
         for (source, row) in self.cells.iter() {
             let mut pick = None;
             let mut bytes = null_bytes;
-            if let Some((array, source_field, logical, _)) = &self.sources[source] {
+            if let Some((array, source_field, logical, _)) = self.vector(source) {
                 let Some(logical) = logical else { return Ok(None); };
                 let cell = crate::ArrowCell { field: source_field, array: array.as_ref(), row };
                 let Ok(active) = cell.physical() else { return Ok(None); };
                 let key = (source, std::ptr::from_ref(active.field), std::ptr::from_ref(active.array).addr());
                 let input = match layouts.entry(key) {
-                    std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
-                    std::collections::btree_map::Entry::Vacant(entry) => {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => {
                         let Ok((_, actual)) = cell.logical_position(Some(logical)) else { return Ok(None); };
                         let index = if actual == LogicalType::Null && active.field.data_type() == &DataType::Null && active.field.is_nullable() {
                             None
@@ -1633,7 +1664,7 @@ impl SelectedColumn {
             bound = bytes.checked_mul(4).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)?;
             picks.push(pick);
         }
-        let lease = Arc::get_mut(&mut scratch).expect("A selected scalar result owns its scratch");
+        let lease = sole_charge(&mut scratch)?;
         if lease.grow_to(bound).is_err() { return Ok(None); }
         let empty;
         if arrays.is_empty() {
@@ -1644,6 +1675,7 @@ impl SelectedColumn {
         Ok(Some((array, scratch)))
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Each table has one slot for each source or each cell of this column, and every index is one of theirs.")]
     pub fn relayout(&self, target: &LogicalType, field: &ArrowField, memory: &Arc<MemoryBudget>, compact_sources: bool, allow_encoded: bool)
         -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
         const SOURCE_ENTRY_BYTES: usize = size_of::<usize>() * 2 + size_of::<ArrayRef>() + 32;
@@ -1674,10 +1706,10 @@ impl SelectedColumn {
                 if logical.unencoded().join(target) != *target { return Ok(None); }
                 let reserve_relayout = |scratch: &mut Arc<MemoryReservation>, array: &dyn Array| -> Result<bool> {
                     let bound = crate::arrow_relayout_bound(array, source, field)?;
-                    let lease = Arc::get_mut(scratch).expect("A selection owns its scratch");
+                    let lease = sole_charge(scratch)?;
                     Ok(lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(size_error)?).is_ok())
                 };
-                let missing = self.sources[position].is_none();
+                let missing = self.vector(position).is_none();
                 let compact = (compact_sources || allow_encoded && has_run_end_child(source)) && !missing;
                 if compact || !reserve_relayout(&mut scratch, array.as_ref())? {
                     if missing || (!compact && counts[position] >= array.len()) { return Ok(None); }
@@ -1693,7 +1725,7 @@ impl SelectedColumn {
                         row_indices[index] = offset;
                         (0, row)
                     }).collect::<Vec<_>>();
-                    let lease = Arc::get_mut(&mut scratch).expect("a selection owns its scratch");
+                    let lease = sole_charge(&mut scratch)?;
                     let bound = picks.iter().try_fold(lease.bytes(), |bytes, &(_, row)| {
                         crate::estimate_copy_cell_bytes(source, array.as_ref(), row)?.checked_mul(4)
                             .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
@@ -1713,12 +1745,12 @@ impl SelectedColumn {
         }
         if arrays.is_empty() { return Ok(None); }
         let picks = self.cells.iter().enumerate().map(|(index, (source, row))| {
-            let row = if self.sources[source].is_some() {
+            let row = if self.vector(source).is_some() {
                 row_indices.as_ref().map_or(row, |rows| rows[index])
             } else { 0 };
             (positions[source], row)
         }).collect::<Vec<_>>();
-        let lease = Arc::get_mut(&mut scratch).expect("A selection owns its scratch");
+        let lease = sole_charge(&mut scratch)?;
         let bound = picks.iter().try_fold(lease.bytes(), |bytes, &(source, row)| {
             crate::estimate_copy_cell_bytes(field, arrays[source].as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
@@ -2030,7 +2062,7 @@ pub fn finish_expression_page(
     let bytes = columns.iter().zip(&owners).filter(|(_, owner)| owner.is_none()).try_fold(base, |bytes, (column, _)| {
         bytes.checked_add(owned_projection_bytes(column)?).ok_or_else(size_error)
     })?;
-    let lease = Arc::get_mut(&mut reservation).expect("Batch projection owns its reservation");
+    let lease = sole_charge(&mut reservation)?;
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
 
     let mut appended = Vec::with_capacity(columns.len());
@@ -2074,10 +2106,12 @@ fn pack_scalar_cells<T: Borrow<Value>>(
 }
 
 pub fn pack_utf8_values(values: &[impl Borrow<Value>], memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
+    if !values.iter().all(|value| matches!(value.borrow(), Value::Utf8(_) | Value::Null)) {
+        return Err(invalid(crate::errors::COLUMN_TYPE_MISMATCH, "A string column holds only strings and nulls"));
+    }
     let texts = values.iter().map(|value| match value.borrow() {
         Value::Utf8(text) => Some(text.as_str()),
-        Value::Null => None,
-        _ => unreachable!("The scalar result type admitted only strings and nulls"),
+        _ => None,
     });
     pack_utf8_cells(texts, memory)
 }
@@ -2126,28 +2160,29 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
         let PackedFloatColumn { array, field, logical, reservation } = packed;
         return Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation));
     }
-    let mut start = 0;
-    while start < values.len() {
-        if let Some(kind) = float_vector_kind(values[start].borrow()) {
-            let end = start + values[start..].iter().map(Borrow::borrow).take_while(|value| {
+    let mut rest = values;
+    while let Some(first) = rest.first() {
+        if let Some(kind) = float_vector_kind(first.borrow()) {
+            let len = rest.iter().map(Borrow::borrow).take_while(|value| {
                 float_vector_kind(value) == Some(kind.clone())
             }).count();
-            if let Some(PackedFloatColumn { array, field, logical, reservation }) = pack_float_vectors(&values[start..end], kind, memory)? {
+            let (run, after) = rest.split_at(len);
+            if let Some(PackedFloatColumn { array, field, logical, reservation }) = pack_float_vectors(run, kind, memory)? {
                 let source = sources.len();
-                cells.extend((0..end - start).map(|row| (source, row)));
+                cells.extend((0..len).map(|row| (source, row)));
                 sources.push(Some((array, field, Some(logical), Some(reservation))));
-                start = end;
+                rest = after;
                 continue;
             }
         }
-        let ty = cell_type(values[start].borrow());
+        let ty = cell_type(first.borrow());
         let field = Arc::new(crate::to_field("value", &ty)?);
-        let mut end = start + 1;
-        while end < values.len()
-            && crate::to_field("value", &cell_type(values[end].borrow()))? == *field {
-            end += 1;
+        let mut len = 1;
+        for value in rest.iter().skip(1) {
+            if crate::to_field("value", &cell_type(value.borrow()))? != *field { break; }
+            len += 1;
         }
-        let run = &values[start..end];
+        let (run, after) = rest.split_at(len);
         let (array, custody) = if ty == LogicalType::Null {
             (Arc::new(NullArray::new(run.len())) as ArrayRef, memory.reserve(field.size())?)
         } else {
@@ -2168,17 +2203,17 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
             };
             (Arc::clone(funded.array()), funded.retain_backing(memory, field.size())?)
         };
-        if start == 0 && end == values.len() {
+        if run.len() == values.len() {
             return Ok((Column::Arrow { array, field, logical: Some(ty) }, custody));
         }
         let source = sources.len();
         cells.extend((0..run.len()).map(|row| (source, row)));
         sources.push(Some((array, field, Some(ty), Some(custody))));
-        start = end;
+        rest = after;
     }
     let column = Column::Selected(SelectedColumn::new(sources, Arc::new(cells)));
     let bytes = column.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
-    let lease = Arc::get_mut(&mut inventory).expect("The evaluated column owns its selection");
+    let lease = sole_charge(&mut inventory)?;
     if bytes > lease.bytes() { lease.grow_to(bytes)?; } else { lease.shrink_to(bytes)?; }
     Ok((column, inventory))
 }
@@ -2232,6 +2267,7 @@ fn packable_decimal(value: &Value) -> bool {
 /// including any integer overflow, so its error is raised.
 
 impl ColumnBatch {
+    #[allow(clippy::indexing_slicing, reason = "The loop that counts the uses refuses a position past the columns.")]
     pub fn project(self, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut batch = self;
         let width = positions.len();
@@ -2243,7 +2279,10 @@ impl ColumnBatch {
         let scratch = batch.columns.len().checked_mul(size_of::<usize>()).ok_or_else(size_error)?;
         let _uses = memory.reserve(scratch)?;
         let mut uses = vec![0usize; batch.columns.len()];
-        for &position in positions.iter() { uses[position] += 1; }
+        for &position in positions.iter() {
+            batch.column_at(position)?;
+            uses[position] += 1;
+        }
         for &position in positions.iter() {
             uses[position] -= 1;
             let owner = batch.column_reservation(position);

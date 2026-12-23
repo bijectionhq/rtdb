@@ -3,6 +3,7 @@ use std::{borrow::Borrow, ops::Range, sync::Arc};
 use arrow_schema::DataType;
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
+use crate::memory::sole_charge;
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, scalar_layout, size_error};
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
@@ -34,7 +35,7 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     let mut appended = Vec::with_capacity(positions.len());
     let mut views = Vec::with_capacity(positions.len());
     for &position in positions {
-        let Column::Arrow { array, .. } = &batch.columns[position] else { unreachable!("The scalar projection was admitted") };
+        let Some(Column::Arrow { array, .. }) = batch.columns.get(position) else { return Ok(None); };
         let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
         views.push(view);
         appended.push(Arc::clone(batch.column_reservation(position)));
@@ -47,11 +48,11 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
     let compact = backing > visible.saturating_mul(2).saturating_add(4096);
-    for (index, (&position, view)) in positions.iter().zip(views).enumerate() {
-        let Column::Arrow { array, field, logical } = &batch.columns[position] else { unreachable!("The scalar projection was admitted") };
+    for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
+        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
         let array = if compact {
             let (array, owner) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
-            appended[index] = owner;
+            *charge = owner;
             array
         } else {
             view
@@ -62,12 +63,11 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
 }
 
 pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usize>], rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    if sources.is_empty() { return Ok(None); }
-    if sources.len() == 1 && spans[0] == (0..sources[0].len) {
-        let batch = sources.pop().expect("The output holds one batch");
+    let whole = matches!((sources.as_slice(), spans), ([source], [span, ..]) if *span == (0..source.len));
+    if whole && let Some(batch) = sources.pop() {
         return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid(crate::errors::BATCH_STATE, "A complete output batch remains shared"));
     }
-    let width = sources[0].columns.len();
+    let Some(width) = sources.first().map(|source| source.columns.len()) else { return Ok(None); };
     let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
         .and_then(|bytes| bytes.checked_add(width.checked_mul(std::mem::size_of::<usize>())?)).ok_or_else(size_error)?;
     let _selection = memory.reserve(bytes)?;
@@ -88,10 +88,10 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
     let mut reservation = memory.reserve(base)?;
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
-        let column = &batch.columns[position];
-        let lease = Arc::get_mut(&mut reservation).expect("The projection owns its reservation");
+        let column = batch.column_at(position)?;
+        let lease = sole_charge(&mut reservation)?;
         if custody == SelectionCustody::Detach && let Column::Selected(selection) = column {
-            let layout = |source: usize| selection.sources[source].as_ref().map(|(_, field, logical, _)| (field, logical));
+            let layout = |source: usize| selection.vector(source).map(|(_, field, logical, _)| (field, logical));
             let first = selection.cells.get(0).and_then(|(source, _)| layout(source));
             if selection.cells.iter().all(|(source, _)| layout(source) == first) {
                 let ((array, field, logical), _scratch) = selection.fragment_vector(0..batch.len, memory)?;
@@ -132,6 +132,7 @@ pub enum GatherCustody {
 }
 
 /// Gathers nonempty positions in already resolved batches without building row objects.
+#[allow(clippy::indexing_slicing, reason = "The check refuses every row outside its source before `source` runs.")]
 pub fn gather_rows(
     sources: &[impl Borrow<ColumnBatch>], rows: &[(usize, usize)], positions: &[usize],
     custody: GatherCustody, memory: &Arc<MemoryBudget>,
@@ -147,7 +148,7 @@ pub fn gather_rows(
     for &position in positions {
         let (column, _scratch) = gather_column_cells(source, rows.iter().copied().map(Some), rows.len(), position, custody == GatherCustody::RetainSources, memory)?;
         let retained = column.retained_bytes()?;
-        let lease = Arc::get_mut(&mut reservation).expect("ordered gather owns its reservation");
+        let lease = sole_charge(&mut reservation)?;
         lease.grow_to(lease.bytes().checked_add(retained).ok_or_else(size_error)?)?;
         columns.push(column);
     }

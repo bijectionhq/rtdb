@@ -7,6 +7,13 @@ use crate::funded::check_slice;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
+/// The charge of an allocation that nothing else holds yet, to resize or to hand on.
+pub(crate) fn sole_charge(reservation: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
+    Arc::get_mut(reservation).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "A charge was shared before its allocation settled")
+    })
+}
+
 /// An Arrow column paired with its memory charge (Pass I §3.2).
 ///
 /// Built columns MUST go through [`ChargedColumn::built`] or [`ChargedColumn::with_reservation`],

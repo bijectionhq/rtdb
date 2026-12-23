@@ -180,7 +180,7 @@ impl ParameterTypes {
             checked_add(256, checked_mul(spare, std::mem::size_of::<LogicalType>())?)?,
             |bytes, ty| checked_add(bytes, ty.retained_bytes()?),
         )?;
-        let grant = Arc::get_mut(&mut self.reservation).expect("parameter types own their grant");
+        let grant = crate::memory::sole_charge(&mut self.reservation)?;
         if retained <= grant.bytes() {
             grant.shrink_to(retained)
         } else {

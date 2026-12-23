@@ -26,7 +26,7 @@ impl<T> JoinPositions<T> {
             let replacement = self.rows.capacity().checked_mul(std::mem::size_of::<T>()).ok_or_else(size_error)?;
             let _replacement = (replacement != 0).then(|| memory.reserve(replacement)).transpose()?;
             if let Some(reservation) = &mut self.reservation {
-                Arc::get_mut(reservation).expect("The join owns its positions").grow_to(bytes)?;
+                crate::memory::sole_charge(reservation)?.grow_to(bytes)?;
             } else {
                 self.reservation = Some(memory.reserve(bytes)?);
             }
@@ -63,6 +63,7 @@ pub struct ProbeRunSpans<'a> {
 impl Iterator for ProbeRunSpans<'_> {
     type Item = (usize, usize);
 
+    #[allow(clippy::expect_used, reason = "`spans` cut the runs to cover these rows, and ending early would shorten the column.")]
     fn next(&mut self) -> Option<Self::Item> {
         if self.rows.is_empty() { return None; }
         let start = self.rows.start;
@@ -98,6 +99,7 @@ impl ProbeRuns {
         self.identity_len + self.runs.rows.partition_point(|run| run.end <= output_row)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`run_at` found this run for a row of the output, and a row past the output has no input row.")]
     fn row_at_run(&self, run: usize) -> usize {
         if run < self.identity_len { run } else { self.runs.rows[run - self.identity_len].row }
     }
@@ -116,6 +118,7 @@ impl ProbeRuns {
         self.runs.reservation.as_ref()
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`run_at` returns at most the number of runs.")]
     pub fn spans(&self, rows: Range<usize>) -> ProbeRunSpans<'_> {
         let first = if rows.is_empty() || rows.end <= self.identity_len {
             0

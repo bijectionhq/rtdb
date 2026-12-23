@@ -12,6 +12,7 @@ use crate::batch::{
     Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
     stable_read_layout,
 };
+use crate::memory::sole_charge;
 use crate::{BatchWork, invalid, size_error};
 
 struct ApplySpan {
@@ -30,6 +31,7 @@ impl ApplySpans {
         self.spans.last().map_or(0, |span| span.end)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A span comes from `index`, which returns at most the number of spans.")]
     fn start(&self, index: usize) -> usize {
         index.checked_sub(1).map_or(0, |previous| self.spans[previous].end)
     }
@@ -42,6 +44,7 @@ impl ApplySpans {
         &self.reservation
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The spans cover every row of the output, and a row past them has no outer row.")]
     pub(super) fn outer(&self, row: usize) -> usize {
         self.spans[self.index(row)].outer
     }
@@ -52,9 +55,10 @@ impl ApplySpans {
         }
         let first = self.index(rows.start);
         let last = self.index(rows.end - 1);
-        let outer = self.spans[first].outer;
-        (last - first + 1 == rows.len()
-            && self.spans[first..=last].iter().enumerate().all(|(index, span)| span.outer == outer + index))
+        let spans = self.spans.get(first..=last)?;
+        let outer = spans.first()?.outer;
+        (spans.len() == rows.len()
+            && spans.iter().enumerate().all(|(index, span)| span.outer == outer + index))
         .then(|| outer..outer + rows.len())
     }
 }
@@ -97,6 +101,7 @@ impl ApplySelection {
         Self { rows: self.rows.start + rows.start..self.rows.start + rows.end, ..self.clone() }
     }
 
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "A span names a page of its own output and ends with it, and a missing row must not read as null.")]
     fn position(&self, span: &ApplySpan, offset: usize) -> (usize, usize) {
         let Some(vector) = span.page else {
             return (0, 0);
@@ -110,6 +115,7 @@ impl ApplySelection {
         }
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The spans cover every row of the output.")]
     pub(super) fn get(&self, row: usize) -> Option<(usize, usize)> {
         if row >= self.len() {
             return None;
@@ -138,13 +144,13 @@ impl ApplySelection {
         let start = self.rows.start + rows.start;
         let end = self.rows.start + rows.end;
         let index = self.spans.index(start);
-        let span = &self.spans.spans[index];
+        let span = self.spans.spans.get(index)?;
         if end > span.end {
             return None;
         }
         let start_of_page = self.spans.start(index);
         let rows = start - start_of_page..end - start_of_page;
-        match &self.vectors[span.page?] {
+        match self.vectors.get(span.page?)? {
             ApplyVector::Arrow(source) => Some((*source, rows)),
             ApplyVector::Selected { first_source, rows: input, .. } => {
                 let (source, rows) = input.contiguous(rows)?;
@@ -160,8 +166,12 @@ pub struct ApplyPages {
     pages_reservation: Arc<MemoryReservation>,
 }
 
+fn unprojected(spans: &mut Arc<ApplySpans>) -> Result<&mut ApplySpans> {
+    Arc::get_mut(spans).ok_or_else(|| invalid(crate::errors::SHARED_ALLOCATION_RESERVATION, "Apply spans were shared before their projection"))
+}
+
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
-    let lease = Arc::get_mut(reservation).expect("Apply owns its construction reservation");
+    let lease = sole_charge(reservation)?;
     lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
 }
 
@@ -184,7 +194,7 @@ impl ApplyPages {
 
     pub fn push(&mut self, outer: usize, page: Option<ColumnBatch>) -> Result<()> {
         let end = self.end_after(page.as_ref().map_or(1, |page| page.len))?;
-        let spans = Arc::get_mut(&mut self.spans).expect("Apply owns its spans until projection");
+        let spans = unprojected(&mut self.spans)?;
         admit(&mut spans.reservation, 4 * size_of::<ApplySpan>())?;
         let page = if let Some(page) = page {
             admit(&mut self.pages_reservation, 4 * size_of::<ColumnBatch>())?;
@@ -205,10 +215,11 @@ impl ApplyPages {
     pub fn repeat(&mut self, outer: usize, spans: Range<usize>, context: &dyn BatchWork) -> Result<()> {
         for index in spans {
             context.check_cancelled_at(index)?;
-            let span = &self.spans.spans[index];
+            let span = self.spans.spans.get(index)
+                .ok_or_else(|| invalid(crate::errors::COLUMN_ROW, "A repeated Apply span is outside its output"))?;
             let end = self.end_after(span.end - self.spans.start(index))?;
             let page = span.page;
-            let spans = Arc::get_mut(&mut self.spans).expect("Apply owns its spans until projection");
+            let spans = unprojected(&mut self.spans)?;
             admit(&mut spans.reservation, 4 * size_of::<ApplySpan>())?;
             spans.spans.push(ApplySpan { end, outer, page });
         }
@@ -225,7 +236,7 @@ impl ApplyPages {
         let outer_span = self.spans.outer_range(0..self.len());
         let expansion = RowExpansion::ApplyOuter(Arc::clone(&self.spans));
         let mut output = ColumnBatch::settled(Vec::new(), self.len(), memory.reserve(256)?)?;
-        for position in 0..outer.columns.len() {
+        for (position, column) in outer.columns.iter().enumerate() {
             context.check_cancelled()?;
             let view = match &outer_span {
                 Some(rows) => crate::spans::lend_column_span(outer, position, rows.clone(), memory)?,
@@ -234,7 +245,7 @@ impl ApplyPages {
             let (column, charge) = match view {
                 Some(view) => view,
                 None => expanded_column(
-                    &outer.columns[position],
+                    column,
                     outer.column_reservation(position),
                     &expansion,
                     self.len(),
@@ -257,8 +268,8 @@ impl ApplyPages {
         memory: &Arc<MemoryBudget>,
     ) -> Result<(Column, Arc<MemoryReservation>)> {
         if let [span] = self.spans.spans.as_slice()
-            && let Some(page) = span.page
-            && let Some(view) = crate::spans::lend_column_span(&self.pages[page], position, 0..self.len(), memory)?
+            && let Some(page) = span.page.and_then(|page| self.pages.get(page))
+            && let Some(view) = crate::spans::lend_column_span(page, position, 0..self.len(), memory)?
         {
             return Ok(view);
         }
@@ -276,7 +287,7 @@ impl ApplyPages {
         let mut vectors = Vec::with_capacity(self.pages.len());
         let mut sources = vec![None];
         for page in &self.pages {
-            let (column, owner) = (&page.columns[position], page.column_reservation(position));
+            let (column, owner) = (page.column_at(position)?, page.column_reservation(position));
             let vector = match column {
                 Column::Arrow { array, field, logical } => {
                     admit_vector(&mut reservation, logical.as_ref())?;
@@ -382,8 +393,9 @@ impl ApplyPages {
         };
         if self.span_count() == 1
             && let [page] = self.pages.as_slice()
-            && let Column::Arrow { array, field, .. } = &page.columns[0]
-            && stable(&page.columns[0])
+            && let Some(column) = page.columns.first()
+            && let Column::Arrow { array, field, .. } = column
+            && stable(column)
         {
             let descriptors = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
             admit(reservation, descriptors.checked_mul(4).ok_or_else(size_error)?)?;
@@ -395,9 +407,9 @@ impl ApplyPages {
 
         let (column, _inventory) = self.column(0, memory)?;
         let Column::Selected(selected) = column else {
-            unreachable!("Apply documents are Arrow structs");
+            return Err(invalid(crate::errors::COLUMN_LIST, "Apply documents are Arrow structs"));
         };
-        if self.pages.iter().all(|page| stable(&page.columns[0])) {
+        if self.pages.iter().all(|page| page.columns.first().is_some_and(|column| stable(column))) {
             match selected.uniform_fragment_vector(0..self.len(), memory) {
                 Ok(Some(((array, field, _), charge))) => {
                     let field = Arc::new(field.as_ref().clone().with_name(item.name()));

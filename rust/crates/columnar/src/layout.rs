@@ -45,6 +45,11 @@ pub fn nested_layout(data_type: &DataType) -> bool {
         | DataType::Map(_, _) | DataType::Union(_, _) | DataType::RunEndEncoded(_, _))
 }
 
+/// Where the elements of list `row` start and end: `None` past the last row.
+pub(crate) fn offset_pair(offsets: &[i32], row: usize) -> Option<[i32; 2]> {
+    offsets.get(row..)?.first_chunk().copied()
+}
+
 pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,
     memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
     let base = field.size().checked_mul(8).and_then(|size| size.checked_add(4096)).ok_or_else(size_error)?;
@@ -55,7 +60,7 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
     let mut reservation = memory.reserve(bound)?;
     let picks = rows.map(|row| (0, row)).collect::<Vec<_>>();
     let output = copy_selected_cells(&[array], &picks)?;
-    let lease = Arc::get_mut(&mut reservation).expect("A compact column owns its reservation");
+    let lease = crate::memory::sole_charge(&mut reservation)?;
     lease.shrink_to(output.get_array_memory_size())?;
     Ok((output, reservation))
 }

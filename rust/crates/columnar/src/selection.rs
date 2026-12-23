@@ -18,7 +18,7 @@ impl PredicateSelection {
 
     pub fn settled(values: BooleanBuffer, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
         let mask = BooleanArray::new(values, None);
-        let lease = Arc::get_mut(&mut reservation).expect("The filter bitmap owns its reservation");
+        let lease = crate::memory::sole_charge(&mut reservation)?;
         let bytes = mask.get_array_memory_size();
         if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
         Ok(Self { count: mask.true_count(), mask, _reservation: reservation })
@@ -63,7 +63,7 @@ impl PredicateSelection {
             .array()
             .as_any()
             .downcast_ref::<BooleanArray>()
-            .expect("prep_null_mask_filter produces a BooleanArray")
+            .ok_or_else(|| invalid(crate::errors::COLUMN_FILTER, "A prepared filter is not a boolean array"))?
             .clone();
         drop(mask);
         // The custom Buffer inside `values` keeps its FundedAllocation alive until `PredicateSelection` drops.

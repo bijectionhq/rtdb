@@ -5,7 +5,8 @@ use arrow_schema::{DataType, Field as ArrowField};
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
-use crate::{BatchWork, size_error};
+use crate::memory::sole_charge;
+use crate::{BatchWork, invalid, size_error};
 
 #[derive(Clone)]
 pub enum ColumnSpan<'a> {
@@ -32,23 +33,24 @@ impl NullableSpans {
         self.runs.partition_point(|run| run.end <= row)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "A run comes from `run_at` or this list, so the run before it exists.")]
     fn start(&self, run: usize) -> usize {
         run.checked_sub(1).map_or(0, |previous| self.runs[previous].end)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "The runs cover every row of the column, and a row past them must not read as null.")]
     pub(super) fn position(&self, row: usize) -> (usize, usize) {
         let run = self.run_at(row);
         (run, self.runs[run].source_start.map_or(0, |start| start + (row - self.start(run))))
     }
 
     pub(super) fn contains(&self, run: usize, end: usize) -> bool {
-        let run = &self.runs[run];
-        run.source_start.is_some() && end <= run.end
+        self.runs.get(run).is_some_and(|run| run.source_start.is_some() && end <= run.end)
     }
 
     pub(super) fn iter(&self, rows: Range<usize>) -> impl Iterator<Item = (usize, usize)> + '_ {
         let first = self.run_at(rows.start);
-        self.runs[first..].iter().enumerate()
+        self.runs.iter().skip(first).enumerate()
             .map(move |(index, run)| (first + index, run, self.start(first + index)))
             .take_while(move |&(_, _, start)| start < rows.end)
             .flat_map(move |(index, run, start)| {
@@ -65,8 +67,9 @@ pub(super) type SpanVector<'a> = (
 fn span_source(
     batch: &ColumnBatch, position: usize, rows: Range<usize>,
 ) -> Option<(SpanVector<'_>, Range<usize>)> {
+    let column = batch.columns.get(position)?;
     let owner = batch.column_reservation(position);
-    let (array, field, logical, owner, rows) = match &batch.columns[position] {
+    let (array, field, logical, owner, rows) = match column {
         Column::Arrow { array, field, logical } if rows.end <= array.len() => (array, field, logical, owner, rows),
         Column::Selected(selection) => {
             let ((array, field, logical, custody), rows) = selection.contiguous_source(rows)?;
@@ -122,7 +125,7 @@ pub fn lend_column_spans<'a>(
         .and_then(|bytes| bytes.checked_add(vectors.checked_mul(logical_bytes)?))
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
     let mut charge = context.memory().reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
-    let reservation = Arc::get_mut(&mut charge).expect("The span layout owns its reservation").split_off(run_bytes)?;
+    let reservation = sole_charge(&mut charge)?.split_off(run_bytes)?;
     let mut runs: Vec<Run> = Vec::with_capacity(count);
     let mut sources = Vec::with_capacity(count);
     let mut end = 0;
@@ -131,7 +134,7 @@ pub fn lend_column_spans<'a>(
             ColumnSpan::Null(len) => (len, None, None),
             ColumnSpan::Source(batch, rows) => {
                 let ((array, field, logical, owner), rows) = span_source(batch, position, rows)
-                    .expect("The window admitted this source span");
+                    .ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "A source span changed while its column was lent"))?;
                 let source = (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner)));
                 (rows.len(), Some(rows.start), Some(source))
             }
