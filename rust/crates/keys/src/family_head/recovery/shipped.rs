@@ -5,10 +5,13 @@
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+
+use crate::{StorageDomain, family_head::{FamilyAddress, FamilyWitnessRead}};
 
 use super::{
-    CertificateBody, CertifiedShipment, RecoveryActivation, RecoveryAuthority, RecoveryCustody, RegisteredDestination,
+    CertificateBody, CertifiedShipment, HeadIdentity, RecoveryActivation, RecoveryAuthority, RecoveryCustody,
+    RegisteredDestination, RegionalKey, Tenure,
     cell::DatabaseCut, fault, open_certificate, seal_object, ship_regional,
 };
 
@@ -89,21 +92,59 @@ impl CertifiedShipment<'_> {
 pub async fn confirm_shipped_cut(
     active: &RecoveryActivation, cut: DatabaseCut, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
 ) -> Result<ShippedDatabaseCut> {
+    certified_family(active, &cut, custody, authority).await?;
+    Ok(ShippedDatabaseCut(cut))
+}
+
+/// Confirm the cut of an earlier pass for a census that found its database at the same commit, so no new image is made.
+///
+/// `None` if a new image has to be made: the bucket of the cut does not cover `time`, or the family head moved since the
+/// certificate, and a restore refuses an image without the effects that a later head retired.
+/// Only the certificate is read back, not the objects that it names.
+pub async fn confirm_unchanged_cut(
+    active: &RecoveryActivation, cut: DatabaseCut, time: Timestamp, families: &dyn FamilyWitnessRead,
+    custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+) -> Result<Option<ShippedDatabaseCut>> {
+    let bucket = &cut.bucket;
+    let window = authority.eligible_bucket(bucket).await?.window();
+    if bucket.check(window, time).is_err() {
+        return Ok(None);
+    }
+    let certified = certified_family(active, &cut, custody, authority).await?;
+    let family = FamilyAddress { domain: StorageDomain::new(bucket.domain.as_str())?, founder: bucket.founder };
+    let unmoved = families.read_index(&family).await? == Some(certified);
+    Ok(unmoved.then_some(ShippedDatabaseCut(cut)))
+}
+
+/// The family head that the certificate of `cut` names, once both regions gave back that exact certificate.
+async fn certified_family(
+    active: &RecoveryActivation, cut: &DatabaseCut, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+) -> Result<HeadIdentity> {
     let bucket = &cut.bucket;
     let through = cut.covered_position;
     let at = Version(cut.covered_version);
     authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
     let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
-    for regional in &bucket.regional_keys {
-        let stored = custody.read_sealed(bucket, &regional.region, &cut.certificate_locator).await?;
-        let live = authority.open_regional_bucket(bucket, regional).await?;
-        live.check_cut(bucket, at)?;
-        let (body, signed) = open_certificate(active, bucket, &live, &tenure, &cut.certificate_locator, &stored)?;
-        drop(live);
-        if certified_cut(&body, &cut.certificate_locator, &signed) != cut {
-            return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
-        }
-    }
+    let [first, partner] = &bucket.regional_keys;
+    let certified = read_back(active, cut, first, &tenure, custody, authority).await?;
+    read_back(active, cut, partner, &tenure, custody, authority).await?;
     authority.eligible_bucket(bucket).await?.check_cut(bucket, at)?;
-    Ok(ShippedDatabaseCut(cut))
+    Ok(certified)
+}
+
+/// The family head of the exact certificate of `cut`, read back from one region under its own generation.
+async fn read_back(
+    active: &RecoveryActivation, cut: &DatabaseCut, regional: &RegionalKey, tenure: &Tenure, custody: &dyn RecoveryCustody,
+    authority: &dyn RecoveryAuthority,
+) -> Result<HeadIdentity> {
+    let bucket = &cut.bucket;
+    let stored = custody.read_sealed(bucket, &regional.region, &cut.certificate_locator).await?;
+    let live = authority.open_regional_bucket(bucket, regional).await?;
+    live.check_cut(bucket, Version(cut.covered_version))?;
+    let (body, signed) = open_certificate(active, bucket, &live, tenure, &cut.certificate_locator, &stored)?;
+    drop(live);
+    if certified_cut(&body, &cut.certificate_locator, &signed) != *cut {
+        return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
+    }
+    Ok(body.certified)
 }

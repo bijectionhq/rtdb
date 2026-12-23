@@ -407,6 +407,15 @@ async fn stale_witness_reads_are_refused_rather_than_served() {
 
     serving.record_publication(&family(), &cut(1, 20)).await.unwrap();
     assert!(serving.record_publication(&family(), &cut(1, 10)).await.is_err());
+    let first = cut(2, 20);
+    let next = Bucket {
+        epoch: NonZeroU64::new(2).unwrap(), start: Timestamp(200), expires_at: Timestamp(1_200), ..first.bucket.clone()
+    };
+    let rotated = DatabaseCut { bucket: next, bucket_time: Timestamp(200), ..first.clone() };
+    assert_eq!(serving.record_publication(&family(), &first).await.unwrap().get(), 1);
+    assert_eq!(serving.record_publication(&family(), &rotated).await.unwrap().get(), 2, "the same commit in a later bucket");
+    assert_eq!(serving.record_publication(&family(), &rotated).await.unwrap().get(), 2);
+    assert!(serving.record_publication(&family(), &first).await.is_err(), "an earlier expiry never comes back");
     clock.set(1_100);
     let newest = async |now| serving.newest_eligible(&family(), Uuid::from_u128(1), NonZeroU64::new(4).unwrap(), now).await;
     let expiry = bucket(1).expires_at.0;

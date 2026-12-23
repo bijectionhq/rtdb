@@ -1,6 +1,6 @@
 # When the recovery region is out of reach
 
-Status: a proposal for the owner. Only the metrics in the last section are built.
+Status: a proposal for the owner. Built are the metrics in the last section, and the first saving under [What the images cost](#what-the-images-cost).
 
 ## Today
 
@@ -109,6 +109,46 @@ A spare keyring would give such a database more time: the writer confirms the ne
 Then at least 4,096 records are left at any moment: 41 s more at 100 records a second, but only 4 s at 1,000. More spares give more, each for one small object, and a writer that ends leaves its spares to collection.
 It does not help a flush, a new segment or a start. Under (b) nobody needs it, so I would build it only if the owner keeps (a).
 
-
 The question writes nothing, so a refused write in a quiet Cell shows only at the next key.
 Workers and Control send neither metric. A node that cannot start sends none at all, which `RtdbPoolSilent` reports.
+
+## What the images cost
+
+No shipped build makes images, because `RecoveryActivation` is closed. This section is a condition for opening it.
+
+**Nothing deletes an image.** Each pass writes a full image of a database into both regions, with a registration and a certificate, and a few rows into the witness.
+When a bucket ends, its keys are destroyed and nobody can read its images again, so an erase is not at risk. The bytes stay, and Terraform forbids every role to delete them (`DenyRemovingServingRecoveryNames`, `DenyRemovingHistoryNames`).
+
+An example, with 10 GB in one database, one pass an hour, and a commit before every pass:
+
+| | Added in both regions |
+|---|---|
+| A day | 480 GB |
+| A year | 175 TB |
+
+It grows with the size of the database, not with what was written.
+
+**What is saved already.** A database without a commit since its last image gets no new one until the next bucket starts.
+So an idle database of 10 GB adds 80 GB a day with `widthSeconds` of 6 hours, and still 480 GB with one hour, because then each pass meets a new bucket.
+A database that is written to before every pass saves nothing.
+
+**The choice for the owner: who may delete ended images?**
+
+- **(1) A lifecycle rule of the two buckets, by age.** I recommend this one.
+  An image is never used after `windowSeconds` from its start, so an age of that window rounded up to days, and one day more, is safe. No role gets a right to delete, so no stolen credential can remove the way back.
+  With a window of at most a day, the example then holds 1 to 1.5 TB and does not grow. S3 counts in whole days, so it cannot be much less.
+  The rule may name only the prefixes of images, certificates and registrations. The family heads and closures in the same buckets have to stay.
+  A wrong age deletes live images, so Terraform has to compute it from `windowSeconds`.
+- **(2) A role that deletes.** `RecoveryBuckets` would delete what lies under a bucket once the witness closed it, so it is exact to the hour.
+  It needs a role with `s3:DeleteObject` in both regions, and an exception in both denials. Whoever holds that role can delete the live images too.
+
+The rows of the witness are small: one manifest a pass, with less than 1 KB for each database, and one row for each cut. A time to live on the barriers, manifests and tenures would end them. It must leave the newest manifest.
+
+**Before the gate opens:** one of the two is built and tested, and the size of the images is a metric with an alert.
+
+**Can an image share its units with the one before, so that a pass costs what changed?** Yes, but it is another form of the image.
+Today an image is one object that holds every unit, sealed under the key of its bucket. A unit cannot be shared across buckets that way, because its key would have to live longer than the bucket, and an erased row with it.
+Instead, each unit is stored once, under a key of its own, and each image holds a table of its units with their keys, sealed under the key of its bucket.
+A pass then writes the new units, the table and the log since the last root. An erase makes new units, and no later table names the old ones. When the last bucket with an old table ends, the keys of the erased units are gone, exactly as late as today.
+It needs three things: the certificate names each unit, the reader of the partner region may read the units of the database beside the one image, and a unit may be deleted only once no live table names it. An age is not enough for that, so sharing needs choice (2), or units that are written again before they grow too old.
+I would open the gate without it for small databases and build it before a large one ships.

@@ -344,6 +344,22 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(confirm_shipped_cut(&active, settled.clone(), &source_sealed_partner, &authority).await.is_err(),
         "a cut the two regions do not both hold under their own generations is never confirmed");
 
+    struct Tip(Option<HeadIdentity>);
+    #[async_trait]
+    impl FamilyWitnessRead for Tip {
+        async fn read_index(&self, _: &FamilyAddress) -> Result<Option<HeadIdentity>> { Ok(self.0) }
+        async fn committed_at(&self, _: &FamilyAddress, _: u64) -> Result<HeadIdentity> { unreachable!() }
+    }
+    let same = Tip(Some(header.identity()));
+    let moved = Tip(Some(HeadIdentity { revision: 2, digest: [2; 32] }));
+    for (time, tip, kept) in [(19, &same, true), (20, &same, false), (19, &moved, false), (19, &Tip(None), false)] {
+        let confirmed = confirm_unchanged_cut(&active, settled.clone(), Timestamp(time), tip, &custody, &authority).await.unwrap();
+        assert_eq!(confirmed.map(cell::ShippedDatabaseCut::into_cut), kept.then(|| settled.clone()),
+            "an image is kept in the width of its bucket and under its family head");
+    }
+    let altered = cell::DatabaseCut { certificate_digest: [9; 32], ..settled.clone() };
+    assert!(confirm_unchanged_cut(&active, altered, Timestamp(19), &same, &custody, &authority).await.is_err());
+
     check_read_of_shipped_certificate(&active, &authority, family, header, settled, east, first.signed, sealed_base, &body).await;
 
     for (after_partner_read, expected) in [
@@ -799,9 +815,20 @@ async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_
     assert_eq!((alone.databases.as_slice(), &alone.behind), ([a.clone()].as_slice(), &[(b.bucket.database, None)].into()));
     journal.previous = Some(CellManifest { barrier: NonZeroU64::new(5).unwrap(), census: Timestamp(12), ..manifest });
     let kept = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
-    assert_eq!(kept.databases, [a, b.clone()]);
+    assert_eq!(kept.databases, [a.clone(), b.clone()]);
     assert_eq!(kept.behind, [(b.bucket.database, Some(Timestamp(12)))].into());
     assert_eq!(kept.census_of(b.bucket.database), Some(Timestamp(12)));
+
+    // A later pass finds both at the same commit. It certifies the cuts of the newest point again, and no other earlier one.
+    let later = NonZeroU64::new(8).unwrap();
+    let again = async |cuts: [&DatabaseCut; 2]| {
+        let shipped = cuts.map(|cut| ShippedDatabaseCut::for_test(cut.clone())).into();
+        publish_cell_cut(&active, "source", later, shipped, &journal).await
+    };
+    let unchanged = again([&a, &b]).await.unwrap().manifest;
+    assert_eq!((unchanged.databases.as_slice(), unchanged.behind.len()), ([a.clone(), b.clone()].as_slice(), 0));
+    let stale = DatabaseCut { certificate_digest: [8; 32], ..b.clone() };
+    assert!(again([&a, &stale]).await.is_err());
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //!
 //! The witness admits one loss of a serving writer generation, and only one that names the newest certified cut of the Cell. It
 //! lets that loss renew its reader grant, always to a later expiry that has not passed (`grant_step`). A database's newest
-//! certificate publication gives way only to one of the same bucket class that covers more and expires no earlier
+//! certificate publication gives way only to one of the same bucket class that covers no less and expires no earlier
 //! (`publication_advances`), so an expired newest publication rules out every older one. A put whose reply was lost counts as applied only when the item reads back at the version that
 //! put would have given it, holding its exact bytes (`next_version`, `put_landed`).
 //!
@@ -136,10 +136,10 @@ pub fn grant_step(
 
 /// Whether a publication that expires at `next.0` and covers the position `next.1` may replace the newest one, `held`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (same_class && held.0 <= next.0 && held.1 < next.1),
+    ensures out == (same_class && held.0 <= next.0 && held.1 <= next.1),
 ))]
 pub fn publication_advances(same_class: bool, held: (i64, u64), next: (i64, u64)) -> bool {
-    same_class && next.0 >= held.0 && next.1 > held.1
+    same_class && next.0 >= held.0 && next.1 >= held.1
 }
 
 /// The version a put gives an item it observed at `observed`: one for an absent item, else the next. `None` at the last.

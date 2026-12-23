@@ -778,22 +778,21 @@ impl RecoveryWitness {
 
     /// Record a database's newest certificate publication for its family and writer generation.
     /// Every later publication keeps the bucket class and never moves the fixed expiry or covered position back, so
-    /// an expired newest publication rules out every older one.
+    /// an expired newest publication rules out every older one. A database without a new commit gets a new image in a new
+    /// bucket, or when its family head moved, at the position that it had.
     pub async fn record_publication(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
         require_bucket_family(family, &cut.bucket)?;
         let key = WitnessKey::publication(family, cut.bucket.database, cut.writer_epoch);
         update(self.registers(), &key, |record: Option<NewestPublicationRecord>| match record {
             None => Ok(Step::Write(NewestPublicationRecord { revision: NonZeroU64::MIN, cut: cut.clone() }, NonZeroU64::MIN)),
-            Some(newest) if newest.cut.bucket == cut.bucket
-                && BarrierDatabase::from(&newest.cut) == BarrierDatabase::from(cut)
-                && newest.cut.covered_version == cut.covered_version => Ok(Step::Done(newest.revision)),
+            Some(newest) if newest.cut == *cut => Ok(Step::Done(newest.revision)),
             Some(newest) => {
                 let previous = &newest.cut;
                 if !record_step::publication_advances(
                     previous.bucket.class == cut.bucket.class,
                     (previous.bucket.expires_at.0, previous.covered_position), (cut.bucket.expires_at.0, cut.covered_position),
                 ) {
-                    return Err(fault("A recovery publication does not advance its database's newest publication"));
+                    return Err(fault("A recovery publication goes back behind its database's newest publication"));
                 }
                 let revision = newest.revision.checked_add(1).ok_or_else(|| fault("Recovery publication revision exhausted"))?;
                 Ok(Step::Write(NewestPublicationRecord { revision, cut: cut.clone() }, revision))

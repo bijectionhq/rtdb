@@ -3,7 +3,7 @@
 //! Every object on the way is the production one. The test itself reserves the barrier, seats the writers and carries a
 //! request from the coordinator to the holder, since those need the routes of a running Cell.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, Ordering}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
 
 use parking_lot::Mutex;
 use rtdb_cell_due::due_store::DueStore;
@@ -113,11 +113,15 @@ impl BarrierReservation for Barriers {
     }
 }
 
-struct Holder(HeldImages);
+/// Counts the images that it was asked for.
+struct Holder(HeldImages, Arc<AtomicUsize>);
 
 #[async_trait]
 impl ImageHolders for Holder {
-    async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> { self.0.ship(shipment).await }
+    async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        self.0.ship(shipment).await
+    }
     async fn refresh_park(&self, _: Db, _: u64) -> Result<()> { unreachable!("no database is parked") }
 }
 
@@ -248,9 +252,11 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
             keeper, custody: custody.clone(), authority: authority.clone(),
         },
     ).unwrap();
+    let asked = Arc::new(AtomicUsize::new(0));
     let shipper = ImageShipper::new(active.clone(), SOURCE_CELL.into(), PERIOD, ShipperPorts {
         barriers: Arc::new(Barriers { storage: source.storage().clone(), logs, witness: witness.clone(), clock: clock.clone() }),
-        journal: witness.clone(), publications: witness.clone(), holders: Arc::new(Holder(held)), custody, authority,
+        journal: witness.clone(), publications: witness.clone(),
+        holders: Arc::new(Holder(held, asked.clone())), families: witness.clone(), custody, authority,
     }).unwrap();
 
     write(1).await;
@@ -271,12 +277,20 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     }
     assert!(expected.iter().all(|rows| rows.len() == 2));
 
+    // A pass without a commit since the last one makes no image, and its point holds each database at its own later census.
+    clock.store(25, Ordering::SeqCst);
+    let images = asked.load(Ordering::SeqCst);
+    let idle = shipper.ship_once(WITHIN).await.unwrap().manifest;
+    assert_eq!(asked.load(Ordering::SeqCst), images);
+    assert_eq!((&idle.databases, idle.census), (&whole.databases, Timestamp(25)));
+    assert!(idle.behind.is_empty());
+
     // The next pass misses one database, which keeps its cut. The other one goes on.
     clock.store(30, Ordering::SeqCst);
     write(3).await;
     let gone = seats.held.lock().remove(&DATABASES[1]).unwrap();
     let newest = shipper.ship_once(WITHIN).await.unwrap().manifest;
-    assert_eq!(newest.behind, [(DATABASES[1], Some(whole.census))].into());
+    assert_eq!(newest.behind, [(DATABASES[1], Some(idle.census))].into());
     assert_eq!(newest.databases[1], whole.databases[1]);
     let writer = seats.held.lock().get(&DATABASES[0]).cloned().unwrap();
     expected[0] = rows(&source, &writer).await;

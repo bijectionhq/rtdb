@@ -6,6 +6,8 @@
 //! node holding each serving database's writer seat to ship it at exactly its barrier cut ([`ImageHolders`]), confirms
 //! every serving and park-time certificate from both regions under its recorded tenure, and publishes the Cell manifest over
 //! the confirmed cuts, then records each database's newest certificate publication for its family and writer generation.
+//! A database without a commit since its newest certificate keeps its image and gets no other one, until the next bucket begins or
+//! its family head moves. The pass certifies that cut again.
 //! A database without a confirmed cut keeps the one it had, and the manifest names it (`CellManifest::behind`). So one whose
 //! seat moved during the pass is refused by every other node (no node signs for a seat it does not hold), and the next barrier
 //! certifies it under its new writer.
@@ -19,10 +21,10 @@ use rtdb_identity::{Certified, PoolRole};
 use rtdb_keys::{
     StorageDomain,
     family_head::{
-        FamilyAddress,
+        FamilyAddress, FamilyWitnessRead,
         recovery::{
-            RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut,
-            cell::{BarrierDatabase, CellBarrier, CellCertificate, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut},
+            RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut, confirm_unchanged_cut,
+            cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut},
             image::{ImageCapture, prepare_image_shipment},
             witness::{ParkBinding, RecoveryWitness, tenure::KeeperTenures},
         },
@@ -150,7 +152,7 @@ impl HeldImages {
     pub async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
         let barrier = self.ports.journal.barrier(&self.cell, shipment.barrier).await?;
         let at = held_cut(&self.cell, shipment, &barrier)?;
-        let (capture, segment) = self.ports.source.capture(&self.cell, &at).await?;
+        let (capture, segment) = self.ports.source.capture(&self.cell, &at, barrier.bucket_time(&at)).await?;
         check_capture(&at, &capture.image)?;
         let published = self.publish(capture, &barrier.shipment_prefix()).await?;
         self.ports.source.confirm_capture(&at, &segment).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -193,6 +195,8 @@ pub struct ShipperPorts {
     pub journal: Arc<dyn CoverageJournal>,
     pub publications: Arc<dyn PublicationJournal>,
     pub holders: Arc<dyn ImageHolders>,
+    /// The committed head of each family, which an image that is kept still has to name.
+    pub families: Arc<dyn FamilyWitnessRead>,
     /// Reads each returned certificate back from both regions.
     pub custody: Arc<dyn RecoveryCustody>,
     pub authority: Arc<dyn RecoveryAuthority>,
@@ -229,23 +233,23 @@ impl ImageShipper {
         }), cancel.cancelled()).await;
     }
 
-    /// One pass over the Cell. Each barrier database ships on the node holding its writer seat, all at once. One that refuses,
+    /// One pass over the Cell. A database without a commit since its newest certificate keeps its image. Each other barrier database ships on the node holding its writer seat, all at once. One that refuses,
     /// or gives no confirmed cut `within` the start of the pass, keeps the cut it had, and the log names it. A pass that
     /// certified no database publishes nothing.
     pub async fn ship_once(&self, within: Duration) -> Result<CellCertificate> {
         let until = tokio::time::Instant::now() + within;
-        let ShipperPorts { barriers, journal, publications, holders, custody, authority } = &self.ports;
+        let ShipperPorts { barriers, journal, publications, .. } = &self.ports;
         let barrier_id = barriers.reserve(&self.cell).await?;
         let barrier = journal.barrier(&self.cell, barrier_id).await?;
         if barrier.cell != self.cell || barrier.barrier != barrier_id {
             return Err(fault("The witness returned another Cell barrier"));
         }
         let barrier = &barrier;
+        let newest = journal.newest(&self.cell).await?;
+        let newest = newest.as_ref();
         let answers = futures::future::join_all(barrier.databases.iter().map(|at| async move {
-            let confirmed = tokio::time::timeout_at(until, async {
-                let cut = select_shipment(holders.as_ref(), barrier, at).await?;
-                confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
-            }).await.unwrap_or_else(|_| Err(unanswered()));
+            let confirmed = tokio::time::timeout_at(until, self.certify(barrier, at, newest))
+                .await.unwrap_or_else(|_| Err(unanswered()));
             if let Err(error) = &confirmed {
                 tracing::warn!(
                     cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
@@ -258,6 +262,28 @@ impl ImageShipper {
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
         record_publications(publications.as_ref(), &certificate).await?;
         Ok(certificate)
+    }
+
+    /// The cut of `at` that this pass certifies: the one of the `newest` point if it still serves, else one from the holder.
+    async fn certify(
+        &self, barrier: &CellBarrier, at: &BarrierDatabase, newest: Option<&CellManifest>,
+    ) -> Result<ShippedDatabaseCut> {
+        let ShipperPorts { holders, families, custody, authority, .. } = &self.ports;
+        let standing = newest.and_then(|point| point.holding(at)).filter(|_| !barrier.parked.contains_key(&at.database));
+        if let Some(cut) = standing {
+            match confirm_unchanged_cut(
+                &self.active, cut.clone(), barrier.bucket_time(at), families.as_ref(), custody.as_ref(), authority.as_ref(),
+            ).await {
+                Ok(Some(cut)) => return Ok(cut),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    cell = %self.cell, database = %at.database, code = %error.code.name, reason = %error,
+                    "the newest recovery image of a database does not confirm, so this pass makes another one"
+                ),
+            }
+        }
+        let cut = select_shipment(holders.as_ref(), barrier, at).await?;
+        confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
     }
 }
 
@@ -366,7 +392,7 @@ fn fault(message: &'static str) -> Anomaly {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
-    use rtdb_keys::family_head::recovery::{Bucket, Generation, IssuerMark, RegionalKey, cell::CellManifest};
+    use rtdb_keys::family_head::recovery::{Bucket, Generation, IssuerMark, RegionalKey};
     use rtdb_value::timestamp::Timestamp;
 
     #[derive(Default)]

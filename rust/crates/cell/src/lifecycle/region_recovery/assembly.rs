@@ -158,8 +158,9 @@ impl SourceRecovery {
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipper_period, ShipperPorts {
             barriers: Arc::new(barriers),
             journal: witness.clone(),
-            publications: witness,
+            publications: witness.clone(),
             holders,
+            families: witness,
             custody,
             authority,
         })?;

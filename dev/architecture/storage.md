@@ -443,6 +443,7 @@ The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_com
 | The images | One database gives none: its seat moved, an object of it is damaged and has no whole copy, it has no route, or its buckets are not there. It keeps the cut it had, and the others go on. | A moved seat is over with the next pass. A damaged object stays until its bytes are put back. The log names each such database, and `RtdbRegionCoverageStale` pages. |
 | The restorable floor | A caller of `RaiseFloor` raises the floor of a database above its cut. A loss before the next pass brings nothing of that database back. The others do not notice. | The next pass. |
 | A parked database | Its image cannot be made again. It goes on with the old one until that one expires, and then nothing of it comes back. | The log names the database on each pass. |
+| The space for the images | Nothing deletes an image, so each pass adds one of each database that was written to. | The owner decides who may delete them ([cost](second-region-outage-proposal.md#what-the-images-cost)). That is a condition of `RecoveryActivation`. |
 | The end of the images | An image ends with its bucket, `windowSeconds` after the start of that bucket. | See below. |
 | The import of one database | Its copy in the recovery region is damaged. | Only this database does not come back. The others do. |
 | A ledger database | It is never imported. | Nothing. Its records do not come back. |
@@ -645,7 +646,11 @@ A selector that already names the replacement Cell admitted no one at the source
 A database's certificate is signed by the writer tenure holding its cut, so only the node holding that database's writer seat captures, seals and publishes it: `HeldImages` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`), on every serving node of a shipping Cell, is the caller.
 It ships one database of a witnessed barrier at exactly its barrier cut, through `WriterImageSource`, only when the Cell's designated recovery node asks (`peer::Request::ShipRecoveryImage`, which a node admits only from a member of the designated pool), and refuses before writing anything when it holds no seat at the barrier's writer epoch.
 The designated node's `ImageShipper` coordinates each pass: it reserves a witness barrier, asks the holder of every barrier database to ship it (`PeerImageHolders`, which finds the holder from the database's route and `Hot` head through `HomeRoute::peer_of`), confirms each returned cut by reading its certificate back from both regions under the tenure the witness recorded for it (`confirm_shipped_cut`), then publishes the Cell manifest.
-A database whose seat moved during the pass is refused by every node, so the pass publishes nothing and the next barrier certifies it under its new writer; no node ever signs for a seat it does not hold.
+A database whose seat moved during the pass is refused by every node, so it keeps the cut it had and the next barrier certifies it under its new writer; no node ever signs for a seat it does not hold.
+A serving database without a commit since its cut in the newest point gets no new image (`confirm_unchanged_cut`): the node asks no holder and certifies that cut again.
+It makes a new image when the bucket of the old one no longer covers the census time, when the family head moved, or when a region does not give the certificate back.
+The check reads the certificate and not the objects it names, so an object lost from a region is noticed only with the next image.
+A new image goes into the bucket of the census time, so a database that is never written to keeps a live image.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
 `RecoveryBuckets` (`region_recovery/buckets.rs`) owns the buckets those passes certify into and is the witness's only `register_bucket`, `advance_floor` and `close_bucket` caller.
 A database's buckets of one class follow each other every class width (`rtdb_keys` `family_head::recovery::buckets::BucketSchedule`): epoch `e` covers witnessed times `[(e − 1) · width, e · width)` and expires one window after its start.

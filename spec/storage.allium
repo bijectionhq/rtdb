@@ -585,6 +585,9 @@ entity PublicationReceipt {
 -- Every other database of the census keeps the cut of the newest publication, and the manifest names it with the census time of that cut, or as having none.
 -- The witness makes the same comparison with the newest publication, so no pass can leave out a cut that a database still has.
 -- A pass that certified no database publishes nothing.
+-- A serving database without a commit since its newest certificate gets no new image. The pass certifies the same cut again once both regions gave back its certificate.
+-- It gets a new image when the bucket of the old one no longer covers the census time, when its family head moved, or when that certificate does not confirm.
+-- The bucket of a new image is the one that covers the census time, or the time of the cut if that is later. So the image of a database that is never written to does not end while passes run.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
 -- Serving capture binds the exporting segment to the tenure signer's public key and reopens that segment after assembly and after shipment publication.
 -- Losing the holding during tenure registration withholds the signer.

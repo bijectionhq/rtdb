@@ -98,6 +98,11 @@ impl CellManifest {
         self.databases.get(index)
     }
 
+    /// The cut that this point has for the database of `at`, if it is exactly that one.
+    pub fn holding(&self, at: &BarrierDatabase) -> Option<&DatabaseCut> {
+        self.cut_of(at.database).filter(|cut| BarrierDatabase::from(*cut) == *at)
+    }
+
     /// Whether the census of this point holds `database`, with a cut or without one.
     pub fn names(&self, database: Uuid) -> bool {
         self.behind.contains_key(&database) || self.cut_of(database).is_some()
@@ -176,11 +181,23 @@ impl CellBarrier {
         park_prefix(&self.prefix)
     }
 
+    /// The time that selects the bucket of a new image of `at`. The commit alone would select the bucket of its own time, and that
+    /// of a database without a later commit expires.
+    pub fn bucket_time(&self, at: &BarrierDatabase) -> Timestamp {
+        self.census.max(at.recorded_time)
+    }
+
     pub fn admits_database(&self, at: &BarrierDatabase, cut: &DatabaseCut) -> bool {
         BarrierDatabase::from(cut) == *at && match self.parked.get(&at.database) {
             Some(parked) => cut == parked && under_prefix(cut, &self.park_prefix()),
-            None => cut.bucket_time == cut.covered_time && under_prefix(cut, &self.shipment_prefix()),
+            None => cut.bucket_time == self.bucket_time(at) && under_prefix(cut, &self.shipment_prefix()),
         }
+    }
+
+    /// Whether `cut` certifies `at` in this pass: a new image of it, its parked one, or the one that `previous` has for exactly it.
+    fn certifies(&self, at: &BarrierDatabase, cut: &DatabaseCut, previous: Option<&CellManifest>) -> bool {
+        self.admits_database(at, cut)
+            || !self.parked.contains_key(&at.database) && previous.and_then(|point| point.holding(at)) == Some(cut)
     }
 
     /// The point of a pass that certified `certified` over the point `previous`: every other database of the census keeps the
@@ -190,7 +207,7 @@ impl CellBarrier {
         for cut in certified {
             let database = cut.bucket.database;
             let at = self.databases.binary_search_by_key(&database, |at| at.database).ok().and_then(|at| self.databases.get(at));
-            if !at.is_some_and(|at| self.admits_database(at, &cut)) || held.insert(database, cut).is_some() {
+            if !at.is_some_and(|at| self.certifies(at, &cut, previous)) || held.insert(database, cut).is_some() {
                 return Err(fault("A regional shipment disagrees with the witnessed Cell barrier"));
             }
         }
