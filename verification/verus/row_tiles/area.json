@@ -143,6 +143,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_thread_is_configured": {
+      "defect": "A configuration of no threads has no worker to run a query.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "max_threads: if max_threads == 0 { 1 } else { max_threads },",
+          "replace": "max_threads,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_morsel_of_no_rows_is_configured": {
+      "defect": "A morsel holds no row, so no count of morsels covers a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "morsel_rows: if morsel_rows == 0 { 1 } else { morsel_rows },",
+          "replace": "morsel_rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_morsel_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_page_is_one_morsel": {
+      "defect": "A long page counts as one morsel and never runs on several threads.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "-> usize { pieces(total_rows, self.step()) }",
+          "replace": "-> usize { if total_rows == 0 { 0 } else { 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "morsel_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_morsels_leave_out_the_rows": {
+      "defect": "No morsel reads the rows of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "-> Vec<Range<usize>> { tiles(total_rows, self.step()) }",
+          "replace": "-> Vec<Range<usize>> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "morsel_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serial_runs_two_threads": {
+      "defect": "Serial execution starts a second thread.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "Self::with_threads(1)",
+          "replace": "Self::with_threads(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "serial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parallel_threshold_is_ignored": {
+      "defect": "A short page runs on several threads although the threshold forbids it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "morsel_rows: self.morsel_rows, min_parallel_rows }",
+          "replace": "morsel_rows: self.morsel_rows, min_parallel_rows: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "with_min_parallel_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "balanced_morsels_leave_out_the_second_half": {
+      "defect": "No balanced morsel reads the second half of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "let ranges = tiles(total_rows, step);",
+          "replace": "let ranges = tiles(total_rows / 2, step);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "balanced_morsel_ranges",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

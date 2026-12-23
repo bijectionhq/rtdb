@@ -173,6 +173,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_rows_are_dropped_with_their_links": {
+      "defect": "The rows of a key are lost when the links are taken off.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn into_rows(self) -> Vec<Row<T>> { self.rows }",
+          "replace": "pub fn into_rows(self) -> Vec<Row<T>> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "into_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_item_is_not_written": {
+      "defect": "A row keeps its old item where the caller gives a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "self.rows.keep(row, item);",
+          "replace": "let _ = item;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

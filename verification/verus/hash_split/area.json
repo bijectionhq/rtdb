@@ -261,6 +261,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_rows_have_two_hashes": {
+      "defect": "A partition without a row counts as one that a split can divide.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { first: None, varied: false }",
+          "replace": "Self { first: None, varied: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_skips_the_first_turn": {
+      "defect": "The probe rows of the first turn are never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { nesting, part: 0, turn: 0 }",
+          "replace": "Self { nesting, part: 0, turn: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

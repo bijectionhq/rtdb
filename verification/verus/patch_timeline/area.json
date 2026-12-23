@@ -64,6 +64,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_gap_ends_where_it_starts": {
+      "defect": "The time without a patch is a span of no length.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "PatchSpan { iid, from, to, document: None }",
+          "replace": "PatchSpan { iid, from, to: from, document: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "function": "gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_timeline_ends_where_it_starts": {
+      "defect": "A patch of a period is read over no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "Self { from, to, current: None }",
+          "replace": "Self { from, to: from, current: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

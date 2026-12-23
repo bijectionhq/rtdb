@@ -101,6 +101,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_fetch_limit_is_lost": {
+      "defect": "LIMIT is dropped and the query returns each row after the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "Self { Self { offset, fetch } }",
+          "replace": "Self { Self { offset, fetch: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

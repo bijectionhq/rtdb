@@ -265,6 +265,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_keys_under_a_cell_end_at_the_first": {
+      "defect": "A search under a cell reads its first leaf alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "end: key_raw(class, last) }",
+          "replace": "end: key_raw(class, first) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "descendants",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

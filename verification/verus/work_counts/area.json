@@ -86,6 +86,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_probe_frame_is_not_counted": {
+      "defect": "A replayed probe frame is left out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "self.probe_frames.saturating_add(1)",
+          "replace": "self.probe_frames"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "function": "probe_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_headers_take_the_count_of_checked_ones": {
+      "defect": "The headers that a join filter refused are counted as the checked ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "self.rejected.saturating_add(other.rejected)",
+          "replace": "self.rejected.saturating_add(other.checked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

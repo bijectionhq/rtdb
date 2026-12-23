@@ -156,6 +156,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_bitmap_counts_a_row": {
+      "defect": "A bitmap without rows counts one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "Self { len: 0, clear: 0 }",
+          "replace": "Self { len: 1, clear: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

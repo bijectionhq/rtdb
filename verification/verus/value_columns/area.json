@@ -73,6 +73,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "an_empty_union_leg_starts_after_a_row": {
+      "defect": "The first row of a leg is placed at offset one, past its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "while held.len() < legs { held.push(0); }",
+          "replace": "while held.len() < legs { held.push(1); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "function": "new",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_run_counts_a_row": {
+      "defect": "A column without rows counts one, so each run ends one row late.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "RunEnds { closed: Vec::new(), rows: 0 }",
+          "replace": "RunEnds { closed: Vec::new(), rows: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

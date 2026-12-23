@@ -174,6 +174,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_build_side_without_rows_holds_a_null": {
+      "defect": "NOT IN over no rows is unknown in place of true.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "Self { empty: true, null: false }",
+          "replace": "Self { empty: true, null: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
