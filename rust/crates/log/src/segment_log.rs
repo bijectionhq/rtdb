@@ -332,10 +332,8 @@ impl SeatedLog {
             packet.authority == ObservedAuthority::HistoricalOnly
                 || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
                 || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
-                || packet.stand.segment.db() != &self.log.db
-                || !packet.stand.is_current_authority()
-                || !(current.same_opening(&packet.stand)
-                    || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end() <= end))
+                || sending_authority(&self.writer, &self.log.db, &current, &packet.stand, packet.end())
+                    == ObservedAuthority::HistoricalOnly
         }) {
             return Err(SegmentLogError::Unavailable);
         }
@@ -1917,16 +1915,22 @@ impl AppendOrigin {
     }
 
     fn authority(&self, end: Lsn) -> ObservedAuthority {
-        let current = self.writer.stand();
-        ObservedAuthority::judged(authority::Sending {
-            withdrawn: self.writer.is_withdrawn(),
-            seated: current.is_current_authority(),
-            sent: self.sent_stand.is_current_authority(),
-            same_database: current.segment.db() == &self.log.db,
-            same_opening: current.same_opening(&self.sent_stand),
-            rolled_past: current.rolled_end(self.sent_stand.segment.id).is_some_and(|cut| end <= cut),
-        })
+        sending_authority(&self.writer, &self.log.db, &self.writer.stand(), &self.sent_stand, end)
     }
+}
+
+/// What a group that ends at `end` and was sent on `sent` allows now, on the seat `writer` at its stand `current`.
+fn sending_authority(
+    writer: &crate::seat::Seat, db: &logkeeper_contract::DbRef, current: &crate::seat::Stand, sent: &crate::seat::Stand, end: Lsn,
+) -> ObservedAuthority {
+    ObservedAuthority::judged(authority::Sending {
+        withdrawn: writer.is_withdrawn(),
+        seated: current.is_current_authority(),
+        sent: sent.is_current_authority(),
+        same_database: current.segment.db() == db && sent.segment.db() == db,
+        same_opening: current.same_opening(sent),
+        rolled_past: current.rolled_end(sent.segment.id).is_some_and(|cut| end <= cut),
+    })
 }
 
 /// An origin-bound, cryptographically verified append group minted exclusively by a [`SeatedLog`] send.

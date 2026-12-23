@@ -1,0 +1,66 @@
+{
+  "summary": "The walk that opens the last segment of a dropped log before the drop is certified. A batch is taken only if it starts where the walk stands, continues its chain, ends no later than the drop and, at the drop's end, holds the selected batch (extends). So a walk that reaches the end has opened every position (a_certified_walk_leaves_no_gap). That a batch is signed and its frames verify is checked beside the step, not here.",
+  "caller_sources": [
+    "rust/crates/log/src/ended.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tail_step::extends": "rust/crates/log/src/ended/tail_step.rs",
+    "proof::laws::a_certified_walk_leaves_no_gap": "verification/verus/held_tail/laws.rs"
+  },
+  "controls": {
+    "a_batch_after_a_gap_is_taken": {
+      "defect": "A batch that starts above the position the walk has opened is taken, so a missing batch is certified.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "    previous_last == through && linked",
+          "replace": "    previous_last >= through && linked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_batch_is_any_batch": {
+      "defect": "The walk ends with a batch other than the one the drop selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": " && (last < end || reseals)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_past_the_end_is_taken": {
+      "defect": "A batch that ends past the drop is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "find": "last <= end && (last < end || reseals)",
+          "replace": "(last != end || reseals)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/tail_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

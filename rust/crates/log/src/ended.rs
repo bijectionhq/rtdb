@@ -8,6 +8,8 @@ use crate::{lost_end::LostEnd, terminal_register::{Registers, TerminalDropped}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
+mod tail_step;
+
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
 pub const NOT_ENDED: &str = "rtdb.multi/not-ended";
 
@@ -123,10 +125,8 @@ impl LogEnded {
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
                 .into_option_or_loss()?.ok_or_else(|| crate::log_error(logkeeper_contract::Refusal::Busy))?;
             let seal = batch.witness().seal.ok_or_else(invalid)?;
-            if batch.witness().genesis != segment.genesis || seal.previous_last != through || seal.previous != chain
-                || seal.last <= through || seal.last > self.end
-                || (seal.last == self.end && !seal.reseals(held))
-            {
+            let linked = batch.witness().genesis == segment.genesis && seal.previous == chain;
+            if !tail_step::extends(through.0, self.end.0, seal.previous_last.0, seal.last.0, linked, seal.reseals(held)) {
                 return Err(invalid());
             }
             for (offset, frame) in batch.frames().iter().enumerate() {

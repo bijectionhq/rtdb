@@ -1581,7 +1581,7 @@ class WriterShellTests(ShellCase):
             ("the placed append updates the witness at the acknowledged end and checks that end",
              "self.require_sending_authority(packets, self.stand())?;", ""),
             ("the placed append updates the witness at the acknowledged end and checks that end",
-             "packet.end() <= end", "packet.end().0 <= end.0 + 1"),
+             "end <= cut", "end.0 <= cut.0 + 1"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
              "prior.require_authority(&self.seat)", "Ok(())"),
         ):

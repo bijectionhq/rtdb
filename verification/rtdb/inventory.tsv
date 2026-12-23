@@ -4003,6 +4003,13 @@ verification/verus/bit_stream/laws.rs	-	verus	keep	r-w1-core	Stream of bits, hig
 verification/verus/bit_stream/laws.rs	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
 verification/verus/bit_stream/proof.rs	-	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
 verification/verus/bit_stream/proof.rs	bit_stream	verus	keep	r-w1-core	Stream of bits, highest first: a read gives back what was written (bit_stream)	design	active
+rust/crates/log/src/ended/tail_step.rs	held_tail	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/area.json	-	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/area.json	held_tail	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/laws.rs	-	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/laws.rs	held_tail	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/proof.rs	-	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
+verification/verus/held_tail/proof.rs	held_tail	verus	keep	r-w1-core	Certified tail of a drop (no Lean rule): a walk that reaches the end of the last segment has opened every position of it (held_tail)	design	active
 rust/crates/writer/src/pipeline/flush/root_step.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 rust/crates/writer/src/pipeline/flush.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 verification/verus/root_step/area.json	-	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active

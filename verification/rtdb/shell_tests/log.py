@@ -66,7 +66,7 @@ class LogShellTests(ShellCase):
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
             ("self.origin.witnessed.committed(at, end);", "self.origin.witnessed.committed(end, end);"),
             ("self.origin.witnessed.observe_verified(verified, bounds)", "Vec::new()"),
-            ("current.same_opening(&self.sent_stand)", "true"),
+            ("current.same_opening(sent)", "true"),
             ("is_some_and(|cut| end <= cut)", "is_some()"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
