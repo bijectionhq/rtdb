@@ -4,7 +4,7 @@ use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_domain::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, MAX_KEYS};
+use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, written, MAX_KEYS};
 
 /// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
 /// the cell adopts it.
@@ -80,16 +80,15 @@ impl Signable for RotationStatement {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut bytes = Encoder::new(Vec::new());
-        bytes
+        written(bytes
             .array(5)
             .and_then(|e| {
                 e.str(self.cell.as_str())?
                     .str(self.root_id.as_str())?
                     .u64(self.from_version)
-            })
-            .expect("encode root identity");
-        encode_ceiling(&mut bytes, &self.ceiling).expect("encode root ceiling");
-        encode_rule(&mut bytes, &self.rule).expect("encode root rule");
+            }));
+        written(encode_ceiling(&mut bytes, &self.ceiling));
+        written(encode_rule(&mut bytes, &self.rule));
         bytes.into_writer()
     }
 
@@ -118,7 +117,7 @@ mod wire_ceiling {
 
     pub(super) fn serialize<S: Serializer>(ceiling: &RootCeiling, serializer: S) -> Result<S::Ok, S::Error> {
         let mut bytes = Encoder::new(Vec::new());
-        encode_ceiling(&mut bytes, ceiling).expect("encode root ceiling");
+        written(encode_ceiling(&mut bytes, ceiling));
         serializer.serialize_str(&URL_SAFE_NO_PAD.encode(bytes.into_writer()))
     }
 

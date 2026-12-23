@@ -16,6 +16,8 @@ use rtdb_domain::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::capability::written;
+
 /// The exact publication a client consents to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CopyPublication {
@@ -47,7 +49,7 @@ impl Signable for CopyPublication {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encode(&mut encoder, self).expect("Vec write");
+        written(encode(&mut encoder, self));
         encoder.into_writer()
     }
 

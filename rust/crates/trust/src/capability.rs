@@ -251,7 +251,7 @@ impl From<ThresholdRule> for ThresholdWire {
 impl ThresholdRule {
     pub fn new(k: usize, mut keys: Vec<PublicKey>) -> Result<Self> {
         keys.sort_by(|a, b| a.spki().cmp(b.spki()));
-        let distinct = keys.windows(2).all(|pair| pair[0].digest() != pair[1].digest());
+        let distinct = keys.is_sorted_by(|left, right| left.digest() != right.digest());
         if !(2..=MAX_KEYS).contains(&keys.len()) || k == 0 || k > keys.len() || !distinct {
             return Err(invalid_transition());
         }
@@ -311,7 +311,7 @@ impl<T: Signable> From<Signed<T>> for RootSigned<T> {
 impl<T: Signable> RootSigned<T> {
     pub fn new(mut signatures: Vec<Signed<T>>) -> Result<Self> {
         signatures.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-        let repeated = signatures.windows(2).any(|pair| pair[0] == pair[1]);
+        let repeated = !signatures.is_sorted_by(|left, right| left != right);
         if signatures.is_empty() || signatures.len() > MAX_KEYS || repeated {
             return Err(invalid_capability());
         }
@@ -413,7 +413,7 @@ impl TryFrom<Vec<PoolName>> for NonemptyPools {
 
     fn try_from(mut pools: Vec<PoolName>) -> Result<Self> {
         pools.sort_unstable();
-        if pools.is_empty() || pools.windows(2).any(|pair| pair[0] == pair[1]) {
+        if pools.is_empty() || !pools.is_sorted_by(|left, right| left < right) {
             return Err(invalid_capability());
         }
         Ok(Self(pools))
@@ -684,7 +684,7 @@ impl RootSet {
     }
 
     pub fn valid(&self) -> bool {
-        self.revocations.windows(2).all(|pair| pair[0].principal() < pair[1].principal() && pair[0].cell() == pair[1].cell())
+        self.revocations.is_sorted_by(|left, right| left.principal() < right.principal() && left.cell() == right.cell())
             && self.revocations.iter().all(|row| !row.revocation_id().is_nil())
             && self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
             && self.roots.len() <= MAX_ROOTS
@@ -954,17 +954,16 @@ impl Signable for Delegation {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(link_len(self.access)).expect("Vec write");
-        encoder.str(self.cell.as_str()).expect("Vec write");
-        encode_root_ref(&mut encoder, &self.root).expect("Vec write");
-        encoder.u64(self.root_version)
+        written(encoder.array(link_len(self.access)));
+        written(encoder.str(self.cell.as_str()));
+        written(encode_root_ref(&mut encoder, &self.root));
+        written(encoder.u64(self.root_version)
             .and_then(|e| e.bytes(&self.parent_digest))
-            .and_then(|e| e.bytes(self.delegate.spki()))
-            .expect("Vec write");
-        encode_pool_ceiling(&mut encoder, &self.pool_ceiling).expect("Vec write");
-        encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
-        encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
-        encode_access(&mut encoder, self.access).expect("Vec write");
+            .and_then(|e| e.bytes(self.delegate.spki())));
+        written(encode_pool_ceiling(&mut encoder, &self.pool_ceiling));
+        written(encode_coverage(&mut encoder, &self.coverage));
+        written(encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)));
+        written(encode_access(&mut encoder, self.access));
         encoder.into_writer()
     }
 
@@ -1018,17 +1017,16 @@ impl Signable for Leaf {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(link_len(self.access)).expect("Vec write");
-        encoder.str(self.cell.as_str()).expect("Vec write");
-        encode_root_ref(&mut encoder, &self.root).expect("Vec write");
-        encoder.u64(self.root_version)
+        written(encoder.array(link_len(self.access)));
+        written(encoder.str(self.cell.as_str()));
+        written(encode_root_ref(&mut encoder, &self.root));
+        written(encoder.u64(self.root_version)
             .and_then(|e| e.bytes(&self.parent_digest))
-            .and_then(|e| e.bytes(&self.subject_key))
-            .expect("Vec write");
-        encode_pool_ceiling(&mut encoder, &self.pool_ceiling).expect("Vec write");
-        encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
-        encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
-        encode_access(&mut encoder, self.access).expect("Vec write");
+            .and_then(|e| e.bytes(&self.subject_key)));
+        written(encode_pool_ceiling(&mut encoder, &self.pool_ceiling));
+        written(encode_coverage(&mut encoder, &self.coverage));
+        written(encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)));
+        written(encode_access(&mut encoder, self.access));
         encoder.into_writer()
     }
 
@@ -1083,9 +1081,9 @@ impl Coordinates {
     }
 
     fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
-        encoder.str(self.cell.as_str()).expect("Vec write");
-        encode_root_ref(encoder, &self.root).expect("Vec write");
-        encoder.u64(self.root_version).expect("Vec write");
+        written(encoder.str(self.cell.as_str()));
+        written(encode_root_ref(encoder, &self.root));
+        written(encoder.u64(self.root_version));
     }
 
     fn decode(decoder: &mut Decoder<'_>) -> Option<Self> {
@@ -1165,10 +1163,10 @@ impl Delegations {
     }
 
     fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
-        encoder.array(self.len() as u64).expect("Vec write");
-        self.first.encode(encoder).expect("Vec write");
+        written(encoder.array(self.len() as u64));
+        written(self.first.encode(encoder));
         for link in &self.rest {
-            encoder.bytes(link.as_bytes()).expect("Vec write");
+            written(encoder.bytes(link.as_bytes()));
         }
     }
 
@@ -1293,7 +1291,7 @@ impl Prefix {
     /// The prefix's canonical CBOR: [cell, root, root_version, [delegation links...]].
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(4).expect("Vec write");
+        written(encoder.array(4));
         self.coordinates.encode(&mut encoder);
         self.delegations.encode(&mut encoder);
         encoder.into_writer()
@@ -1386,16 +1384,16 @@ impl Chain {
     /// ascending byte order; a link a delegate signs is its one COSE_Sign1's bytes.
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(5).expect("Vec write");
+        written(encoder.array(5));
         self.coordinates.encode(&mut encoder);
         match &self.links {
             Links::Leaf(leaf) => {
-                encoder.array(0).expect("Vec write");
-                leaf.encode(&mut encoder).expect("Vec write");
+                written(encoder.array(0));
+                written(leaf.encode(&mut encoder));
             }
             Links::Delegated { delegations, leaf } => {
                 delegations.encode(&mut encoder);
-                encoder.bytes(leaf.as_bytes()).expect("Vec write");
+                written(encoder.bytes(leaf.as_bytes()));
             }
         }
         encoder.into_writer()
@@ -1567,10 +1565,9 @@ impl<S: Attestable> Signable for Attestation<S> {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut buffer = Encoder::new(Vec::new());
-        buffer
+        written(buffer
             .array(3)
-            .and_then(|b| b.u64(self.activation)?.i64(self.expires_at.0)?.bytes(&self.statement.encode_cbor()))
-            .expect("Vec write");
+            .and_then(|b| b.u64(self.activation)?.i64(self.expires_at.0)?.bytes(&self.statement.encode_cbor())));
         buffer.into_writer()
     }
 
@@ -1613,6 +1610,7 @@ impl PoolSigner {
     pub const RIGHTS: RightSet = RightSet::only(Right::Read)
         .with(Right::Write);
 
+    #[allow(clippy::expect_used, reason = "The type fixes the seed at 32 bytes, and the public key is the one of the pair just made.")]
     pub fn new(version: u64, seed: &[u8; 32]) -> Self {
         let key = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");
         let public_key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, key.public_key().as_ref())
@@ -1680,6 +1678,12 @@ impl Signer for PoolSigner {
 }
 
 /// A signed link carries nine mandatory fields and an optional assignment access bitset.
+/// Ends a write of CBOR into a vector.
+#[allow(clippy::expect_used, reason = "A vector takes every write. A payload cut short must not be signed or sent.")]
+pub(crate) fn written<T>(write: std::result::Result<T, encode::Error<Infallible>>) {
+    write.expect("Vec write");
+}
+
 fn link_len(access: Option<Access>) -> u64 {
     if access.is_some() { 10 } else { 9 }
 }

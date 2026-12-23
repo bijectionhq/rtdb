@@ -129,6 +129,7 @@ fn digest(domain: &[u8], bytes: &[u8]) -> [u8; 32] {
     hash.finalize().into()
 }
 
+#[allow(clippy::expect_used, reason = "A vector takes every write. A name made of a part would join two owners.")]
 fn build<T>(encoded: std::result::Result<T, minicbor::encode::Error<std::convert::Infallible>>) {
     encoded.expect("writing canonical CBOR into an in-memory vector is infallible");
 }
