@@ -26,6 +26,9 @@ use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::{LogicalType, Sc
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
+use arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
+
+mod arrow_step;
 
 /// An opened read used to inspect its catalog or enforce delivery.
 #[derive(Clone)]
@@ -653,62 +656,44 @@ async fn try_open_arrow(
     let funded = parameters.batch();
     let batch = funded.as_record_batch();
     let types = parameters.types();
-    if batch.num_rows() == 0 || (track && prepared.parameter_count() != types.len()) {
-        return Ok(None);
-    }
-    let skip_row_admission = binds_arrow_without_row_admission(batch);
-    if !skip_row_admission {
-        let admit_collections = track || prepared.notices().is_empty() || !read.observes_execution();
-        if prepared.parameter_count() != types.len() {
-            return Ok(None);
-        }
-        if !can_bind_arrow(parameters, track, admit_collections, memory) {
-            if track && binds_tracked_byte_arguments(batch) {
+    let empty = batch.num_rows() == 0;
+    let plain = !empty && binds_arrow_without_row_admission(batch);
+    let opens = arrow_opens(empty, plain, track, prepared.parameter_count() == types.len());
+    match opens {
+        ArrowOpens::Values => return Ok(None),
+        ArrowOpens::Direct | ArrowOpens::Row => {}
+        ArrowOpens::Kinds => {
+            let collections = track || prepared.notices().is_empty() || !read.observes_execution();
+            if !can_bind_arrow(parameters, track, collections, memory) {
+                let binds = arrow_binds(
+                    track, binds_tracked_byte_arguments(batch), collections, can_bind_only_byte_runs(batch), can_bind_plain_scalar_runs(batch),
+                );
+                if matches!(binds, ArrowBinds::Values) {
+                    return Ok(None);
+                }
                 let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
-                return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
+                let inner = match binds {
+                    ArrowBinds::Inner => {
+                        let charge = memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
+                        Some((types.iter().map(inner_type).collect::<Vec<_>>(), charge))
+                    }
+                    ArrowBinds::Values | ArrowBinds::Declared => None,
+                };
+                let types = inner.as_ref().map_or(types, |(types, _)| types.as_slice());
+                if track {
+                    return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
+                }
+                return prepared
+                    .try_open_query_arrow_with_claims(read.clone(), funded, types, claims)
+                    .await
+                    .map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())));
             }
-            if !admit_collections {
-                return Ok(None);
+            if !track {
+                drop(reserve_scalar_row_bound(batch, memory)?);
             }
-            let only_byte_runs = can_bind_only_byte_runs(batch);
-            if !only_byte_runs && !can_bind_plain_scalar_runs(batch) {
-                return Ok(None);
-            }
-            let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
-            let observed = if only_byte_runs {
-                None
-            } else {
-                let charge = memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
-                let types = types
-                    .iter()
-                    .map(|ty| {
-                        let ty = match ty {
-                            LogicalType::RunEndEncoded { value, .. } => value.as_ref(),
-                            ty => ty,
-                        };
-                        match ty {
-                            LogicalType::Maybe(inner) => inner.as_ref(),
-                            ty => ty,
-                        }
-                        .clone()
-                    })
-                    .collect::<Vec<_>>();
-                Some((types, charge))
-            };
-            let types = observed.as_ref().map_or(types, |(types, _)| types.as_slice());
-            if track {
-                return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
-            }
-            return prepared
-                .try_open_query_arrow_with_claims(read.clone(), funded, types, claims)
-                .await
-                .map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())));
-        }
-        if !track {
-            drop(reserve_scalar_row_bound(batch, memory)?);
         }
     }
-    let result = if skip_row_admission && !track {
+    let result = if matches!(opens, ArrowOpens::Direct) {
         prepared.try_open_query_arrow_with_claims(read.clone(), funded, types, claims).await
     } else {
         let signed = if batch
@@ -742,6 +727,19 @@ async fn try_open_arrow(
         prepared.try_open_query_arrow_with_claims(read.clone(), arguments, &observed, claims).await
     };
     result.map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())))
+}
+
+/// The type of the values inside a run, without the mark that one may be missing.
+fn inner_type(ty: &LogicalType) -> LogicalType {
+    let ty = match ty {
+        LogicalType::RunEndEncoded { value, .. } => value.as_ref(),
+        ty => ty,
+    };
+    match ty {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        ty => ty,
+    }
+    .clone()
 }
 
 fn binds_tracked_byte_arguments(batch: &RecordBatch) -> bool {

@@ -16,6 +16,10 @@ use tokio_util::sync::CancellationToken;
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
 use crate::session::{AccessSettings, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
 use crate::txn::basis::Asks;
+use show_step::{Shown, progress_shown, tells_progress};
+
+mod show_step;
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ControlExecutionOptions {
     pub allow_failed_inspection: bool,
@@ -367,8 +371,7 @@ impl Session {
         self.state.require_accepted(asks(statement, options))?;
         match statement {
             ControlStatement::SetAwaitToken(_) => self.state.service.require_progress_authority()?,
-            ControlStatement::Show { name } if matches!(name.as_str(),
-                "await_token" | "latest_submitted_tx" | "latest_completed_txs" | "snapshot_token") =>
+            ControlStatement::Show { name } if tells_progress(shown(name)) =>
                 self.state.service.require_progress_authority()?,
             _ => {}
         }
@@ -556,20 +559,18 @@ impl Session {
         let mut bound = 8192usize;
         let setting = self.state.settings().show(name);
         if let Some(value) = &setting { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
-        let await_token = match name {
-            "await_token" | "latest_submitted_tx" => self.state.effective_await_token()?,
-            _ => None,
-        };
+        let progress = progress_shown(shown(name), checked);
+        let await_token = if progress.await_token { self.state.effective_await_token()? } else { None };
         if let Some(token) = &await_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let snapshot_token = if checked && name == "snapshot_token" {
+        let snapshot_token = if progress.snapshot_token {
             Some(context.snapshot_token().map(str::to_owned).ok_or_else(|| {
                 Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "No SQL snapshot token is present on this statement")
             })?)
         } else { None };
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(tx)) => tx.encoded_error()?, _ => None };
+        let error = match self.state.last_submitted() { Some(tx) if progress.last_error => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
-        let databases = if name == "latest_completed_txs" {
+        let databases = if progress.databases {
             self.state.service.admit_await_floor(self.state.effective_read_floor())?;
             self.state.service.visible_databases()?
         } else { Default::default() };
@@ -613,6 +614,16 @@ impl Session {
         QueryCursor::from_rows(schema, rows, context, reservation)
     }
 
+}
+
+fn shown(name: &str) -> Shown {
+    match name {
+        "await_token" => Shown::AwaitToken,
+        "latest_submitted_tx" => Shown::LatestSubmitted,
+        "latest_completed_txs" => Shown::LatestCompleted,
+        "snapshot_token" => Shown::SnapshotToken,
+        _ => Shown::Other,
+    }
 }
 
 fn asks(statement: &ControlStatement, options: ControlExecutionOptions) -> Asks {

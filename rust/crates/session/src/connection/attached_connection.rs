@@ -24,6 +24,9 @@ use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
+use placement_step::{Absent, absent, takes};
+
+mod placement_step;
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
 /// its resubmissions.
@@ -57,11 +60,14 @@ impl Node {
         authorize_database_request(principal, database, needed, self.now())?;
         let local = match self.catalog().database(database) {
             Ok(local) => local,
-            Err(_) if expected.is_none() => return Err(catalog_not_admitted()),
             Err(_) => {
                 let placement = {
-                    let previous = expected.and_then(Weak::upgrade).ok_or_else(|| lost_placement(database))?;
-                    if previous.name() != database { return Err(lost_placement(database)); }
+                    let previous = expected.and_then(Weak::upgrade);
+                    let previous = match (absent(expected.is_some(), previous.as_ref().map(|previous| previous.name() == database)), previous) {
+                        (Absent::NotAdmitted, _) => return Err(catalog_not_admitted()),
+                        (Absent::Follows, Some(previous)) => previous,
+                        (Absent::Follows | Absent::Lost, _) => return Err(lost_placement(database)),
+                    };
                     self.authorize_attachment(&previous, needed, principal)?;
                     Arc::clone(previous.attachment_generation())
                 };
@@ -73,7 +79,7 @@ impl Node {
             }
         };
         let authority = self.authorize_attachment(&local, needed, principal)?;
-        if expected.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local))) {
+        if !takes(expected.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local)))) {
             return Err(lost_placement(database));
         }
         Ok((local, authority))
@@ -87,7 +93,7 @@ impl Node {
 
     pub(crate) fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
         let current = self.catalog().database(database).map_err(|_| lost_placement(database))?;
-        if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
+        if !takes(placement.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current)))) {
             return Err(lost_placement(database));
         }
         Ok(current)

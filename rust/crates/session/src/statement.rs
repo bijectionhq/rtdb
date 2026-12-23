@@ -11,6 +11,9 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use rebind_step::{Rebinds, plans_in_the_query, rebinds};
+
+mod rebind_step;
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -795,8 +798,11 @@ impl PreparedSql {
 
     fn rebind(&self, context: QueryBinding<'_>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
         context.check_cancelled()?;
-        if self.is_dml() { return Err(kind_error()); }
-        if argument_types.len() != self.parameter_count() { return Err(parameter_error("Parameter field count differs from the prepared statement")); }
+        match rebinds(self.is_dml(), argument_types.len(), self.parameter_count()) {
+            Rebinds::NoQuery => return Err(kind_error()),
+            Rebinds::OtherCount => return Err(parameter_error("Parameter field count differs from the prepared statement")),
+            Rebinds::Binds => {}
+        }
         let mut span = context.start_preparation_span("rtdb.query.prepare.rebind");
         if let Some(span) = span.as_mut() { span.attribute("rebind.execution", TraceValue::Boolean(execution)); }
         let cached = self.data.plan.lock().as_ref()
@@ -841,7 +847,7 @@ impl PreparedSql {
             Ok::<_, Anomaly>((query, recording.finish()))
         };
         let (kept, lookups) = match plan_in(budget) {
-            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && !Arc::ptr_eq(budget, context.memory) => {
+            Err(error) if plans_in_the_query(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), Arc::ptr_eq(budget, context.memory)) => {
                 return Ok(plan_in(context.memory)?.0);
             }
             result => result?,

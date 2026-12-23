@@ -16,7 +16,8 @@
     {
       "paths": ["rust/crates/session/src/connection/control.rs"],
       "require": {
-        "session progress refuses before evaluating raw inputs or opening a catalog": "ControlStatement::SetAwaitToken\\(_\\) => self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*ControlStatement::Show \\{ name \\} if matches!\\(name\\.as_str\\(\\),\\s*\"await_token\" \\| \"latest_submitted_tx\" \\| \"latest_completed_txs\" \\| \"snapshot_token\"\\) =>\\s*self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*_ => \\{\\}\\s*\\}\\s*if arguments\\.width\\(\\) < statement\\.parameter_count\\(\\)[\\s\\S]+?let allocation = self\\.admit_control_arguments\\(arguments\\)\\?;[\\s\\S]+?let needs_catalog"
+        "each name that SHOW answers from the progress of a database is read as such": "fn shown\\(name: &str\\) -> Shown \\{\\s*match name \\{\\s*\"await_token\" => Shown::AwaitToken,\\s*\"latest_submitted_tx\" => Shown::LatestSubmitted,\\s*\"latest_completed_txs\" => Shown::LatestCompleted,\\s*\"snapshot_token\" => Shown::SnapshotToken,\\s*_ => Shown::Other,",
+        "session progress refuses before evaluating raw inputs or opening a catalog": "ControlStatement::SetAwaitToken\\(_\\) => self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*ControlStatement::Show \\{ name \\} if tells_progress\\(shown\\(name\\)\\) =>\\s*self\\.state\\.service\\.require_progress_authority\\(\\)\\?,\\s*_ => \\{\\}\\s*\\}\\s*if arguments\\.width\\(\\) < statement\\.parameter_count\\(\\)[\\s\\S]+?let allocation = self\\.admit_control_arguments\\(arguments\\)\\?;[\\s\\S]+?let needs_catalog"
       }
     },
     {

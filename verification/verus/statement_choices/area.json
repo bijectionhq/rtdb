@@ -1,0 +1,201 @@
+{
+  "summary": "What a session's statement does by the facts that its shell reads: which attachment a request takes or waits for (`placement_step`), what a SHOW reads of the progress of a database and who may (`show_step`), whether a prepared statement binds the arguments of a call and where it is planned (`rebind_step`), and how a query opens over an Arrow row (`arrow_step`). That each fact is read as its name says is in the shell and not proved.",
+  "caller_sources": [
+    "rust/crates/session/src/connection/attached_connection.rs",
+    "rust/crates/session/src/statement.rs",
+    "rust/crates/session/src/statement_read.rs",
+    "rust/crates/session/src/connection/control.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::placement_step::absent": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+    "proof::placement_step::takes": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+    "proof::rebind_step::rebinds": "rust/crates/session/src/statement/rebind_step.rs",
+    "proof::rebind_step::plans_in_the_query": "rust/crates/session/src/statement/rebind_step.rs",
+    "proof::arrow_step::arrow_opens": "rust/crates/session/src/statement_read/arrow_step.rs",
+    "proof::arrow_step::arrow_binds": "rust/crates/session/src/statement_read/arrow_step.rs",
+    "proof::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
+    "proof::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
+    "proof::laws::an_unbound_request_never_hears_that_a_placement_is_gone": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_bound_request_takes_no_other_attachment": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_show_of_progress_needs_the_authority": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_statement_binds_with_all_its_arguments": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_plan_is_made_again_only_in_another_budget": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_tracked_query_records_its_reads": "verification/verus/statement_choices/laws.rs",
+    "proof::laws::a_row_that_no_rule_binds_is_read_as_values": "verification/verus/statement_choices/laws.rs"
+  },
+  "controls": {
+    "an_unbound_request_hears_a_lost_placement": {
+      "defect": "A request that no session bound learns that the database had a placement here.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "        (false, _) => Absent::NotAdmitted,\n        (true, Some(true)) => Absent::Follows,",
+          "replace": "        (false, Some(_)) => Absent::Lost,\n        (false, None) => Absent::NotAdmitted,\n        (true, Some(true)) => Absent::Follows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_request_follows_another_name": {
+      "defect": "A bound request waits for the attachment of another name.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "(true, Some(true)) => Absent::Follows",
+          "replace": "(true, Some(_)) => Absent::Follows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_request_takes_the_replacement": {
+      "defect": "A bound request is served by an attachment that replaced its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "        Some(own) => own,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_show_of_the_submitted_transaction_is_open": {
+      "defect": "A reader of some rows is shown the last transaction of the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "Shown::AwaitToken | Shown::LatestSubmitted | Shown::LatestCompleted | Shown::SnapshotToken => true,\n        Shown::Other => false,",
+          "replace": "Shown::AwaitToken | Shown::LatestCompleted | Shown::SnapshotToken => true,\n        Shown::LatestSubmitted | Shown::Other => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "function": "tells_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quoted_name_reads_the_snapshot": {
+      "defect": "A SHOW outside its transaction's read asks for a snapshot token.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "snapshot_token: checked, ..nothing",
+          "replace": "snapshot_token: true, ..nothing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "function": "progress_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_statement_binds_too_many_arguments": {
+      "defect": "A call with more arguments than parameters binds.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "find": "} else if given != parameters {",
+          "replace": "} else if given < parameters {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "function": "rebinds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_plan_is_made_again": {
+      "defect": "A plan that failed for another reason is made again.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "find": "{ ran_out && !one_budget }",
+          "replace": "{ !one_budget }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "function": "plans_in_the_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tracked_row_opens_directly": {
+      "defect": "A tracked query opens by the way that records no read.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "find": "} else if plain && !track {",
+          "replace": "} else if plain {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "function": "arrow_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_with_missing_arguments_opens": {
+      "defect": "A row opens with another number of arguments than parameters.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "find": "} else if !all_given {",
+          "replace": "} else if track && !all_given {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "function": "arrow_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_row_opens": {
+      "defect": "A row that no rule binds opens under the types inside its runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "find": "} else if scalar_runs {\n        ArrowBinds::Inner\n    } else {\n        ArrowBinds::Values\n    }",
+          "replace": "} else {\n        ArrowBinds::Inner\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "function": "arrow_binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
