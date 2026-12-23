@@ -1,0 +1,52 @@
+{
+  "summary": "An Int64 column of a series block stores each value as its distance from the one before it, which reads back as that value and as no other, and a distance that leads out of i64 is refused.",
+  "caller_sources": [
+    "rust/crates/format/src/timeseries.rs",
+    "rust/crates/value/src/varint.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::int_step::step": "rust/crates/format/src/timeseries/int_step.rs",
+    "proof::int_step::follow": "rust/crates/format/src/timeseries/int_step.rs",
+    "proof::laws::a_column_reads_back": "verification/verus/int_step/laws.rs",
+    "proof::laws::a_value_has_one_distance": "verification/verus/int_step/laws.rs"
+  },
+  "controls": {
+    "a_value_wraps": {
+      "defect": "A distance that leads past the greatest value reads as a small one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "find": " || i64::MAX as i128 - before < distance { return None; }",
+          "replace": " { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_distance_is_turned": {
+      "defect": "The distance is written from the value to the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "find": "value as i128 - before as i128",
+          "replace": "before as i128 - value as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/int_step.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

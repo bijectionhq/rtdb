@@ -38,6 +38,7 @@ use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 
 mod decode_charge;
 mod header_rule;
+mod int_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retracted_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -225,11 +226,10 @@ impl TimeSeriesColumn {
     fn encode_raw(&self, out: &mut Vec<u8>) {
         match self {
             Self::Int64(values) => {
-                let mut prev = 0i128;
-                for &v in values {
-                    let cur = i128::from(v);
-                    rtdb_value::varint::append_u128(out, rtdb_value::varint::zigzag_u128(cur - prev));
-                    prev = cur;
+                let mut before = 0;
+                for &value in values {
+                    rtdb_value::varint::append_u128(out, int_step::step(before, value));
+                    before = value;
                 }
             }
             Self::Float64(values) => out.extend_from_slice(&crate::alp::AlpBlock::encode(values)),
@@ -258,13 +258,11 @@ impl TimeSeriesColumn {
             TimeSeriesValueType::Int64 => {
                 row_per_byte(input)?;
                 let mut values = Vec::with_capacity(row_count);
-                let mut prev = 0i128;
+                let mut before = 0;
                 for _ in 0..row_count {
-                    let delta = rtdb_value::varint::unzigzag_u128(rtdb_value::varint::read_u128(&mut input, invalid)?);
-                    let cur = prev.checked_add(delta).ok_or_else(|| invalid("Int64 column overflow"))?;
-                    let v = i64::try_from(cur).map_err(|_| invalid("Int64 column value out of range"))?;
-                    values.push(v);
-                    prev = cur;
+                    let code = rtdb_value::varint::read_u128(&mut input, invalid)?;
+                    before = int_step::follow(before, code).ok_or_else(|| invalid("Int64 column value out of range"))?;
+                    values.push(before);
                 }
                 Self::Int64(values)
             }
