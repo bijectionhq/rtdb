@@ -127,28 +127,26 @@ pub(crate) struct FurthestError {
 
 impl FurthestError {
     pub(crate) fn record(&mut self, error: SyntaxError) {
-        match &mut self.best {
-            None => self.best = Some(error),
-            Some(current) => {
-                if error.span.start > current.span.start {
-                    *current = error;
-                } else if error.span.start == current.span.start {
-                    for exp in error.expected {
-                        if !current.expected.contains(&exp) {
-                            current.expected.push(exp);
-                        }
-                    }
-                    if current.detail.is_none() {
-                        current.detail = error.detail;
-                    }
-                }
-            }
-        }
+        self.best = Some(self.merge_with(error));
     }
 
+    /// Takes the recorded failure, joined with `fallback`.
     pub(crate) fn merge_with(&mut self, fallback: SyntaxError) -> SyntaxError {
-        self.record(fallback);
-        self.best.take().expect("recorded error is present")
+        let Some(mut current) = self.best.take() else { return fallback };
+        if fallback.span.start > current.span.start {
+            return fallback;
+        }
+        if fallback.span.start == current.span.start {
+            for exp in fallback.expected {
+                if !current.expected.contains(&exp) {
+                    current.expected.push(exp);
+                }
+            }
+            if current.detail.is_none() {
+                current.detail = fallback.detail;
+            }
+        }
+        current
     }
 }
 

@@ -50,34 +50,34 @@ fn malformed(message: impl Into<String>) -> TransitRefusal {
 }
 
 fn period_parts(period: &str, negative: bool) -> Result<(i64, i32), TransitRefusal> {
-    let mut fields = [0i32; 4];
+    let (mut years, mut months, mut weeks, mut days) = (0i32, 0i32, 0i32, 0i32);
     let mut remaining = period;
     let mut previous = None;
     while !remaining.is_empty() {
         let (number, unit) = component(&mut remaining)?;
-        let index = match unit.to_ascii_uppercase() {
-            b'Y' => 0,
-            b'M' => 1,
-            b'W' => 2,
-            b'D' => 3,
+        let (index, field) = match unit.to_ascii_uppercase() {
+            b'Y' => (0, &mut years),
+            b'M' => (1, &mut months),
+            b'W' => (2, &mut weeks),
+            b'D' => (3, &mut days),
             _ => return Err(malformed("Invalid ISO period unit")),
         };
         ordered(&mut previous, index)?;
         signed_digits(number)?;
         let value = number.parse::<i32>().map_err(|error| malformed(error.to_string()))?;
-        fields[index] = if negative {
+        *field = if negative {
             value.checked_neg().ok_or_else(|| malformed("Interval period overflow"))?
         } else {
             value
         };
     }
-    let months = i64::from(fields[0])
+    let months = i64::from(years)
         .checked_mul(12)
-        .and_then(|years| years.checked_add(i64::from(fields[1])))
+        .and_then(|years| years.checked_add(i64::from(months)))
         .ok_or_else(|| malformed("Interval months overflow"))?;
-    let days = fields[2]
+    let days = weeks
         .checked_mul(7)
-        .and_then(|weeks| fields[3].checked_add(weeks))
+        .and_then(|weeks| days.checked_add(weeks))
         .ok_or_else(|| malformed("Interval days overflow"))?;
     Ok((months, days))
 }
@@ -95,8 +95,8 @@ fn duration(text: &str) -> Result<(i64, u32), TransitRefusal> {
         .strip_prefix(['P', 'p'])
         .ok_or_else(|| malformed("Duration requires an ISO-8601 P prefix"))?;
     let (date, time) = text
-        .find(['T', 't'])
-        .map_or((text, None), |index| (&text[..index], Some(&text[index + 1..])));
+        .split_once(['T', 't'])
+        .map_or((text, None), |(date, time)| (date, Some(time)));
     if (time == Some("") && text.ends_with(['T', 't'])) || (date.is_empty() && time.is_none_or(str::is_empty)) {
         return Err(malformed("Duration requires a component"));
     }
@@ -117,28 +117,28 @@ fn duration(text: &str) -> Result<(i64, u32), TransitRefusal> {
 }
 
 fn duration_parts(time: &str, days: i64, negative: bool) -> Result<(i64, u32), TransitRefusal> {
-    let mut seconds = [0i64; 3];
+    let (mut hours, mut minutes, mut seconds) = (0i64, 0i64, 0i64);
     let mut fraction = 0i32;
     let mut remaining = time;
     let mut previous = None;
     while !remaining.is_empty() {
         let (number, unit) = component(&mut remaining)?;
-        let (index, multiplier) = match unit.to_ascii_uppercase() {
-            b'H' => (0, 3600),
-            b'M' => (1, 60),
-            b'S' => (2, 1),
+        let (index, field, multiplier) = match unit.to_ascii_uppercase() {
+            b'H' => (0, &mut hours, 3600),
+            b'M' => (1, &mut minutes, 60),
+            b'S' => (2, &mut seconds, 1),
             _ => return Err(malformed("Invalid ISO duration unit")),
         };
         ordered(&mut previous, index)?;
         let (whole, fractional) = if unit.eq_ignore_ascii_case(&b'S') {
             number
-                .find(['.', ','])
-                .map_or((number, None), |index| (&number[..index], Some(&number[index + 1..])))
+                .split_once(['.', ','])
+                .map_or((number, None), |(whole, fractional)| (whole, Some(fractional)))
         } else {
             (number, None)
         };
         signed_digits(whole)?;
-        seconds[index] = whole
+        *field = whole
             .parse::<i64>()
             .map_err(|error| malformed(error.to_string()))?
             .checked_mul(multiplier)
@@ -154,9 +154,9 @@ fn duration_parts(time: &str, days: i64, negative: bool) -> Result<(i64, u32), T
             }
         }
     }
-    let seconds = seconds[1]
-        .checked_add(seconds[2])
-        .and_then(|minutes| seconds[0].checked_add(minutes))
+    let seconds = minutes
+        .checked_add(seconds)
+        .and_then(|minutes| hours.checked_add(minutes))
         .and_then(|seconds| days.checked_add(seconds))
         .and_then(|seconds| seconds.checked_add(i64::from(fraction.div_euclid(1_000_000_000))))
         .ok_or_else(|| malformed("Duration seconds overflow"))?;
@@ -177,14 +177,14 @@ fn duration_parts(time: &str, days: i64, negative: bool) -> Result<(i64, u32), T
 
 fn component<'a>(remaining: &mut &'a str) -> Result<(&'a str, u8), TransitRefusal> {
     let input = *remaining;
-    let index = input
-        .bytes()
-        .position(|byte| byte.is_ascii_alphabetic())
+    let tail = input.trim_start_matches(|character: char| !character.is_ascii_alphabetic());
+    let mut rest = tail.chars();
+    let unit = rest
+        .next()
+        .and_then(|unit| u8::try_from(unit).ok())
         .ok_or_else(|| malformed("Unterminated ISO interval component"))?;
-    let number = &input[..index];
-    let unit = input.as_bytes()[index];
-    *remaining = &input[index + 1..];
-    Ok((number, unit))
+    *remaining = rest.as_str();
+    Ok((input.split_at(input.len() - tail.len()).0, unit))
 }
 
 fn signed_digits(number: &str) -> Result<(), TransitRefusal> {

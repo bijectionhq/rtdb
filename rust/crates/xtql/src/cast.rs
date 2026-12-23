@@ -1,5 +1,5 @@
 use crate::{Edn, EdnKind, error};
-use rtdb_plan::CastTarget;
+use rtdb_plan::{CastTarget, CastTimezone};
 use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::Result};
 
 pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
@@ -21,17 +21,12 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
             CastTarget::decimal_with_rounding(precision, scale, rtdb_lang::DecimalRounding::HalfEven)?
         }
         LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options, true)?)),
-        LogicalType::Scalar(scalar @ (S::Time { .. } | S::Timestamp { .. } | S::Duration(_))) => {
-            use rtdb_plan::CastTimezone;
-            let target = match scalar {
-                S::Time { unit, .. } => CastTarget::Time { unit, precision: None },
-                S::Timestamp { unit, timezone: None } => CastTarget::Timestamp { unit, timezone: CastTimezone::Local, precision: None },
-                S::Timestamp { unit, timezone: Some(zone) } => CastTarget::Timestamp { unit, timezone: CastTimezone::Explicit(zone), precision: None },
-                S::Duration(unit) => CastTarget::Duration { unit, precision: None },
-                _ => unreachable!(),
-            };
-            temporal_precision(target, options)?
+        LogicalType::Scalar(S::Time { unit, .. }) => temporal_precision(CastTarget::Time { unit, precision: None }, options)?,
+        LogicalType::Scalar(S::Timestamp { unit, timezone }) => {
+            let timezone = timezone.map_or(CastTimezone::Local, CastTimezone::Explicit);
+            temporal_precision(CastTarget::Timestamp { unit, timezone, precision: None }, options)?
         }
+        LogicalType::Scalar(S::Duration(unit)) => temporal_precision(CastTarget::Duration { unit, precision: None }, options)?,
         LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro) => interval_options(options)?,
         nullable @ LogicalType::Maybe(_) if list_element => CastTarget::fixed(nullable),
         logical => match encoding {
@@ -174,7 +169,9 @@ fn decimal_longs(text: &str) -> Result<(i64, Option<i64>)> {
     let digits = coefficient.to_string();
     if scale >= 0 {
         if scale as u64 >= digits.trim_start_matches('-').len() as u64 { return Ok((0, Some(0))); }
-        let truncated = &digits[..digits.len() - scale as usize];
+        let truncated = usize::try_from(scale).ok()
+            .and_then(|scale| digits.get(..digits.len().checked_sub(scale)?))
+            .ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Invalid decimal option"))?;
         return Ok((wrapping_decimal_integer(truncated), truncated.parse().ok()));
     }
     if digits == "0" { return Ok((0, Some(0))); }
@@ -230,7 +227,7 @@ pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
         }
         "map" => {
             let element = args.last().ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Map type requires its entry type"))?;
-            let sorted = args.len() > 1 && args[0].option("sorted?").is_some_and(|value| !matches!(value.kind, EdnKind::Nil | EdnKind::Bool(false)));
+            let sorted = args.len() > 1 && args.first().and_then(|options| options.option("sorted?")).is_some_and(|value| !matches!(value.kind, EdnKind::Nil | EdnKind::Bool(false)));
             return Ok(LogicalType::List { kind: ListKind::Map { sorted }, element: Box::new(data_type(element)?) });
         }
         "ree" | "ree-i16" | "ree-i64" => return data_type(arg(0)?)?.run_end_encoded(match head { "ree-i16" => RunEndWidth::I16, "ree-i64" => RunEndWidth::I64, _ => RunEndWidth::I32 }),
@@ -322,13 +319,17 @@ fn decimal_field_text(text: &str) -> Result<String> {
     let (sign, digits) = raw.strip_prefix('-').map_or(("", raw.as_str()), |digits| ("-", digits));
     let exponent = i64::try_from(digits.len()).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Decimal field name exceeds addressable memory"))? - 1 - scale;
     if scale < 0 || exponent < -6 {
-        let fraction = if digits.len() > 1 { format!(".{}", &digits[1..]) } else { String::new() };
-        return Ok(format!("{sign}{}{fraction}E{}{exponent}", &digits[..1], if exponent >= 0 { "+" } else { "" }));
+        let (first, rest) = digits.split_at_checked(1).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
+        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+        return Ok(format!("{sign}{first}{fraction}E{}{exponent}", if exponent >= 0 { "+" } else { "" }));
     }
     let point = digits.len() as i64 - scale;
     if point <= 0 { Ok(format!("{sign}0.{}{digits}", "0".repeat((-point) as usize))) }
     else if scale == 0 { Ok(raw) }
-    else { Ok(format!("{sign}{}.{}", &digits[..point as usize], &digits[point as usize..])) }
+    else {
+        let (whole, fraction) = digits.split_at_checked(point as usize).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
+        Ok(format!("{sign}{whole}.{fraction}"))
+    }
 }
 
 #[cfg(test)]

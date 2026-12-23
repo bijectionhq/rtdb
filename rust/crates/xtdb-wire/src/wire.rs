@@ -124,7 +124,9 @@ impl ReadAdmission {
     fn bytes(&mut self, bytes: usize) -> Result<()> {
         if let Some(reservation) = &mut self.0 {
             let total = reservation.bytes().checked_add(bytes).ok_or_else(read_overflow)?;
-            Arc::get_mut(reservation).expect("Transit decode owns its reservation").grow_to(total)?;
+            Arc::get_mut(reservation)
+                .ok_or_else(|| invalid("A Transit decode shares its reservation"))?
+                .grow_to(total)?;
         }
         Ok(())
     }
@@ -168,10 +170,9 @@ impl<V: Clone> ReadCache<V> {
         if self.next == CACHE_LIMIT {
             self.next = 0;
         }
-        if self.next < self.slots.len() {
-            self.slots[self.next] = entry;
-        } else {
-            self.slots.push(entry);
+        match self.slots.get_mut(self.next) {
+            Some(slot) => *slot = entry,
+            None => self.slots.push(entry),
         }
         self.next += 1;
         Ok(())
@@ -209,7 +210,7 @@ pub fn decode_msgpack_with_in<B: TransitReadBuilder>(
     let packed = cursor.complete_value()?;
     let mut cache = ReadCache { admission: ReadAdmission::new(memory)?, ..ReadCache::new() };
     let value = unpack_value(packed, false, &mut cache, 0, builder)?;
-    Ok((value, cache.admission.0.expect("tracked Transit decode has a reservation")))
+    Ok((value, cache.admission.0.ok_or_else(|| invalid("A Transit decode lost its reservation"))?))
 }
 
 fn packed_msgpack(bytes: &[u8]) -> Result<Packed> {
@@ -242,7 +243,7 @@ pub fn decode_json_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Trans
     let packed = packed_json(bytes)?;
     let mut cache = ReadCache { admission: ReadAdmission(Some(memory.reserve(0)?)), ..ReadCache::new() };
     let value = unpack_value(packed, false, &mut cache, 0, &mut WireValues)?;
-    Ok((value, cache.admission.0.expect("tracked Transit decode has a reservation")))
+    Ok((value, cache.admission.0.ok_or_else(|| invalid("A Transit decode lost its reservation"))?))
 }
 
 pub fn decode_json_with<B: TransitReadBuilder>(bytes: &[u8], builder: &mut B) -> Result<B::Value> {
@@ -430,8 +431,7 @@ fn json_wire(value: &TransitValue, key: bool, depth: usize) -> Result<serde_json
             if tag.is_empty() {
                 return Err(invalid("Transit tag is empty"));
             }
-            if tag.chars().count() == 1 && matches!(representation.as_ref(), TransitValue::String(_)) {
-                let TransitValue::String(text) = representation.as_ref() else { unreachable!() };
+            if let TransitValue::String(text) = representation.as_ref() && tag.chars().count() == 1 {
                 Json::String(format!("~{tag}{text}"))
             } else {
                 if key {
@@ -513,7 +513,9 @@ struct JsonPacked(Packed);
 
 impl<'de> serde::Deserialize<'de> for JsonPacked {
     fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
-        decoder.deserialize_any(JsonVisitor(None)).map(|packed| Self(packed.expect("root JSON value")))
+        decoder.deserialize_any(JsonVisitor(None))?
+            .map(Self)
+            .ok_or_else(|| <D::Error as serde::de::Error>::custom("A Transit value is missing"))
     }
 }
 
@@ -581,12 +583,12 @@ impl<'de> serde::de::Visitor<'de> for JsonVisitor<'_> {
 
 fn push_float(array: &mut Vec<Packed>, value: f64) {
     match array.last_mut() {
-        Some(item @ Packed::Float(_)) => {
-            let Packed::Float(first) = *item else { unreachable!() };
-            *item = Packed::Floats(vec![first, value]);
-        }
         Some(Packed::Floats(values)) => values.push(value),
-        _ => array.push(Packed::Float(value)),
+        Some(item) => match *item {
+            Packed::Float(first) => *item = Packed::Floats(vec![first, value]),
+            _ => array.push(Packed::Float(value)),
+        },
+        None => array.push(Packed::Float(value)),
     }
 }
 
@@ -645,9 +647,8 @@ fn string_value<B: TransitReadBuilder>(
     cache: &mut ReadCache<B::Value>,
     builder: &mut B,
 ) -> Result<Decoded<B::Value>> {
-    if value.starts_with('^') && value != "^ " {
-        let code = &value.as_bytes()[1..];
-        let index = match code {
+    if let Some(code) = value.strip_prefix('^') && code != " " {
+        let index = match code.as_bytes() {
             [low] if (48..92).contains(low) => usize::from(*low - 48),
             [high, low] if (48..92).contains(high) && (48..92).contains(low) => {
                 usize::from(*high - 48) * 44 + usize::from(*low - 48)
@@ -664,16 +665,16 @@ fn string_value<B: TransitReadBuilder>(
     cache.admission.bytes(clone_bytes)?;
     let decoded = if let Some(tag) = value.strip_prefix("~#") {
         Decoded::Tag(tag.into())
-    } else if value.starts_with("~~") || value.starts_with("~^") || value.starts_with("~`") {
-        Decoded::Value(builder.string(value[1..].into())?)
+    } else if let Some(text) = value.strip_prefix('~').filter(|text| text.starts_with(['~', '^', '`'])) {
+        Decoded::Value(builder.string(text.into())?)
     } else if let Some(keyword) = value.strip_prefix("~:") {
         Decoded::Value(builder.keyword(keyword.into())?)
     } else if let Some(symbol) = value.strip_prefix("~$") {
         Decoded::Value(builder.symbol(symbol.into())?)
     } else if let Some(binary) = value.strip_prefix("~b") {
         Decoded::Value(builder.binary(binary.into())?)
-    } else if value.starts_with('~') && value.len() >= 2 {
-        let mut chars = value[1..].chars();
+    } else if let Some(text) = value.strip_prefix('~').filter(|text| !text.is_empty()) {
+        let mut chars = text.chars();
         let tag = chars.next().ok_or_else(|| invalid("Missing Transit string tag"))?.to_string();
         let representation = builder.string(chars.collect())?;
         Decoded::Value(builder.tagged(tag, representation)?)
@@ -715,7 +716,7 @@ fn unpack<B: TransitReadBuilder>(
         Packed::Integer(value) => builder.integer(value)?,
         Packed::Float(value) => builder.float(value)?,
         Packed::Floats(_) | Packed::TaggedFloats(_) => {
-            unreachable!("float runs are unpacked by their parent array")
+            return Err(invalid("A Transit float run stands outside an array"));
         }
         Packed::String(value) => return string_value(value, key, cache, builder),
         Packed::Array(values) => return unpack_array(values, None, cache, depth, builder).map(Decoded::Value),
@@ -783,8 +784,7 @@ fn unpack_array<B: TransitReadBuilder>(
     let mut values = values.into_iter().peekable();
     cache.admission.items::<B::Value>(size)?;
     let mut array = builder.start_array(tag, size)?;
-    if matches!(values.peek(), Some(Packed::String(_))) {
-        let first = values.next().expect("first string");
+    if let Some(first) = values.next_if(|value| matches!(value, Packed::String(_))) {
         if matches!(&first, Packed::String(marker) if marker == "^ ") {
             cache.admission.items::<(B::Value, B::Value)>(size / 2)?;
             let mut map = builder.start_map(size / 2)?;
@@ -805,7 +805,8 @@ fn unpack_array<B: TransitReadBuilder>(
                 if size > 2 {
                     return Err(invalid("Tagged Transit array has more than two entries"));
                 }
-                let representation = packed_items(values).next().expect("tag representation");
+                let representation = packed_items(values).next()
+                    .ok_or_else(|| invalid("Transit tag has no representation"))?;
                 return unpack_tagged(tag, representation, cache, depth + 1, builder);
             }
             Decoded::Value(first) => builder.array_item(&mut array, first)?,
@@ -895,8 +896,9 @@ impl<'a> Cursor<'a> {
         if count > self.remaining() {
             return Err(invalid("Truncated MessagePack value"));
         }
-        let mut bytes = [0; 8];
-        let target = &mut bytes[8 - count..];
+        let mut bytes = [0u8; 8];
+        let target = bytes.len().checked_sub(count).and_then(|start| bytes.get_mut(start..))
+            .ok_or_else(|| invalid("A MessagePack integer has at most eight bytes"))?;
         match &mut self.input {
             Input::Slice(input) => {
                 let (head, tail) = input.split_at(count);

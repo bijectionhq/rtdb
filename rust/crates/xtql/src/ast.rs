@@ -68,11 +68,11 @@ struct Syntax { anonymous: bool }
 enum BindingSpec { Output, Column, Variable }
 
 impl Syntax {
-fn symbol_name(&self, name: &str) -> String {
+fn symbol_name(&self, name: &str) -> Result<String> {
     if self.anonymous && name.starts_with('%') {
-        return format!("%{}", anonymous_index(name).expect("anonymous parameters have been validated"));
+        return Ok(format!("%{}", anonymous_index(name)?));
     }
-    name.to_owned()
+    Ok(name.to_owned())
 }
 
 fn parse_query(&self, form: &Edn) -> Result<Query> {
@@ -84,14 +84,14 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
         return Ok(Query::Function { parameters, body: Box::new(syntax.parse_query(body)?) });
     }
     let (op, args) = form_list(form, crate::errors::MALFORMED_QUERY)?;
+    if op == "quote" && let [query] = args { return self.parse_query(query); }
     Ok(match op {
-        "quote" if args.len() == 1 => return self.parse_query(&args[0]),
         "fn" | "fn*" => {
-            if args.len() != 2 { return Err(error(crate::errors::MALFORMED_FN_PARAMS, "Query functions require a parameter vector and one body")); }
-            let parameters = args[0].vector().ok_or_else(|| error(crate::errors::MALFORMED_FN_PARAMS, "Malformed fn params"))?
-                .iter().map(|value| value.symbol().map(|name| self.symbol_name(name)).ok_or_else(|| error(crate::errors::MALFORMED_FN_PARAMS, "Malformed fn params"))).collect::<Result<Vec<_>>>()?;
+            let [parameters, body] = args else { return Err(error(crate::errors::MALFORMED_FN_PARAMS, "Query functions require a parameter vector and one body")); };
+            let parameters = parameters.vector().ok_or_else(|| error(crate::errors::MALFORMED_FN_PARAMS, "Malformed fn params"))?
+                .iter().map(|value| value.symbol().map(|name| self.symbol_name(name)).transpose()?.ok_or_else(|| error(crate::errors::MALFORMED_FN_PARAMS, "Malformed fn params"))).collect::<Result<Vec<_>>>()?;
             if parameters.iter().collect::<BTreeSet<_>>().len() != parameters.len() { return Err(error(crate::errors::MALFORMED_FN_PARAMS, "Function parameters must be distinct")); }
-            Query::Function { parameters, body: Box::new(self.parse_query(&args[1])?) }
+            Query::Function { parameters, body: Box::new(self.parse_query(body)?) }
         }
         "->" => {
             let Some((head, tails)) = args.split_first() else { return Err(error(crate::errors::MALFORMED_PIPELINE, "Pipeline must contain at least one operator")); };
@@ -99,16 +99,16 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
         }
         "from" => Query::From(self.parse_from(args)?),
         "rel" => {
-            if args.len() != 2 { return Err(error(crate::errors::REL, "rel takes a relation and a binding vector")); }
-            let input = match &args[0].kind {
-                EdnKind::Symbol(name) => RelationInput::Parameter(self.symbol_name(name)),
+            let [relation, bindings] = args else { return Err(error(crate::errors::REL, "rel takes a relation and a binding vector")); };
+            let input = match &relation.kind {
+                EdnKind::Symbol(name) => RelationInput::Parameter(self.symbol_name(name)?),
                 EdnKind::Vector(documents) => RelationInput::Documents(documents.iter().map(|document| {
                     let entries = document.map().ok_or_else(|| error(crate::errors::REL, "Explicit relation entries must be maps"))?;
                     entries.iter().map(|(key, value)| Ok((keyword(key, crate::errors::REL)?.to_owned(), self.parse_expr(value)?))).collect::<Result<_>>()
                 }).collect::<Result<_>>()?),
                 _ => return Err(error(crate::errors::REL, "rel takes a parameter or explicit relation")),
             };
-            Query::Rel { input, bindings: self.output_bindings(&args[1])? }
+            Query::Rel { input, bindings: self.output_bindings(bindings)? }
         }
         "unify" => {
             if args.is_empty() { return Err(error(crate::errors::MALFORMED_UNIFY, "Unify must contain at least one sub clause")); }
@@ -125,7 +125,7 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
 fn parse_expr(&self, form: &Edn) -> Result<Expr> {
     Ok(match &form.kind {
         EdnKind::Symbol(name) if name == "rtdb.xtql/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
-        EdnKind::Symbol(name) => Expr::Variable(self.symbol_name(name)),
+        EdnKind::Symbol(name) => Expr::Variable(self.symbol_name(name)?),
         EdnKind::List(_) => {
             let (op, args) = form_list(form, crate::errors::MALFORMED_CALL)?;
             match op {
@@ -137,30 +137,35 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
                     }).collect::<Result<_>>()?,
                 },
                 "cast" => {
-                    if !(2..=3).contains(&args.len()) { return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "cast requires an expression, target type, and optional cast options")); }
-                    Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target: crate::cast::target(&args[1], args.get(2))? }
+                    let ([value, target] | [value, target, _]) = args else { return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "cast requires an expression, target type, and optional cast options")); };
+                    Expr::Cast { expr: Box::new(self.parse_expr(value)?), target: crate::cast::target(target, args.get(2))? }
                 }
                 "cast-tstz" | "cast_tstz" | "cast-interval" | "cast_interval" => {
-                    if !(1..=2).contains(&args.len()) { return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Temporal cast requires an expression and optional cast options")); }
+                    let ([value] | [value, _]) = args else { return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Temporal cast requires an expression and optional cast options")); };
                     let target = if matches!(op,"cast-tstz" | "cast_tstz") { crate::cast::session_timestamp(args.get(1))? } else { crate::cast::interval_alias(args.get(1))? };
-                    Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target }
+                    Expr::Cast { expr: Box::new(self.parse_expr(value)?), target }
                 }
                 "single-field-interval" | "single_field_interval" | "multi-field-interval" | "multi_field_interval" => {
                     let multiple = matches!(op, "multi-field-interval" | "multi_field_interval");
-                    match crate::cast::interval_constructor(args, multiple)? {
-                        Some(target) => Expr::Cast { expr: Box::new(self.parse_expr(&args[0])?), target },
+                    match crate::cast::interval_constructor(args, multiple)?.zip(args.first()) {
+                        Some((target, value)) => Expr::Cast { expr: Box::new(self.parse_expr(value)?), target },
                         None => Expr::Literal(Value::Null),
                     }
                 }
                 "." => {
-                    if args.len() != 2 || matches!(args[0].kind,EdnKind::Nil | EdnKind::Bool(false)) || args[1].symbol().is_none() { return Err(error(crate::errors::MALFORMED_GET, "Malformed get")); }
-                    Expr::Get { object: Box::new(self.parse_expr(&args[0])?), field: args[1].symbol().unwrap_or_default().into() }
+                    let malformed = || error(crate::errors::MALFORMED_GET, "Malformed get");
+                    let [object, field] = args else { return Err(malformed()); };
+                    if matches!(object.kind,EdnKind::Nil | EdnKind::Bool(false)) { return Err(malformed()); }
+                    let field = field.symbol().ok_or_else(malformed)?;
+                    Expr::Get { object: Box::new(self.parse_expr(object)?), field: field.into() }
                 }
                 "q" | "exists?" | "pull" | "pull*" => {
-                    if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1].map().is_none() && !matches!(args[1].kind, EdnKind::Nil)) {
-                        return Err(error(crate::errors::MALFORMED_SUBQUERY, "Malformed subquery"));
+                    let malformed = || error(crate::errors::MALFORMED_SUBQUERY, "Malformed subquery");
+                    let ([query] | [query, _]) = args else { return Err(malformed()); };
+                    if args.get(1).is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) {
+                        return Err(malformed());
                     }
-                    let (query, arguments) = self.query_arguments(&args[0])?;
+                    let (query, arguments) = self.query_arguments(query)?;
                     let kind = match op { "q" => SubqueryKind::Scalar, "exists?" => SubqueryKind::Exists, "pull" => SubqueryKind::Pull, _ => SubqueryKind::PullMany };
                     Expr::Subquery { kind, query: Box::new(query), arguments }
                 }
@@ -265,11 +270,11 @@ fn parse_tail(&self, form: &Edn) -> Result<Tail> {
             Ok(OrderSpec { expression, descending, nulls_first })
         }).collect::<Result<_>>()?),
         "limit" | "offset" => {
-            if args.len() != 1 {
+            let [count] = args else {
                 return Err(if op == "limit" { error(crate::errors::LIMIT, "Limit can only take a single value") }
                     else { error(crate::errors::OFFSET, "Offset can only take a single value") });
-            }
-            if op == "limit" { Tail::Limit(self.parse_expr(&args[0])?) } else { Tail::Offset(self.parse_expr(&args[0])?) }
+            };
+            if op == "limit" { Tail::Limit(self.parse_expr(count)?) } else { Tail::Offset(self.parse_expr(count)?) }
         }
         _ => return Err(error(crate::errors::UNKNOWN_QUERY_TAIL, format!("Unknown query tail: {op}"))),
     })
@@ -283,12 +288,12 @@ fn parse_clause(&self, form: &Edn) -> Result<Clause> {
         "with" => Clause::With(self.binding_forms(args.iter(), BindingSpec::Variable)?),
         "unnest" => Clause::Unnest(self.unnest(args, BindingSpec::Variable)?),
         "join" | "left-join" => {
-            if !(1..=2).contains(&args.len()) { return Err(error(crate::errors::MALFORMED_BIND, "Join requires a query and optional binding vector")); }
+            let ([query] | [query, _]) = args else { return Err(error(crate::errors::MALFORMED_BIND, "Join requires a query and optional binding vector")); };
             let bind = args.get(1).filter(|form| !matches!(form.kind, EdnKind::Nil));
             if bind.is_some_and(|form| form.vector().is_none()) {
                 return Err(error(crate::errors::MALFORMED_BIND, "Malformed bind"));
             }
-            let (query, arguments) = self.query_arguments(&args[0])?;
+            let (query, arguments) = self.query_arguments(query)?;
             let bindings = bind.map(|form| self.output_bindings(form)).transpose()?.unwrap_or_default();
             Clause::Join { left: op == "left-join", query, arguments, bindings }
         }
@@ -320,12 +325,12 @@ fn binding_forms<'a>(&self, forms: impl IntoIterator<Item = &'a Edn>, spec: Bind
     for form in forms {
         match &form.kind {
             EdnKind::Symbol(name) if !matches!(spec, BindingSpec::Variable) => {
-                let name = self.symbol_name(name);
+                let name = self.symbol_name(name)?;
                 result.push(Binding { expression: Expr::LogicVariable(name.clone()), name });
             }
             EdnKind::Map(entries) => for (key, value) in entries {
                 let name = match spec {
-                    BindingSpec::Variable => key.symbol().map(|name| self.symbol_name(name))
+                    BindingSpec::Variable => key.symbol().map(|name| self.symbol_name(name)).transpose()?
                         .ok_or_else(|| error(crate::errors::MALFORMED_VAR_SPEC, "Attribute in var spec must be symbol")),
                     BindingSpec::Column => key.keyword().map(str::to_owned)
                         .ok_or_else(|| error(crate::errors::MALFORMED_COL_SPEC, "Attribute in col spec must be keyword")),
@@ -345,7 +350,7 @@ fn binding_forms<'a>(&self, forms: impl IntoIterator<Item = &'a Edn>, spec: Bind
 }
 
 fn unnest(&self, args: &[Edn], spec: BindingSpec) -> Result<Binding> {
-    if args.len() != 1 || args[0].map().is_none_or(|entries| entries.len() != 1) { return Err(error(crate::errors::UNNEST, "Unnest takes only a single binding")); }
+    if !matches!(args, [binding] if binding.map().is_some_and(|entries| entries.len() == 1)) { return Err(error(crate::errors::UNNEST, "Unnest takes only a single binding")); }
     self.binding_forms(args.iter(), spec)?.pop().ok_or_else(|| error(crate::errors::UNNEST, "Missing unnest binding"))
 }
 
@@ -412,7 +417,7 @@ fn anonymous_parameters(form: &Edn, maximum: &mut usize) -> Result<()> {
 
 fn anonymous_index(name: &str) -> Result<usize> {
     if name == "%" { return Ok(1); }
-    let index = name[1..].parse::<usize>().map_err(|_| error(crate::errors::MALFORMED_FN_PARAMS, "Anonymous query parameters must be positional"))?;
+    let index = name.strip_prefix('%').and_then(|index| index.parse::<usize>().ok()).ok_or_else(|| error(crate::errors::MALFORMED_FN_PARAMS, "Anonymous query parameters must be positional"))?;
     if !(1..=1024).contains(&index) { return Err(error(crate::errors::MALFORMED_FN_PARAMS, "Anonymous parameter index is outside 1..1024")); }
     Ok(index)
 }

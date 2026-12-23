@@ -40,7 +40,10 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
             || (!options.parameter_types.is_empty() && options.parameter_indices.is_none() && options.parameter_types.len() != names.len())
         { return Err(error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector")); }
         for (position, name) in names.iter().enumerate() {
-            let index = options.parameter_indices.as_ref().map_or(position, |indices| indices[position]);
+            let index = match &options.parameter_indices {
+                Some(indices) => *indices.get(position).ok_or_else(|| error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"))?,
+                None => position,
+            };
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
             *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
@@ -429,7 +432,11 @@ impl Compiler<'_, '_> {
             if args.is_some_and(|args| args.len() != names.len()) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
             for (position, name) in names.iter().enumerate() {
                 let implicit = Expr::Variable(name.clone());
-                let argument = self.expr(args.map_or(&implicit, |args| &args[position]), outer, parameters)?;
+                let argument = match args {
+                    Some(args) => args.get(position).ok_or_else(|| error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error"))?,
+                    None => &implicit,
+                };
+                let argument = self.expr(argument, outer, parameters)?;
                 let index = self.parameter_index()?;
                 local.lexical.insert(name.clone(), PExpr::Parameter { index, data_type: argument.data_type() });
                 arguments.push((index, argument));
@@ -487,8 +494,8 @@ impl Compiler<'_, '_> {
                 let document = LogicalType::Struct(dependent.variables.iter().map(|(name, field)| (name.clone(), field.data_type.clone())).collect());
                 let (kind, data_type) = match kind {
                     SubqueryKind::Scalar => {
-                        if dependent.relation.schema().len() != 1 { return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column")); }
-                        (ApplyKind::Scalar, dependent.relation.schema().fields()[0].data_type.clone().maybe())
+                        let [column] = dependent.relation.schema().fields() else { return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column")); };
+                        (ApplyKind::Scalar, column.data_type.clone().maybe())
                     }
                     SubqueryKind::Exists => (ApplyKind::Exists, LogicalType::Scalar(ScalarType::Bool)),
                     SubqueryKind::Pull => (ApplyKind::Pull, document.maybe()),
@@ -533,7 +540,7 @@ impl Compiler<'_, '_> {
         if id == Some(ScalarId::Sleep) {
             let types = args.iter().map(PExpr::data_type).collect::<Vec<_>>();
             let Selected::Effect { dispatch, result_type } = catalog.select_scalar(ScalarId::Sleep, &types)? else {
-                unreachable!("SLEEP is an effect callable");
+                return Err(error(crate::errors::INVALID_EXPRESSION, "SLEEP is an effect callable"));
             };
             match demand {
                 D::Projection => {
@@ -595,8 +602,8 @@ impl Compiler<'_, '_> {
                     if !arguments.is_empty() { return Err(error(crate::errors::INVALID_EXPRESSION, "row-count takes no arguments")); }
                     None
                 } else {
-                    if arguments.len() != 1 { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); }
-                    Some(self.expr(&arguments[0], bound, parameters)?)
+                    let [argument] = arguments.as_slice() else { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); };
+                    Some(self.expr(argument, bound, parameters)?)
                 };
                 let argument = match argument {
                     Some(expr) if !matches!(expr, PExpr::Column { .. }) => {
@@ -676,11 +683,11 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
         if args.is_empty() {
             return match name { "+" => Ok(PExpr::Literal(Value::I64(0))), "*" => Ok(PExpr::Literal(Value::I64(1))), "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))), "or" => Ok(PExpr::Literal(Value::Bool(false))), _ => Err(error(crate::errors::MALFORMED_CALL, "Function requires arguments")) };
         }
-        if args.len() == 1 {
-            return Ok(match name { "-" => PExpr::unary(UnaryOp::Negate, args[0].clone()), "/" => PExpr::binary(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), args[0].clone()), "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => args[0].clone() });
+        if let [arg] = args.as_slice() {
+            return Ok(match name { "-" => PExpr::unary(UnaryOp::Negate, arg.clone()), "/" => PExpr::binary(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), arg.clone()), "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => arg.clone() });
         }
         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-            return and(args.windows(2).map(|pair| PExpr::binary(op, pair[0].clone(), pair[1].clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
+            return and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
         }
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             args = args.into_iter().map(|expr| {
@@ -716,13 +723,14 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
     }
     if name == "coalesce" { return Ok(PExpr::Coalesce(args)); }
     if name == "if" {
-        if args.len() != 3 { return Err(error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative")); }
-        let [condition, then, otherwise]: [PExpr; 3] = args.try_into().expect("validated IF arity");
+        let [condition, then, otherwise]: [PExpr; 3] = args.try_into()
+            .map_err(|_| error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative"))?;
         return Ok(PExpr::Case { branches: vec![(truth(condition, false)?, then)], otherwise: Box::new(otherwise) });
     }
     let name = normal(name);
     if name == "boolean" && args.len() == 1 {
-        return truth(args.pop().expect("one BOOLEAN operand"), false);
+        let [operand]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BOOLEAN requires one argument"))?;
+        return truth(operand, false);
     }
     if name == "get_field" {
         let [object]: [PExpr; 1] = args.try_into()

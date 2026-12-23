@@ -6,6 +6,8 @@
 //! and encoding native values and Arrow cells back into Transit.
 #![forbid(unsafe_code)]
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 pub mod arrow_json;
 pub mod codec;
 pub mod interval;

@@ -178,6 +178,22 @@ impl<'a> Lexer<'a> {
         Ok(tokens)
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Outside a comment, `pos` moves only past whole characters of the source.")]
+    fn rest(&self) -> &'a str {
+        &self.source[self.pos..]
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "`start` is an earlier `pos`, and both are character boundaries of the source.")]
+    fn since(&self, start: usize) -> &'a str {
+        &self.source[start..self.pos]
+    }
+
+    fn next_char(&mut self) -> Option<char> {
+        let ch = self.rest().chars().next()?;
+        self.pos += ch.len_utf8();
+        Some(ch)
+    }
+
     fn peek(&self) -> Option<u8> {
         self.bytes.get(self.pos).copied()
     }
@@ -210,16 +226,10 @@ impl<'a> Lexer<'a> {
                 self.pos += 2;
                 let mut depth = 1usize;
                 while depth > 0 {
-                    if self.pos + 1 < self.bytes.len()
-                        && self.bytes[self.pos] == b'/'
-                        && self.bytes[self.pos + 1] == b'*'
-                    {
+                    if self.peek() == Some(b'/') && self.peek_at(1) == Some(b'*') {
                         depth += 1;
                         self.pos += 2;
-                    } else if self.pos + 1 < self.bytes.len()
-                        && self.bytes[self.pos] == b'*'
-                        && self.bytes[self.pos + 1] == b'/'
-                    {
+                    } else if self.peek() == Some(b'*') && self.peek_at(1) == Some(b'/') {
                         depth -= 1;
                         self.pos += 2;
                     } else if self.pos < self.bytes.len() {
@@ -242,7 +252,7 @@ impl<'a> Lexer<'a> {
 
     fn next_token_kind(&mut self) -> Result<TokenKind, ParseError> {
         let start = self.pos;
-        let b = self.bytes[start];
+        let Some(b) = self.peek() else { return Ok(TokenKind::Eof) };
 
         // Prefixed string literals: E'...' (case-insensitive)
         if matches!(b, b'e' | b'E') && self.peek_at(1) == Some(b'\'') {
@@ -290,7 +300,7 @@ impl<'a> Lexer<'a> {
         }
 
         // Identifier / keyword (ASCII letter or '_')
-        if is_ident_start(&self.source[start..]) {
+        if is_ident_start(self.rest()) {
             return Ok(self.lex_word(start));
         }
 
@@ -299,8 +309,7 @@ impl<'a> Lexer<'a> {
             return Ok(TokenKind::Punct(punct));
         }
 
-        let ch = self.source[start..].chars().next().unwrap();
-        self.pos += ch.len_utf8();
+        let Some(ch) = self.next_char() else { return Ok(TokenKind::Eof) };
         Err(SyntaxError::with_detail(
             Span::new(start, self.pos),
             Found::InvalidLexeme(format!("unexpected character '{ch}'")),
@@ -310,12 +319,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_single_quoted_string(&mut self, start: usize) -> Result<String, ParseError> {
-        debug_assert_eq!(self.bytes[self.pos], b'\'');
+        debug_assert_eq!(self.peek(), Some(b'\''));
         self.pos += 1;
         let mut out = String::new();
-        while self.pos < self.bytes.len() {
-            let ch = self.source[self.pos..].chars().next().unwrap();
-            self.pos += ch.len_utf8();
+        while let Some(ch) = self.next_char() {
             if ch == '\n' {
                 return Err(SyntaxError::with_detail(
                     Span::new(start, self.pos),
@@ -344,12 +351,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_escaped_string(&mut self, start: usize) -> Result<String, ParseError> {
-        debug_assert_eq!(self.bytes[self.pos], b'\'');
+        debug_assert_eq!(self.peek(), Some(b'\''));
         self.pos += 1;
         let mut out = String::new();
-        while self.pos < self.bytes.len() {
-            let ch = self.source[self.pos..].chars().next().unwrap();
-            self.pos += ch.len_utf8();
+        while let Some(ch) = self.next_char() {
             if ch == '\'' {
                 if self.peek() == Some(b'\'') {
                     self.pos += 1;
@@ -358,16 +363,14 @@ impl<'a> Lexer<'a> {
                     return Ok(out);
                 }
             } else if ch == '\\' {
-                if self.pos >= self.bytes.len() {
+                let Some(esc) = self.next_char() else {
                     return Err(SyntaxError::with_detail(
                         Span::new(start, self.pos),
                         Found::EndOfInput,
                         "Unterminated escape sequence in string literal",
                     )
                     .into());
-                }
-                let esc = self.source[self.pos..].chars().next().unwrap();
-                self.pos += esc.len_utf8();
+                };
                 match esc {
                     'n' => out.push('\n'),
                     'r' => out.push('\r'),
@@ -391,19 +394,17 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_quoted_ident(&mut self, start: usize, delim: u8) -> Result<String, ParseError> {
-        debug_assert_eq!(self.bytes[self.pos], delim);
+        debug_assert_eq!(self.peek(), Some(delim));
         let delim_char = delim as char;
         self.pos += 1;
         let mut out = String::new();
         let mut segment_start = start;
-        while self.pos < self.bytes.len() {
-            let ch = self.source[self.pos..].chars().next().unwrap();
-            self.pos += ch.len_utf8();
+        while let Some(ch) = self.next_char() {
             if ch == '/' {
                 return Err(SyntaxError::with_detail(
                     Span::new(segment_start, self.pos),
-                    Found::InvalidLexeme(self.source[segment_start..self.pos].to_owned()),
-                    format!("Invalid delimited identifier: '{}'", &self.source[segment_start..self.pos]),
+                    Found::InvalidLexeme(self.since(segment_start).to_owned()),
+                    format!("Invalid delimited identifier: '{}'", self.since(segment_start)),
                 )
                 .into());
             }
@@ -434,41 +435,31 @@ impl<'a> Lexer<'a> {
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
             self.pos += 1;
         }
-        TokenKind::PositionalParam(self.source[num_start..self.pos].parse().unwrap_or(0))
+        TokenKind::PositionalParam(self.since(num_start).parse().unwrap_or(0))
     }
 
     fn try_lex_dollar_quoted_string(&mut self, start: usize) -> Result<Option<TokenKind>, ParseError> {
         // Match `$[tag]$...$[tag]$`
-        let mut scan = start + 1;
-        while scan < self.bytes.len() {
-            let c = self.bytes[scan];
-            if c == b'$' {
-                let tag_str = &self.source[start + 1..scan];
-                let delim = &self.source[start..=scan];
-                let content_start = scan + 1;
-                if let Some(rel_end) = self.source[content_start..].find(delim) {
-                    let value = self.source[content_start..content_start + rel_end].to_owned();
-                    self.pos = content_start + rel_end + delim.len();
-                    let tag = if tag_str.is_empty() {
-                        None
-                    } else {
-                        Some(tag_str.to_owned())
-                    };
-                    return Ok(Some(TokenKind::DollarQuotedString { tag, value }));
-                }
-                return Err(SyntaxError::with_detail(
-                    Span::new(start, self.bytes.len()),
-                    Found::EndOfInput,
-                    "Unterminated dollar-quoted string literal",
-                )
-                .into());
-            }
-            if !(c.is_ascii_alphanumeric() || c == b'_') {
-                return Ok(None);
-            }
-            scan += 1;
-        }
-        Ok(None)
+        let opened = self
+            .rest()
+            .strip_prefix('$')
+            .and_then(|rest| rest.split_once('$'))
+            .filter(|(tag, _)| tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+        let Some((tag, body)) = opened else { return Ok(None) };
+        let delim = format!("${tag}$");
+        let Some((value, _)) = body.split_once(delim.as_str()) else {
+            return Err(SyntaxError::with_detail(
+                Span::new(start, self.bytes.len()),
+                Found::EndOfInput,
+                "Unterminated dollar-quoted string literal",
+            )
+            .into());
+        };
+        self.pos += delim.len() * 2 + value.len();
+        Ok(Some(TokenKind::DollarQuotedString {
+            tag: (!tag.is_empty()).then(|| tag.to_owned()),
+            value: value.to_owned(),
+        }))
     }
 
     fn lex_number(&mut self, start: usize) -> String {
@@ -495,25 +486,20 @@ impl<'a> Lexer<'a> {
                 self.pos = save;
             }
         }
-        self.source[start..self.pos].to_owned()
+        self.since(start).to_owned()
     }
 
     fn lex_word(&mut self, start: usize) -> TokenKind {
-        while self.pos < self.bytes.len() {
-            let ch = self.source[self.pos..].chars().next().unwrap();
-            if is_ident_continue(ch) {
-                self.pos += ch.len_utf8();
-            } else {
-                break;
-            }
+        while let Some(ch) = self.rest().chars().next().filter(|&ch| is_ident_continue(ch)) {
+            self.pos += ch.len_utf8();
         }
-        let raw = self.source[start..self.pos].to_owned();
+        let raw = self.since(start).to_owned();
         let keyword = Lexicon::lookup(&raw);
         TokenKind::Word { raw, keyword }
     }
 
     fn try_lex_punct(&mut self) -> Option<Punct> {
-        let rest = &self.source[self.pos..];
+        let rest = self.rest();
         const TABLE: &[(&str, Punct)] = &[
             ("->>", Punct::JsonArrowText),
             ("#>>", Punct::JsonPathText),

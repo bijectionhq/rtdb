@@ -170,7 +170,9 @@ fn decode_msgpack_shaped(bytes: &[u8], memory: &Arc<MemoryBudget>, shape: Shape)
     let value = input.convert(shape).map_err(TransitRefusal::into_anomaly)?;
     drop(wire_reservation);
     let retained = value.retained_bytes()?.checked_add(8192).ok_or_else(size_error)?;
-    Arc::get_mut(&mut reservation).expect("Transit conversion owns its reservation").shrink_to(retained)?;
+    Arc::get_mut(&mut reservation)
+        .ok_or_else(|| wire::invalid("A Transit conversion shares its reservation"))?
+        .shrink_to(retained)?;
     Ok(DecodedTransit { value, reservation })
 }
 
@@ -220,7 +222,7 @@ fn cell(value: &Value, depth: usize) -> Result<T, TransitRefusal> {
         | Value::IntervalDayTime { .. }
         | Value::IntervalMonthDayMicro { .. }
         | Value::IntervalMonthDayNano { .. }) => {
-            let (months, days, nanos) = interval_parts(value).expect("matched interval cell");
+            let (months, days, nanos) = interval_parts(value).ok_or_else(|| malformed("Transit cell is not an interval"))?;
             tagged_text("xtdb/interval", interval_text(months, days, nanos))
         }
         Value::List(values) | Value::FixedSizeList(values) => T::Array(
@@ -269,7 +271,7 @@ fn typed_output(value: &Value, typed_structs: bool, depth: usize) -> Result<T, T
         Value::List(_) | Value::FixedSizeList(_) => T::Array(
             value
                 .list_view()
-                .unwrap()
+                .ok_or_else(|| malformed("Transit cell is not a list"))?
                 .iter()
                 .map(|value| typed_output(value.as_ref(), typed_structs, depth + 1))
                 .collect::<Result<_, _>>()?,
@@ -321,9 +323,8 @@ fn without_absent_fields(value: &Value) -> Cow<'_, Value> {
                 .collect(),
         )),
         Value::List(_) | Value::Set(_) | Value::FixedSizeList(_) if contains_struct(value) => {
-            let values: Vec<Value> = value
-                .list_view()
-                .unwrap()
+            let Some(values) = value.list_view() else { return Cow::Borrowed(value) };
+            let values: Vec<Value> = values
                 .iter()
                 .map(|value| without_absent_fields(value.as_ref()).into_owned())
                 .collect();
@@ -502,15 +503,14 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             let T::Array(bounds) = representation else {
                 return Err(malformed("Transit timestamp range requires an array"));
             };
-            if bounds.len() != 2 {
+            let Ok([lower, upper]) = <[T; 2]>::try_from(bounds) else {
                 return Err(malformed("Transit timestamp range requires two bounds"));
-            }
-            let mut bounds = bounds.into_iter();
-            let lower = match bounds.next().expect("lower bound") {
+            };
+            let lower = match lower {
                 T::Null => i64::MIN,
                 value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
             };
-            let upper = match bounds.next().expect("upper bound") {
+            let upper = match upper {
                 T::Null => i64::MAX,
                 value => transit_timestamp_micros(&wire_to_native(value)?)?.0,
             };
@@ -548,10 +548,7 @@ fn parse_uuid(text: &str) -> Result<[u8; 16], TransitRefusal> {
 }
 
 fn uuid_words(high: i64, low: i64) -> [u8; 16] {
-    let mut bytes = [0; 16];
-    bytes[..8].copy_from_slice(&high.to_be_bytes());
-    bytes[8..].copy_from_slice(&low.to_be_bytes());
-    bytes
+    ((u128::from(high as u64) << 64) | u128::from(low as u64)).to_be_bytes()
 }
 
 fn cast_transit_number(tag: &str, value: Value) -> Result<Value, TransitRefusal> {
@@ -656,12 +653,12 @@ impl TransitReadBuilder for NativeInput {
     fn array_item(&mut self, array: &mut Self::Array, value: Input) -> RtdbResult<()> {
         match value {
             Input::TaggedF32(value) => match array.items.last_mut() {
-                Some(item @ Input::TaggedF32(_)) => {
-                    let Input::TaggedF32(first) = *item else { unreachable!() };
-                    *item = Input::TaggedFloats(vec![first, value]);
-                }
                 Some(Input::TaggedFloats(values)) => values.push(value),
-                _ => array.push(Input::TaggedF32(value)),
+                Some(item) => match *item {
+                    Input::TaggedF32(first) => *item = Input::TaggedFloats(vec![first, value]),
+                    _ => array.push(Input::TaggedF32(value)),
+                },
+                None => array.push(Input::TaggedF32(value)),
             },
             value => array.push(value),
         }
@@ -708,10 +705,12 @@ impl TransitReadBuilder for NativeInput {
                 T::Integer(value) => Input::Integer(value),
                 T::Float(value) => Input::Float(value),
                 T::Tagged { tag, representation } => {
-                    let T::String(value) = *representation else { unreachable!() };
+                    let T::String(value) = *representation else {
+                        return Err(wire::invalid("A Transit string tag changed its representation"));
+                    };
                     Input::Tagged(tag, Box::new(Input::String(value)))
                 }
-                _ => unreachable!("string tag resolution returns a scalar or its original representation"),
+                _ => return Err(wire::invalid("A Transit string tag has no scalar")),
             }),
             ("f32", Input::Float(value)) => Ok(Input::TaggedF32(value)),
             (_, representation) => Ok(Input::Tagged(tag, Box::new(representation))),
@@ -846,7 +845,8 @@ impl Input {
             Self::Array(items) => T::Array(elements(items).map(Self::into_wire).collect()),
             Self::Map(entries) => T::Map(entries.into_iter().map(|(key, value)| (key.into_wire(), value.into_wire())).collect()),
             Self::Tagged(tag, representation) => T::Tagged { tag, representation: Box::new(representation.into_wire()) },
-            Self::Floats(_) | Self::TaggedFloats(_) => unreachable!("Float runs belong to arrays"),
+            // A run stands for its floats, one by one.
+            run @ (Self::Floats(_) | Self::TaggedFloats(_)) => T::Array(elements(vec![run]).map(Self::into_wire).collect()),
         }
     }
 
@@ -878,11 +878,11 @@ fn pack_delete_ids(items: &[Input]) -> Option<ListValue> {
     use ScalarType as S;
 
     let mut legs = Vec::new();
-    let mut text_bytes = [0usize; 2];
+    let (mut utf8_bytes, mut keyword_bytes) = (0usize, 0usize);
     for item in items {
         let (ty, bytes) = id_type(item)?;
         if let S::Utf8 | S::Keyword = ty {
-            let total = &mut text_bytes[usize::from(ty == S::Keyword)];
+            let total = if ty == S::Keyword { &mut keyword_bytes } else { &mut utf8_bytes };
             *total = total.checked_add(bytes)?;
             i32::try_from(*total).ok()?;
         }
@@ -904,7 +904,7 @@ fn pack_delete_ids(items: &[Input]) -> Option<ListValue> {
         for item in items {
             let (ty, _) = id_type(item)?;
             let leg = legs.iter().position(|candidate| *candidate == ty)?;
-            let child = &mut children[leg];
+            let child = children.get_mut(leg)?;
             offsets.push(i32::try_from(child.len()).ok()?);
             tags.push(i8::try_from(leg).ok()?);
             append_id(child.as_mut(), item)?;

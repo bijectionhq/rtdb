@@ -62,7 +62,7 @@ fn rational_value(form: &Edn) -> Result<Option<BigRational>> {
                         inputs.try_fold(first, divide)?
                     }
                 }
-                _ => unreachable!("admitted rational arithmetic operator"),
+                _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid rational operator")),
             }
         }
         _ => return Ok(None),
@@ -78,10 +78,11 @@ fn decimal(text: &str) -> Result<Value> {
     let digits = coefficient.to_str_radix(10).trim_start_matches('-').len();
     let (precision, bit_width) = if digits <= 32 { (32, 128) } else if digits <= 64 { (64, 256) } else { return Err(error(crate::errors::INVALID_LITERAL, "Decimal precision exceeds 64 digits")); };
     let coefficient_bytes = coefficient.to_signed_bytes_be();
-    let mut bytes = vec![if coefficient.sign() == Sign::Minus { 255 } else { 0 }; usize::from(bit_width / 8)];
-    if coefficient_bytes.len() > bytes.len() { return Err(error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width")); }
-    let offset = bytes.len() - coefficient_bytes.len();
-    bytes[offset..].copy_from_slice(&coefficient_bytes);
+    let width = usize::from(bit_width / 8);
+    let padding = width.checked_sub(coefficient_bytes.len()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width"))?;
+    let mut bytes = Vec::with_capacity(width);
+    bytes.resize(padding, if coefficient.sign() == Sign::Minus { 255 } else { 0 });
+    bytes.extend_from_slice(&coefficient_bytes);
     Ok(Value::Decimal(DecimalValue::new(bytes, precision, scale, bit_width)?))
 }
 
@@ -96,7 +97,10 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         "bytes" => {
             let value = string(form)?;
             if value.len() % 2 != 0 || !value.is_ascii() { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
-            Ok(Value::Binary((0..value.len()).step_by(2).map(|index| u8::from_str_radix(&value[index..index + 2], 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))).collect::<Result<_>>()?))
+            Ok(Value::Binary(value.as_bytes().chunks(2).map(|pair| {
+                let digits = std::str::from_utf8(pair).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
+                u8::from_str_radix(digits, 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))
+            }).collect::<Result<_>>()?))
         }
         "xt/uri" => { let text = string(form)?; rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
         "xt/date" | "xt/local-date" => {
@@ -148,9 +152,9 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             Ok(interval(i32::try_from(months).map_err(overflow)?, i32::try_from(days).map_err(overflow)?, i64::try_from(nanos).map_err(overflow)?))
         }
         "xt/period-duration" => {
-            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Period-duration requires two strings"))?;
-            let IsoParts { months, days, .. } = iso_interval(string(&values[0])?)?;
-            let IsoParts { months: duration_months, days: duration_days, nanos, .. } = iso_interval(string(&values[1])?)?;
+            let Some([period, duration]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Period-duration requires two strings")); };
+            let IsoParts { months, days, .. } = iso_interval(string(period)?)?;
+            let IsoParts { months: duration_months, days: duration_days, nanos, .. } = iso_interval(string(duration)?)?;
             if duration_months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
             // A PeriodDuration reaches past what an interval vector holds; the reference raises the
             // projection's overflow error when it emits such a literal.
@@ -164,14 +168,14 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
                 else { Value::IntervalMonthDayNano { months, days, nanoseconds } })
         }
         "xt/tstz-range" => {
-            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints"))?;
+            let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
             let endpoint = |form: &Edn, default| -> Result<i64> {
                 if matches!(form.kind, EdnKind::Nil) { return Ok(default); }
                 if let EdnKind::String(value) = &form.kind { return rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.as_micros().map(|value| value.0); }
                 match value(form)? { Value::Timestamp { value, .. } => Ok(value), _ => Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")) }
             };
-            let lower = endpoint(&values[0], i64::MIN)?;
-            let upper = endpoint(&values[1], i64::MAX)?;
+            let lower = endpoint(lower, i64::MIN)?;
+            let upper = endpoint(upper, i64::MAX)?;
             if lower > upper { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range is reversed")); }
             Ok(Value::TimestampTzRange { lower, upper })
         }
@@ -205,7 +209,7 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
             time = true;
             start = offset + 1;
         } else if ch.is_ascii_alphabetic() {
-            let number = &text[start..offset];
+            let number = text.get(start..offset).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Invalid interval component"))?;
             let rank = match (time, ch) { (false, 'Y') => 0, (false, 'M') => 1, (false, 'W') => 2, (false, 'D') => 3, (true, 'H') => 4, (true, 'M') => 5, (true, 'S') => 6, _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")) };
             if previous.is_some_and(|previous| previous >= rank) { return Err(error(crate::errors::INVALID_LITERAL, "Repeated or out-of-order interval component")); }
             previous = Some(rank);

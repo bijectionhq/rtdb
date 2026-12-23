@@ -66,6 +66,8 @@ const MAX_ARRAY_DIMENSIONS: usize = 64;
 /// Passive recursive-descent + Pratt parser.
 pub struct Parser<'b> {
     tokens: Vec<Token>,
+    /// What is read at and past the last token.
+    end: Token,
     pos: usize,
     budget: &'b mut ParseBudget,
     furthest: FurthestError,
@@ -78,8 +80,10 @@ enum QueryPosition { Statement, Nested }
 
 impl<'b> Parser<'b> {
     pub fn new(tokens: Vec<Token>, budget: &'b mut ParseBudget) -> Self {
+        let end = tokens.last().cloned().unwrap_or(Token { kind: TokenKind::Eof, span: Span::empty(0) });
         Self {
             tokens,
+            end,
             pos: 0,
             budget,
             furthest: FurthestError::default(),
@@ -87,11 +91,11 @@ impl<'b> Parser<'b> {
     }
 
     fn current(&self) -> &Token {
-        &self.tokens[self.pos.min(self.tokens.len() - 1)]
+        self.peek(0)
     }
 
     fn peek(&self, offset: usize) -> &Token {
-        &self.tokens[(self.pos + offset).min(self.tokens.len() - 1)]
+        self.tokens.get(self.pos + offset).unwrap_or(&self.end)
     }
 
     fn is_eof(&self) -> bool {
@@ -99,19 +103,18 @@ impl<'b> Parser<'b> {
     }
 
     fn advance(&mut self) -> &Token {
-        let idx = self.pos.min(self.tokens.len() - 1);
+        let idx = self.pos;
         if self.pos + 1 < self.tokens.len() {
             self.pos += 1;
         }
-        &self.tokens[idx]
+        self.tokens.get(idx).unwrap_or(&self.end)
     }
 
     fn prev_span(&self) -> Span {
-        if self.pos == 0 {
-            Span::empty(0)
-        } else {
-            self.tokens[self.pos - 1].span
-        }
+        self.pos
+            .checked_sub(1)
+            .and_then(|previous| self.tokens.get(previous))
+            .map_or(Span::empty(0), |token| token.span)
     }
 
     fn is_kw(&self, name: &str) -> bool {
@@ -1608,11 +1611,9 @@ impl<'b> Parser<'b> {
                     };
                     continue;
                 }
-                if self.eat_kw("LIKE") || self.eat_kw("ILIKE") {
-                    let case_insensitive = self.tokens[self.pos - 1]
-                        .kind
-                        .describe()
-                        .eq_ignore_ascii_case("ILIKE");
+                let case_insensitive = self.is_kw("ILIKE");
+                if case_insensitive || self.is_kw("LIKE") {
+                    self.advance();
                     let pattern = self.parse_expr_bp(right(Level::Pattern))?;
                     let escape = if self.eat_kw("ESCAPE") {
                         Some(Box::new(self.parse_expr_bp(right(Level::Pattern))?))
@@ -2125,13 +2126,14 @@ impl<'b> Parser<'b> {
             && raw.eq_ignore_ascii_case("x")
             && self.peek(1).kind == TokenKind::Punct(Punct::LParen)
             && self.current().span.end == self.peek(1).span.start
-            && matches!(&self.peek(2).kind, TokenKind::SingleQuotedString(s) if s.bytes().all(|b| b.is_ascii_hexdigit()))
+            && let TokenKind::SingleQuotedString(hex) = &self.peek(2).kind
+            && hex.bytes().all(|b| b.is_ascii_hexdigit())
             && self.peek(1).span.end == self.peek(2).span.start
             && self.peek(3).kind == TokenKind::Punct(Punct::RParen)
             && self.peek(2).span.end == self.peek(3).span.start
         {
             let prefix = raw.clone();
-            let TokenKind::SingleQuotedString(hex) = self.peek(2).kind.clone() else { unreachable!() };
+            let hex = hex.clone();
             let end = self.peek(3).span;
             self.advance();
             self.advance();
@@ -2333,9 +2335,9 @@ impl<'b> Parser<'b> {
         let mut case_depth = 0usize;
         let mut in_positions = Vec::new();
         let mut scan = start_pos;
-        while scan < self.tokens.len() {
+        while let Some(token) = self.tokens.get(scan) {
             self.budget.charge_work(1)?;
-            match &self.tokens[scan].kind {
+            match &token.kind {
                 TokenKind::Punct(Punct::LParen) => paren_depth += 1,
                 TokenKind::Punct(Punct::RParen) => {
                     if paren_depth == 0 {
@@ -2368,7 +2370,7 @@ impl<'b> Parser<'b> {
         for &in_pos in in_positions.iter().rev() {
             self.budget.charge_work(in_pos - start_pos + 1)?;
             let needle_tokens: Vec<Token> = {
-                let mut v = self.tokens[start_pos..in_pos].to_vec();
+                let mut v: Vec<Token> = self.tokens.iter().take(in_pos).skip(start_pos).cloned().collect();
                 let end = v.last().map_or(0, |t| t.span.end);
                 v.push(Token { kind: TokenKind::Eof, span: Span::empty(end) });
                 v

@@ -63,7 +63,12 @@ impl<'a> Reader<'a> {
         super::error(crate::errors::EDN_READER, message).with_context("offset", serde_json::json!(self.offset))
     }
 
-    fn peek(&self) -> Option<char> { self.source[self.offset..].chars().next() }
+    #[allow(clippy::indexing_slicing, reason = "The offset moves only past characters already read, so it stays on a character boundary in the source.")]
+    fn rest(&self) -> &'a str { &self.source[self.offset..] }
+    #[allow(clippy::indexing_slicing, reason = "The offset moves only past characters already read, so it stays on a character boundary in the source.")]
+    fn since(&self, start: usize) -> &'a str { &self.source[start..self.offset] }
+
+    fn peek(&self) -> Option<char> { self.rest().chars().next() }
     fn next(&mut self) -> Option<char> { let ch = self.peek()?; self.offset += ch.len_utf8(); Some(ch) }
 
     fn whitespace(&mut self) -> Result<()> {
@@ -71,7 +76,7 @@ impl<'a> Reader<'a> {
             while self.peek().is_some_and(|ch| ch.is_whitespace() || ch == ',') { self.next(); }
             if self.peek() == Some(';') {
                 while self.next().is_some_and(|ch| ch != '\n' && ch != '\r') {}
-            } else if self.source[self.offset..].starts_with("#_") {
+            } else if self.rest().starts_with("#_") {
                 self.offset += 2;
                 self.form()?;
             } else { return Ok(()); }
@@ -115,7 +120,7 @@ impl<'a> Reader<'a> {
                     self.next();
                     let values = self.sequence('}')?;
                     for (index, value) in values.iter().enumerate() {
-                        if values[..index].iter().any(|existing| same_form(existing, value)) { return Err(self.failure("Duplicate EDN set element")); }
+                        if values.iter().take(index).any(|existing| same_form(existing, value)) { return Err(self.failure("Duplicate EDN set element")); }
                     }
                     EdnKind::Set(values)
                 }
@@ -194,7 +199,7 @@ impl<'a> Reader<'a> {
     fn token(&mut self) -> &'a str {
         let start = self.offset;
         while self.peek().is_some_and(|ch| !ch.is_whitespace() && ch != ',' && !(reader_macro(ch) && ch != '#')) { self.next(); }
-        &self.source[start..self.offset]
+        self.since(start)
     }
 
     fn metadata(&mut self) -> Result<EdnKind> {
@@ -206,7 +211,7 @@ impl<'a> Reader<'a> {
         let start = self.offset;
         let first = self.next().ok_or_else(|| self.failure("Empty character literal"))?;
         self.token();
-        let token = &self.source[start..self.offset];
+        let token = self.since(start);
         if token.len() == first.len_utf8() {
             return Ok(first);
         }
@@ -223,9 +228,11 @@ impl<'a> Reader<'a> {
             "return" => Ok('\r'),
             "backspace" => Ok('\u{8}'),
             "formfeed" => Ok('\u{c}'),
-            token if first == 'u' && token.chars().count() == 5 => numeric(&token[1..], 16, 0xffff),
-            token if first == 'o' && token.chars().count() <= 4 => numeric(&token[1..], 8, 0o377),
-            _ => Err(self.failure("Invalid character literal")),
+            _ => match token.strip_prefix(['u', 'o']) {
+                Some(digits) if first == 'u' && digits.chars().count() == 4 => numeric(digits, 16, 0xffff),
+                Some(digits) if first == 'o' && digits.chars().count() <= 3 => numeric(digits, 8, 0o377),
+                _ => Err(self.failure("Invalid character literal")),
+            },
         }
     }
 
@@ -345,7 +352,7 @@ fn integer_token(value: &str) -> std::result::Result<BigInt, &'static str> {
             if !(2..=36).contains(&radix) { return Err("Integer radix must be between 2 and 36"); }
             (digits, radix)
         }
-        else if unsigned.len() > 1 && unsigned.starts_with('0') { (&unsigned[1..], 8) }
+        else if let Some(octal) = unsigned.strip_prefix('0').filter(|octal| !octal.is_empty()) { (octal, 8) }
         else { (unsigned, 10) };
     if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_alphanumeric() && ch.to_digit(radix).is_some()) { return Err("Invalid integer literal"); }
     let parsed = BigInt::parse_bytes(digits.as_bytes(), radix).ok_or("Invalid integer literal")?;

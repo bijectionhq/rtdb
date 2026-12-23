@@ -47,12 +47,12 @@ pub fn write_arrow_batch_json(
     }
     let fields = batch.schema_ref().fields();
     let count = fields.len();
-    if fields.windows(2).all(|pair| pair[0].name() < pair[1].name())
+    if fields.iter().is_sorted_by(|before, after| before.name() < after.name())
         || (count <= 8
             && fields
                 .iter()
                 .enumerate()
-                .all(|(index, field)| fields[..index].iter().all(|previous| previous.name() != field.name())))
+                .all(|(index, field)| fields.iter().take(index).all(|previous| previous.name() != field.name())))
     {
         return write_rows(output, batch, 0..count);
     }
@@ -64,11 +64,12 @@ pub fn write_arrow_batch_json(
     let mut routes = Vec::new();
     routes.try_reserve_exact(count).map_err(invalid)?;
     routes.extend((0..count).map(|index| (index, index)));
+    let name = |index: usize| fields.get(index).map(|field| field.name());
     routes.sort_unstable_by(|&(left, _), &(right, _)| {
-        fields[left].name().cmp(fields[right].name()).then_with(|| left.cmp(&right))
+        name(left).cmp(&name(right)).then_with(|| left.cmp(&right))
     });
     routes.dedup_by(|&mut (next, _), (first, last)| {
-        if fields[next].name() == fields[*first].name() {
+        if name(next) == name(*first) {
             *last = next;
             true
         } else {
@@ -87,17 +88,20 @@ pub fn write_arrow_batch_json(
 fn write_rows(
     output: &mut impl Write,
     batch: &RecordBatch,
-    indices: impl Iterator<Item = usize> + Clone,
+    indices: impl Iterator<Item = usize>,
 ) -> Result<()> {
     let fields = batch.schema_ref().fields();
+    let columns = indices
+        .map(|index| fields.get(index).zip(batch.columns().get(index)).ok_or_else(|| invalid("A Transit column is missing")))
+        .collect::<Result<Vec<_>>>()?;
     bytes(output, b"[")?;
     for row in 0..batch.num_rows() {
         if row > 0 {
             bytes(output, b",")?;
         }
-        let cells = indices.clone().map(|index| ArrowCell {
-            field: &fields[index],
-            array: batch.column(index).as_ref(),
+        let cells = columns.iter().map(|&(field, array)| ArrowCell {
+            field: field.as_ref(),
+            array: array.as_ref(),
             row,
         });
         write_struct_fields(output, cells, true, 0)?;
@@ -138,10 +142,9 @@ fn write_struct<'a>(
     let mut unique = Vec::new();
     for cell in cells {
         let position = *positions.entry(cell.field.name()).or_insert(unique.len());
-        if position == unique.len() {
-            unique.push(cell);
-        } else {
-            unique[position] = cell;
+        match unique.get_mut(position) {
+            Some(held) => *held = cell,
+            None => unique.push(cell),
         }
     }
     write_struct_fields(output, unique.into_iter(), true, depth)
@@ -603,13 +606,15 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             return Ok(true);
         }
         (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => {
-            let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>().expect("fixed binary layout");
-            let value = uuid::Uuid::from_bytes(array.value(row).try_into().expect("16-byte UUID"));
+            let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
+                .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
+            let value = uuid::Uuid::from_slice(array.value(row)).map_err(invalid)?;
             quoted(output, top, |output| json(output, &format!("~u{value}")))?;
             return Ok(true);
         }
         (DataType::FixedSizeBinary(_), None) => {
-            let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>().expect("fixed binary layout");
+            let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
+                .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
             quoted(output, top, |output| binary(output, array.value(row)))?;
             return Ok(true);
         }
@@ -653,7 +658,10 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         (_, None) => {
             let Some((parameters, coefficient)) = cell.decimal_coefficient()? else { return Ok(false); };
             let width = usize::from(parameters.bit_width / 8);
-            let coefficient = num_bigint::BigInt::from_signed_bytes_be(&coefficient[coefficient.len() - width..]);
+            let coefficient = coefficient.len().checked_sub(width)
+                .and_then(|start| coefficient.get(start..))
+                .map(num_bigint::BigInt::from_signed_bytes_be)
+                .ok_or_else(|| invalid("A Transit decimal is wider than its coefficient"))?;
             let value = rtdb_value::decimal_text::decimal_parts_text(&coefficient, parameters.scale);
             quoted(output, top, |output| json(output, &format!("~f{value}")))?;
             return Ok(true);
