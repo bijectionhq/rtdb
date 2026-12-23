@@ -27,8 +27,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/access.rs",
-          "find": "                None => false,",
-          "replace": "                None => true,"
+          "find": "                None => None,",
+          "replace": "                None => Some(true),"
         }
       ],
       "expect": [

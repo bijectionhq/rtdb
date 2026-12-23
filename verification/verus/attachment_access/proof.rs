@@ -34,6 +34,8 @@ mod carried {
     }
     }
 }
+#[path = "../../../rust/crates/domain/src/audience_step.rs"]
+pub mod audience_step;
 pub mod names { pub use crate::carried::CellName; }
 pub mod tenant { pub use crate::carried::{ExplicitCeilings, TenantMember, TenantSelectors}; }
 pub mod lineage { pub use crate::carried::Audience; }

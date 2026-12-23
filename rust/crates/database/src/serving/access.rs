@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_domain::{names::CellName, tenant::{ExplicitCeilings, TenantMember, TenantSelectors}};
+use rtdb_domain::{audience_step::{Admission, admits}, names::CellName, tenant::{ExplicitCeilings, TenantMember, TenantSelectors}};
 use rtdb_history::lineage::Audience;
 
 use crate::attached::TenantAccess;
@@ -77,12 +77,12 @@ impl AttachmentAccess {
     }))]
     pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
         match self {
-            Self::Open => true,
-            Self::Closed => false,
-            Self::Restricted { realm, identities, .. } => match principal {
-                Some(member) => identities.admits(realm, member),
-                None => false,
-            },
+            Self::Open => admits(Admission::Everyone, None),
+            Self::Closed => admits(Admission::NoOne, None),
+            Self::Restricted { realm, identities, .. } => admits(Admission::Listed, match principal {
+                Some(member) => Some(identities.admits(realm, member)),
+                None => None,
+            }),
         }
     }
 }
