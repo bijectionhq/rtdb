@@ -4,6 +4,7 @@ pub(super) mod fate_step;
 pub(super) mod horizon_step;
 pub(super) mod kept_date;
 pub(super) mod key;
+pub(crate) mod offload_step;
 pub(super) mod route;
 pub(crate) mod row_fate;
 pub(super) mod same_time_step;

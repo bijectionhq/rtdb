@@ -142,7 +142,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "no offload takes a file with rows that a drop hides": "let hidden = head\\.meta\\.dead_below\\(table, rtdb_value::timestamp::Timestamp::MAX\\);[\\s\\S]*?hidden\\.is_some_and\\(\\|below\\| file\\.first < below\\)"
+        "no offload takes a file with rows that a drop hides": "let hidden = head\\.meta\\.dead_below\\(table, rtdb_value::timestamp::Timestamp::MAX\\);[\\s\\S]*?dropped: hidden\\.is_some_and\\(\\|below\\| file\\.first < below\\)[\\s\\S]*?if !may_leave\\(run\\) \\{ continue; \\}"
       }
     },
     {

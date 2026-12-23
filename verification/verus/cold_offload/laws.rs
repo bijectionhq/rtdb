@@ -1,0 +1,60 @@
+use crate::offload_step::{self, leaves, Run};
+use vstd::prelude::*;
+
+verus! {
+
+/// Each kind of rewrite that a plan over the live files can owe one file, and that no plan over the archive makes.
+enum Rewrite {
+    /// Of the rows that an erase of the table named.
+    Erase,
+    /// Of the rows of a closed unit.
+    Purge,
+    /// Of the rows that a drop hides.
+    Drop,
+    /// To the rows that a cap, a cell mask or a birth leaves.
+    Materialize,
+    /// Of the versions below a raised floor. It takes every live file of the table.
+    Prune,
+    /// Of the receipts that lapsed.
+    Receipts,
+    /// To the cold form.
+    Graduate,
+    /// The section of a maintained index over the file.
+    Section,
+}
+
+/// Whether the plans of today or of a later day can owe the rewrite.
+spec fn owed(rewrite: Rewrite, run: Run) -> bool {
+    match rewrite {
+        Rewrite::Erase => run.tainted,
+        Rewrite::Purge => run.closed_unit,
+        Rewrite::Drop => run.dropped,
+        Rewrite::Materialize => run.masked,
+        Rewrite::Prune => run.floor_raised,
+        Rewrite::Receipts => run.lapsing,
+        Rewrite::Graduate => run.warm,
+        Rewrite::Section => run.owes_section,
+    }
+}
+
+/// A run that leaves takes no owed work out of sight, whatever kind it is.
+fn no_owed_rewrite_leaves_the_plans(run: Run, Ghost(rewrite): Ghost<Rewrite>) -> (out: bool)
+    ensures owed(rewrite, run) ==> !out,
+{
+    offload_step::may_leave(run)
+}
+
+/// A historical run that nothing owes leaves, so the hot catalog does not grow without an end.
+fn a_run_that_nothing_owes_leaves(run: Run) -> (out: bool)
+    requires run.historical, forall|rewrite: Rewrite| !#[trigger] owed(rewrite, run),
+    ensures out,
+{
+    proof {
+        assert(!owed(Rewrite::Erase, run) && !owed(Rewrite::Purge, run) && !owed(Rewrite::Drop, run)
+            && !owed(Rewrite::Materialize, run) && !owed(Rewrite::Prune, run) && !owed(Rewrite::Receipts, run)
+            && !owed(Rewrite::Graduate, run) && !owed(Rewrite::Section, run));
+    }
+    offload_step::may_leave(run)
+}
+
+}

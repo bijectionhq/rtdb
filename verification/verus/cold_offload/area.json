@@ -1,0 +1,170 @@
+{
+  "summary": "Which run may leave the hot catalog for the cold archive. No rewrite reaches an archived run, so a run stays while a rewrite of it is owed or can fall due: for an erase, a closed unit, a drop, a cap or mask, a raised floor, a lapsing receipt, the cold form or an index section. A historical run that nothing owes leaves.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/jobs/domain.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::offload_step::leaves": "rust/crates/maintenance/src/compact/offload_step.rs",
+    "proof::offload_step::may_leave": "rust/crates/maintenance/src/compact/offload_step.rs",
+    "proof::laws::no_owed_rewrite_leaves_the_plans": "verification/verus/cold_offload/laws.rs",
+    "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs"
+  },
+  "controls": {
+    "a_raised_floor_lets_runs_leave": {
+      "defect": "An ordered end of old history is never certified, because an archived run keeps the old versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.lapsing && !run.owes_section"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsing_receipt_leaves": {
+      "defect": "A receipt that lapsed is stored for ever, because no plan names its file again.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.owes_section"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_unit_leaves": {
+      "defect": "A file with rows of a closed unit leaves the plans that remove them.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = !run.tainted && !run.dropped && !run.masked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tainted_file_leaves": {
+      "defect": "A file with rows that an erase named leaves the plans that rewrite it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = !run.closed_unit && !run.dropped && !run.masked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_row_leaves": {
+      "defect": "The rows of a dropped table are stored for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = !run.tainted && !run.closed_unit && !run.masked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_file_leaves": {
+      "defect": "A file that is read through a cap is archived whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;",
+          "replace": "let settled = !run.tainted && !run.closed_unit && !run.dropped;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_warm_run_leaves": {
+      "defect": "A warm run is archived before it took the cold form.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && settled && !run.floor_raised && !run.lapsing && !run.owes_section"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_section_leaves": {
+      "defect": "An index waits for a section over a file that left.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_leaves": {
+      "defect": "No run ever leaves the hot catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section && run.warm"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/offload_step.rs",
+          "function": "may_leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

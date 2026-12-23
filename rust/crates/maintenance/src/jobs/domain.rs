@@ -47,6 +47,7 @@ pub use cold_erasure::ErasureCoverage;
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
+use crate::compact::offload_step::{Run, may_leave};
 #[cfg(test)]
 use crate::job::available_jobs_purging;
 use crate::failure::{RemovalBehind, RemovalState};
@@ -597,27 +598,29 @@ impl DomainJobs {
         let tries = catalog.tries(table).await?;
         // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
         let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
+        // An archived run keeps the versions below a raised floor, and then the raise is never certified.
+        let floor_raised = head.meta.raised_floor().is_some();
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
         let mut manifest = rtdb_value::budget::ByteBudget::new(512 * 1024);
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
         for file in crate::job::planning_order(tries.files(), turn / 2) {
-            // Only offload untainted, uncapped, unmasked, non-purging, already-graduated cold runs
-            // (warm Arrow IPC compaction outputs retain `run_index: Some(...)` until cold graduation).
-            if file.tainted
-                || file.serving_cells.is_some()
-                || hits.get(&file.meta.object.name).is_some()
-                || hidden.is_some_and(|below| file.first < below)
-                || head.meta.inherited_file_cap(table, file.capped_at).is_some()
-                || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0))
-                || file.meta.class != rtdb_format::trie::FileClass::Historical
-                || file.meta.level < 1
-                || file.descriptor.run_index.is_some()
-                || file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie))
-            {
-                continue;
-            }
+            let run = Run {
+                historical: file.meta.class == rtdb_format::trie::FileClass::Historical && file.meta.level >= 1,
+                // Warm Arrow IPC outputs keep their run index until they graduate.
+                warm: file.descriptor.run_index.is_some(),
+                tainted: file.tainted,
+                closed_unit: hits.get(&file.meta.object.name).is_some(),
+                dropped: hidden.is_some_and(|below| file.first < below),
+                masked: file.serving_cells.is_some()
+                    || head.meta.inherited_file_cap(table, file.capped_at).is_some()
+                    || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0)),
+                floor_raised,
+                lapsing: super::file_horizon(file).is_some(),
+                owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie)),
+            };
+            if !may_leave(run) { continue; }
             let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
                 .with_first(file.first);
             if head.offload_awaits_settlement(trie.key.through()) { continue; }
@@ -1624,6 +1627,14 @@ mod tests {
         let offloads = jobs.cold_offload_requests(database, root2).await?;
         assert_eq!(offloads.len(), 1);
         assert_eq!(offloads[0].job, JobKind::ColdOffload { table: archive_table.clone() });
+
+        // The same run stays hot once the database was told to give up its history below a floor.
+        let raise = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(2), time: 60 })?;
+        let raised_meta = head_meta.fold_control(&raise, 3)?;
+        let raised = catalog2.with_head_image_with(&raised_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
+        let raised = jobs.root_head(database, &raised).await?;
+        let none = UnitHits::none();
+        assert!(jobs.select_table_cold_offload(&raised, &archive_table, ColdTierPolicy::default(), now, &none, 0).await?.is_none());
 
         let JobReply::ColdOffloaded(offloaded) = jobs.build_reply(&offloads[0], &cancel).await? else {
             panic!("expected cold offload reply")
