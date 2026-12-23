@@ -27,21 +27,18 @@ impl HostedDatabase {
         due_through: Timestamp,
         after: Option<&Address>,
     ) -> Result<CounterCoverage> {
-        self.serve(async {
-            let captured = self
-                .capture_counter_page(owner, writer_epoch, due_through, after)
-                .await?;
-            if captured.page.next_due_micros.is_none() {
-                return Ok(captured);
-            }
-            self.handle
-                .writes
-                .advance_idle_owner_time(captured.cut.basis.version(), Version(u64::MAX))
-                .await?;
-            self.capture_counter_page(owner, writer_epoch, due_through, after)
-                .await
-        })
-        .await
+        let captured = self
+            .capture_counter_page(owner, writer_epoch, due_through, after)
+            .await?;
+        if captured.page.next_due_micros.is_none() {
+            return Ok(captured);
+        }
+        self.handle
+            .writes
+            .advance_idle_owner_time(captured.cut.basis.version(), Version(u64::MAX))
+            .await?;
+        self.capture_counter_page(owner, writer_epoch, due_through, after)
+            .await
     }
 
     async fn capture_counter_page(

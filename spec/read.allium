@@ -365,6 +365,7 @@ use "./history.allium" as history
 -- A lazy grant retains its own view and a materialized grant keeps the original cutoff after source release.
 -- Earlier pages already handed off remain delivered.
 -- A fresh placement cannot deliver under its predecessor's guard.
+-- A planned move does not wait for the reads in flight: it withdraws the attachment, and each of them is then finished or refused.
 -- A read whose attachment left this node, as at a planned move, is refused as not held here, which the caller may send again at once.
 -- The transaction guard projects the base head position and lineage masks from the same private read it releases.
 -- Installing private segments advances the transaction key and its cap even before the first row write.
@@ -2007,7 +2008,7 @@ entity FollowedRead {
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
     -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
-    -- A native page takes its release only after its placed database still admits the delivery, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
+    -- A native page takes its release only while the attachment it was read from is still served here and no erase that followed the read reaches it, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
     -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
     -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
     -- Pending row dues, including restore results, reaction debt and pending owner counter wakes spend the caller's current database release.

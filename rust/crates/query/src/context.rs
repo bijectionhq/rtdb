@@ -210,9 +210,6 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
 pub trait QueryDeliveryGuard: Send + Sync {
     /// Judges the read against the erases that followed it, and returns the evidence that the cell's region still answers.
     async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed>;
-    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<rtdb_delivery::delivery::ReleaseHold>, RegionServed)> {
-        Ok((None, self.check(cancellation).await?))
-    }
 }
 
 /// What judges a statement's answer against the erases that followed its read, before each delivery.
@@ -251,10 +248,9 @@ impl QueryDelivery {
             .await.flatten().ok_or_else(cancelled)??;
         if let DeliveryGuard::Judged(guard) = &self.guard {
             let began = self.held.begins();
-            let (permit, region) = owner.run_until_cancelled(guard.release_hold(cancellation)).await.ok_or_else(cancelled)??;
+            let region = owner.run_until_cancelled(guard.check(cancellation)).await.ok_or_else(cancelled)??;
             self.held.served(began);
             grant = grant.judged(region);
-            if let Some(permit) = permit { grant = grant.with_release_hold(permit); }
         }
         if let Some(lease) = lease { lease.check()?; }
         check_cancellation(cancellation, owner)?;

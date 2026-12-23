@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
 use rtdb_cell::seat::Seat;
-use rtdb_database::serving::{HostedDatabase, WriterWorkGate};
+use rtdb_database::serving::HostedDatabase;
 mod fixtures;
 
 use rtdb_value::labels::{DecisionVisibility, ReaderScope};
@@ -95,28 +95,6 @@ async fn a_new_hosted_attachment_refuses_even_root_until_explicitly_opened() {
     let attachment = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     assert_eq!(attachment.authorize_provisioned(Some(rtdb_domain::tenant::TenantMember::Local { subject: "rtdb", incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT })).unwrap_err().code, rtdb_database::errors::DATABASE_NOT_GRANTED);
     assert!(attachment.with_attachment_access(AttachmentAccess::Open).authorize_provisioned(Some(rtdb_domain::tenant::TenantMember::Local { subject: "rtdb", incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT })).is_ok());
-}
-
-#[tokio::test]
-async fn a_writer_gate_drains_after_read_delivery() {
-    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let gate = Arc::new(WriterWorkGate::default());
-    let writer = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory))
-        .with_writer_gate(Arc::clone(&gate));
-    let cancellation = CancellationToken::new();
-    let permit = writer.release_read(&cancellation).await.unwrap().unwrap();
-
-    gate.close();
-    let drain = gate.wait_drained();
-    tokio::pin!(drain);
-    assert!(futures::poll!(drain.as_mut()).is_pending());
-    assert!(matches!(writer.release_read(&cancellation).await,
-        Err(error) if matches!(error.kind, rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
-
-    drop(permit);
-    drain.await;
 }
 
 #[tokio::test]
@@ -823,7 +801,7 @@ async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
 
 #[tokio::test]
 async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drains() {
-    use rtdb_database::delivery::{RegionServed, ReleaseHold, UnjudgedGrant, egress::StreamEgress};
+    use rtdb_database::delivery::{RegionServed, UnjudgedGrant, egress::StreamEgress};
     use rtdb_query::{Observation, QueryDeliveryGuard, QueryHost, ReadSettings};
     use rtdb_tx::floor::FloorHolder;
 
@@ -831,23 +809,14 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
 
     #[async_trait::async_trait]
     impl QueryDeliveryGuard for WriterRelease {
-        async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed> {
-            self.0.check_read_delivery(cancellation).await?;
-            self.0.handle().require_region()
-        }
-
-        async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<ReleaseHold>, RegionServed)> {
-            Ok((self.0.release_read(cancellation).await?, self.0.handle().require_region()?))
-        }
+        async fn check(&self, _: &CancellationToken) -> Result<RegionServed> { self.0.handle().require_region() }
     }
 
     let (cell, clock) = HostedClock::new(1_000_000);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Arc::new(cell.writer(id, 1).await);
-    let gate = Arc::new(WriterWorkGate::default());
-    let database = Arc::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory))
-        .with_writer_gate(Arc::clone(&gate)));
+    let database = Arc::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
     let first = database.transact(write(1, "before", None).into()).await.unwrap();
     let (pin, held) = writer.pin_read(first.basis.version()).await.unwrap();
     let snapshot = held.snapshot().clone().with_catalog_read(Arc::new(pin));
@@ -892,15 +861,6 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     let raised = writer.raise_floor(second.basis.position()).await.unwrap();
     assert_eq!(raised.raised_to, second.basis.position());
     assert!(raised.clamp.is_none());
-
-    gate.close();
-    let drained = gate.wait_drained();
-    tokio::pin!(drained);
-    assert!(futures::poll!(drained.as_mut()).is_pending());
-    assert!(matches!(delivery.grant().await,
-        Err(error) if error.is(&Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
-    drop(egress);
-    drained.await;
 }
 
 #[tokio::test]

@@ -75,15 +75,13 @@ impl FollowerQuery {
 impl Attachment {
     /// Admits a statement cut and retains its captured head through execution.
     async fn admit_query(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
-        self.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                let start = self.placed.runtime_now();
-                let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
-                tracing::debug!(target: "rtdb::session::commit",
-                    query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
-                Ok(HeldRead::from(read))
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let start = self.placed.runtime_now();
+            let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
+            tracing::debug!(target: "rtdb::session::commit",
+                query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
+            Ok(HeldRead::from(read))
+        }).await.ok_or_else(interrupted)?
     }
 
 
@@ -91,41 +89,37 @@ impl Attachment {
     /// The read a session write resolves against (SHARD-v1 §3, §4): a linearizable read with every table resident under
     /// the residency budget of a read that names none, across shards every part at one version.
     async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
-        self.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                let at = ReadSelector::linearizable();
-                let start = self.placed.runtime_now();
-                let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
-                let cut = self.placed.runtime_now();
-                let head = CapturedHead::from(&admitted);
-                let tables = head.all_tables()?;
-                let read = admitted.open_read(&tables).await?;
-                tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
-                    write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
-                    residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
-                Ok(DatabaseRead::from(read))
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let at = ReadSelector::linearizable();
+            let start = self.placed.runtime_now();
+            let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
+            let cut = self.placed.runtime_now();
+            let head = CapturedHead::from(&admitted);
+            let tables = head.all_tables()?;
+            let read = admitted.open_read(&tables).await?;
+            tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
+                write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
+                residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+            Ok(DatabaseRead::from(read))
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Optimistic write read over the local seated writer's committed head without a pre-write
     /// quorum round, falling back to [`Self::write_read`] whenever no live local head is available.
     async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
-        let local = self.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                let start = self.placed.runtime_now();
-                let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
-                    return Ok(None);
-                };
-                let cut = self.placed.runtime_now();
-                let resident = CapturedHead::from(&admitted).all_tables()?;
-                let read = admitted.open_read(&resident).await?;
-                tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
-                    write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
-                    residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
-                Ok(Some(DatabaseRead::from(read)))
-            }).await.ok_or_else(interrupted)?
-        }).await?;
+        let local = cancellation.run_until_cancelled(async {
+            let start = self.placed.runtime_now();
+            let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
+                return Ok(None);
+            };
+            let cut = self.placed.runtime_now();
+            let resident = CapturedHead::from(&admitted).all_tables()?;
+            let read = admitted.open_read(&resident).await?;
+            tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
+                write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
+                residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+            Ok::<_, Anomaly>(Some(DatabaseRead::from(read)))
+        }).await.ok_or_else(interrupted)??;
         match local {
             Some(read) => Ok(WriteRead::Local(read)),
             None => self.write_read(cancellation).await.map(WriteRead::Linearizable),
@@ -136,23 +130,21 @@ impl Attachment {
     /// committed head when it covers `at` without a quorum round, otherwise [`Self::admit_query`].
     async fn prepare_read(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
         if at.is_linearizable() && at.cap.is_none() {
-            let local = self.placed.serve(async {
-                cancellation.run_until_cancelled(async {
-                    let start = self.placed.runtime_now();
-                    let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
+            let local = cancellation.run_until_cancelled(async {
+                let start = self.placed.runtime_now();
+                let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
+                    return Ok(None);
+                };
+                if let Some(floor) = at.floor {
+                    let cut = admitted.cut().basis;
+                    if floor.order(cut).is_none_or(std::cmp::Ordering::is_gt) {
                         return Ok(None);
-                    };
-                    if let Some(floor) = at.floor {
-                        let cut = admitted.cut().basis;
-                        if floor.order(cut).is_none_or(std::cmp::Ordering::is_gt) {
-                            return Ok(None);
-                        }
                     }
-                    tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,
-                        query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
-                    Ok(Some(HeldRead::from(admitted)))
-                }).await.ok_or_else(interrupted)?
-            }).await?;
+                }
+                tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,
+                    query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
+                Ok::<_, Anomaly>(Some(HeldRead::from(admitted)))
+            }).await.ok_or_else(interrupted)??;
             if let Some(read) = local {
                 return Ok(read);
             }
@@ -172,11 +164,9 @@ pub struct FeedPort<'a>(&'a Attachment);
 
 impl QueryPort<'_> {
     pub async fn applied_head(&self, cancellation: &CancellationToken) -> Result<UnopenedHead> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.placed.applied_head().await
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            self.0.placed.applied_head().await
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Admits a cut for a statement.
@@ -232,27 +222,21 @@ impl WritePort<'_> {
         request: OrderedTransaction,
         cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        cancellation.run_until_cancelled(self.0.placed.serve(async {
-            self.0.placed.transact(request).await
-        })).await.ok_or_else(write_interrupted)?
+        cancellation.run_until_cancelled(self.0.placed.transact(request)).await.ok_or_else(write_interrupted)?
     }
 
     pub async fn transact_at_epoch(
         &self, request: OrderedTransaction, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.0.placed.require_writable()?;
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(self.0.placed.handle().transact_at_epoch(request, epoch, expiry))
-                .await.ok_or_else(write_interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.0.placed.handle().transact_at_epoch(request, epoch, expiry))
+            .await.ok_or_else(write_interrupted)?
     }
 
     pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.placed.handle().tx_status(key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            self.0.placed.handle().tx_status(key).await
+        }).await.ok_or_else(interrupted)?
     }
 
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, read at the shard owning that
@@ -260,11 +244,9 @@ impl WritePort<'_> {
     pub async fn tx_status_at(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.placed.tx_status_at(key, Some(namespace), anchor).await
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            self.0.placed.tx_status_at(key, Some(namespace), anchor).await
+        }).await.ok_or_else(interrupted)?
     }
 
     /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
@@ -272,14 +254,12 @@ impl WritePort<'_> {
     pub(crate) async fn native_tx_status(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx::transaction_api::request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                match anchor {
-                    Some(anchor) => self.0.placed.tx_status_anchored(key, Some(namespace), anchor).await,
-                    None => self.0.placed.tx_status_at(key, Some(namespace), rtdb_value::id::Place::Home).await,
-                }
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            match anchor {
+                Some(anchor) => self.0.placed.tx_status_anchored(key, Some(namespace), anchor).await,
+                None => self.0.placed.tx_status_at(key, Some(namespace), rtdb_value::id::Place::Home).await,
+            }
+        }).await.ok_or_else(interrupted)?
     }
 
     pub fn features(&self) -> &'static [&'static str] { self.0.placed.handle().write_features() }
@@ -325,18 +305,15 @@ impl WritePort<'_> {
     pub async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<Receipt> {
         self.0.placed.require_writable()?;
-        cancellation.run_until_cancelled(self.0.placed.serve(async {
-            self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace).await
-        })).await.ok_or_else(write_interrupted)?
+        cancellation.run_until_cancelled(self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace))
+            .await.ok_or_else(write_interrupted)?
     }
 
     pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: &ServingScope,
                               cancellation: &CancellationToken) -> Result<Receipt> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.0.placed.handle().tx_status_scoped(key, &scope.labels, scope.receipt_namespace).await
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            self.0.placed.handle().tx_status_scoped(key, &scope.labels, scope.receipt_namespace).await
+        }).await.ok_or_else(interrupted)?
     }
 }
 
@@ -353,15 +330,13 @@ impl AsRef<ChangePage> for ScopedChangePage {
 impl FeedPort<'_> {
     pub async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
                             cancellation: &CancellationToken) -> Result<ScopedChangePage> {
-        self.0.placed.serve(async {
-            let request = &request;
-            request.poll_attachment(self.0.placed.watch_applied(), || self.0.placed.runtime_now(), cancellation, interrupted, || async move {
-                let (head, floor) = self.0.placed.admitted_change_head().await?;
-                let page = scope.changes(self.0.placed.change_source(&head, floor), request).await?;
-                let inflight = InflightBasis::of(&head);
-                self.0.placed.handle().require_current_family(&inflight).await?;
-                Ok(ScopedChangePage { page, inflight })
-            }).await
+        let request = &request;
+        request.poll_attachment(self.0.placed.watch_applied(), || self.0.placed.runtime_now(), cancellation, interrupted, || async move {
+            let (head, floor) = self.0.placed.admitted_change_head().await?;
+            let page = scope.changes(self.0.placed.change_source(&head, floor), request).await?;
+            let inflight = InflightBasis::of(&head);
+            self.0.placed.handle().require_current_family(&inflight).await?;
+            Ok(ScopedChangePage { page, inflight })
         }).await
     }
 }

@@ -3,7 +3,7 @@ use std::{future::Future, sync::Arc, time::Duration};
 use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 pub use rtdb_value::relay::RelayWitness;
-pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, RegionServed, ReleaseHold};
+pub use rtdb_delivery::delivery::{PlaintextReleaseCheck, RegionServed};
 use rtdb_unit_store::{HeldView, ReadContext, ReadLease};
 use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
 use rtdb_trust::release::AnswerRelease;
@@ -32,10 +32,6 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
 {
     rtdb_delivery::delivery::DeliveryIo::new(socket, handoff.0)
-}
-
-pub(crate) fn release_hold(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleaseHold {
-    ReleaseHold::new(ReadLease::until(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), monotonic), hold)
 }
 
 /// A transport cutoff under both the cell's scheduling and wall clocks.

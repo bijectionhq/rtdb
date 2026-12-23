@@ -1674,8 +1674,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database).await?;\n                service.check_attachment(&call, &database)?;",
-            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database).await?;"),
+            "service.check_query_delivery(&call, &database)?;\n                service.check_attachment(&call, &database)?;",
+            ("service.check_attachment(&call, &database)?;", "service.check_query_delivery(&call, &database)?;"),
         )
         for indent, frame in (
             (12, "schema_frame"), (16, "restored_frame(through.database_id(), mark)"),
@@ -2136,11 +2136,11 @@ class ProtocolsShellTests(ShellCase):
         law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
         for original, replacements in (
             (("} else { None };\n"
-              "                let (admission, captured_head) = self.admit_cut(at).await?;"),
+              "            let (admission, captured_head) = self.admit_cut(at).await?;"),
              (("} else { None };\n"
-               "                let (admission, captured_head) = unchecked;"),)),
-            ("                    let exact = at.selected(&head)?;\n                    let cut =",
-             ("                    let exact = None;\n                    let cut =",)),
+               "            let (admission, captured_head) = unchecked;"),)),
+            ("                let exact = at.selected(&head)?;\n                let cut =",
+             ("                let exact = None;\n                let cut =",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 

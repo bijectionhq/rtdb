@@ -254,14 +254,13 @@ impl NativeService {
     ) -> Result<(AnswerRelease, Cleared<()>), Status> {
         match target {
             QueryTarget::Catalog(database) => {
-                let release = self.check_query_delivery(call, database).await?;
+                let release = self.check_query_delivery(call, database)?;
                 let closure = database.serving().placed().clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_attachment(call, database)?;
                 Ok((release, closure))
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                replica.read.check_read_delivery(&call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 let closure = replica.read.clear_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 self.check_target_attachment(call, target)?;
                 let release = self.admit_exact_replica(call, replica)?.into_answer_release().map_err(rtdb_wire::grpc::anomaly)?;
@@ -276,14 +275,13 @@ impl NativeService {
     }
 
     /// The release of one page of `database`'s answer, once its read is still deliverable to the caller.
-    pub(crate) async fn check_query_delivery(
+    pub(crate) fn check_query_delivery(
         &self,
         call: &NativeCall,
         database: &Arc<Database>,
     ) -> Result<AnswerRelease, Status> {
         self.admit_attached(call, database, Right::Read)?
-            .check_query_delivery()
-            .await
+            .into_answer_release()
             .map_err(rtdb_wire::grpc::anomaly)
     }
 

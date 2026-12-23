@@ -2,7 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
-use rtdb_database::delivery::{RegionServed, ReleaseHold};
+use rtdb_database::delivery::RegionServed;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::Result;
 use tokio::time::Instant;
@@ -68,18 +68,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     async fn check(&self, cancellation: &CancellationToken) -> Result<RegionServed> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let placed = attachment.placed();
-        placed.check_read_delivery(cancellation).await?;
-        let region = placed.check_erased_since(&self.inflight, cancellation).await?;
+        let region = attachment.placed().check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(region))
-    }
-
-    async fn release_hold(&self, cancellation: &CancellationToken) -> Result<(Option<ReleaseHold>, RegionServed)> {
-        let attachment = self.delivering().await?;
-        self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let placed = attachment.placed();
-        let permit = placed.release_read(cancellation).await?;
-        let region = placed.check_erased_since(&self.inflight, cancellation).await?;
-        self.catalog.with_current_attachment(&attachment, || Ok((permit, region)))
     }
 }

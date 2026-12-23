@@ -394,7 +394,7 @@
         "rust/crates/session/src/serving/held_query_delivery.rs"
       ],
       "require": {
-        "every held query delivery judges the basis it was captured under": "async fn check\\(&self, cancellation: &CancellationToken\\) -> Result<RegionServed> \\{[\\s\\S]*?let region = placed\\.check_erased_since\\(&self\\.inflight, cancellation\\)\\.await\\?;"
+        "every held query delivery judges the basis it was captured under": "async fn check\\(&self, cancellation: &CancellationToken\\) -> Result<RegionServed> \\{[\\s\\S]*?let region = attachment\\.placed\\(\\)\\.check_erased_since\\(&self\\.inflight, cancellation\\)\\.await\\?;"
       },
       "forbid": {
         "a held query delivery without a captured basis": "inflight: Option<InflightBasis>"

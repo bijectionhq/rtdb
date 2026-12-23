@@ -458,8 +458,8 @@ class ReadShellTests(ShellCase):
         shell = "view-cache"
         self.check_rejected_replacements(
             shell, "the Multi writer admits ordinary requests and submits them to its database under cancellation",
-            "cancellation.run_until_cancelled(self.0.placed.serve(async {\n            self.0.placed.transact(request).await\n        }))",
-            ("cancellation.run_until_cancelled(self.0.placed.transact(request))",))
+            "cancellation.run_until_cancelled(self.0.placed.transact(request)).await",
+            ("Some(self.0.placed.transact(request).await)",))
         self.check_rejected_replacements(
             shell, "the placed attachment submits the admitted ordinary request with its routing authority",
             "self.handle.transact_via(request, self.anchor_route()).await",
@@ -651,25 +651,19 @@ class ReadShellTests(ShellCase):
 
     def test_replica_delivery_has_no_default(self):
         required = (
-            "async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()>;"
+            "async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>>;"
         )
         self.check_rejected_replacements(
-            "view-cache", "exact replica reads require an explicit delivery check",
-            required, (required.removesuffix(";") + " { Ok(()) }",),
+            "view-cache", "exact replica reads require an explicit erasure check",
+            required, (required.removesuffix(";") + " { Ok(Cleared::checked((), served())) }",),
             control_id="view-cache/replica-delivery-has-no-default",
         )
 
     def test_replica_delivery_must_use_the_query_port(self):
         self.check_rejected_replacements(
-            "view-cache", "the replica attachment forwards delivery to the placed database",
-            "self.placed().check_read_delivery(cancellation).await", ("Ok(())",),
+            "view-cache", "the replica attachment forwards its erasure check to the placed database",
+            "self.placed().clear_erased_since(basis, cancellation).await", ("Ok(Cleared::checked((), served()))",),
             control_id="view-cache/replica-delivery-forwards-to-query-port",
-        )
-
-    def test_read_delivery_enters_writer_gate_before_releasing_plaintext(self):
-        self.check_rejected_replacements(
-            "view-cache", "read delivery enters the writer gate before releasing guarded plaintext",
-            "let admitted = self.enter()?;", ("let admitted = None;",),
         )
 
     def test_mirror_rejects_ignoring_either_source_of_drift(self):
@@ -1207,12 +1201,12 @@ class ReadShellTests(ShellCase):
     def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
         for law, original, mutants in (
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("            cancellation.run_until_cancelled(async {\n"
-              "                let (admission, captured_head) = self.admit_cut(at).await?;"),
-             (("            cancellation.run_until_cancelled(async {\n"
-               "                let (admission, captured_head) = unchecked;"),)),
+             ("        cancellation.run_until_cancelled(async {\n"
+              "            let (admission, captured_head) = self.admit_cut(at).await?;"),
+             (("        cancellation.run_until_cancelled(async {\n"
+               "            let (admission, captured_head) = unchecked;"),)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             "                        let exact = at.selected(&head)?;", ("                        let exact = None;",)),
+             "                    let exact = at.selected(&head)?;", ("                    let exact = None;",)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
              "        let at = self.replica_cut(read, until)?;\n        self.plan_join_order_cut(",
              ("        let at = TypedCut::Head;\n        self.plan_join_order_cut(",)),

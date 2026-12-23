@@ -36,23 +36,6 @@ pub trait PlaintextReleaseCheck: Send + Sync {
     fn require_current(&self) -> Pin<Box<dyn Future<Output = rtdb_value::error::Result<RegionServed>> + Send + '_>>;
 }
 
-/// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
-/// It is a consistency hold, not authority: it can only bring a delivery's deadline earlier and keep its guard alive.
-pub struct ReleaseHold {
-    cutoff: Arc<ReadLease>,
-    hold: Arc<dyn Send + Sync>,
-}
-
-impl ReleaseHold {
-    pub fn new(cutoff: ReadLease, hold: impl Send + Sync + 'static) -> Self {
-        Self { cutoff: Arc::new(cutoff), hold: Arc::new(hold) }
-    }
-
-    pub fn into_parts(self) -> (Arc<ReadLease>, Arc<dyn Send + Sync>) {
-        (self.cutoff, self.hold)
-    }
-}
-
 /// A fixed transport cutoff checked by the scheduling clock, the wall clock when the host gave one, and the scheduling
 /// port's clock that counts a host suspend ([`Monotonic::through_suspend`]) when it has one.
 ///
@@ -645,13 +628,6 @@ impl PlaintextDelivery {
         self
     }
 
-    pub fn with_release_hold(mut self, permit: ReleaseHold) -> Self {
-        let (cutoff, hold) = permit.into_parts();
-        self.limit(cutoff);
-        self._holds.push(hold);
-        self
-    }
-
     fn limit(&mut self, lease: Arc<ReadLease>) {
         let sampled = self.monotonic.now();
         let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
@@ -850,20 +826,6 @@ mod tests {
         async fn check_grant(&self, _: &ObjectKey, _: &ReadContext) -> Result<(Option<Tick>, Option<Arc<dyn Send + Sync>>)> {
             Ok((None, None))
         }
-    }
-
-    #[test]
-    fn the_release_hold_preserves_the_original_deadline_and_retains_its_hold() {
-        let hold = Arc::new(());
-        let retained = Arc::downgrade(&hold);
-        let monotonic = rtdb_effects::system::monotonic();
-        let deadline = monotonic.now();
-        let permit = ReleaseHold::new(ReadLease::until(deadline, monotonic), hold);
-        let (cutoff, held) = permit.into_parts();
-        assert!(cutoff.provider_cutoff().is_some_and(|observed| observed <= deadline) && cutoff.check().is_err());
-        assert!(retained.upgrade().is_some());
-        drop(held);
-        assert!(retained.upgrade().is_none());
     }
 
     #[test]

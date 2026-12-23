@@ -122,7 +122,7 @@ impl NativeService {
             let through = page.through;
             let handoff = || async {
                 let grant = delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                let release = service.check_query_delivery(&call, &database).await?;
+                let release = service.check_query_delivery(&call, &database)?;
                 service.check_attachment(&call, &database)?;
                 call.handoff(grant, release, cutoff.clone()).map_err(status::map_status)
             };

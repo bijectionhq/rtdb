@@ -23,8 +23,6 @@ pub trait ExactReplicaRead: Send + Sync {
         &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<AdmittedQuery>;
 
-    async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()>;
-
     async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>>;
 }
 
@@ -40,10 +38,6 @@ impl ExactReplicaRead for Attachment {
         &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<AdmittedQuery> {
         self.query().admit_sql(at, database, sql, now, cancellation).await
-    }
-
-    async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.placed().check_read_delivery(cancellation).await
     }
 
     async fn clear_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<Cleared<()>> {

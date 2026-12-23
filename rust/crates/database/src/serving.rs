@@ -1,6 +1,5 @@
 //! Kernel-facing serving for a placed database.
 
-mod work_gate;
 mod family_member;
 mod feed_wait;
 mod owner_counters;
@@ -9,7 +8,6 @@ pub use family_member::{
     FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
     MemberSubjectPosition, MemberSubjectWork,
 };
-pub use work_gate::WriterWorkGate;
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
@@ -46,7 +44,6 @@ use crate::{
     transaction::{AnchorRouter, OrderedTransaction},
 };
 use feed_wait::{FeedWait, Found, Window};
-use work_gate::{GateEntry, WritePermit, closing_anomaly};
 
 
 /// A named local attachment that supplies a placed database to kernel-facing services.
@@ -353,7 +350,6 @@ pub struct HostedDatabase {
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
-    writer_gate: Option<Arc<WriterWorkGate>>,
     role: ServingRole,
     /// The writer's last signed tip, reused by every answer at or below it.
     signed_tip: tokio::sync::Mutex<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>>,
@@ -365,27 +361,20 @@ impl HostedDatabase {
         &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
         scope: &ReaderScope, cancellation: &CancellationToken, report: &rtdb_typed::read::ReadReport,
     ) -> Result<rtdb_typed::interest::WitnessInterest> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let admission = self.handle.admit_replica_read(Some(at)).await?;
-                let admission = &admission;
-                let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    self.handle.applied_head(), None, None, |head, read_ctx| async move {
-                        let storage = self.storage.with_read_context(&read_ctx);
-                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
-                        admission.require_cut(cut.basis.position())?;
-                        crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
-                            selection, positioned, now, report).await
-                    }).await?;
-                let _grant = delivery.grant().await?;
-                Ok(interest)
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let _admitted = self.enter()?;
-        operation.await
+        cancellation.run_until_cancelled(async {
+            let admission = self.handle.admit_replica_read(Some(at)).await?;
+            let admission = &admission;
+            let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                self.handle.applied_head(), None, None, |head, read_ctx| async move {
+                    let storage = self.storage.with_read_context(&read_ctx);
+                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
+                    admission.require_cut(cut.basis.position())?;
+                    crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
+                        selection, positioned, now, report).await
+                }).await?;
+            let _grant = delivery.grant().await?;
+            Ok(interest)
+        }).await.ok_or_else(interrupted)?
     }
 
     /// The follower read API of this attachment, whose database must be followed ([`DatabaseHandle::follow`]).
@@ -422,7 +411,6 @@ impl HostedDatabase {
             anchor_router: None,
             access: AttachmentAccess::default(),
             memory,
-            writer_gate: None,
             role: ServingRole::ReadWrite,
             signed_tip: tokio::sync::Mutex::new(None),
         }
@@ -479,20 +467,6 @@ impl HostedDatabase {
         self
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn with_writer_gate(mut self, gate: Arc<WriterWorkGate>) -> Self {
-        self.writer_gate = Some(gate);
-        self
-    }
-
-    fn enter(&self) -> Result<Option<WritePermit>> {
-        match self.writer_gate.as_deref().map(WriterWorkGate::enter) {
-            None => Ok(None),
-            Some(GateEntry::Admitted(permit)) => Ok(Some(permit)),
-            Some(GateEntry::Closing) => Err(closing_anomaly()),
-        }
-    }
-
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
     pub async fn applied_head(&self) -> Result<UnopenedHead> {
@@ -539,9 +513,7 @@ impl HostedDatabase {
     where
         F: Future<Output = Result<T>>,
     {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.wait_for_statement_cut(wait, try_cut)).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.wait_for_statement_cut(wait, try_cut)).await.ok_or_else(interrupted)?
     }
 
     async fn wait_for_statement_cut<T, F>(&self, wait: Duration, try_cut: impl FnMut() -> F) -> Result<T>
@@ -627,7 +599,7 @@ impl AdapterLifecyclePort<'_> {
     pub async fn update_cursor_pin(
         &self, name: String, command: rtdb_history::history_pin::CursorPinCommand,
     ) -> Result<rtdb_history::history_pin::CursorPinGrant> {
-        self.0.serve(self.0.handle.update_cursor_pin(name, command)).await
+        self.0.handle.update_cursor_pin(name, command).await
     }
 
     /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
@@ -638,7 +610,7 @@ impl AdapterLifecyclePort<'_> {
     /// A submission's definite refusal with no receipt settles the pins armed on it and fences its key
     /// (`HistoryPinRequestRefused`). `false` when a receipt of the key recorded them first: the key applied after all.
     pub async fn refuse_pin_request(&self, transaction_key: Vec<u8>, _cancellation: &CancellationToken) -> Result<bool> {
-        self.0.serve(async { self.0.handle.refuse_pin_request(&transaction_key).await }).await
+        self.0.handle.refuse_pin_request(&transaction_key).await
     }
 
     /// The database's pin register at a fresh keeper witness: each class's budget and its live members, and each asked
@@ -665,10 +637,6 @@ impl AdapterLifecyclePort<'_> {
 }
 
 impl HostedDatabase {
-    pub async fn check_read_delivery(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.release_read(cancellation).await.map(drop)
-    }
-
     /// Returns the evidence that the cell's region still answers, which clears one delivery.
     pub async fn check_erased_since(
         &self, basis: &InflightBasis, cancellation: &CancellationToken,
@@ -682,14 +650,6 @@ impl HostedDatabase {
         Ok(crate::delivery::cleared::Cleared::checked((), region))
     }
 
-    pub async fn release_read(&self, cancellation: &CancellationToken) -> Result<Option<crate::delivery::ReleaseHold>> {
-        cancellation.run_until_cancelled(async {
-            let admitted = self.enter()?;
-            let monotonic = self.handle.monotonic();
-            let started = monotonic.now();
-            Ok(admitted.map(|permit| crate::delivery::release_hold(started, permit.into_guard(), monotonic)))
-        }).await.ok_or_else(interrupted)?
-    }
 }
 
 impl HealthPort<'_> {
@@ -700,7 +660,7 @@ impl HealthPort<'_> {
     pub fn region_exposure(&self) -> Option<rtdb_writer::RegionExposure> { self.0.handle.region_exposure() }
 
     pub async fn finish_block(&self) -> Result<bool> {
-        self.0.serve(self.0.handle.finish_block()).await
+        self.0.handle.finish_block().await
     }
 }
 
@@ -720,15 +680,13 @@ impl HostedDatabase {
         scope: &ReaderScope,
         cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
-        self.serve(async {
-            request.require_limit()?;
-            let request = &request;
-            request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
-                let (head, floor) = self.admitted_change_head().await?;
-                let page = change_page(self.change_source_with(&head, storage, floor), request, scope).await?;
-                self.handle.require_current_family(&InflightBasis::of(&head)).await?;
-                Ok(page)
-            }).await
+        request.require_limit()?;
+        let request = &request;
+        request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
+            let (head, floor) = self.admitted_change_head().await?;
+            let page = change_page(self.change_source_with(&head, storage, floor), request, scope).await?;
+            self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+            Ok(page)
         }).await
     }
 
@@ -877,49 +835,47 @@ impl HostedDatabase {
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<PlannedJoinOrder> {
         let may_probe = request.may_probe_stats(request.stats_access(scope))?;
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let (admission, captured_head) = self.admit_cut(at).await?;
-                let admission = &admission;
-                let capture = self.captured(captured_head);
-                let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
-                    Arc::clone(&self.memory),
-                    admission,
-                    capture,
-                    None,
-                    Some(report),
-                    |head, read_ctx| async move {
-                        let storage = self.storage.with_read_context(&read_ctx);
-                        let exact = at.selected(&head)?;
-                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
-                        let position = cut.basis.position();
-                        admission.require_cut(position)?;
-                        report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?)?;
-                        let definitions = if may_probe {
-                            let mut budget = storage.read_budget()?;
-                            Some(crate::feeds::registry_definitions(&head, &storage, cut, &mut budget).await?)
-                        } else {
-                            None
-                        };
-                        let choice = crate::feeds::plan_join_order_at(
-                            &head,
-                            position,
-                            definitions.as_ref(),
-                            request,
-                            scope,
-                        )?;
-                        Ok((cut, choice, report.evidence().cover))
-                    },
-                ).await?;
-                Ok(PlannedJoinOrder {
-                    cut,
-                    choice,
-                    delivery: delivery as Arc<dyn crate::feeds::AdapterReadDelivery>,
-                    custody_edep,
-                    served_by_replica: !self.handle.is_seat(),
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let (admission, captured_head) = self.admit_cut(at).await?;
+            let admission = &admission;
+            let capture = self.captured(captured_head);
+            let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
+                Arc::clone(&self.memory),
+                admission,
+                capture,
+                None,
+                Some(report),
+                |head, read_ctx| async move {
+                    let storage = self.storage.with_read_context(&read_ctx);
+                    let exact = at.selected(&head)?;
+                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
+                    let position = cut.basis.position();
+                    admission.require_cut(position)?;
+                    report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?)?;
+                    let definitions = if may_probe {
+                        let mut budget = storage.read_budget()?;
+                        Some(crate::feeds::registry_definitions(&head, &storage, cut, &mut budget).await?)
+                    } else {
+                        None
+                    };
+                    let choice = crate::feeds::plan_join_order_at(
+                        &head,
+                        position,
+                        definitions.as_ref(),
+                        request,
+                        scope,
+                    )?;
+                    Ok((cut, choice, report.evidence().cover))
+                },
+            ).await?;
+            Ok(PlannedJoinOrder {
+                cut,
+                choice,
+                delivery: delivery as Arc<dyn crate::feeds::AdapterReadDelivery>,
+                custody_edep,
+                served_by_replica: !self.handle.is_seat(),
+            })
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Captures a page from Home and the progress to wait on if there are no selected changes yet.
@@ -930,16 +886,14 @@ impl HostedDatabase {
         use rtdb_typed::submit::global_changes::require_scope;
         use rtdb_value::coord::Version;
         require_scope(scope)?;
-        self.serve(async {
-            let progress = self.watch_applied().await;
-            let head = self.linearizable_head().await?;
-            let admission = self.handle.admit_replica_read(None).await?;
-            let fold = head.registers().fold();
-            let birth = fold.meta.inherited_birth_version().unwrap_or_default();
-            let floor = Version(admission.floor_in_force()).max(birth);
-            let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;
-            Ok((page, progress))
-        }).await
+        let progress = self.watch_applied().await;
+        let head = self.linearizable_head().await?;
+        let admission = self.handle.admit_replica_read(None).await?;
+        let fold = head.registers().fold();
+        let birth = fold.meta.inherited_birth_version().unwrap_or_default();
+        let floor = Version(admission.floor_in_force()).max(birth);
+        let page = fold.meta.named_global_changes_through(keys, floor, after, fold.applied_version())?;
+        Ok((page, progress))
     }
 
     /// Projects the global register at the ordinary evidenced read cut.
@@ -967,44 +921,42 @@ impl HostedDatabase {
     ) -> Result<(rtdb_typed::place_census::ObservedPage, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use rtdb_typed::place_census::Start;
 
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                request.check_limit()?;
-                let (at, cursor, captured_head) = match request.start {
-                    Start::Head => {
-                        let head = self.handle.confirm_head_read_captured().await?;
-                        (None, None, Some(head))
-                    }
-                    Start::At(at) => (Some(at), None, None),
-                    Start::Resume(token) => {
-                        let cursor = self.tokens.open_place_census_cursor(&token).await?;
-                        let (at, head) = if request.hold.is_some() {
-                            (None, Some(self.handle.confirm_head_read_captured().await?))
-                        } else {
-                            (Some(cursor.cut.basis.position()), None)
-                        };
-                        (at, Some(cursor), head)
-                    }
-                };
-                let admission = self.handle.admit_replica_read(at).await?;
-                let admission = &admission;
-                let capture = async {
-                    match captured_head {
-                        Some(head) => Ok(head),
-                        None => self.handle.applied_head().await,
-                    }
-                };
-                let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    capture, None, Some(report), |head, read_ctx| async move {
-                        let storage = self.storage.with_read_context(&read_ctx);
-                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
-                        admission.require_cut(cut.basis.position())?;
-                        crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
-                            cut, cursor, request.limit, request.hold, report).await
-                    }).await?;
-                Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            request.check_limit()?;
+            let (at, cursor, captured_head) = match request.start {
+                Start::Head => {
+                    let head = self.handle.confirm_head_read_captured().await?;
+                    (None, None, Some(head))
+                }
+                Start::At(at) => (Some(at), None, None),
+                Start::Resume(token) => {
+                    let cursor = self.tokens.open_place_census_cursor(&token).await?;
+                    let (at, head) = if request.hold.is_some() {
+                        (None, Some(self.handle.confirm_head_read_captured().await?))
+                    } else {
+                        (Some(cursor.cut.basis.position()), None)
+                    };
+                    (at, Some(cursor), head)
+                }
+            };
+            let admission = self.handle.admit_replica_read(at).await?;
+            let admission = &admission;
+            let capture = async {
+                match captured_head {
+                    Some(head) => Ok(head),
+                    None => self.handle.applied_head().await,
+                }
+            };
+            let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                capture, None, Some(report), |head, read_ctx| async move {
+                    let storage = self.storage.with_read_context(&read_ctx);
+                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
+                    admission.require_cut(cut.basis.position())?;
+                    crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
+                        cut, cursor, request.limit, request.hold, report).await
+                }).await?;
+            Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
+        }).await.ok_or_else(interrupted)?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1075,38 +1027,36 @@ impl HostedDatabase {
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         let work = &work;
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                if !self.handle.is_seat() { return Err(rtdb_writer::adapter_submit::not_seat()); }
-                if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
-                    return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
+        cancellation.run_until_cancelled(async {
+            if !self.handle.is_seat() { return Err(rtdb_writer::adapter_submit::not_seat()); }
+            if queries.iter().flat_map(|query| query.predicates()).any(|predicate| predicate.has_membership()) {
+                return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
+            }
+            let (head, generation, position) = self.handle.writes.speculative_head(epoch, pool).await?;
+            let (admission, _) = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
+            let release = SpeculativeReadRelease {
+                database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
+                report: work.clone(),
+                mask: admission.family_closure().read_fingerprint(),
+            };
+            let capture = std::future::ready(Ok(UnopenedHead::from(head)));
+            let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
+                let storage = self.storage.with_read_context(&read_ctx);
+                // The writer's row cut includes the speculative suffix and excludes control-only log positions.
+                let cut = head.cut();
+                let register = head.census_register().clone();
+                let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
+                let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work).await;
+                if rows.is_err() && work.enabled()
+                    && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
+                {
+                    work.discard();
+                    return Err(error);
                 }
-                let (head, generation, position) = self.handle.writes.speculative_head(epoch, pool).await?;
-                let (admission, _) = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
-                let release = SpeculativeReadRelease {
-                    database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
-                    report: work.clone(),
-                    mask: admission.family_closure().read_fingerprint(),
-                };
-                let capture = std::future::ready(Ok(UnopenedHead::from(head)));
-                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
-                    let storage = self.storage.with_read_context(&read_ctx);
-                    // The writer's row cut includes the speculative suffix and excludes control-only log positions.
-                    let cut = head.cut();
-                    let register = head.census_register().clone();
-                    let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
-                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, options, None, work).await;
-                    if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
-                    {
-                        work.discard();
-                        return Err(error);
-                    }
-                    rows
-                }).await?;
-                Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>, generation, position))
-            }).await.ok_or_else(interrupted)?
-        }).await
+                rows
+            }).await?;
+            Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>, generation, position))
+        }).await.ok_or_else(interrupted)?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1153,117 +1103,115 @@ impl HostedDatabase {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         let work = &work;
-        self.serve(async {
-            let (inner, view) = cancellation.run_until_cancelled(async {
-                // A fresh generation must precede the family-mask opening on every route.
-                let custody = if record_answers && !strict_scan {
-                    Some(self.tokens.admit_answers().await?)
-                } else { None };
-                let (admission, captured_head) = self.admit_cut(at).await?;
-                let admission = &admission;
-                let capture = self.captured(captured_head);
-                self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
-                    let storage = self.storage.with_read_context(&read_ctx);
-                    let exact = at.selected(&head)?;
-                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
-                    let register = match exact {
-                        Some(position) => head.census_register_at(position).clone(),
-                        None => head.census_register().clone(),
-                    };
-                    let position = cut.basis.position();
-                    admission.require_cut(position)?;
-                    // Pre-scan structural epoch pushdown: evaluate the caller's epoch expectation at `cut`
-                    // immediately after head capture and cut admission, BEFORE any query execution or page I/O.
-                    let epochs = head.fold().meta.index().structural_epoch_view();
-                    let observed_epochs = if let Some(expected) = expect_epochs {
-                        match epochs.check_at(cut.basis.version(), expected) {
-                            Ok(observed) => observed,
-                            Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => {
-                                return Ok::<_, Anomaly>(TypedReadInner::EpochMismatch {
-                                    cut,
-                                    mismatch,
-                                    history_truncated: epochs.history_truncated(),
-                                });
-                            }
-                            Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => {
-                                return Ok::<_, Anomaly>(TypedReadInner::EpochRefused { cut, refusal });
-                            }
+        let (inner, view) = cancellation.run_until_cancelled(async {
+            // A fresh generation must precede the family-mask opening on every route.
+            let custody = if record_answers && !strict_scan {
+                Some(self.tokens.admit_answers().await?)
+            } else { None };
+            let (admission, captured_head) = self.admit_cut(at).await?;
+            let admission = &admission;
+            let capture = self.captured(captured_head);
+            self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
+                let storage = self.storage.with_read_context(&read_ctx);
+                let exact = at.selected(&head)?;
+                let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
+                let register = match exact {
+                    Some(position) => head.census_register_at(position).clone(),
+                    None => head.census_register().clone(),
+                };
+                let position = cut.basis.position();
+                admission.require_cut(position)?;
+                // Pre-scan structural epoch pushdown: evaluate the caller's epoch expectation at `cut`
+                // immediately after head capture and cut admission, BEFORE any query execution or page I/O.
+                let epochs = head.fold().meta.index().structural_epoch_view();
+                let observed_epochs = if let Some(expected) = expect_epochs {
+                    match epochs.check_at(cut.basis.version(), expected) {
+                        Ok(observed) => observed,
+                        Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => {
+                            return Ok::<_, Anomaly>(TypedReadInner::EpochMismatch {
+                                cut,
+                                mismatch,
+                                history_truncated: epochs.history_truncated(),
+                            });
                         }
-                    } else {
-                        None
-                    };
-                    let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
-                        .with_context("cut", position.into());
-                    let rows = if strict_scan {
-                        if position == 0 { return Err(required()); }
-                        let [query] = queries.as_slice() else {
-                            return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
-                        };
-                        crate::feeds::read_strict_scan_at(
-                            &head, &storage, query, cut, register, scope, work,
-                        ).await
-                    } else {
-                        let options = crate::feeds::TypedReadOptions {
-                            record_answers, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
-                        };
-                        read_typed_at(
-                            &head, &storage, &queries, cut, register, scope, options, Some(&self.tokens), work,
-                        ).await
-                    };
-                    if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
-                    {
-                        work.discard();
-                        return Err(error);
-                    }
-                    let mut rows = rows?;
-                    if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
-                    let position = rows.cut.basis.position();
-                    if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
-                        use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
-                        let opening = self.handle.read_cut_opening(position).await?
-                            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
-                                .with_context("position", position.into()))?;
-                        match opening {
-                            CutOpening::Frame(exact) => {
-                                if exact.frame.opening.header.requires_extension() {
-                                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
-                                        .with_context("cut", position.into()));
-                                }
-                                rows.frame_digest = Some(exact.digest());
-                                rows.exact_seal = Some(exact.witness);
-                                rows.frame = Some(exact.frame);
-                            }
-                            // The birth record signs the cut and what the database was born on. A window, a row or a
-                            // register at the cut needs a frame of its own, so those reads have nothing to open.
-                            CutOpening::Birth(_) if strict_scan || evidence == AdapterReadEvidence::Audit || !globals.is_empty() => {
-                                return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
-                            }
-                            CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
-                            CutOpening::Birth(birth) => rows.birth = Some(birth),
+                        Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => {
+                            return Ok::<_, Anomaly>(TypedReadInner::EpochRefused { cut, refusal });
                         }
                     }
-                    if evidence == AdapterReadEvidence::Audit {
-                        rows.audit = Some(self.build_read_audit_evidence(&head, &storage, &rows).await?);
+                } else {
+                    None
+                };
+                let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+                    .with_context("cut", position.into());
+                let rows = if strict_scan {
+                    if position == 0 { return Err(required()); }
+                    let [query] = queries.as_slice() else {
+                        return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
+                    };
+                    crate::feeds::read_strict_scan_at(
+                        &head, &storage, query, cut, register, scope, work,
+                    ).await
+                } else {
+                    let options = crate::feeds::TypedReadOptions {
+                        record_answers, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
+                    };
+                    read_typed_at(
+                        &head, &storage, &queries, cut, register, scope, options, Some(&self.tokens), work,
+                    ).await
+                };
+                if rows.is_err() && work.enabled()
+                    && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
+                {
+                    work.discard();
+                    return Err(error);
+                }
+                let mut rows = rows?;
+                if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
+                let position = rows.cut.basis.position();
+                if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
+                    use rtdb_writer::cut_evidence::{CutOpening, inherited_cut};
+                    let opening = self.handle.read_cut_opening(position).await?
+                        .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
+                            .with_context("position", position.into()))?;
+                    match opening {
+                        CutOpening::Frame(exact) => {
+                            if exact.frame.opening.header.requires_extension() {
+                                return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                                    .with_context("cut", position.into()));
+                            }
+                            rows.frame_digest = Some(exact.digest());
+                            rows.exact_seal = Some(exact.witness);
+                            rows.frame = Some(exact.frame);
+                        }
+                        // The birth record signs the cut and what the database was born on. A window, a row or a
+                        // register at the cut needs a frame of its own, so those reads have nothing to open.
+                        CutOpening::Birth(_) if strict_scan || evidence == AdapterReadEvidence::Audit || !globals.is_empty() => {
+                            return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
+                        }
+                        CutOpening::Inherited { through, .. } => return Err(inherited_cut(position, through)),
+                        CutOpening::Birth(birth) => rows.birth = Some(birth),
                     }
-                    if !globals.is_empty() {
-                        rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
-                    }
-                    Ok::<_, Anomaly>(TypedReadInner::Read { rows, epochs, observed_epochs })
-                }).await
-            }).await.ok_or_else(interrupted)??;
-            Ok(match inner {
-                TypedReadInner::Read { rows, epochs, observed_epochs } => {
-                    CommittedReadOutcome::Read(CommittedRead { rows, delivery: view, epochs, observed_epochs })
                 }
-                TypedReadInner::EpochMismatch { cut, mismatch, history_truncated } => {
-                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery: view }
+                if evidence == AdapterReadEvidence::Audit {
+                    rows.audit = Some(self.build_read_audit_evidence(&head, &storage, &rows).await?);
                 }
-                TypedReadInner::EpochRefused { cut, refusal } => {
-                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery: view }
+                if !globals.is_empty() {
+                    rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
                 }
-            })
-        }).await
+                Ok::<_, Anomaly>(TypedReadInner::Read { rows, epochs, observed_epochs })
+            }).await
+        }).await.ok_or_else(interrupted)??;
+        Ok(match inner {
+            TypedReadInner::Read { rows, epochs, observed_epochs } => {
+                CommittedReadOutcome::Read(CommittedRead { rows, delivery: view, epochs, observed_epochs })
+            }
+            TypedReadInner::EpochMismatch { cut, mismatch, history_truncated } => {
+                CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery: view }
+            }
+            TypedReadInner::EpochRefused { cut, refusal } => {
+                CommittedReadOutcome::EpochRefused { cut, refusal, delivery: view }
+            }
+        })
     }
 
     /// Builds opt-in keyless [`rtdb_history::audit::ReadAuditEvidence`] for every returned row.
@@ -1558,13 +1506,13 @@ impl HostedDatabase {
     pub async fn adapter_read_index(
         &self, scope: Option<rtdb_typed::read::ReadIndexScope>,
     ) -> Result<rtdb_value::coord::Cut> {
-        self.serve(self.handle.certify_read_index(scope)).await
+        self.handle.certify_read_index(scope).await
     }
 
 
     /// What opens the last position of a change page: its frame, or the birth record for history this database began with.
     pub async fn adapter_cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
-        self.serve(self.handle.read_cut_opening(position)).await
+        self.handle.read_cut_opening(position).await
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
@@ -1572,16 +1520,14 @@ impl HostedDatabase {
     pub async fn adapter_changes(
         &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(async {
-            let head = self.applied_head().await?;
-            let admission = self.handle.admit_replica_read(None).await?;
-            let head = admission.mask(&head);
-            let page = crate::feeds::read_adapter_changes_from_floor(
-                &head, &self.storage, &request, admission.floor_in_force(),
-            ).await?;
-            self.handle.require_current_family(&InflightBasis::of(&head)).await?;
-            Ok(page)
-        }).await
+        let head = self.applied_head().await?;
+        let admission = self.handle.admit_replica_read(None).await?;
+        let head = admission.mask(&head);
+        let page = crate::feeds::read_adapter_changes_from_floor(
+            &head, &self.storage, &request, admission.floor_in_force(),
+        ).await?;
+        self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+        Ok(page)
     }
 
     /// Reads a captured lane using the never-placed owner's signed postings and ordinary read admission.
@@ -1590,19 +1536,17 @@ impl HostedDatabase {
         lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
         cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.applied_head().await?;
-                let admission = self.handle.admit_replica_read(None).await?;
-                let head = admission.mask(&head);
-                let keyed_basis = InflightBasis::of(&head);
-                let page = crate::feeds::read_adapter_keyed_changes(
-                    &head, &self.storage, &request, admission.floor_in_force(), place, key, lane,
-                ).await?;
-                self.handle.require_current_family(&keyed_basis).await?;
-                Ok(page)
-            }).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async {
+            let head = self.applied_head().await?;
+            let admission = self.handle.admit_replica_read(None).await?;
+            let head = admission.mask(&head);
+            let keyed_basis = InflightBasis::of(&head);
+            let page = crate::feeds::read_adapter_keyed_changes(
+                &head, &self.storage, &request, admission.floor_in_force(), place, key, lane,
+            ).await?;
+            self.handle.require_current_family(&keyed_basis).await?;
+            Ok(page)
+        }).await.ok_or_else(interrupted)?
     }
 
     /// Resolves the exact cursor revision named by a live keyed interest.
@@ -1610,30 +1554,30 @@ impl HostedDatabase {
         &self, address: rtdb_typed::submit::reaction::ReactionAddress, principal: rtdb_value::hash::Digest,
         guard: rtdb_typed::changes::lanes::LaneGuard,
     ) -> Result<(rtdb_typed::changes::KeySelector, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
-        self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
+        self.handle.writes.open_reaction_lane(address, principal, guard).await
     }
 
     pub async fn lookup_reaction_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        self.serve(self.handle.writes.lookup_reaction_layout(id, principal)).await
+        self.handle.writes.lookup_reaction_layout(id, principal).await
     }
 
     /// Reads the current lane of a pending keyed reaction firing from the attached writer.
     pub async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
-        self.serve(self.handle.writes.reaction_lane_for_firing(firing, principal)).await
+        self.handle.writes.reaction_lane_for_firing(firing, principal).await
     }
 
     /// Checks the current signed-history enrollment for a standalone declared-column filter.
     pub async fn require_declared_key_history(
         &self, table: rtdb_value::id::TableRef, key: rtdb_typed::changes::KeySelector, predecessor: rtdb_value::coord::Version,
     ) -> Result<()> {
-        self.serve(self.handle.writes.require_declared_key_history(table, key, predecessor)).await
+        self.handle.writes.require_declared_key_history(table, key, predecessor).await
     }
 
     /// Admits the signed receipt history needed by a never-placed keyed interest.
     pub async fn require_keyed_history(&self) -> Result<()> {
-        self.serve(async { self.linearizable_head().await?.require_keyed_history() }).await
+        self.linearizable_head().await?.require_keyed_history()
     }
 
 
@@ -1651,24 +1595,18 @@ impl HostedDatabase {
     /// A fresh keeper witness `(floor, ceiling)` of this database's log, µs, of a round joined after this call: what a
     /// routed answer read here caps its window from once the read is done.
     pub async fn keeper_round(&self) -> Result<(i64, i64)> {
-        self.serve(async {
-            let now = self.handle.writes.keeper_time().await?.witness().await?;
-            Ok((now.lower().0, now.upper().0))
-        }).await
+        let now = self.handle.writes.keeper_time().await?.witness().await?;
+        Ok((now.lower().0, now.upper().0))
     }
 
     /// A fresh keeper witness's true-time lower bound (X-7): the only time a live feed lapses a clock premise at.
     pub async fn adapter_witnessed_lower(&self) -> Result<Timestamp> {
-        self.serve(async {
-            Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
-        }).await
+        Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
     }
 
     pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<rtdb_index_witness::witness::PlaceCensusHold> {
-        self.serve(async {
-            let time = self.handle.writes.keeper_time().await?.witness().await?;
-            self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower())
-        }).await
+        let time = self.handle.writes.keeper_time().await?.witness().await?;
+        self.handle.linearizable_head().await?.named_feed_hold(name, after, time.lower())
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
@@ -1690,12 +1628,10 @@ impl HostedDatabase {
     }
 
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {
-        self.serve(async {
-            let head = self.admitted_feed_head().await?;
-            let cut = head.cut();
-            let system_time = self.judged_time(&head, cut.basis.position()).await?;
-            Ok(AdapterWitnessHead { cut: Cut { system_time, ..cut }, head })
-        }).await
+        let head = self.admitted_feed_head().await?;
+        let cut = head.cut();
+        let system_time = self.judged_time(&head, cut.basis.position()).await?;
+        Ok(AdapterWitnessHead { cut: Cut { system_time, ..cut }, head })
     }
 
     /// The time that `position`, the head's own, has in the history that stands. After a restore the head still carries the
@@ -1708,7 +1644,7 @@ impl HostedDatabase {
         &self, observed: &AdapterWitnessHead, after: u64, include_after: bool, through: Option<u64>,
         scopes: &[&ReaderScope],
     ) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, scopes)).await
+        crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, scopes).await
     }
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
@@ -1747,62 +1683,50 @@ impl HostedDatabase {
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
     ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
-        self.serve(async {
-            let head = &observed.head;
-            let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
-            report.observe_cover(dependency)?;
-            let judged = head.live_witness(&self.storage, witness, scope, now).await?;
-            Ok((judged, dependency))
-        }).await
+        let head = &observed.head;
+        let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
+        report.observe_cover(dependency)?;
+        let judged = head.live_witness(&self.storage, witness, scope, now).await?;
+        Ok((judged, dependency))
     }
 
     /// The timed cut of the commit at `at`, at or below the judged head: where an invalidation it caused is stamped.
     pub async fn adapter_witness_cause(&self, observed: &AdapterWitnessHead, at: Version) -> Result<Cut> {
-        self.serve(async {
-            let system_time = match at {
-                Version(0) => Timestamp::MIN,
-                at if at == observed.cut.basis.version() => observed.cut.system_time,
-                at => self.storage.batch_time(&observed.head, at.0).await?,
-            };
-            Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })
-        }).await
+        let system_time = match at {
+            Version(0) => Timestamp::MIN,
+            at if at == observed.cut.basis.version() => observed.cut.system_time,
+            at => self.storage.batch_time(&observed.head, at.0).await?,
+        };
+        Ok(Cut { basis: Basis::new(observed.cut.basis.database_id(), at.0), system_time })
     }
 
     /// The definition of a typed table at the confirmed head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
         &self, table: &rtdb_typed::model::TableName, _cancellation: &CancellationToken,
     ) -> Result<rtdb_typed::model::Defined> {
-        self.serve(async {
-            self.linearizable_head().await?.definition(&self.storage, table).await
-        }).await
+        self.linearizable_head().await?.definition(&self.storage, table).await
     }
 
     /// The definition that a feed page after version `after`, or `inside` its commit, reads the rows of `table` under.
     pub async fn adapter_feed_definition(
         &self, table: &rtdb_typed::model::TableName, after: u64, inside: bool,
     ) -> Result<crate::feeds::FeedDefinition> {
-        self.serve(async {
-            self.linearizable_head().await?.feed_definition(&self.storage, table, after, inside).await
-        }).await
+        self.linearizable_head().await?.feed_definition(&self.storage, table, after, inside).await
     }
 
     /// Takes the initial family mask before the first page of a live feed.
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
-        self.serve(async {
-            let head = self.applied_head().await?;
-            let meta = &head.registers().fold().meta;
-            if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
-                return Ok(None);
-            }
-            Ok(Some(FeedFamilyBasis(self.handle.observe_family_mask().await?)))
-        }).await
+        let head = self.applied_head().await?;
+        let meta = &head.registers().fold().meta;
+        if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
+            return Ok(None);
+        }
+        Ok(Some(FeedFamilyBasis(self.handle.observe_family_mask().await?)))
     }
 
     pub async fn adapter_feed_family_advanced(&self, basis: &FeedFamilyBasis) -> Result<bool> {
-        self.serve(async {
-            let masks = self.handle.observe_family_mask().await?;
-            Ok(masks.inherited_unit_masks_advanced_since(&basis.0))
-        }).await
+        let masks = self.handle.observe_family_mask().await?;
+        Ok(masks.inherited_unit_masks_advanced_since(&basis.0))
     }
 
     /// Clears a feed page read since `basis` was taken: `None` once an ancestor's erase advanced past it. A database
@@ -1871,9 +1795,9 @@ impl HostedDatabase {
     async fn feed_router_places(
         &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64,
     ) -> Result<BTreeSet<(TableRef, Vec<u8>)>> {
-        self.serve(rtdb_tx::typed::routers::changed_router_places(
+        rtdb_tx::typed::routers::changed_router_places(
             head, self.storage.engine_files(), Version(after), head.cut(), Version(through),
-        )).await
+        ).await
     }
 
     /// Waits until this database's writer raises the restorable floor above `observed`, including a raise before the
@@ -1900,11 +1824,11 @@ impl HostedDatabase {
 
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
     pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterWriter> {
-        self.serve(async { self.handle.adapter_writer().await }).await
+        self.handle.adapter_writer().await
     }
 
     pub async fn adapter_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
-        self.serve(async { self.handle.writes.bind_submit_writer() }).await
+        self.handle.writes.bind_submit_writer()
     }
 
     /// The adapter's submit, under the writer epoch its exchange bound. The answer carries its own frame with its
@@ -1917,10 +1841,9 @@ impl HostedDatabase {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
-    /// Runs a write under a retry key. A closing attachment or a cancelled call, started or not, ends it without the
-    /// writer's comparison of the key's receipt, so prior use of the key stays unknown.
+    /// Runs a write under a retry key. A cancelled call, started or not, ends it without the writer's comparison of the
+    /// key's receipt, so prior use of the key stays unknown.
     async fn serve_keyed<T>(&self, cancellation: &CancellationToken, write: impl Future<Output = Result<T>>) -> Result<T> {
-        let _admitted = self.enter().map_err(Anomaly::with_prior_use_unknown)?;
         cancellation.run_until_cancelled(write).await.ok_or_else(|| interrupted().with_prior_use_unknown())?
     }
 
@@ -1942,10 +1865,8 @@ impl HostedDatabase {
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
         deadline: Timestamp, cancellation: &CancellationToken,
     ) -> Result<rtdb_typed::reservation::Grant> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, deadline))
-                .await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, deadline))
+            .await.ok_or_else(interrupted)?
     }
 
     pub async fn adapter_stage_publication(
@@ -1955,10 +1876,8 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
     ) -> Result<rtdb_writer::publication::StagedPart> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part))
-                .await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part))
+            .await.ok_or_else(interrupted)?
     }
 
     pub async fn adapter_publish(
@@ -1985,32 +1904,26 @@ impl HostedDatabase {
         manifest: rtdb_value::hash::Digest, cancellation: &CancellationToken,
     ) -> Result<u64> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest))
-                .await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest))
+            .await.ok_or_else(interrupted)?
     }
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterHandoff> {
-        self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
+        self.handle.adapter_handoff(from_epoch).await
     }
 
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key)).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key)).await.ok_or_else(interrupted)?
     }
 
     /// The writer's evidence of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
     async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::sealed_frame::CommittedTip>> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
-                .await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
+            .await.ok_or_else(interrupted)?
     }
 
     /// The writer's seal of a committed tip at or past the version `covers`, or, while its segment holds no batch, that segment's
@@ -2031,9 +1944,7 @@ impl HostedDatabase {
     /// The original seal authenticating the frame at `position`, read from the log or its archive.
     /// A position without a committed frame is refused `CUT_UNSEALABLE`.
     pub async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
-        }).await
+        cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
     }
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
@@ -2052,47 +1963,43 @@ impl HostedDatabase {
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
         terms: rtdb_history::history_pin::PinTerms, _cancellation: &CancellationToken,
     ) -> Result<rtdb_value::coord::TimedCut> {
-        self.serve(async { self.handle.pin_feed(&name, after, until, class, terms).await }).await
+        self.handle.pin_feed(&name, after, until, class, terms).await
     }
 
     async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
-        self.serve(async { self.handle.release_pin(&name).await }).await
+        self.handle.release_pin(&name).await
     }
 
     /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.
     async fn pin_register(
         &self, asked: &[rtdb_history::history_pin::PinAccountAsked], _cancellation: &CancellationToken,
     ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
-        self.serve(async {
-            let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
-            let head = self.handle.linearizable_head().await?;
-            Ok((head.pin_register(asked, witnessed), head.cut()))
-        }).await
+        let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
+        let head = self.handle.linearizable_head().await?;
+        Ok((head.pin_register(asked, witnessed), head.cut()))
     }
 
     async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {
-        self.serve(async { self.handle.raise_floor(requested).await }).await
+        self.handle.raise_floor(requested).await
     }
 
     async fn erase_status(
         &self, position: u64, ordinal: u32, _cancellation: &CancellationToken,
     ) -> Result<EraseStatusRead> {
-        self.serve(async {
-            // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
-            let head = self.handle.linearizable_head().await?;
-            let current = head.cut();
-            if position == 0 || position > current.basis.position() {
-                return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
-            }
-            let recorded = self.handle.recorded_erase(position, ordinal).await?;
-            let held_losses = recorded.held_losses;
-            if let Some(state) = recorded.retired {
-                return Ok(EraseStatusRead { state, held_losses, read_at: current });
-            }
-            let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
-            let state = self.handle.erase_status(erased, &head).await?;
-            Ok(EraseStatusRead { state, held_losses, read_at: current })
-        }).await
+        // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
+        let head = self.handle.linearizable_head().await?;
+        let current = head.cut();
+        if position == 0 || position > current.basis.position() {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
+        }
+        let recorded = self.handle.recorded_erase(position, ordinal).await?;
+        let held_losses = recorded.held_losses;
+        if let Some(state) = recorded.retired {
+            return Ok(EraseStatusRead { state, held_losses, read_at: current });
+        }
+        let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
+        let state = self.handle.erase_status(erased, &head).await?;
+        Ok(EraseStatusRead { state, held_losses, read_at: current })
     }
 
 }

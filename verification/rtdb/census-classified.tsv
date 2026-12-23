@@ -560,14 +560,11 @@ rust/crates/database/src/serving.rs	release_pin	shell	passes the name to the han
 rust/crates/database/src/serving.rs	require_declared_key_history	shell	passes the call to the writer, which decides, inside serve
 rust/crates/database/src/serving.rs	require_keyed_history	shell	require_keyed_history of the linearizable head decides; open callees: require_keyed_history (database/src/confirmed_head.rs)
 rust/crates/database/src/serving.rs	runtime_now	shell	reads the clock
-rust/crates/database/src/serving.rs	serve	shell	enter decides; the permit is held while the operation runs; open callees: enter (this file)
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
 rust/crates/database/src/serving.rs	transact	shell	passes the request and the route to transact_via; open callees: transact_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_anchored	shell	passes the key and the route to tx_status_anchored_via; open callees: anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_at	shell	passes the key and the route to tx_status_at_via; open callees: tx_status_at_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle inside serve
-rust/crates/database/src/serving/work_gate.rs	close	shell	one atomic store
-rust/crates/database/src/serving/work_gate.rs	wait_drained	shell	waits until every permit is back
 rust/crates/database/src/transaction.rs	with_permit_provenance	shell	passes the provenance to the request, which decides
 rust/crates/database/src/writes.rs	transact	shell	passes the call to transact_via without a route; open callees: transact_via (this file)
 rust/crates/database/src/writes.rs	transact_at_epoch	shell	require_unrestricted_decision decides; then the writer transacts; open callees: require_unrestricted_decision (database/src/transaction.rs)
@@ -1096,7 +1093,6 @@ rust/crates/native-api/src/grpc/client.rs	tx_status	shell	one unary call of the 
 rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	admits the attachment through admit_attached and passes the basis to check_query_delivery of rtdb-session; both decide
 rust/crates/native-api/src/grpc/replica.rs	admit_sql	shell	passes the call to the query service
 rust/crates/native-api/src/grpc/replica.rs	capability_scope	shell	passes the call to the placed read
-rust/crates/native-api/src/grpc/replica.rs	check_read_delivery	shell	passes the call to the placed read, which decides
 rust/crates/native-api/src/grpc/replica.rs	clear_erased_since	shell	passes the call to the placed read, which decides
 rust/crates/native-api/src/grpc/replica.rs	read_tokens	shell	passes the call to the placed read
 rust/crates/native-api/src/grpc/session_service.rs	admit_attached	shell	passes the caller and the right to admit_database, which decides

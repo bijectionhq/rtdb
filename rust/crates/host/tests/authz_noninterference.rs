@@ -28,7 +28,7 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Pol
 use rtdb_cell::seat::Seat;
 use rtdb_database::{
     attached::{AttachmentGeneration, TenantAccess},
-    serving::{AttachmentAccess, HostedDatabase, WriterWorkGate},
+    serving::{AttachmentAccess, HostedDatabase},
 };
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
@@ -173,8 +173,7 @@ impl World {
         let attachment = Arc::new(Attachment::new(
             HostedDatabase::new(Arc::clone(seat.handle()), self.running.cell.memory.clone())
                 .with_attachment_access(access)
-                .with_capability_scope("pool".into(), id.as_bytes().to_vec())
-                .with_writer_gate(Arc::new(WriterWorkGate::default())),
+                .with_capability_scope("pool".into(), id.as_bytes().to_vec()),
         ));
         let permit = self.running.node.try_reserve_attachment_open().unwrap().unwrap();
         self.running

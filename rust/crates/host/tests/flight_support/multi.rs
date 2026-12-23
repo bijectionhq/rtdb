@@ -264,8 +264,7 @@ impl Running {
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
         let serving = Arc::new(Attachment::new(
             rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)
-                .with_capability_scope("pool".into(), id.as_bytes().to_vec())
-                .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default())),
+                .with_capability_scope("pool".into(), id.as_bytes().to_vec()),
         ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
         let placement = AttachmentGeneration { database: id, writer_epoch: version };

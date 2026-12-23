@@ -328,8 +328,8 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.serve\\(async \\{\\s*self\\.0\\.placed\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(write_interrupted\\)\\?",
-        "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.0\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
+        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.transact\\(request\\)\\)\\.await\\.ok_or_else\\(write_interrupted\\)\\?",
+        "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> rtdb_database::read_progress::AppliedProgress \\{\\s*self\\.0\\.placed\\.watch_applied\\(\\)\\.await",
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
         "the attachment provides a concrete feed port": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}",
@@ -338,19 +338,11 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "read delivery enters the writer gate before releasing guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.enter\\(\\)\\?;.*?Ok\\(admitted\\.map\\(\\|permit\\| crate::delivery::release_hold"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/native-api/src/grpc/replica.rs"
       ],
       "require": {
-        "exact replica reads require an explicit delivery check": "(?s)^pub trait ExactReplicaRead: Send \\+ Sync \\{(?:(?!\\n\\}).)*?\\n    async fn check_read_delivery\\(&self, cancellation: &CancellationToken\\) -> Result<\\(\\)>;",
-        "the replica attachment forwards delivery to the placed database": "(?s)^impl ExactReplicaRead for Attachment \\{(?:(?!\\n\\}).)*?\\n    async fn check_read_delivery\\([^)]*\\) -> Result<\\(\\)> \\{\\s*self\\.placed\\(\\)\\.check_read_delivery\\(cancellation\\)\\.await\\s*\\}"
+        "exact replica reads require an explicit erasure check": "(?s)^pub trait ExactReplicaRead: Send \\+ Sync \\{(?:(?!\\n\\}).)*?\\n    async fn clear_erased_since\\(&self, basis: &InflightBasis, cancellation: &CancellationToken\\) -> Result<Cleared<\\(\\)>>;",
+        "the replica attachment forwards its erasure check to the placed database": "(?s)^impl ExactReplicaRead for Attachment \\{(?:(?!\\n\\}).)*?\\n    async fn clear_erased_since\\([^)]*\\) -> Result<Cleared<\\(\\)>> \\{\\s*self\\.placed\\(\\)\\.clear_erased_since\\(basis, cancellation\\)\\.await\\s*\\}"
       }
     },
     {
@@ -449,7 +441,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "an active query carries the captured head and its admission into its admitted read": "async fn admit_query\\(&self, at: ReadSelector, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let read = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(HeldRead::from\\(read\\)\\)"
+        "an active query carries the captured head and its admission into its admitted read": "async fn admit_query\\(&self, at: ReadSelector, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let read = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(HeldRead::from\\(read\\)\\)"
       }
     },
     {
@@ -457,7 +449,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write reads the admitted head and cut with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(&admitted\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
+        "a session write reads the admitted head and cut with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(&admitted\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
       }
     },
     {
@@ -522,7 +514,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the served definition and keyed history take the confirmed head": "async fn require_keyed_history\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.serve\\(async \\{ self\\.linearizable_head\\(\\)\\.await\\?\\.require_keyed_history\\(\\) \\}\\)\\.await\\s*\\}[\\s\\S]*?async fn adapter_definition\\([\\s\\S]*?self\\.linearizable_head\\(\\)\\.await\\?\\.definition\\(&self\\.storage, table\\)\\.await",
+        "the served definition and keyed history take the confirmed head": "async fn require_keyed_history\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.linearizable_head\\(\\)\\.await\\?\\.require_keyed_history\\(\\)\\s*\\}[\\s\\S]*?async fn adapter_definition\\([\\s\\S]*?self\\.linearizable_head\\(\\)\\.await\\?\\.definition\\(&self\\.storage, table\\)\\.await",
         "a waiting feed ends when its seat lost the writer": "async fn adapter_wait_applied\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let head = self\\.handle\\.feed_head\\(\\)\\.await\\?;\\s*let fold = head\\.registers\\(\\)\\.state\\(\\);"
       }
     },

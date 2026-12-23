@@ -271,8 +271,8 @@ impl Admitted<'_> {
         permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))
     }
 
-    /// Consumes this admission, still attached and advanced now, into the release of one answer page.
-    fn into_answer_release(self) -> Result<AnswerRelease> {
+    /// Consumes this admission, still attached and advanced now, into the release of one query or change page.
+    pub fn into_answer_release(self) -> Result<AnswerRelease> {
         let ports = &self.ports;
         check_attachment(ports.principal, ports.database, ports.node, ports.cancellation)?;
         let authority = match &self.authority {
@@ -297,13 +297,6 @@ impl Admitted<'_> {
             }
             ReadCoordinates::Projected(scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
         }
-    }
-
-    /// Consumes the admission into the release of one query or change page, once the page's read is still deliverable.
-    pub async fn check_query_delivery(self) -> Result<AnswerRelease> {
-        self.check_still_attached()?;
-        self.ports.database.serving().placed().check_read_delivery(self.ports.cancellation).await?;
-        self.into_answer_release()
     }
 
     pub async fn changes(&self, change: Changes, memory: &Arc<MemoryBudget>) -> Result<(ChangePage, MaterializedDelivery)> {
