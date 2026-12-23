@@ -464,6 +464,13 @@ The server checks the snapshot of a transaction every 10 seconds so that an eras
 It does now, and a transaction ends early only if an erase that its snapshot misses runs out, or if no check answers for 30 seconds.
 A statement that runs at that moment is cancelled (`57014`).
 
+=== A native put that names only `_valid_to` is refused
+
+Such a row used to hold from the beginning of time, while an `INSERT` in SQL gives it the time of its statement.
+A native `Put` with `_valid_to` and without `_valid_from` is now refused as an invalid argument, and nothing of its transaction is written.
+Name both. The least 64-bit integer as `_valid_from` still means the beginning of time.
+Rows that are already stored stay as they are, and the interval of a native `Delete` does not change.
+
 === `SET ROLE` to another role is refused
 
 `SET ROLE name` used to be accepted and changed nothing, so an application that gives up rights for a request went on with all the rights of its connection.

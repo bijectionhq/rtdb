@@ -288,12 +288,15 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
     let id = entity(fields.remove("_id"), memory)?;
     let from = fields.remove("_valid_from");
     let to = fields.remove("_valid_to");
-    let valid = if from.is_some() || to.is_some() {
-        Some(ValidTime::new(
-            put_valid_bound(from, Timestamp::MIN, memory)?,
-            put_valid_bound(to, Timestamp::MAX, memory)?,
-        ).map_err(rtdb_wire::grpc::anomaly)?)
-    } else { None };
+    let valid = match (from, to) {
+        (None, None) => None,
+        // SQL gives such a row the time of its statement, and the least instant would give it all of the past.
+        (None, Some(_)) => return Err(status::incorrect("A row that names _valid_to must name _valid_from too")),
+        (Some(from), to) => Some(ValidTime::new(
+            put_valid_bound(from, memory)?,
+            to.map_or(Ok(ValidTimeBound::Instant(Timestamp::MAX)), |to| put_valid_bound(to, memory))?,
+        ).map_err(rtdb_wire::grpc::anomaly)?),
+    };
     let cells = fields
         .into_iter()
         .map(|(name, field)| {
@@ -309,13 +312,12 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
     })
 }
 
-fn put_valid_bound(field: Option<proto::Cell>, default: Timestamp, memory: &Arc<MemoryBudget>) -> Result<ValidTimeBound, Status> {
+fn put_valid_bound(field: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<ValidTimeBound, Status> {
     use proto::cell::Value as WireValue;
     match field {
-        None => Ok(ValidTimeBound::Instant(default)),
-        Some(proto::Cell { value: Some(WireValue::TxTime(_)) }) => Ok(ValidTimeBound::TransactionMicros(0)),
-        Some(proto::Cell { value: Some(WireValue::TxTimeOffsetMicros(offset)) }) => Ok(ValidTimeBound::TransactionMicros(offset)),
-        Some(field) => valid_bound(literal(field, memory)?).map(ValidTimeBound::Instant),
+        proto::Cell { value: Some(WireValue::TxTime(_)) } => Ok(ValidTimeBound::TransactionMicros(0)),
+        proto::Cell { value: Some(WireValue::TxTimeOffsetMicros(offset)) } => Ok(ValidTimeBound::TransactionMicros(offset)),
+        field => valid_bound(literal(field, memory)?).map(ValidTimeBound::Instant),
     }
 }
 
@@ -681,6 +683,18 @@ mod tests {
     }
 
     #[test]
+    fn a_put_that_names_only_the_end_of_its_valid_time_is_refused() {
+        let ended = row([("_valid_to", Arc::new(Int64Array::from(vec![20])) as ArrayRef)]).unwrap_err();
+        assert_eq!(ended.code(), tonic::Code::InvalidArgument);
+        assert!(ended.message().contains("_valid_from"), "{}", ended.message());
+        let from_the_beginning = row([
+            ("_valid_from", Arc::new(Int64Array::from(vec![i64::MIN])) as ArrayRef),
+            ("_valid_to", Arc::new(Int64Array::from(vec![20]))),
+        ]).unwrap();
+        assert_eq!(from_the_beginning.valid, Some(Interval::new(Timestamp::MIN, Timestamp(20)).unwrap().into()));
+    }
+
+    #[test]
     fn put_and_delete_decode_transaction_relative_valid_time() {
         let memory = MemoryBudget::new(1 << 20);
         let row = decode_row(proto::Row {
@@ -709,7 +723,7 @@ mod tests {
         assert_eq!(written(Some(late), Timestamp(1)), Written::OutOfRange);
         let reversed = interval(proto::Interval { from_tx_offset_micros: Some(1), to_tx_offset_micros: Some(0), ..Default::default() }).unwrap();
         assert_eq!(written(Some(reversed), Timestamp(0)), Written::Reversed(Timestamp(1), Timestamp(0)));
-        let seconds = row([("_valid_to", Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("UTC")) as ArrayRef)]);
+        let seconds = row([("_valid_from", nanos(0)), ("_valid_to", Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("UTC")) as ArrayRef)]);
         assert_eq!(seconds.unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 

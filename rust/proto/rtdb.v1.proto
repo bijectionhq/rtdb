@@ -265,7 +265,7 @@ message Interval {
 message Row {
   reserved 2, 3;
   // A Put that names neither _valid_from nor _valid_to holds from the transaction time on.
-  // A Put that names only _valid_to holds from the beginning of time, unlike an INSERT in SQL.
+  // A Put that names only _valid_to is refused as InvalidArgument. Name the least Int64 as _valid_from for all of the past.
   // A Put or a Schema that names _units is refused: only a typed submission attaches erasure units.
   map<string, Cell> cells = 1;
 }
