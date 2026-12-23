@@ -1716,13 +1716,46 @@ def slice (offset : Nat) (fetch : Option Nat) (rows : List α) : List α :=
   | none => rows.drop offset
   | some count => (rows.drop offset).take count
 
+/-- Where a slice of `length` rows starts. -/
+def sliceStart (offset length : Nat) : Nat := min offset length
+
+/-- How many of `length` rows a slice keeps. -/
+def sliceLength (offset : Nat) (fetch : Option Nat) (length : Nat) : Nat :=
+  match fetch with
+  | none => length - offset
+  | some count => min count (length - offset)
+
+/-- What a page of `length` rows leaves of the rows to pass over. -/
+def offsetAfter (offset length : Nat) : Nat := offset - length
+
+/-- What a page of `length` rows leaves of the count. -/
+def fetchAfter (offset : Nat) (fetch : Option Nat) (length : Nat) : Option Nat :=
+  fetch.map fun count => count - (length - offset)
+
+/-- A slice is one range of the rows. Rust `RowSlice::take` returns its start and length (link area `row_slice`). -/
+theorem slice_is_a_range (offset : Nat) (fetch : Option Nat) (rows : List α) :
+    slice offset fetch rows = (rows.drop (sliceStart offset rows.length)).take (sliceLength offset fetch rows.length) := by
+  have start : rows.drop (min offset rows.length) = rows.drop offset := by
+    cases Nat.le_total offset rows.length with
+    | inl within => rw [Nat.min_eq_left within]
+    | inr beyond => rw [Nat.min_eq_right beyond, List.drop_length, List.drop_eq_nil_of_le beyond]
+  have all : (rows.drop offset).take (rows.length - offset) = rows.drop offset :=
+    List.take_of_length_le (Nat.le_of_eq List.length_drop)
+  cases fetch with
+  | none =>
+    show rows.drop offset = (rows.drop (min offset rows.length)).take (rows.length - offset)
+    rw [start, all]
+  | some count =>
+    show (rows.drop offset).take count = (rows.drop (min offset rows.length)).take (min count (rows.length - offset))
+    rw [start, ← List.take_take, all]
+
 /-- The slice of a page and the rows after it: the page's own slice, then the slice of the rest by what the page leaves of
 the offset and the count. Rust `RowSlice::take` steps through its pages so (Verus area `row_slice`, whose spec states
-the same law over sequences; the two are matched by reading). -/
+the same law over sequences; link area `row_slice` proves the numbers equal). -/
 theorem slice_append (offset : Nat) (fetch : Option Nat) (page rest : List α) :
     slice offset fetch (page ++ rest) =
       slice offset fetch page ++
-        slice (offset - page.length) (fetch.map fun count => count - (page.length - offset)) rest := by
+        slice (offsetAfter offset page.length) (fetchAfter offset fetch page.length) rest := by
   cases fetch with
   | none =>
     show (page ++ rest).drop offset = page.drop offset ++ rest.drop (offset - page.length)
@@ -2043,6 +2076,7 @@ end KeyFilter
 #print axioms distinct_is_dropped
 #print axioms a_sort_is_dropped
 #print axioms a_limit_is_dropped
+#print axioms slice_is_a_range
 #print axioms slice_append
 #print axioms Enough.select
 #print axioms filter_beneath

@@ -2,7 +2,8 @@
 //!
 //! [`RowSlice::take`] names the rows of one page that belong to the slice and moves the bounds past the page. The parts
 //! taken from the pages, in order, are the slice of all rows (`a_page_and_the_rest`, Lean `RTDB.Query.Semantics.slice`
-//! and `slice_append`). `verification/verus/row_slice` mounts this file.
+//! and `slice_append`). `verification/verus/row_slice` mounts this file, and link area `row_slice` proves the numbers
+//! equal to the Lean ones.
 
 #![allow(unexpected_cfgs)]
 
@@ -20,32 +21,67 @@ pub struct RowSlice {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// What is left of `count` once `gone` are taken from it.
+// lean-link: row_slice = RTDB.Query.Semantics.offsetAfter
+pub open spec fn less(count: nat, gone: nat) -> nat {
+    if count <= gone { 0 } else { (count - gone) as nat }
+}
+
+/// Where the slice of `len` rows starts.
+// lean-link: row_slice = RTDB.Query.Semantics.sliceStart
+pub open spec fn slice_start(offset: nat, len: nat) -> nat {
+    if offset <= len { offset } else { len }
+}
+
+/// How many of `len` rows the slice keeps.
+// lean-link: row_slice = RTDB.Query.Semantics.sliceLength
+pub open spec fn slice_length(offset: nat, fetch: Option<nat>, len: nat) -> nat {
+    match fetch {
+        Some(count) => if count <= less(len, offset) { count } else { less(len, offset) },
+        None => less(len, offset),
+    }
+}
+
+/// What a page of `len` rows leaves of the count.
+// lean-link: row_slice = RTDB.Query.Semantics.fetchAfter
+pub open spec fn fetch_after(offset: nat, fetch: Option<nat>, len: nat) -> Option<nat> {
+    match fetch {
+        Some(count) => Some(less(count, less(len, offset))),
+        None => None,
+    }
+}
+
 impl RowSlice {
     pub closed spec fn bounds(self) -> (u64, Option<u64>) { (self.offset, self.fetch) }
 
-    /// Where the slice of `len` rows starts.
-    pub closed spec fn start(self, len: nat) -> nat {
-        if self.offset <= len { self.offset as nat } else { len }
+    /// The rows still to pass over.
+    pub closed spec fn passes(self) -> nat { self.offset as nat }
+
+    /// The rows still to keep, when they are bounded.
+    pub closed spec fn keeps(self) -> Option<nat> {
+        match self.fetch { Some(fetch) => Some(fetch as nat), None => None }
     }
 
-    /// How many of `len` rows the slice keeps.
-    pub closed spec fn count(self, len: nat) -> nat {
-        let left = (len - self.start(len)) as nat;
-        match self.fetch {
-            Some(fetch) => if fetch <= left { fetch as nat } else { left },
-            None => left,
-        }
-    }
+    pub open spec fn start(self, len: nat) -> nat { slice_start(self.passes(), len) }
+
+    pub open spec fn count(self, len: nat) -> nat { slice_length(self.passes(), self.keeps(), len) }
 
     /// The bounds past `len` rows.
     pub closed spec fn after(self, len: nat) -> Self {
         RowSlice {
-            offset: if self.offset <= len { 0 } else { (self.offset - len) as u64 },
+            offset: less(self.offset as nat, len) as u64,
             fetch: match self.fetch {
-                Some(fetch) => Some((fetch - self.count(len)) as u64),
+                Some(fetch) => Some(less(fetch as nat, less(len, self.offset as nat)) as u64),
                 None => None,
             },
         }
+    }
+
+    pub proof fn a_page_moves_the_bounds(self, len: nat)
+        ensures
+            self.after(len).passes() == less(self.passes(), len),
+            self.after(len).keeps() == fetch_after(self.passes(), self.keeps(), len),
+    {
     }
 
     pub closed spec fn done(self) -> bool { self.offset == 0 && self.fetch == Some(0u64) }

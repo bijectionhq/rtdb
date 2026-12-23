@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_page_past_the_offset_wraps",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "    if count <= gone { 0 } else { (count - gone) as nat }",
+    "replace": "    if count <= gone { count } else { (count - gone) as nat }",
+    "theorem": "link_less"
+  },
+  {
+    "name": "a_short_page_starts_past_its_end",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "    if offset <= len { offset } else { len }",
+    "replace": "    offset",
+    "theorem": "link_slice_start"
+  },
+  {
+    "name": "passed_rows_count_as_kept",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "        Some(count) => if count <= less(len, offset) { count } else { less(len, offset) },",
+    "replace": "        Some(count) => if count <= len { count } else { len },",
+    "theorem": "link_slice_length"
+  },
+  {
+    "name": "a_page_spends_its_whole_length",
+    "file": "rust/crates/query-operators/src/row_slice.rs",
+    "find": "        Some(count) => Some(less(count, less(len, offset))),",
+    "replace": "        Some(count) => Some(less(count, len)),",
+    "theorem": "link_fetch_after"
+  }
+]

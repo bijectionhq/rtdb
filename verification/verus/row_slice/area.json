@@ -1,5 +1,5 @@
 {
-  "summary": "LIMIT and OFFSET page by page: take names the rows of a page that belong to the slice and moves the bounds past the page, and the parts of the pages are the slice of all rows (a_page_and_the_rest, the statement of Lean RTDB.Query.Semantics.slice_append). pass refuses rows left out unread that belong to the slice. is_done holds only where no later row is kept.",
+  "summary": "LIMIT and OFFSET page by page: take names the rows of a page that belong to the slice and moves the bounds past the page, and the parts of the pages are the slice of all rows (a_page_and_the_rest, the statement of Lean RTDB.Query.Semantics.slice_append, whose numbers link area row_slice proves equal). pass refuses rows left out unread that belong to the slice. is_done holds only where no later row is kept.",
   "caller_sources": [
     "rust/crates/query-operators/src/batches.rs"
   ],
@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::new": "rust/crates/query-operators/src/row_slice.rs",
