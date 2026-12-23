@@ -730,7 +730,10 @@ async fn a_stale_active_stand_falls_back_to_the_archive_after_failover_drops_the
     let (keys, verifier) = log.roles();
     let reader = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&failing), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::NotFound));
-    assert!(matches!(reader.retained_frame(&predecessor, at, None).await.unwrap(), rtdb_log::HistoryRead::Lost(_)));
+    let below_the_loss = reader.retained_frame(&predecessor, at, None).await.unwrap_err();
+    assert_eq!(below_the_loss.code, rtdb_log::errors::HISTORY_WINDOW, "the loss of a later segment is not the loss of a dropped one");
+    failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
+    assert!(matches!(reader.retained_frame(&predecessor, at, None).await.unwrap(), rtdb_log::HistoryRead::Released(_)));
     failing.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
     assert!(reader.retained_frame(&predecessor, at, None).await.is_err());
 

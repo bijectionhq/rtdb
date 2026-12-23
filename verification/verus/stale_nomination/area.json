@@ -1,0 +1,66 @@
+{
+  "summary": "What a gap in the chain above a dropped segment says of a position in that segment, for a reader whose stand still names it as open. A release above answers for every position that its checkpoint covers, and only where the key home decided the drop. A loss above answers only for the lost segment (told, a_gap_is_told_only_of_what_it_reaches). That a release covers the whole log through its position is the premise of `shows`: it is what `HistoryRelease` states.",
+  "caller_sources": [
+    "rust/crates/log/src/segment_log/commitment.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::nomination_step::told": "rust/crates/log/src/segment_log/nomination_step.rs",
+    "proof::laws::a_gap_is_told_only_of_what_it_reaches": "verification/verus/stale_nomination/laws.rs"
+  },
+  "controls": {
+    "a_loss_above_reaches_below_itself": {
+      "defect": "The loss of a later segment is told of a record that a lawful drop released.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "find": "if base <= at { Told::Lost } else { Told::Refused }",
+          "replace": "Told::Lost"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_reaches_past_its_checkpoint": {
+      "defect": "A record above the covering checkpoint is told released.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "find": "if dropped && at <= through {",
+          "replace": "if dropped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_lease_is_a_drop": {
+      "defect": "A segment whose lease ended is told released.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "find": "if dropped && at <= through {",
+          "replace": "if at <= through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/nomination_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

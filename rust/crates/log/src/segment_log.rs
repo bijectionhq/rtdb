@@ -219,6 +219,7 @@ use cover::advance_cover;
 mod drop_step;
 mod entry;
 pub use entry::Entry;
+mod nomination_step;
 mod packet;
 mod page_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

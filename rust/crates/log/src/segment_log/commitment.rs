@@ -14,7 +14,7 @@ use rtdb_history::{
 use rtdb_history::frame_facts::VerifiedOpening;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
-use super::{charge, packet};
+use super::{charge, nomination_step::{Gap, Told, told}, packet};
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
@@ -386,6 +386,7 @@ impl crate::DatabaseLog {
     /// The stale stand still has the nominated genesis even if keepers no longer do.
     /// Walk from a single fresh authority, checking every intervening fence, to the end that the decided
     /// `tombstoned` refusal (`Punctured` or `Lapsed`, as the reader judged it) is then classified at.
+    /// Where a segment on the way is gone, that gap answers only for the positions that it reaches.
     async fn classify_active_puncture<T>(
         &self, segment: &SegmentRef, at: Lsn, tombstoned: logkeeper_contract::Refusal,
     ) -> logkeeper_contract::ReadResult<crate::HistoryRead<T>> {
@@ -419,11 +420,23 @@ impl crate::DatabaseLog {
                     }
                     if !visited.insert(current.id) { return Err(Refusal::Corrupted); }
                     match &current.genesis.predecessor {
-                        Predecessor::Segment { id, .. } if *id != segment.id => {
+                        Predecessor::Segment { id, base, .. } if *id != segment.id => {
+                            let dropped = matches!(tombstoned, Refusal::Punctured);
                             let prior = match self.predecessor_evidence(&current).await? {
                                 crate::HistoryHolding::Segment { segment, .. } => segment,
-                                crate::HistoryHolding::Lost(loss) => return Ok(crate::HistoryRead::Lost(loss)),
-                                crate::HistoryHolding::Released(_) => return Err(tombstoned.clone()),
+                                crate::HistoryHolding::Lost(loss) => return match told(at.0, dropped, Gap::Lost(base.0)) {
+                                    Told::Lost => Ok(crate::HistoryRead::Lost(loss)),
+                                    Told::Released | Told::Refused => Err(tombstoned),
+                                },
+                                crate::HistoryHolding::Released(release) => {
+                                    let (crate::HistoryRelease::BeforeChain { through }
+                                        | crate::HistoryRelease::Trimmed { through }
+                                        | crate::HistoryRelease::Dropped { through, .. }) = release;
+                                    return match told(at.0, dropped, Gap::Released(through.0)) {
+                                        Told::Released => Ok(crate::HistoryRead::Released(release)),
+                                        Told::Lost | Told::Refused => Err(tombstoned),
+                                    };
+                                }
                             };
                             if !prior.consistent() { return Err(Refusal::Corrupted); }
                             current.genesis.continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))

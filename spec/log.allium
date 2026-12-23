@@ -307,7 +307,9 @@
 -- A Hot walk authenticates every intervening segment continuation down to the nominated genesis, including a direct sealed checkpoint wake.
 -- A Cold head must itself verify a local sealed checkpoint for the exact nominated header.
 -- Both require an end covering the request within the segment cutoff and positive two-region key retirement.
--- A lost intermediate propagates typed loss, and a released intermediate, outage, End or unrelated basis supplies no bridge.
+-- A lost intermediate propagates typed loss only for the positions of that segment, never for a position below it.
+-- A released intermediate answers `Released` for every position that its checkpoint covers, if the key home decided the drop of the nominated segment.
+-- An outage, End or unrelated basis supplies no bridge.
 -- A pinned observed_frame never consults a later head, even for birth.
 -- When point evidence falls back to the seal archive after a nominated segment is released, the archived frame's genesis must match the nominated segment's exact genesis.
 -- For live retirement the current register must still publish the selected catalog digest at the physical cut.
