@@ -475,12 +475,17 @@ fn witness_part_at(
         return stale(conflict);
     }
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
-    if place_selection && histories.iter().any(|(key, events)| {
+    let reached = |key: &[u8], events: &[StoredEvent]| {
         rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place))
             && events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
                 if access.admits_cell(label.and_then(|column| stored.get(column)))))
-    }) {
-        return stale(conflict);
+    };
+    if place_selection && histories.iter().any(|(key, events)| reached(key, events)) {
+        // A guard keeps the judged head as its competitor. A feed names the commit, so that a page through it delivers the news.
+        if use_as == Use::Unchanged { return stale(conflict); }
+        let changes: Vec<_> = histories.iter().filter(|(key, events)| reached(key, events))
+            .flat_map(|(_, events)| events.iter()).filter(|event| event_after(event, at)).map(event_version).collect();
+        return stale(Version(live_verdict::cause(&changes, latest)));
     }
     let mut commits = if place_selection {
         BTreeMap::new()

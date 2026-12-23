@@ -7,11 +7,47 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::live_verdict::cause": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+    "proof::laws::a_page_through_the_cause_delivers_the_conflict": "verification/verus/live_verdict/laws.rs",
     "proof::live_verdict::judged": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
     "proof::laws::an_invalidation_names_no_later_cut": "verification/verus/live_verdict/laws.rs",
     "proof::laws::a_stable_witness_saw_no_change": "verification/verus/live_verdict/laws.rs"
   },
   "controls": {
+    "a_conflict_names_the_last_change": {
+      "defect": "A conflict names a later change than the one that caused it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "Some(at) if at < first => at,",
+          "replace": "Some(at) if at < through => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "function": "cause",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cause_promises_nothing": {
+      "defect": "The cause of a conflict is any commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
+          "find": "verus_spec(out => ensures earliest_cause(changes@, through, out))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "function": "a_page_through_the_cause_delivers_the_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_conflict_past_the_cut_names_itself": {
       "defect": "A stale definition that an owner saw past the judged cut names that later version.",
       "mutate": [

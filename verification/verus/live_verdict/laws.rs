@@ -1,5 +1,5 @@
 // What a caller of the live verdict may rely on (`rtdb_tx::transact::LiveWitness`).
-use crate::live_verdict::{judged, Observed, Verdict};
+use crate::live_verdict::{cause, judged, Observed, Verdict};
 use vstd::prelude::*;
 
 verus! {
@@ -9,6 +9,17 @@ pub fn an_invalidation_names_no_later_cut(seen: Observed, now: i64, through: u64
     requires seen.change matches Some(at) ==> at <= through,
     ensures out matches Verdict::Invalidated(at) ==> at <= through,
 {
+    judged(seen, now, through)
+}
+
+/// A feed that ends at `limit` has read the cause of a conflict when any change that caused it lies at or below `limit`,
+/// however far past `limit` the judged cut lies.
+pub fn a_page_through_the_cause_delivers_the_conflict(changes: &[Option<u64>], which: usize, limit: u64, now: i64, through: u64) -> (out: Verdict)
+    requires which < changes.len(), changes@[which as int] matches Some(at) && at <= limit,
+    ensures out matches Verdict::Invalidated(at) && at <= limit,
+{
+    let first = cause(changes, through);
+    let seen = Observed { conflict: Some(first), change: None, lapsed: false, expiry: None, due: None };
     judged(seen, now, through)
 }
 

@@ -42,6 +42,13 @@ pub(crate) open spec fn sooner(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
+/// `out` is the earliest known position of `changes`, or `through` where none is known or lies below it.
+pub(crate) open spec fn earliest_cause(changes: Seq<Option<u64>>, through: u64, out: u64) -> bool {
+    &&& out <= through
+    &&& forall|i: int, at: u64| 0 <= i < changes.len() && #[trigger] changes[i] == Some(at) ==> out <= at
+    &&& out == through || changes.contains(Some(out))
+}
+
 /// A conflict comes first, then the change that caused the invalidation, then the clock.
 pub(crate) open spec fn verdict(seen: Observed, now: i64, through: u64) -> Verdict {
     if let Some(at) = seen.conflict {
@@ -56,6 +63,41 @@ pub(crate) open spec fn verdict(seen: Observed, now: i64, through: u64) -> Verdi
 }
 
 } // verus!
+
+/// The commit that a conflict names: the earliest of the `changes` that caused it. A change that records no position is passed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures earliest_cause(changes@, through, out)))]
+pub(crate) fn cause(changes: &[Option<u64>], through: u64) -> u64 {
+    let mut first = through;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= changes.len(), earliest_cause(changes@.take(i as int), through, first),
+        decreases changes.len() - i,
+    ))]
+    while i < changes.len() {
+        let next = match changes[i] {
+            Some(at) if at < first => at,
+            _ => first,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (seen, more) = (changes@.take(i as int), changes@.take(i + 1));
+            assert(more =~= seen.push(changes@[i as int]));
+            assert(more[i as int] == changes@[i as int]);
+            assert forall|j: int, at: u64| 0 <= j < more.len() && #[trigger] more[j] == Some(at) implies next <= at by {
+                if j < i { assert(seen[j] == Some(at)); }
+            }
+            if next != through && next == first {
+                let j = choose|j: int| 0 <= j < seen.len() && seen[j] == Some(first);
+                assert(more[j] == Some(first));
+            }
+        }
+        first = next;
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(changes@.take(i as int) =~= changes@); }
+    first
+}
 
 /// The verdict at the cut `through`, whose time is `now`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == verdict(seen, now, through)))]
@@ -74,4 +116,16 @@ pub(crate) fn judged(seen: Observed, now: i64, through: u64) -> Verdict {
         (Some(expiry), None) => Some(expiry),
         (None, due) => due,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conflict_names_the_commit_that_caused_it_and_not_the_judged_head() {
+        assert_eq!(cause(&[Some(12), Some(9), None, Some(14)], 15), 9);
+        assert_eq!(cause(&[None], 15), 15);
+        assert_eq!(cause(&[Some(17)], 15), 15);
+    }
 }
