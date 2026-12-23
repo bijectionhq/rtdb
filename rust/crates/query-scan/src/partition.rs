@@ -27,7 +27,7 @@ use crate::{invalid, CandidateIids, Head, IidScope, JoinFilterHeaders, JoinFilte
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
-    observation::visit_arrow_buffers, page_temporal, projection::no_batch, summarize_headers};
+    observation::visit_arrow_buffers, projection::no_batch, summarize_headers};
 
 const SCAN_BATCH_PAGES: usize = 4;
 
@@ -692,7 +692,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                             None => true,
                         };
                         let content_matches = self.leaf_matches(columns, &predicate_test, visibility, zone_map_matches)?;
-                        let temporal = page_temporal(columns);
+                        let temporal = TemporalSummary::of_leaf(&columns.times());
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, rows: columns.rows(), trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,

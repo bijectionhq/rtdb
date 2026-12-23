@@ -19,7 +19,7 @@ pub use scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 pub use heap_key::{Head, OrderedHead};
 pub use page_range::PageRange;
 pub use scan_tasks::{SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
-pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
+pub use page_metadata::{PageTest, may_satisfy_not_null, summarize_headers};
 pub use projection::{gather, gather_with_funded_columns, history_column};
 
 mod source;

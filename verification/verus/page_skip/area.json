@@ -17,7 +17,9 @@
     "proof::laws::a_page_without_a_missing_value": "verification/verus/page_skip/laws.rs",
     "proof::page_skip::all": "rust/crates/query-scan/src/page_skip.rs",
     "proof::page_skip::any": "rust/crates/query-scan/src/page_skip.rs",
-    "proof::laws::a_built_test_keeps_its_rows": "verification/verus/page_skip/laws.rs"
+    "proof::laws::a_built_test_keeps_its_rows": "verification/verus/page_skip/laws.rs",
+    "proof::page_skip::one_of": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::laws::a_row_with_a_wanted_value_satisfies_the_membership": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
     "a_page_with_a_missing_value_is_said_to_have_none": {
@@ -119,6 +121,40 @@
           "file": "rust/crates/query-scan/src/page_skip.rs",
           "function": "any",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "one_looked_for_value_is_left_out": {
+      "defect": "A page whose rows have only the first allowed label is skipped, and the reader misses them.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "    let mut tests: Vec<SkipTest<T>> = Vec::new();\n    let mut at: usize = 0;\n",
+          "replace": "    let mut tests: Vec<SkipTest<T>> = Vec::new();\n    let mut at: usize = if values.len() > 0 { 1 } else { 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "one_of",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_membership_asks_for_every_value": {
+      "defect": "A page is read only where its rows have every allowed label.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "    any(tests)\n}",
+          "replace": "    all(tests)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "one_of",
+          "category": "postcondition not satisfied"
         }
       ]
     }

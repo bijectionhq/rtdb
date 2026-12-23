@@ -1,10 +1,12 @@
 {
-  "summary": "The time bounds of a written page enclose the times of its rows. The writer reads its bounds as a reader does and refuses a page that they do not enclose, so a read passes over no page that holds a row it looks for. A rewrite asks the bounds that an earlier build recorded about each row that it reads, and tells of a row that they leave out.",
+  "summary": "The time bounds of a written page enclose the times of its rows. The writer reads its bounds as a reader does and refuses a page that they do not enclose, so a read passes over no page that holds a row it looks for. A rewrite asks the bounds that an earlier build recorded about each row that it reads, and tells of a row that they leave out. A scan skips a page of a file only by bounds that are all recorded, and such a page holds no row that the scan would show.",
   "caller_sources": [
     "rust/crates/format/src/statistics.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/maintenance/src/merge/planner.rs",
-    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/format/src/trie/metadata.rs",
+    "rust/crates/query-scan/src/partition.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -14,7 +16,9 @@
     "proof::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
     "proof::laws::a_row_that_is_looked_for_keeps_its_page": "verification/verus/page_instants/laws.rs",
     "proof::page_instants::LeafTimes::hold": "rust/crates/format/src/page_instants.rs",
-    "proof::laws::a_row_that_a_rewrite_admits_was_never_passed_over": "verification/verus/page_instants/laws.rs"
+    "proof::laws::a_row_that_a_rewrite_admits_was_never_passed_over": "verification/verus/page_instants/laws.rs",
+    "proof::page_instants::LeafTimes::extent": "rust/crates/format/src/page_instants.rs",
+    "proof::laws::a_page_that_a_scan_skips_by_its_times_shows_no_row": "verification/verus/page_instants/laws.rs"
   },
   "controls": {
     "the_greatest_time_is_the_last_one": {
@@ -81,6 +85,40 @@
         {
           "file": "rust/crates/format/src/page_instants.rs",
           "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_page_ends_where_it_begins": {
+      "defect": "The latest start of a page stands for its earliest, and a scan of an older system time skips the page with its older rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "system: (least.0, most.0) }",
+          "replace": "system: (most.0, most.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_the_page_is_its_start": {
+      "defect": "A page is skipped for a valid time after the start of its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "Some(Extent { valid: (from.0, to.0),",
+          "replace": "Some(Extent { valid: (from.0, from.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "extent",
           "category": "postcondition not satisfied"
         }
       ]

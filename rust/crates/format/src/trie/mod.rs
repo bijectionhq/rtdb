@@ -19,7 +19,7 @@ mod walk_step;
 mod event_row;
 mod metadata;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod reach_step;
+pub(crate) mod reach_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod select_step;
 mod summary_step;

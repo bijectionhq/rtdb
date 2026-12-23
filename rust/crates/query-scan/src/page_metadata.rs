@@ -24,7 +24,7 @@ use rtdb_value::{
     zone::{FixedOffset, ZoneId},
 };
 
-use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match}};
+use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row, may_match, one_of}};
 
 pub(crate) const COL_PLACE: &str = "_place";
 pub(crate) const COL_UNITS: &str = "_units";
@@ -84,26 +84,11 @@ impl PageTest {
         let Some((column, allowed)) = visibility.filter_labels() else {
             return Self::Always;
         };
-        Self::for_allowed_bytes(column, allowed.iter().filter(|label| !label.is_empty()), seed)
-    }
-
-    /// Builds a disjunction proving a root byte-backed column (e.g. `_place` or an IFC label column)
-    /// may contain at least one value in `values`. An empty `values` iterator yields [`PageTest::Never`].
-    pub fn for_allowed_bytes<B: AsRef<[u8]>>(
-        column: impl Into<String>,
-        values: impl IntoIterator<Item = B>,
-        seed: StatsSeed,
-    ) -> Self {
-        let column = column.into();
-        let tests: Vec<Self> = values
-            .into_iter()
-            .map(|value| {
-                let bytes = value.as_ref().to_vec();
-                let positions = BloomFilter::byte_positions(&bytes, seed);
-                Self::Column(ColumnTest::ByteEq { column: column.clone(), bytes, positions })
-            })
-            .collect();
-        any(tests)
+        let allowed: Vec<&[u8]> = allowed.iter().map(Vec::as_slice).collect();
+        // An empty label lets nobody read a row (`RowAccess::admits`).
+        one_of(&allowed, |label| (!label.is_empty()).then(|| ColumnTest::ByteEq {
+            column: column.to_owned(), bytes: label.to_vec(), positions: BloomFilter::byte_positions(label, seed),
+        }))
     }
 
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
@@ -460,16 +445,6 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
         |(), ()| Ok::<_, Infallible>(true),
     );
     kept
-}
-
-pub fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<TemporalSummary> {
-    let system = columns.root_column("_system_from")?;
-    Some(TemporalSummary {
-        min_valid_from: columns.root_column("_valid_from")?.min_timestamp()?,
-        max_valid_to: columns.root_column("_valid_to")?.max_timestamp()?,
-        min_system_from: system.min_timestamp()?,
-        max_system_from: system.max_timestamp()?,
-    })
 }
 
 #[cfg(test)]
@@ -883,6 +858,49 @@ mod tests {
         );
         assert!(PageTest::for_visibility(&unres_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
         assert!(PageTest::for_visibility(&ungov_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
+    }
+
+    /// A page that a scoped reader's scan passes over holds no row that the reader may read, for every page of up to three
+    /// labels, with a missing one, an empty one, and long ones that share the bytes that a bound keeps.
+    #[test]
+    fn a_page_skipped_for_its_labels_holds_no_row_that_the_reader_may_read() {
+        use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
+        use rtdb_value::{id::TableRef, labels::{LabelScope, ReadVisibility, ReaderScope, RowAccess}};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let seed = rtdb_keys::memory::stats_seed();
+        let table = TableRef::new("public", "docs");
+        let snapshot = Snapshot::new(
+            std::sync::Arc::default(), std::sync::Arc::default(), std::sync::Arc::new(LiveIndex::new(None, Default::default())),
+            rtdb_keys::memory::lineage_keys(),
+        ).with_label_columns(BTreeMap::from([(table.clone(), COL_PLACE.to_owned())]));
+        let long = |last: u8| [vec![b'x'; BYTE_BOUND_PREFIX], vec![last; 3]].concat();
+        let labels = [None, Some(Vec::new()), Some(b"a".to_vec()), Some(b"b".to_vec()), Some(vec![255; BYTE_BOUND_PREFIX + 1]), Some(long(1)), Some(long(2))];
+        let ty = Value::Binary(Vec::new()).logical_type().maybe();
+        let field = rtdb_columnar::to_field(COL_PLACE, &ty).unwrap();
+        let allowed: Vec<BTreeSet<Vec<u8>>> = labels.iter().flatten().flat_map(|first| {
+            labels.iter().flatten().map(move |second| BTreeSet::from([first.clone(), second.clone()]))
+        }).chain([BTreeSet::new()]).collect();
+        let mut skipped = 0;
+        for at in 0..labels.len().pow(3) {
+            let page = [at % labels.len(), at / labels.len() % labels.len(), at / labels.len().pow(2)].map(|label| labels[label].clone());
+            let cells: Vec<Value> = page.iter().map(|label| label.clone().map_or(Value::Null, Value::Binary)).collect();
+            let array = rtdb_columnar::build_array(&ty, &cells).unwrap();
+            for blooms in [false, true] {
+                let mut columns = Vec::new();
+                rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, blooms, seed, &mut columns).unwrap();
+                let leaf = LeafColumns::new(columns);
+                for read in &allowed {
+                    let scope = ReaderScope::scoped(LabelScope { read: read.clone(), write: BTreeSet::new() });
+                    let visibility = RowVisibility::for_partition(&snapshot, &table, &ReadVisibility::from(scope));
+                    let read_page = PageTest::for_visibility(&visibility, seed).matches(&leaf.statistics().unwrap()).unwrap();
+                    let shows = page.iter().any(|label| RowAccess::Labels(read).admits(label.as_deref()));
+                    assert!(read_page || !shows, "{page:?} {read:?} {blooms}");
+                    skipped += usize::from(!read_page);
+                }
+            }
+        }
+        assert!(skipped > 0);
     }
 
     #[tokio::test]

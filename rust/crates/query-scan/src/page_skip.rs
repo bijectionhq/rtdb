@@ -79,6 +79,17 @@ proof fn one_more<T>(tests: Seq<SkipTest<T>>, last: SkipTest<T>, accepts: spec_f
     }
 }
 
+/// `made` gives the test of `value`, and `accepts` holds of it.
+pub open spec fn wanted<V, T, F: Fn(&V) -> Option<T>>(value: V, made: F, accepts: spec_fn(T) -> bool) -> bool {
+    forall|test: Option<T>| #[trigger] call_ensures(made, (&value,), test) ==> test is Some && accepts(test->Some_0)
+}
+
+/// `tests` has the test that `made` gives of `value`, if it gives one.
+pub open spec fn told<V, T, F: Fn(&V) -> Option<T>>(value: V, made: F, tests: Seq<SkipTest<T>>) -> bool {
+    exists|test: Option<T>| #[trigger] call_ensures(made, (&value,), test)
+        && (test is Some ==> tests.contains(SkipTest::Column(test->Some_0)))
+}
+
 /// The summary refutes the test of `column`.
 pub open spec fn column_refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<bool, E>>(
     column: T, sees: S, meets: M,
@@ -212,6 +223,65 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
     }
     if kept.len() == 0 { return SkipTest::Never; }
     SkipTest::Any(kept)
+}
+
+/// The test of a column that must have one of `values`, by the test that `made` gives of each. `made` gives none for a value
+/// that satisfies nobody.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|value: &V| #[trigger] call_requires(made, (value,)),
+    ensures forall|accepts: spec_fn(T) -> bool, i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts)
+        ==> #[trigger] holds(out, accepts),
+))]
+pub fn one_of<V, T, F: Fn(&V) -> Option<T>>(values: &[V], made: F) -> SkipTest<T> {
+    let mut tests: Vec<SkipTest<T>> = Vec::new();
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= values@.len(),
+            forall|value: &V| #[trigger] call_requires(made, (value,)),
+            forall|i: int| 0 <= i < at ==> told(#[trigger] values@[i], made, tests@),
+        decreases values@.len() - at,
+    ))]
+    while at < values.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = tests@; }
+        let test = made(&values[at]);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost given = test; }
+        if let Some(test) = test { tests.push(SkipTest::Column(test)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|one: SkipTest<T>| #[trigger] before.contains(one) implies tests@.contains(one) by {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == one;
+                assert(tests@[k] == one);
+            }
+            assert forall|i: int| 0 <= i < at + 1 implies told(#[trigger] values@[i], made, tests@) by {
+                if i < at {
+                    assert(told(values@[i], made, before));
+                    let held = choose|held: Option<T>| #[trigger] call_ensures(made, (&values@[i],), held)
+                        && (held is Some ==> before.contains(SkipTest::Column(held->Some_0)));
+                    assert(call_ensures(made, (&values@[i],), held));
+                } else {
+                    assert(call_ensures(made, (&values@[i],), given));
+                    if given is Some { assert(tests@[before.len() as int] == SkipTest::Column(given->Some_0)); }
+                }
+            }
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|accepts: spec_fn(T) -> bool, i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts)
+            implies #[trigger] some_holds(tests@, accepts) by {
+            assert(told(values@[i], made, tests@));
+            let test = choose|test: Option<T>| #[trigger] call_ensures(made, (&values@[i],), test)
+                && (test is Some ==> tests@.contains(SkipTest::Column(test->Some_0)));
+            assert(test is Some && accepts(test->Some_0));
+            let k = choose|k: int| 0 <= k < tests@.len() && tests@[k] == SkipTest::Column(test->Some_0);
+            assert(holds(tests@[k], accepts));
+        }
+    }
+    any(tests)
 }
 
 /// Whether the page may hold a row that satisfies `test`. `sees` reads the page's summary for the test of a column, and

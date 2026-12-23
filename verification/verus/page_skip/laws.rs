@@ -171,4 +171,27 @@ pub fn a_skipped_page_has_no_match<T, C, E, R, S, M>(
     out
 }
 
+/// A row that has one of the looked-for values satisfies the test of them all, so a page that is skipped by that test holds no
+/// such row (`a_skipped_page_has_no_match`). `made` accepts the row by the test of its own value. A label that is absent or
+/// that nobody may read by is no such value, and its row alone keeps no page.
+fn a_row_with_a_wanted_value_satisfies_the_membership<V, T, R, F: Fn(&V) -> Option<T>>(
+    values: &[V], made: F, meaning: Ghost<Meaning<T, R>>, row: Ghost<R>,
+) -> (out: SkipTest<T>)
+    requires forall|value: &V| #[trigger] call_requires(made, (value,)),
+    ensures
+        (exists|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts_of(meaning@, row@)))
+            ==> satisfies(out, meaning@, row@),
+{
+    let ghost accepts = accepts_of(meaning@, row@);
+    let out = one_of(values, made);
+    proof {
+        if exists|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts) {
+            let i = choose|i: int| 0 <= i < values@.len() && wanted(#[trigger] values@[i], made, accepts);
+            assert(wanted(values@[i], made, accepts));
+            assert(holds(out, accepts));
+        }
+    }
+    out
+}
+
 }

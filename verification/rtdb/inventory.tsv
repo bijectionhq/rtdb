@@ -7792,3 +7792,6 @@ verification/verus/backfill_span/laws.rs	-	verus	keep	r-w4-query	which versions 
 verification/verus/backfill_span/laws.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 verification/verus/backfill_span/proof.rs	-	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 verification/verus/backfill_span/proof.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/format/src/trie/metadata.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
+rust/crates/query-scan/src/partition.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
+rust/crates/format/src/trie/reach_step.rs	page_instants	verus	keep	r-w2-fold	which written page bounds enclose the times of its rows, so that a read may trust them to pass a page over	design	active
