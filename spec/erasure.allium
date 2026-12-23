@@ -2048,6 +2048,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An embedded purge takes the key from each retained edit of an instant series that put or removed an erased sample, as the persisted rewrite does.
 -- Such an edit keeps its series only where a sample that stands lies in its extent, and otherwise it names its place alone.
 -- A removal in the oldest retained cut can have removed an erased sample that no cut shows, so there too it keeps its series only for a sample that stands.
+-- Opening a snapshot applies the same rule to each removal of a place that a later erase marked, because an earlier build kept its key.
 -- No change tells of a sample that a closure removed.
 -- The same rewrite takes the key payload from the retained edit that put the sample and from each one that removed it. The edit keeps its commit and place. It keeps its series and extent only where a sample that stands lies in the extent.
 -- A series id can spell out the key, so an edit that no standing sample needs names a reserved id instead, which no submission may use.

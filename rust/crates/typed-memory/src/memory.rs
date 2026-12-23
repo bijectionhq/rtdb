@@ -2283,9 +2283,9 @@ impl StoredChange {
     }
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown.
-    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, oldest: bool) {
+    fn purge(&mut self, erased: &BTreeSet<UnitDigest>, series: &purge::SeriesInstants<'_>, unseen: bool) {
         if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
-            series.forget(edit, oldest);
+            series.forget(edit, unseen);
             self.change.id.clone_from(&edit.series_id);
             return;
         }

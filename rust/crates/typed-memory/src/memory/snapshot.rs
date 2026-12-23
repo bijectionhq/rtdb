@@ -243,9 +243,12 @@ impl MemoryDatabase {
             let entry = decode_entry_with_mode(input, at, &settled_closed, family.erase_epoch(), SnapshotMode::Full)?;
             if entry.state.time < previous_time { return Err(invalid()); }
             previous_time = entry.state.time;
-            keyed_history.record(at, &entry.feed, &row_iids);
-            member.remember(at, &entry);
             history.insert(at, Arc::new(entry));
+        }
+        purge::forget_marked_series(&mut history);
+        for (&at, entry) in &history {
+            keyed_history.record(at, &entry.feed, &row_iids);
+            member.remember(at, entry);
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }
@@ -289,9 +292,12 @@ impl MemoryDatabase {
             let entry = decode_entry(input, at, &closed, family.erase_epoch())?;
             if entry.state.time < previous_time { return Err(invalid()); }
             previous_time = entry.state.time;
-            keyed_history.record(at, &entry.feed, &row_iids);
-            member.remember(at, &entry);
             history.insert(at, Arc::new(entry));
+        }
+        purge::forget_marked_series(&mut history);
+        for (&at, entry) in &history {
+            keyed_history.record(at, &entry.feed, &row_iids);
+            member.remember(at, entry);
         }
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() || state.reaction_history_after().is_some_and(|v| v.0 < floor) { return Err(invalid()); }

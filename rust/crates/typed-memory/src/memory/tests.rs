@@ -12092,8 +12092,30 @@ fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
     apply(&mut db, 4, vec![erase_unit(b"unit/gone")]);
     assert_eq!(["removed", "alone", "kept", "again"].map(|name| holds(&db, name)), [false, false, true, true]);
     assert_eq!(db.writer_change_cursor(cursor).unwrap(), receipt, "an erase keeps the receipt of the edit");
-    let restored = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
+    let reopen = |db: &MemoryDatabase| [
+        MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap(),
+        MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap(),
+    ];
+    let [restored, _] = reopen(&db);
     assert_eq!(order(&restored, removal), order(&db, removal));
+
+    // An earlier build left the series of the erased puts, and the whole key of the removal.
+    let mut earlier = db.fork_snapshot();
+    let written = Version(removal.0 - 1);
+    for at in [written, removal] {
+        let mut feed = unread.history[&at.0].feed.as_ref().clone();
+        for event in &mut feed {
+            let ChangeAction::InstantSeries(edit) = &mut event.change.action else { panic!("a series edit") };
+            if matches!(&edit.op, Op::Put(sample) if sample.units.contains(b"unit/gone".as_slice())) { edit.forget_key(); }
+        }
+        Arc::make_mut(earlier.history.get_mut(&at.0).unwrap()).feed = Arc::new(feed);
+    }
+    assert!(holds(&earlier, "removed") && holds(&earlier, "alone"));
+    let [full, _] = reopen(&earlier);
+    assert_eq!((order(&full, written), order(&full, removal)), (order(&db, written), order(&db, removal)));
+    for opened in reopen(&earlier) {
+        assert_eq!(["removed", "alone", "again"].map(|name| holds(&opened, name)), [false, false, true], "opening it takes the keys");
+    }
 
     // The cut that shows what the oldest edit removed is gone before the erase.
     let mut reclaimed = unread;

@@ -44,7 +44,10 @@ pub(super) struct SeriesInstants<'u> {
 }
 
 impl<'u> SeriesInstants<'u> {
-    fn of(history: &imbl::OrdMap<u64, Arc<Entry>>, units: &'u BTreeSet<UnitDigest>) -> Self {
+    /// `unseen` says of an edit of a commit that no retained cut shows what it removed.
+    fn of(
+        history: &imbl::OrdMap<u64, Arc<Entry>>, units: &'u BTreeSet<UnitDigest>, unseen: impl Fn(u64, &Edit) -> bool,
+    ) -> Self {
         let mut instants = Self { units, gone: BTreeMap::new(), standing: BTreeMap::new() };
         for entry in history.values() {
             for (key, samples) in &entry.state.instant_series {
@@ -56,9 +59,10 @@ impl<'u> SeriesInstants<'u> {
                 if instants.closes(sample) { instants.gone.entry(key).or_default().insert(sample.at_micros); }
             }
         }
-        // The removals of the oldest cut are judged by what stands alone.
         let mut asked: BTreeSet<SeriesKey> = instants.gone.keys().cloned().collect();
-        asked.extend(history.values().next().into_iter().flat_map(|entry| Self::edits(entry)).map(Self::key));
+        for (&at, entry) in history {
+            asked.extend(Self::edits(entry).filter(|edit| unseen(at, edit)).map(Self::key));
+        }
         if asked.is_empty() { return instants; }
         for entry in history.values() {
             for key in &asked {
@@ -96,8 +100,8 @@ impl<'u> SeriesInstants<'u> {
 
     /// Takes the key of each erased sample out of an edit that put or removed it, as `InstantSeriesManifest::forget_edits` does
     /// in the persisted store. The edit keeps its series and its extent only where a sample that stands lies in that extent.
-    /// No retained cut shows what an edit of the `oldest` one removed, so there only a sample that stands keeps the key.
-    pub(super) fn forget(&self, edit: &mut Edit, oldest: bool) {
+    /// Where what an edit removed is `unseen`, only a sample that stands keeps the key.
+    pub(super) fn forget(&self, edit: &mut Edit, unseen: bool) {
         let put = match &edit.op {
             Op::Put(sample) if !self.closes(sample) => return,
             Op::Put(_) => true,
@@ -110,8 +114,32 @@ impl<'u> SeriesInstants<'u> {
         let stands = within(&self.standing);
         if put || within(&self.gone) {
             if stands { edit.forget_key(); } else { edit.forget_series(); }
-        } else if oldest && !stands {
+        } else if unseen && !stands {
             edit.forget_series();
+        }
+    }
+}
+
+/// Takes the series from each edit of a decoded history that an earlier build left with the key of an erased sample. The sample
+/// is gone, so only the mark of its erase tells of it. A feed names no removal of a marked place unless it removed a sample
+/// that stands, so its answers stay as they are.
+pub(super) fn forget_marked_series(history: &mut imbl::OrdMap<u64, Arc<Entry>>) {
+    let mut marks = BTreeMap::new();
+    for (&at, entry) in history.iter() {
+        for place in &entry.erased.series { marks.insert(place.clone(), at); }
+    }
+    if marks.is_empty() { return; }
+    let marked = |at: u64, edit: &Edit| marks.get(&(edit.table.clone(), edit.place.clone())).is_some_and(|mark| *mark >= at);
+    let units = BTreeSet::new();
+    let series = SeriesInstants::of(history, &units, marked);
+    for at in history.keys().copied().collect::<Vec<_>>() {
+        if !SeriesInstants::edits(&history[&at]).any(|edit| marked(at, edit)) { continue; }
+        let entry = Arc::make_mut(history.get_mut(&at).expect("a decoded cut exists"));
+        for stored in Arc::make_mut(&mut entry.feed) {
+            let ChangeAction::InstantSeries(edit) = &mut stored.change.action else { continue };
+            let unseen = marked(at, edit);
+            series.forget(edit, unseen);
+            stored.change.id.clone_from(&edit.series_id);
         }
     }
 }
@@ -783,8 +811,9 @@ impl MemoryDatabase {
         self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
-        let series = SeriesInstants::of(&self.history, units);
+        // The cut before the oldest one is gone, and with it what the edits of the oldest one removed.
         let oldest = self.history.keys().next().copied();
+        let series = SeriesInstants::of(&self.history, units, |at, _| oldest == Some(at));
         let masked = &self.masked_armings;
         for position in self.history.keys().copied().collect::<Vec<_>>() {
             let entry = Arc::make_mut(self.history.get_mut(&position).expect("a retained cut exists"));
