@@ -406,7 +406,7 @@ impl ParkedOwner {
                 database_id: self.db.0, writer_epoch: observed.writer_epoch.0, retry_key: b"restore".to_vec(),
                 began_by: SuspensionParty::caller("owner"),
             },
-            SuspensionCut { head_position: fence, head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
+            SuspensionCut { head_position: fence, cut_version: rtdb_value::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
             None,
         ).unwrap();
         log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
