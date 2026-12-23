@@ -616,6 +616,13 @@ A build refused every record that another analyzer had named, so a database with
 A build now knows the names that builds since `db9b5d302f` gave, and it replays such a record.
 It counts nothing of it for its own index, whose ranking takes exact counts until the first write of the new build at a place counts the rows there.
 
+=== The letters of the text analyzers
+
+A text analyzer now carries its own tables of Unicode 17.0.0, those of the Rust release that built RTDB so far.
+Before, it asked the standard library, so another compiler could split the same text into other words, and the index had another name.
+The name of a text index stays what the released builds gave it, so nothing is built again and no node has to wait for another one.
+A database that was filled by a build with Rust 1.100.0 from before this change names its text indexes otherwise: they are built again once.
+
 === A dropped table ends the native change feed
 
 A native `Changes` follower of a table that was dropped got no word of it and kept every row of the table.

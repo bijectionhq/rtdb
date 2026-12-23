@@ -8,7 +8,7 @@ use "./catalog.allium" as catalog
 value Projection {
     -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions and embedding model, cell and code recipes, declared filter and partition fields, summed fields with decimal precision and scale, and derivation-relevant backfills.
     -- The projection identity also binds the SQL row IID and posting encodings where they differ from typed projections.
-    -- A text projection's identity also names the Unicode version of the standard library where it is not the one that the analyzer version was released with.
+    -- The analyzer takes its letters, their lowercase and their case properties from its own tables of Unicode 17.0.0, so the compiler that builds a node changes no token and no identity.
     -- Recall is a read default outside identity.
     identity: Bytes
     kind: String

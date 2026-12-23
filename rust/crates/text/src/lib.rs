@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod letters;
 mod stop_words;
 pub mod errors;
 pub mod query;
@@ -14,22 +15,12 @@ use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Bumped whenever any analyzer's tokenisation changes, the pinned segmentation, normalization and stemming tables included,
-/// so that search files built by an earlier analyzer are never read by a later one.
+/// Bumped whenever any analyzer's tokenisation changes, the pinned letter, segmentation, normalization and stemming tables
+/// included, so that search files built by an earlier analyzer are never read by a later one.
 pub const ANALYZER_VERSION: i32 = 4;
 
-/// The Unicode version of the standard library that built `ANALYZER_VERSION`.
-/// Its letters and lowercase mappings decide tokens, and the toolchain chooses them, not a pinned crate.
-const RELEASED_TABLES: (u8, u8, u8) = (17, 0, 0);
-
-/// The Unicode version of a standard library whose tables are not those that `ANALYZER_VERSION` was built with.
-/// Its tokens may differ, so an index that holds them names it.
-pub fn other_tables(standard: (u8, u8, u8)) -> Option<[u8; 3]> {
-    (standard != RELEASED_TABLES).then_some([standard.0, standard.1, standard.2])
-}
-
 /// The analyzers of all builds whose databases this one opens: the version of each and, where it named them, the Unicode
-/// tables ([`other_tables`]). A log record names its text statistics by the analyzer of the build that wrote it, so a
+/// tables of the standard library that it took its letters from. A log record names its text statistics by the analyzer of the build that wrote it, so a
 /// version that is raised stays here.
 pub const KNOWN_ANALYZERS: [(i32, Option<[u8; 3]>); 2] = [(4, None), (4, Some([18, 0, 0]))];
 
@@ -190,7 +181,7 @@ impl std::fmt::Display for Analyzer {
 /// NFKC, then the Unicode lowercase mapping with the full case folding of sharp s and final sigma.
 fn fold(word: &str, folded: &mut String) {
     for character in word.nfkc() {
-        for lower in character.to_lowercase() {
+        for lower in letters::lowercase(character) {
             match lower {
                 'ß' => folded.push_str("ss"),
                 'ς' => folded.push('σ'),
@@ -215,7 +206,7 @@ fn bounded_token(token: &str, output: &mut impl TokenOutput) {
 }
 
 fn simple_tokens(text: &str, mut output: impl TokenOutput) {
-    let words = text.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty());
+    let words = text.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty());
     let mut lowered = String::new();
     for word in words {
         if word.is_ascii() {
@@ -235,7 +226,7 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
 
         // Lowercasing capital sigma depends on the surrounding characters in the original word.
         let mut length = 0;
-        let mut append = |character: char| {
+        let append = |character: char| {
             if length + character.len_utf8() > MAX_TOKEN_BYTES {
                 output.end_token();
                 length = 0;
@@ -243,11 +234,7 @@ fn simple_tokens(text: &str, mut output: impl TokenOutput) {
             output.push(character);
             length += character.len_utf8();
         };
-        if word.contains('Σ') {
-            word.to_lowercase().chars().for_each(append);
-        } else {
-            word.chars().flat_map(char::to_lowercase).for_each(&mut append);
-        }
+        letters::lowercase_word(word, append);
         output.end_token();
     }
 }
@@ -349,14 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn only_the_tables_of_the_released_version_go_unnamed() {
-        assert_eq!(other_tables((17, 0, 0)), None);
-        for tables in [(16, 0, 0), (17, 0, 1), (17, 1, 0), (18, 0, 0)] {
-            assert_eq!(other_tables(tables), Some([tables.0, tables.1, tables.2]));
-        }
-    }
-
-    #[test]
     fn a_version_that_is_raised_stays_among_the_known_analyzers() {
         let versions: Vec<_> = KNOWN_ANALYZERS.iter().map(|(version, _)| *version).collect();
         assert!((4..ANALYZER_VERSION).all(|version| versions.contains(&version)));
@@ -398,7 +377,7 @@ mod tests {
         let mut input = format!("AΑΣ ΑΣΑ ΑΣ1Σ İI ß Å {}{} ", "Z".repeat(MAX_TOKEN_BYTES + 1), "É");
         input.push_str(&"İ".repeat(MAX_TOKEN_BYTES / 3 + 2));
         let mut expected = Vec::new();
-        for word in input.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()) {
+        for word in input.split(|character: char| !letters::is_alphanumeric(character)).filter(|word| !word.is_empty()) {
             let mut token = String::new();
             for ch in word.to_lowercase().chars() {
                 if token.len() + ch.len_utf8() > MAX_TOKEN_BYTES { expected.push(std::mem::take(&mut token)); }

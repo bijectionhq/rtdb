@@ -283,12 +283,7 @@ impl Projection {
 
     /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
     /// version. A generation is named by it.
-    pub fn identity(&self) -> [u8; 32] { self.identity_under(char::UNICODE_VERSION) }
-
-    /// The identity of what a binary derives whose standard library has the Unicode version `standard`.
-    fn identity_under(&self, standard: (u8, u8, u8)) -> [u8; 32] {
-        self.identity_by(rtdb_text::ANALYZER_VERSION, rtdb_text::other_tables(standard))
-    }
+    pub fn identity(&self) -> [u8; 32] { self.identity_by(rtdb_text::ANALYZER_VERSION, None) }
 
     /// The identities that other builds give to this text declaration, whose analyzers split its words otherwise. Their
     /// sections and counts never answer for this build's. A replay knows by them what a record of such a build names.
@@ -299,6 +294,7 @@ impl Projection {
             .filter(|identity| *identity != own).collect()
     }
 
+    /// The identity under one analyzer. `tables` is what a build named that took its letters from another standard library.
     fn identity_by(&self, analyzer_version: i32, tables: Option<[u8; 3]>) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
@@ -763,17 +759,16 @@ mod tests {
     }
 
     #[test]
-    fn a_text_identity_names_the_unicode_tables_that_split_its_words() {
+    fn a_text_identity_tells_apart_a_build_that_named_the_tables_of_its_compiler() {
         for kind in [
             Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Simple },
             Kind::SqlText { column: "body".to_owned(), analyzer: Analyzer::Standard },
         ] {
             let text = projection(kind);
-            assert_ne!(text.identity_under((17, 0, 0)), text.identity_under((18, 0, 0)));
-            assert_eq!(text.identity(), text.identity_under(char::UNICODE_VERSION));
+            assert_ne!(text.identity(), text.identity_by(rtdb_text::ANALYZER_VERSION, Some([18, 0, 0])));
         }
         let ordered = projection(Kind::Ordered(Ordered::Rows { columns: vec!["body".to_owned()] }));
-        assert_eq!(ordered.identity_under((17, 0, 0)), ordered.identity_under((18, 0, 0)));
+        assert_eq!(ordered.identity(), ordered.identity_by(rtdb_text::ANALYZER_VERSION, Some([18, 0, 0])));
     }
 
     #[test]
