@@ -1563,7 +1563,12 @@ entity TypedFeedPage {
     -- If an erase masks that image, a reader with table-wide row authority gets an address-only event, unless the filter excludes the row by its identifier.
     -- R113. A hosted delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- A denied or deleted version still covers its slice and cannot expose an older image in its place.
-    -- When the erased family mask covers a replaced image, a reader with table-wide row authority gets an address-only delete under R61 marker admission, on both whole-commit and event pages.
+    -- When an erase masks a delete's own evidence or an image that the delete replaced, a reader with table-wide row authority gets an erased event under R61 marker admission, on both whole-commit and event pages.
+    -- The event names the row by place and identifier for as long as the row's history names it, before and after the images are purged, and it carries no image.
+    -- The same reader learns the row's name from the erase marker, so the event discloses nothing further.
+    -- Once only the signed address is left, the event is address-only and keeps its receipt.
+    -- A reader of some rows alone gets the plain delete, without a word of the erased image, unless the erase masks the delete's own evidence and the delete ended an image that this reader reads.
+    -- The public capability typed.delete-names-erased-row advertises that the event names its row.
     -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
     -- The public capability typed.delete-before-image advertises this behavior for locally retained predecessors.
     -- R18 uses the predecessor's recorded version and R52 uses the current committed family mask.
@@ -1695,7 +1700,7 @@ entity TypedChangeFeed {
     -- The hosted decoder applies the scan demand before admitting and copying virtual backfills of older images.
     -- Matching, visibility, erasure, expiry and valid-time slicing precede each interest's image projection.
     -- A projected put with a predecessor slice known to be masked under this admission refuses IncompleteHistory.
-    -- A masked delete retains its ordinary erased-address rules.
+    -- A masked delete names its row and carries no image under every projection.
     -- A readable projected image contains every requested name, including explicit null for a selected nullable null.
     -- It omits every other declared name and refuses a missing required value.
     -- A missing prior image on a delete gives no evidence that the prior row was absent.

@@ -369,7 +369,7 @@ pub enum ChangeAction<Image = Row> {
     Touched,
     Delete,
     Erased,
-    /// An admitted receipt whose removed image is masked. The selected change has no row address.
+    /// The receipt of a put that left the selection over a masked image. The selected change has no row address.
     ErasedAddress,
     Schema,
 }
@@ -875,16 +875,16 @@ mod tests {
             table: table.clone(), place: b"shop".to_vec(), id: id.to_vec(),
             before: Vec::new(), action: ChangeAction::Delete,
         };
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, false, |row| row).is_none());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, false, 0, PutOrigin::Unstated, |row| row).is_none());
         let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
-        assert!(erased.matching(&selection, ValidSelect::All, true, 0, false, |row| row).unwrap().id.is_empty());
+        assert!(erased.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).unwrap().id.is_empty());
         selection.filter = Some(Filter::Or(vec![lower, field]));
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
         selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
-        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_none());
-        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, false, |row| row).is_some());
+        assert!(delete(b"a").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_none());
+        assert!(delete(b"m").matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).is_some());
     }
 
     #[test]

@@ -7255,8 +7255,12 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
         assert!(removal(&db, &scoped(b"two")).is_empty());
     }
     apply(&mut db, 7, vec![erase(b"unit/keep")]);
-    assert_eq!(removal(&db, &ReaderScope::Unrestricted), [(ChangeAction::ErasedAddress, vec![], vec![])]);
-    assert!(removal(&db, &scoped(b"one")).is_empty());
+    for purged in [false, true] {
+        if purged { db.purge(Timestamp(8)).unwrap(); }
+        assert_eq!(removal(&db, &ReaderScope::Unrestricted), [(ChangeAction::Erased, vec![1], vec![])]);
+        assert_eq!(removal(&db, &scoped(b"one")), [(ChangeAction::Delete, vec![1], vec![])]);
+        assert!(removal(&db, &scoped(b"two")).is_empty());
+    }
 }
 
 /// Every put says what it replaced, on an ordinary and on a keyed page. A reader of one label gets no such statement, so
@@ -7389,6 +7393,12 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
         assert_eq!(groups[0], groups[2]);
         groups.into_iter().next().unwrap()
     };
+    let ids = Selection { projection: rtdb_typed::interest::ChangeProjection::Ids, ..ordinary.clone() };
+    let keys = |db: &MemoryDatabase| {
+        let Changes::Page { groups, .. } = db.changes(start, Some(4), ChangeLimits::default(), &ids, &scoped).unwrap() else { panic!("a page of keys") };
+        groups
+    };
+    let ordinary_removal = keys(&db);
     let visible = read(&db, &scoped);
     let [deleted] = visible[0].events.as_slice() else { panic!("the delete") };
     assert_eq!(deleted.change.action, ChangeAction::Delete);
@@ -7400,15 +7410,22 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
         requested_at: None,
     })]);
-    assert!(read(&db, &scoped).is_empty());
+    assert_eq!(keys(&db), ordinary_removal, "the event tells a restricted reader of no erase");
+    let restricted = read(&db, &scoped);
+    let [silent] = restricted[0].events.as_slice() else { panic!("the delete without its image") };
+    assert_eq!((&silent.receipt, &silent.change.action), (&deleted.receipt, &ChangeAction::Delete));
+    assert!(silent.change.before.is_empty());
     let masked = read(&db, &ReaderScope::Unrestricted);
-    let [erased] = masked[0].events.as_slice() else { panic!("the address") };
+    let [erased] = masked[0].events.as_slice() else { panic!("the removal") };
     assert_eq!(erased.receipt, deleted.receipt);
-    assert_eq!(erased.change.action, ChangeAction::ErasedAddress);
-    assert!(erased.change.place.is_empty() && erased.change.id.is_empty() && erased.change.before.is_empty());
+    assert_eq!(erased.change.action, ChangeAction::Erased);
+    assert_eq!((erased.change.place.as_slice(), erased.change.id.as_slice()), (&b"one"[..], &[1][..]));
+    assert!(erased.change.before.is_empty());
 
     db.purge(Timestamp(6)).unwrap();
     assert_eq!(read(&db, &ReaderScope::Unrestricted), masked);
+    assert_eq!(read(&db, &scoped), restricted);
+    assert_eq!(keys(&db), ordinary_removal);
     let storage = &db.state.tables[&table()];
     let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
     assert!(matches!(history[1].operation, EventOperation::Erased));

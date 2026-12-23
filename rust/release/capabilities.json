@@ -41,6 +41,7 @@
     "typed.count-contributor-cursor",
     "typed.count-contributor-witness",
     "typed.delete-before-image",
+    "typed.delete-names-erased-row",
     "typed.delete-units",
     "typed.describe",
     "typed.empty-range-witness",

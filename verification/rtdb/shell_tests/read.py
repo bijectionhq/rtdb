@@ -196,7 +196,7 @@ class ReadShellTests(ShellCase):
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
             ("only actual readable nonredacted events project stored admission",
-             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete | AdapterChange::ErasedRemoval)", "visible"),
+             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedRemoval)", "visible"),
             ("the feed exposes exact admission only when the selected event remains visible",
              "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
             ("erased address markers never read stored admission",
@@ -758,7 +758,7 @@ class ReadShellTests(ShellCase):
             ("a cursor before a retired erase expires",
              "(start.inside && named == Some(Version(after)))", "false"),
             ("erased puts and deletes are masked before projection and paging",
-             "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedDelete,",
+             "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedRemoval,",
              "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::Delete,"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,",

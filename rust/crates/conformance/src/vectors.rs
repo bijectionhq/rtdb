@@ -87,6 +87,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
     vectors.push(f.erased_address());
+    vectors.push(f.erased_delete());
     vectors.push(f.closed_delete());
     vectors.push(f.forked_closed_delete());
     vectors.push(f.held_unit_erasure());
@@ -2732,14 +2733,52 @@ impl Fixture {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(),
+            filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("closed unit".into()) }),
+            projection: rtdb_typed::interest::ChangeProjection::Full,
+        };
+        let changes = |expected| Check {
+            operation: Operation::Changes { after: "put", through: "moved", selection: selection.clone() }, expected,
+        };
+        Vector {
+            name: "a put that leaves the selection over an erased image delivers only its receipted address",
+            features: &["typed.change-erased-address"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, erased)]), "put"),
+                applied(self.batch(3, vec![put(&def, row(HERE, 1, "moved"))]), "moved"),
+                changes(Expected::ChangeImages(vec![Change {
+                    matched: None,
+                    place: HERE.to_vec(), id: vec![1],
+                    before: vec![Row {
+                        id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+                        expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
+                    }],
+                    action: rtdb_typed::changes::ChangeAction::Delete,
+                }])),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None })]), "erased"),
+                changes(Expected::ChangeImages(vec![Change {
+                    matched: None,
+                    place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                }])),
+            ],
+        }
+    }
+
+    fn erased_delete(&self) -> Vector {
+        let def = self.def("erased_delete");
+        let subject = table_unit("erased_delete_subject");
+        let mut erased = row(HERE, 1, "closed unit");
+        erased.units.insert(subject.clone());
+        let selection = Selection {
             table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
             operation: Operation::Changes { after: "put", through: "deleted", selection: selection.clone() }, expected,
         };
         Vector {
-            name: "a delete whose replaced image is erased delivers only its receipted address",
-            features: &["typed.change-erased-address"],
+            name: "a delete whose replaced image is erased names its row and shows no image",
+            features: &["typed.delete-names-erased-row"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![put(&def, erased)]), "put"),
@@ -2756,7 +2795,7 @@ impl Fixture {
                 applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
-                    place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_typed::changes::ChangeAction::Erased,
                 }])),
             ],
         }

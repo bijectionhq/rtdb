@@ -2141,8 +2141,9 @@ impl StoredChange {
     }
 
     /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.
-    /// A masked removal names its row only to such a reader, who otherwise would hold the row as live.
-    /// A scoped reader keeps the plain delete over the images it reads: only an unrestricted one learns of a masked image.
+    /// A masked removal is an erase of its row to an unrestricted reader, who hears the row's name from the erase too, and to a
+    /// reader of an image that it ended, who otherwise would hold the row as live. To any other scoped reader it is the plain
+    /// delete over the images it reads, so that the event does not tell of a masked image.
     fn masked(
         &self, erased: &BTreeSet<UnitDigest>, unrestricted: bool, admitted: impl Fn(&Row) -> bool,
     ) -> (RowChange<&Row>, bool) {
@@ -2161,8 +2162,8 @@ impl StoredChange {
                 let masks_delete = self.removal.masked || !self.removal.units.is_disjoint(erased);
                 if masks_delete || masks_image {
                     let ended = change.before.iter().any(|row| admitted(row));
-                    if masks_delete || unrestricted || !ended {
-                        change.action = if ended { ChangeAction::Erased } else { ChangeAction::ErasedAddress };
+                    if unrestricted || masks_delete && ended {
+                        change.action = ChangeAction::Erased;
                         change.before.clear();
                     }
                     return (change, ended);

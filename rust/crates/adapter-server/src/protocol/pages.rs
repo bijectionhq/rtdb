@@ -286,7 +286,6 @@ async fn project_change_window<A>(
                 }
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
-                AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress, &mut defaults)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
@@ -1564,48 +1563,45 @@ mod tests {
         assert!(next.through_event.is_none());
     }
 
+    /// While the history names the row the event does too, on both kinds of page and only to an interest in its place. Once
+    /// only the signed address is left, the event keeps its receipt and names no row.
     #[tokio::test]
-    async fn a_masked_delete_is_address_only_on_whole_commit_and_positioned_pages() {
+    async fn a_masked_removal_names_its_row_until_only_its_signed_address_is_left() {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
-        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
-            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
-            at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
-            change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
-        }], Vec::new());
-
-        for event_pages in [None, Some(ChangeLimits::default())] {
-            let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
-            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
-                else { panic!("the change page") };
-            let [event] = page.groups[0].events.as_slice() else { panic!("only the matching interest") };
-            assert_eq!(event.interest, 1);
-            assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
-            assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
-            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
-            assert!(page.rows.is_empty());
-        }
-    }
-
-    #[tokio::test]
-    async fn a_masked_removal_names_its_row_at_its_own_position() {
-        let mut interests = InterestIndex::default();
-        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+        interests.register_scoped(3, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
+        let named = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
+        let unnamed = Recording(Mutex::default(), Vec::new(), vec![rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
+            table: TableRef::new("app", "items"),
+        }]);
 
         for event_pages in [None, Some(ChangeLimits::default())] {
-            let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
-            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
+            let RowChangeResponse::Page(page) = project_typed_changes(&named, DatabaseId([1; 16]), read()).await.unwrap()
                 else { panic!("the change page") };
-            let [event] = page.groups[0].events.as_slice() else { panic!("the removal") };
-            assert_eq!(event.event, Some(proto::row_event::Event::Erased(proto::Empty {})));
-            assert_eq!((event.place.as_ref(), event.id.as_ref()), (&b"home"[..], &b"gone"[..]));
-            assert!(event.before.is_empty() && event.writer_receipt.as_ref().unwrap().write_admission.is_none());
+            let mut told = page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>();
+            told.sort_unstable();
+            assert_eq!(told, [1, 3]);
+            for event in &page.groups[0].events {
+                assert_eq!(event.event, Some(proto::row_event::Event::Erased(proto::Empty {})));
+                assert_eq!((event.place.as_ref(), event.id.as_ref()), (&b"home"[..], &b"gone"[..]));
+                assert!(event.before.is_empty() && event.writer_receipt.as_ref().unwrap().write_admission.is_none());
+            }
+            assert!(page.rows.is_empty());
+            let receipt = page.groups[0].events[0].writer_receipt.clone();
+
+            let RowChangeResponse::Page(page) = project_typed_changes(&unnamed, DatabaseId([1; 16]), read()).await.unwrap()
+                else { panic!("the page of signed addresses") };
+            let [event] = page.groups[0].events.as_slice() else { panic!("only the whole-table interest") };
+            assert_eq!((event.interest, &event.event), (3, &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
+            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+            assert_eq!(event.writer_receipt, receipt);
         }
     }
 

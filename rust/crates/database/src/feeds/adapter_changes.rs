@@ -41,10 +41,8 @@ pub enum AdapterChange {
     Delete,
     /// An earlier event whose images have been erased. Its receipt and admitted address remain.
     ErasedImage,
-    /// A delete whose event or predecessor was erased. The storage key is used only to route the receipt.
-    ErasedDelete,
-    /// A delete whose own evidence or an image it ended was erased, over another image this reader can read.
-    /// It names the row so that a replay ends it at the removal's own position.
+    /// A delete whose own evidence or an image it ended was erased. The row's history still names the row, so the event
+    /// does too, and a replay ends the row at the removal's own position. It shows no image.
     ErasedRemoval,
     /// An erase of `[key, end)`: of the key alone, or with no key and no end of the whole table.
     Erase { end: Option<Vec<u8>> },
@@ -1190,7 +1188,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         charge_touch(budget, key, end)?;
         let change = match &event.operation {
             StoredOperation::Put(_) if hidden && disclose_redaction => AdapterChange::ErasedImage,
-            StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedDelete,
+            StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedRemoval,
             StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,
             StoredOperation::Put(cells) if !hidden => AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid: event.valid_time },
             StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted => AdapterChange::Delete,
@@ -1251,9 +1249,8 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable(head, table, event, scope),
-            AdapterChange::ErasedImage | AdapterChange::ErasedDelete => admits_marker(),
+            AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => admits_marker(),
             AdapterChange::InstantSeries(_) | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
-            AdapterChange::ErasedRemoval => true,
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
             AdapterChange::Erase { .. } => {
                 readable_address(head, table, key, event.system_from, recorded_position(event), scope)
@@ -1298,13 +1295,9 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
                 }
                 visible |= deleting && !before.is_empty();
-            } else if images.readable.iter().any(|(_, image)| image.is_some()) {
-                // This reader still reads a slice that ended here, so it must learn which row ended.
-                change = AdapterChange::ErasedRemoval;
-                visible = true;
             } else {
-                change = AdapterChange::ErasedDelete;
-                visible = admits_marker();
+                change = AdapterChange::ErasedRemoval;
+                visible = images.readable.iter().any(|(_, image)| image.is_some()) || admits_marker();
             }
         } else if matches!(event.operation, StoredOperation::Delete(_)) && !erased_from.covers(event)
             && erasures.slot(event) == Some(Slot::Tombstone)
@@ -1320,7 +1313,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 visible = true;
             }
         }
-        let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete | AdapterChange::ErasedRemoval))
+        let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedRemoval))
             .then_some(event.admission.as_ref()).flatten();
         if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
         let admission = admission.cloned();
@@ -2264,9 +2257,9 @@ mod tests {
             (put(7), false, scoped.clone(), (AdapterChange::Delete, true, Some(7))),
             (put(8), false, scoped.clone(), (AdapterChange::Delete, false, None)),
             (put(8), true, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (put(8), true, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
+            (put(8), true, ReaderScope::Unrestricted, (AdapterChange::ErasedRemoval, true, None)),
             (StoredOperation::Redacted, false, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (StoredOperation::Redacted, false, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
+            (StoredOperation::Redacted, false, ReaderScope::Unrestricted, (AdapterChange::ErasedRemoval, true, None)),
         ] {
             let redacted = freshly_masked || matches!(latest, StoredOperation::Redacted);
             let latest = row(2, latest);
@@ -2310,7 +2303,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_masked_delete_ends_the_row_only_for_a_reader_of_the_image_it_ended() {
+    async fn a_masked_delete_names_its_row_to_a_whole_table_reader_and_to_a_reader_of_the_image_it_ended() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_value::{labels::LabelScope, position::TxId, time::EventPosition as RowPosition};
 
@@ -2333,7 +2326,7 @@ mod tests {
             (&[2][..], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true),
             (&[2], scoped(7), AdapterChange::ErasedRemoval, true),
             (&[2], scoped(8), AdapterChange::Delete, false),
-            (&[1, 2], ReaderScope::Unrestricted, AdapterChange::ErasedDelete, true),
+            (&[1, 2], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true),
             (&[1, 2], scoped(7), AdapterChange::Delete, false),
         ] {
             let mut masks = LineageErasures::default();
@@ -2475,7 +2468,7 @@ mod tests {
             (&[2][..], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
             (&[1][..], scoped(7), AdapterChange::Delete, true, 1),
             (&[1][..], scoped(8), AdapterChange::Delete, false, 0),
-            (&[1, 2][..], ReaderScope::Unrestricted, AdapterChange::ErasedDelete, true, 0),
+            (&[1, 2][..], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
         ] {
             let mut masks = LineageErasures::default();
             for &version in erased {

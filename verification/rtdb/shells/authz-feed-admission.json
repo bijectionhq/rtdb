@@ -5,7 +5,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "only actual readable nonredacted events project stored admission": "(?s)let admission = \\(visible && !source_redacted && !matches!\\(change, AdapterChange::ErasedDelete \\| AdapterChange::ErasedRemoval\\)\\)\\s*\\.then_some\\(event\\.admission\\.as_ref\\(\\)\\)\\.flatten\\(\\);.*?touches\\.push\\(AdapterTouch\\s*\\{\\s* at, event_key: receipt, key: key\\.to_vec\\(\\), change, admission, before, origin,\\s*transition_cut,\\s*visible,\\s*withheld,\\s*latest_erasure,\\s* \\}"
+        "only actual readable nonredacted events project stored admission": "(?s)let admission = \\(visible && !source_redacted && !matches!\\(change, AdapterChange::ErasedRemoval\\)\\)\\s*\\.then_some\\(event\\.admission\\.as_ref\\(\\)\\)\\.flatten\\(\\);.*?touches\\.push\\(AdapterTouch\\s*\\{\\s* at, event_key: receipt, key: key\\.to_vec\\(\\), change, admission, before, origin,\\s*transition_cut,\\s*visible,\\s*withheld,\\s*latest_erasure,\\s* \\}"
       }
     },
     {

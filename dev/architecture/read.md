@@ -1257,7 +1257,7 @@ SQL sessions (pgwire, Flight SQL) read only a database attached to this node's c
 The embedded typed change feed accepts either a completed commit or an event receipt as its exclusive cursor.
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
 The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
-Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
+Embedded purge removes images in place and leaves the event at its original ordinal, with the row's name and no image, for readers authorized to see the address.
 An embedded R74 keyed selection reads one exact place and a half-open range in the selected key namespace.
 Declared-column positions retain their canonical lineage coordinate with the feed receipt so payload purge and history collection can remove the right postings.
 The hosted owner point projection uses the ledger receipt for an exact erase.
@@ -1795,13 +1795,15 @@ These estimates overlap. They exclude later writer queries, retries, rebaselines
 
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
-A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.
+A delete with a masked predecessor is an erased event that names its row, under marker admission and on both kinds of page.
+The name comes from the row's history, so it is there before and after the purge of the images.
+Once only the signed address is left, the event is `RowEvent.erased_address`.
 Embedded range and keyed lane readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
 `RowEvent.replaced` says what a put did to the images before it, and zero says that nothing is stated.
 [`PutOrigin`](../../rust/crates/typed/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
 The hosted feed sets the origin where it makes the touch; the embedded feed derives it from the commit, since a snapshot does not store it.
 A label-restricted reader always gets zero.
-The Data API advertises `typed.delete-before-image` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased_address` on Changes and SealedChanges.
+The Data API advertises `typed.delete-before-image` and `typed.delete-names-erased-row` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased` on Changes and SealedChanges.
 After a cell handoff or merge, the receiving fold supplies the former owner's carried predecessor at the original delete receipt.
 The placement trail and retained writer addresses authenticate that history, and R18 uses the global definition at the recorded predecessor version.
 
