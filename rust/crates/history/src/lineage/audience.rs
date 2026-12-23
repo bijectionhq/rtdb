@@ -12,7 +12,7 @@ mod layout;
 
 use rtdb_domain::tenant::{ExplicitCeilings, TenantSelector, TenantSelectors};
 
-use layout::{Admits, Ceiling, Identity};
+use layout::{Admits, Ceiling};
 use super::{AudienceDigest, BirthStatement, BirthTerms};
 
 const DOMAIN: &[u8] = b"rtdb-birth-audience-v1\0";
@@ -31,9 +31,9 @@ impl Audience<'_> {
             Self::Closed => Admits::None,
             Self::Open => Admits::Every,
             Self::Restricted { identities, ceilings } => Admits::Only {
-                identities: identities.selectors().map(identity).collect(),
+                identities: identities.selectors().map(TenantSelector::identity).collect(),
                 ceilings: ceilings.entries().iter().map(|ceiling| Ceiling {
-                    identity: identity(&ceiling.identity), erase: ceiling.rights.erase, export: ceiling.rights.export,
+                    identity: ceiling.identity.identity(), erase: ceiling.rights.erase, export: ceiling.rights.export,
                 }).collect(),
             },
         }))
@@ -44,16 +44,6 @@ impl BirthStatement {
     /// The terms of a birth that states this and admits `audience`.
     pub fn over(self, audience: Audience<'_>) -> BirthTerms {
         BirthTerms { statement: self, audience: audience.digest() }
-    }
-}
-
-fn identity(selector: &TenantSelector) -> Identity<'_> {
-    match selector {
-        TenantSelector::Local { realm, subject, incarnation } => Identity::Local {
-            realm: realm.as_str().as_bytes(), subject: subject.as_bytes(), incarnation: incarnation.as_bytes(),
-        },
-        TenantSelector::Oidc { issuer, subject } => Identity::Oidc { issuer: issuer.as_bytes(), subject: subject.as_bytes() },
-        TenantSelector::CapabilityKey { cell, key_digest } => Identity::Key { cell: cell.as_str().as_bytes(), digest: key_digest },
     }
 }
 

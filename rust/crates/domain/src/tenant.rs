@@ -7,8 +7,10 @@ use uuid::Uuid;
 
 use super::names::CellName;
 
+pub mod layout;
 mod renaming;
 
+use layout::Identity;
 use renaming::{Kind as SelectorKind, Names, Renaming, rename};
 
 use rtdb_value::{
@@ -64,6 +66,17 @@ pub enum TenantMember<'a> {
 }
 
 impl TenantSelector {
+    /// This identity by the bytes of its names, for a hash.
+    pub fn identity(&self) -> Identity<'_> {
+        match self {
+            Self::Local { realm, subject, incarnation } => Identity::Local {
+                realm: realm.as_str().as_bytes(), subject: subject.as_bytes(), incarnation: incarnation.as_bytes(),
+            },
+            Self::Oidc { issuer, subject } => Identity::Oidc { issuer: issuer.as_bytes(), subject: subject.as_bytes() },
+            Self::CapabilityKey { cell, key_digest } => Identity::Key { cell: cell.as_str().as_bytes(), digest: key_digest },
+        }
+    }
+
     pub fn from_member(realm: &CellName, member: TenantMember<'_>) -> Option<Self> {
         match member {
             TenantMember::Local { subject, incarnation } =>

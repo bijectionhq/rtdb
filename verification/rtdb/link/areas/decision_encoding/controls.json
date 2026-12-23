@@ -78,7 +78,7 @@
   },
   {
     "name": "key_tagged_as_oidc",
-    "file": "rust/crates/history/src/lineage/audience/layout.rs",
+    "file": "rust/crates/domain/src/tenant/layout.rs",
     "find": "tagged_layout(2u8, framed_layout(cell) + digest)",
     "replace": "tagged_layout(1u8, framed_layout(cell) + digest)",
     "theorem": "link_key_member_layout"
