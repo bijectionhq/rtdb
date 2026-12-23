@@ -710,7 +710,7 @@ A pool has no copy until one of its nodes starts with this release while Control
 A commit under a client's retry key, and the question how it ended, were refused while Control did not answer, although the log of the database held the receipt.
 Now the same caller gets that receipt for the same request.
 Nothing is written then: a new key, another request under the key, and a key that was used at another database are refused as before, with `prior use unknown`.
-Such a refusal now has the code `rtdb/unavailable` instead of `rtdb.multi/act-outcome`.
+Such a refusal now has the code `rtdb.error/unavailable` instead of `rtdb.multi/act-outcome`.
 
 === A process that stops names what holds it
 
