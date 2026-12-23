@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, join_push, with_children};
+use super::{Ids, join_push, row_need::{self, Needed}, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
@@ -1359,16 +1359,6 @@ fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
 /// `computed` columns read only `base` and the bound parameters.
 struct Lifted { base: Arc<Relation>, filters: Vec<Expr>, computed: Vec<NamedExpr> }
 
-/// What the reader of a dependent plan needs of its rows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Needed {
-    /// Whether there is a row.
-    Existence,
-    /// Which rows there are, without their number or order.
-    RowSet,
-    Rows,
-}
-
 /// Moves the correlated selections of a dependent plan above its projections, inner joins, unnests and groupings, as the
 /// reference's `pull-correlated-selection-up-towards-apply` does, leaving its uncorrelated selections beneath an unnest or
 /// grouping, as its `push-decorrelated-selection-down-past-unnest` and `-past-group-by` do.
@@ -1386,9 +1376,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
     Ok(match relation.node() {
         RelationNode::Filter { input, predicate } => {
             if correlation.in_expression(predicate) && guards_fallible_unnest(input, predicate) { return Ok(None); }
-            // Another row of the input can pass where the rows that a limit keeps do not.
-            let needed = if needed == Needed::Existence { Needed::RowSet } else { needed };
-            let Some(mut lifted) = lift(input, correlation, needed)? else { return Ok(None) };
+            let Some(mut lifted) = lift(input, correlation, row_need::beneath_selection(needed))? else { return Ok(None) };
             let Some(predicate) = inline(predicate.clone(), &lifted.computed) else { return Ok(None) };
             lifted.filters.extend(conjuncts(&predicate));
             Some(lifted)
@@ -1408,9 +1396,9 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             lifted.computed.extend(added);
             Some(lifted)
         }
-        RelationNode::Distinct { input } | RelationNode::Sort { input, .. } if needed != Needed::Rows => lift(input, correlation, needed)?,
-        RelationNode::Limit { input, offset: None, fetch } | RelationNode::SortLimit { input, offset: None, fetch, .. }
-            if needed == Needed::Existence && fetch.as_ref().is_none_or(positive) => lift(input, correlation, needed)?,
+        RelationNode::Distinct { input } | RelationNode::Sort { input, .. } if row_need::drops_order(needed) => lift(input, correlation, needed)?,
+        RelationNode::Limit { input, offset, fetch } | RelationNode::SortLimit { input, offset, fetch, .. }
+            if row_need::drops_limit(needed, offset.is_some(), fetch.as_ref().is_none_or(positive)) => lift(input, correlation, needed)?,
         RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } => {
             let (Some(left), Some(right)) = (lift(left, correlation, Needed::Rows)?, lift(right, correlation, Needed::Rows)?) else { return Ok(None) };
             let mut computed = left.computed;

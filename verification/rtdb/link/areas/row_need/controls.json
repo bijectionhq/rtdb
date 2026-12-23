@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_selection_asks_for_existence",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "        Needed::Existence => Needed::RowSet,\n        Needed::RowSet => Needed::RowSet,\n        Needed::Rows => Needed::Rows,\n    }),",
+    "replace": "        Needed::Existence => Needed::Existence,\n        Needed::RowSet => Needed::RowSet,\n        Needed::Rows => Needed::Rows,\n    }),",
+    "theorem": "link_beneath_selection"
+  },
+  {
+    "name": "a_row_set_keeps_its_order",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "    ensures out == !(needed is Rows),",
+    "replace": "    ensures out == (needed is Existence),",
+    "theorem": "link_drops_order"
+  },
+  {
+    "name": "an_offset_is_dropped",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "    ensures out == (needed is Existence && !skips && takes),",
+    "replace": "    ensures out == (needed is Existence && takes),",
+    "theorem": "link_drops_limit"
+  },
+  {
+    "name": "two_offsets_fuse",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "    ensures out == (!counted && !(outer && inner)),",
+    "replace": "    ensures out == !counted,",
+    "theorem": "link_bounds_fuse"
+  }
+]

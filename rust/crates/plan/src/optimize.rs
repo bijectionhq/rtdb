@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::join_push;
+use crate::{join_push, row_need};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -1161,8 +1161,8 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
 // Even an immutable computation can fail on a row discarded by OFFSET.
 fn fuse_bounds(relation: &Arc<Relation>, offset: &Option<Expr>, fetch: &Option<Expr>) -> Result<Arc<Relation>> {
     match relation.node() {
-        RelationNode::SortLimit { input, order_by, offset: inner, fetch: None }
-            if offset.is_none() || inner.is_none() => {
+        RelationNode::SortLimit { input, order_by, offset: inner, fetch: counted }
+            if row_need::bounds_fuse(offset.is_some(), inner.is_some(), counted.is_some()) => {
             let node = RelationNode::SortLimit {
                 input: Arc::clone(input), order_by: order_by.clone(),
                 offset: offset.as_ref().or(inner.as_ref()).cloned(), fetch: fetch.clone(),

@@ -1,0 +1,113 @@
+//! Which bounds, orders and duplicate checks over a subplan's rows change nothing that their reader sees.
+//!
+//! An `EXISTS` asks its subquery only whether there is a row, so a `DISTINCT`, a sort or a limit in it can go. A
+//! selection above such an operator needs more: another row can pass where the row that a limit keeps does not.
+//! `Needed` is what the reader needs, `beneath_selection` what the input of a selection owes to it, and
+//! `drops_order` and `drops_limit` say which operators go.
+//! `bounds_fuse` says when a row bound over another bound is one bound.
+//!
+//! Lean `RTDB.Query.Semantics` states these (`Needed`, `Needed.dropsOrder`, `Needed.dropsLimit`, `boundsFuse`) and
+//! proves that each reader gets what it needs (`distinct_is_dropped`, `a_sort_is_dropped`, `a_dropped_limit_is_enough`,
+//! `Enough.select`) and that the one bound keeps the same rows (`fused_bounds`). Verus area `row_need` checks the code,
+//! and link area `row_need` proves its contracts equal to the Lean definitions.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What the reader of a subplan needs of its rows.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum Needed {
+    /// Whether there is a row.
+    Existence,
+    /// Which rows there are, without their number or order.
+    RowSet,
+    Rows,
+}
+
+/// What the reader of a selection needs of the selection's input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match needed {
+        Needed::Existence => Needed::RowSet,
+        Needed::RowSet => Needed::RowSet,
+        Needed::Rows => Needed::Rows,
+    }),
+))]
+// lean-link: row_need = RTDB.Query.Semantics.Needed.beneathSelection
+pub fn beneath_selection(needed: Needed) -> Needed {
+    match needed {
+        Needed::Existence | Needed::RowSet => Needed::RowSet,
+        Needed::Rows => Needed::Rows,
+    }
+}
+
+/// Whether a `DISTINCT` or a sort without a bound goes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !(needed is Rows),
+))]
+// lean-link: row_need = RTDB.Query.Semantics.Needed.dropsOrder
+pub fn drops_order(needed: Needed) -> bool {
+    match needed {
+        Needed::Existence | Needed::RowSet => true,
+        Needed::Rows => false,
+    }
+}
+
+/// Whether a limit goes, where `skips` says that it has an offset and `takes` that its count is surely not zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (needed is Existence && !skips && takes),
+))]
+// lean-link: row_need = RTDB.Query.Semantics.Needed.dropsLimit
+pub fn drops_limit(needed: Needed, skips: bool, takes: bool) -> bool {
+    match needed {
+        Needed::Existence => !skips && takes,
+        Needed::RowSet | Needed::Rows => false,
+    }
+}
+
+/// Whether a bound over a bound is one bound with the offset that one of them has and the outer count: `outer` and
+/// `inner` say which of them has an offset, and `counted` that the inner one has a count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!counted && !(outer && inner)),
+))]
+// lean-link: row_need = RTDB.Query.Semantics.boundsFuse
+pub fn bounds_fuse(outer: bool, inner: bool, counted: bool) -> bool {
+    !counted && !(outer && inner)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+    use super::Needed::{Existence, RowSet, Rows};
+
+    #[test]
+    fn a_limit_goes_only_where_nothing_between_it_and_the_exists_can_refuse_its_row() {
+        assert!(drops_limit(Existence, false, true));
+        assert!(!drops_limit(beneath_selection(Existence), false, true));
+        assert!(!drops_limit(Existence, true, true) && !drops_limit(Existence, false, false));
+        assert!(!drops_limit(Rows, false, true));
+    }
+
+    #[test]
+    fn an_order_goes_unless_the_rows_themselves_are_read() {
+        assert_eq!([Existence, RowSet, Rows].map(drops_order), [true, true, false]);
+        assert_eq!([Existence, RowSet, Rows].map(beneath_selection), [RowSet, RowSet, Rows]);
+    }
+
+    #[test]
+    fn fused_bounds_keep_the_rows_of_the_two() {
+        let rows: Vec<usize> = (0..6).collect();
+        let slice = |rows: &[usize], offset: Option<usize>, fetch: Option<usize>| -> Vec<usize> {
+            rows.iter().copied().skip(offset.unwrap_or(0)).take(fetch.unwrap_or(usize::MAX)).collect()
+        };
+        let bounds = [None, Some(0), Some(2), Some(9)];
+        for (outer, fetch) in bounds.into_iter().flat_map(|outer| bounds.map(|fetch| (outer, fetch))) {
+            for (inner, count) in bounds.into_iter().flat_map(|inner| bounds.map(|count| (inner, count))) {
+                if !bounds_fuse(outer.is_some(), inner.is_some(), count.is_some()) { continue; }
+                assert_eq!(slice(&slice(&rows, inner, count), outer, fetch), slice(&rows, outer.or(inner), fetch));
+            }
+        }
+    }
+}

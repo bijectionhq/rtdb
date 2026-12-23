@@ -10,7 +10,7 @@ IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.R
            "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail",
            "RTDB.Query.Relational", "RTDB.Query.Scoping", "RTDB.Query.Operators",
            "RTDB.Query.OuterJoin", "RTDB.Query.Binary64",
-           "RTDB.Query.Aggregates", "RTDB.Query.Precedence")
+           "RTDB.Query.Aggregates", "RTDB.Query.Precedence", "RTDB.Query.Semantics")
 
 SHAPES = {}
 
@@ -67,6 +67,9 @@ ENUMS = {
     "JoinKind": ("RTDB.Query.OuterJoin.JoinKind", (), {
         "Inner": (".inner", ()), "Left": (".left", ()), "Right": (".right", ()), "Full": (".full", ()),
         "Semi": (".semi", ()), "Anti": (".anti", ()), "Cross": (".cross", ()), "Single": (".single", ()),
+    }),
+    "Needed": ("RTDB.Query.Semantics.Needed", (), {
+        "Existence": (".existence", ()), "RowSet": (".rowSet", ()), "Rows": (".rows", ()),
     }),
     "Preserved": ("RTDB.Query.OuterJoin.Preserved", (), {
         "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),

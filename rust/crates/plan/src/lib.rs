@@ -44,6 +44,7 @@ mod join_push;
 mod optimize;
 pub mod pushdown;
 mod rewrite;
+mod row_need;
 pub mod errors;
 
 pub use join_push::condition_moves;

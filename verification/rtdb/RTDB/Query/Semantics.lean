@@ -1829,6 +1829,29 @@ theorem slice_map (f : α → β) (offset : Nat) (fetch : Option Nat) (rows : Li
     show ((rows.map f).drop offset).take count = ((rows.drop offset).take count).map f
     rw [List.map_take, List.map_drop]
 
+/-- Whether a bound over a bound is one bound: the inner one has no count, and one of the two at most has an offset.
+Rust `row_need::bounds_fuse`. -/
+def boundsFuse (outer inner counted : Bool) : Bool := !counted && !(outer && inner)
+
+/-- Such bounds are the one bound with the offset that one of them has and the outer count, as `optimize.rs`
+`fuse_bounds` builds it. -/
+theorem fused_bounds (outer inner fetch count : Option Nat)
+    (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (rows : List α) :
+    slice (outer.getD 0) fetch (slice (inner.getD 0) count rows) = slice ((outer.or inner).getD 0) fetch rows := by
+  cases count with
+  | some _ => simp [boundsFuse] at allowed
+  | none =>
+    cases outer with
+    | none => cases inner <;> cases fetch <;> simp [slice]
+    | some _ =>
+      cases inner with
+      | none => cases fetch <;> simp [slice]
+      | some _ => simp [boundsFuse] at allowed
+
+/-- A bound with a count is not fused: the outer count would replace the smaller inner one. -/
+theorem a_counted_bound_is_not_fused : slice 0 (some 2) (slice 0 (some 1) [1, 2]) ≠ slice 0 (some 2) [1, 2] := by
+  decide
+
 /-- A slice of equal bags need not have even one row in common. -/
 theorem slice_needs_order : Same .bag [1, 2] [2, 1] ∧ ¬ Same .members (slice 0 (some 1) [1, 2]) (slice 0 (some 1) [2, 1]) := by
   constructor
@@ -1847,7 +1870,7 @@ section Needed
 
 variable {α β : Type}
 
-/-- Rust `decorrelate::Needed`. -/
+/-- Rust `row_need::Needed`. -/
 inductive Needed where
   | existence
   | rowSet
@@ -1863,6 +1886,17 @@ def Enough : Needed → List α → List α → Prop
 def Needed.beneathSelection : Needed → Needed
   | .existence => .rowSet
   | need => need
+
+/-- Whether a `DISTINCT` or a sort goes. Rust `row_need::drops_order`. -/
+def Needed.dropsOrder : Needed → Bool
+  | .rows => false
+  | _ => true
+
+/-- Whether a limit goes, where `skips` says that it has an offset and `takes` that its count is not zero.
+Rust `row_need::drops_limit`. -/
+def Needed.dropsLimit : Needed → Bool → Bool → Bool
+  | .existence, skips, takes => !skips && takes
+  | _, _, _ => false
 
 theorem Enough.of_members {a b : List α} (h : Same .members a b) : ∀ need : Needed, need ≠ .rows → Enough need a b
   | .existence, _ => by
@@ -1895,6 +1929,20 @@ theorem a_limit_is_dropped (fetch : Option Nat) (positive : fetch ≠ some 0) (r
       cases rows with
       | nil => simp [slice]
       | cons _ _ => simp [slice]
+
+/-- A limit that goes gave its reader what the rows beneath it give. -/
+theorem a_dropped_limit_is_enough (need : Needed) (offset fetch : Option Nat) (takes : Bool)
+    (positive : takes = true → fetch ≠ some 0) (allowed : need.dropsLimit offset.isSome takes = true) (rows : List α) :
+    Enough need (slice (offset.getD 0) fetch rows) rows := by
+  cases need with
+  | existence =>
+    cases offset with
+    | some _ => simp [Needed.dropsLimit] at allowed
+    | none =>
+      have taken : takes = true := by simpa [Needed.dropsLimit] using allowed
+      exact a_limit_is_dropped fetch (positive taken) rows
+  | rowSet => simp [Needed.dropsLimit] at allowed
+  | rows => simp [Needed.dropsLimit] at allowed
 
 /-- A projection passes its reader's need on. -/
 theorem Enough.map (f : α → β) {a b : List α} : ∀ need : Needed, Enough need a b → Enough need (a.map f) (b.map f)
@@ -2131,6 +2179,8 @@ end KeyFilter
 #print axioms a_limit_is_dropped
 #print axioms slice_is_a_range
 #print axioms slice_append
+#print axioms fused_bounds
+#print axioms a_dropped_limit_is_enough
 #print axioms Enough.select
 #print axioms filter_beneath
 #print axioms filter_beneath_selection
