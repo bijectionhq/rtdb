@@ -691,6 +691,7 @@ pub enum ColdSuccession {
 pub struct ColdEraseSettlement {
     through: Version,
     lines: Vec<(u64, Timestamp)>,
+    at: Timestamp,
 }
 
 impl ColdEraseSettlement {
@@ -699,16 +700,15 @@ impl ColdEraseSettlement {
     /// `through` itself, the record settling through `through` once every line is proved, dated by the latest proof;
     /// `None` while any line is owed. Lines out of order or not ending at `through` refuse.
     pub fn settle(through: Version, lines: Vec<(u64, Option<Timestamp>)>) -> Result<Option<Self>> {
-        if lines.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+        if !lines.is_sorted_by(|(left, _), (right, _)| left < right) {
             return Err(invalid_publication("A cold erase settlement's lines are in strictly increasing position order"));
         }
         if lines.last().map(|(position, _)| *position) != Some(through.0) {
             return Err(invalid_publication("A cold erase settlement's last line is the erase it settles through"));
         }
-        if rtdb_value::settle::record_at(lines.iter().map(|(_, at)| *at)).is_none() {
-            return Ok(None);
-        }
-        Ok(Some(Self { through, lines: lines.into_iter().map(|(position, at)| (position, at.expect("every line is proved"))).collect() }))
+        let Some(at) = rtdb_value::settle::record_at(lines.iter().map(|(_, at)| *at)) else { return Ok(None) };
+        let proved: Option<Vec<_>> = lines.into_iter().map(|(position, at)| Some((position, at?))).collect();
+        Ok(proved.map(|lines| Self { through, lines, at }))
     }
 
     pub fn through(&self) -> Version { self.through }
@@ -716,10 +716,7 @@ impl ColdEraseSettlement {
     pub fn lines(&self) -> &[(u64, Timestamp)] { &self.lines }
 
     /// The record's date: its latest line's proof, never earlier (`rtdb_value::settle::record_at`).
-    pub fn at(&self) -> Timestamp {
-        rtdb_value::settle::record_at(self.lines.iter().map(|(_, at)| Some(*at)))
-            .expect("every line of a written settlement is proved")
-    }
+    pub fn at(&self) -> Timestamp { self.at }
 
     fn decode(wire: &publication::ColdEraseSettlement) -> Result<Self> {
         let through = Version(wire.through.ok_or_else(|| missing("cold erase settlement through"))?);
@@ -859,7 +856,7 @@ impl ColdSuccessor {
             }
             runs.push((trie_key, backfill, view));
         }
-        let key = key.expect("at least one run");
+        let key = key.ok_or_else(|| missing("cold sections run"))?;
         let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill, view)| (trie_key, backfill, view)))?;
         let backfills = runs.into_iter().map(|(_, backfill, _)| backfill).collect();
         Ok((successor, ColdSuccession::Sections { key, backfills }))

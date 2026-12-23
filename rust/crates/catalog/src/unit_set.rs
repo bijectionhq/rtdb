@@ -29,7 +29,8 @@ const MAGIC: &[u8; 4] = b"RUS1";
 
 /// The fingerprint of the unit whose digest is `digest`.
 pub fn fingerprint(digest: &[u8; 32]) -> u64 {
-    u64::from_le_bytes(*digest.first_chunk::<8>().expect("a unit digest has 32 bytes"))
+    let [a, b, c, d, e, f, g, h, ..] = *digest;
+    u64::from_le_bytes([a, b, c, d, e, f, g, h])
 }
 
 fn corrupt(message: &str) -> Anomaly {

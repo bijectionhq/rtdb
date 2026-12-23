@@ -139,12 +139,12 @@ impl UnitSegmentIndex {
         for fingerprint in set.iter() {
             self.units.entry(fingerprint).or_default().insert(segment);
         }
-        if let Some(previous) = self.segments.insert(segment, set) {
-            let held = &self.segments[&segment];
-            for fingerprint in previous.iter().filter(|fingerprint| !held.contains(*fingerprint)) {
+        if let Some(previous) = self.segments.get(&segment) {
+            for fingerprint in previous.iter().filter(|fingerprint| !set.contains(*fingerprint)) {
                 Self::prune(&mut self.units, fingerprint, &segment);
             }
         }
+        self.segments.insert(segment, set);
     }
 
     /// Retires `segment`, returning the set it was registered with: no unit resolves to it any longer.
@@ -206,8 +206,9 @@ impl UnitSegmentIndex {
             previous = Some(fingerprint);
             let segments = SegmentSet::decode_from(&mut rest)?;
             if segments.is_empty() { return Err(corrupt("a unit resolves to no segment")); }
-            if !segments.is_subset(&registered) { return Err(corrupt("a unit resolves to an unregistered segment")); }
-            for segment in segments.iter() { held.get_mut(&segment).expect("a subset of the registered segments").push(fingerprint); }
+            for segment in segments.iter() {
+                held.get_mut(&segment).ok_or_else(|| corrupt("a unit resolves to an unregistered segment"))?.push(fingerprint);
+            }
             units.insert(fingerprint, segments);
         }
         let segments = held.into_iter().map(|(segment, fingerprints)| (segment, UnitSet::of(fingerprints))).collect();

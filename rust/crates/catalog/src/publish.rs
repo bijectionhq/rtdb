@@ -110,10 +110,11 @@ pub struct OwnedCells {
 /// The cells a file of the trie partition `part` may hold rows of: the cells whose iids start with the partition's base-4
 /// digits (two bits each), so a level-0 file, of the empty partition, spans every cell, and a partition deeper than a cell's
 /// 64 bits lies within one cell.
+#[allow(clippy::expect_used, reason = "At most 32 base-4 digits leave a span of at least one cell, and it ends at or below the last cell.")]
 pub fn file_span(part: &[u8]) -> CellRange {
-    let digits = &part[..part.len().min(32)];
-    let start = digits.iter().enumerate().fold(0u128, |cell, (depth, digit)| cell | (u128::from(*digit & 3) << (62 - 2 * depth)));
-    let width = 1u128 << (64 - 2 * digits.len());
+    let depth = part.len().min(32);
+    let start = part.iter().take(depth).enumerate().fold(0u128, |cell, (depth, digit)| cell | (u128::from(*digit & 3) << (62 - 2 * depth)));
+    let width = 1u128 << (64 - 2 * depth);
     CellRange::wide(start, start + width).expect("a partition's span is a nonempty range of cells")
 }
 
@@ -233,6 +234,7 @@ impl TableLeaves {
         leaf
     }
 
+    #[allow(clippy::expect_used, reason = "`from_pages` and `admit` index a name only to a leaf that stands, and a lost edit would leave a removed file live.")]
     fn edit(&mut self, name: &ObjectName, edit: impl FnOnce(&mut Leaf)) {
         let Some(prefix) = self.by_name.get(name) else { return; };
         let leaf = Arc::make_mut(self.by_prefix.get_mut(prefix).expect("indexed leaf"));
@@ -611,10 +613,11 @@ impl TableCat {
                 })
                 .collect();
             if narrowed.is_empty() { continue; }
-            let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
+            let mut updated = Leaf::clone(leaf);
             for (name, owned) in narrowed {
                 updated.masks.insert(name, OwnedCells { owned, mask_at: at });
             }
+            next.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
         }
         let Some((given, giver_id)) = giver else { return next; };
         for file in given.live_files() {
@@ -728,10 +731,10 @@ impl TableCat {
         if !record.retirements().is_empty() {
             for (prefix, leaf) in &self.leaves.by_prefix {
                 if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
-                let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
+                let mut updated = Leaf::clone(leaf);
                 for (name, entry) in &leaf.live {
                     if retiring(&entry.descriptor) {
-                        let live = updated.live.get_mut(name).expect("source live file");
+                        let mut live = entry.clone();
                         let descriptor = Arc::make_mut(&mut live.descriptor);
                         descriptor.artefacts.retain(|file| !retired(file));
                         descriptor.sections.retain(|section| !retire_section(section));
@@ -746,8 +749,10 @@ impl TableCat {
                                 None => false,
                             }
                         });
+                        updated.live.insert(*name, live);
                     }
                 }
+                next.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
             }
         }
         for derivation in record.derivations() {
@@ -784,14 +789,15 @@ impl TableCat {
         if self.retired.is_some() { return self.clone(); }
         let mut next = self.clone();
         for (prefix, leaf) in &self.leaves.by_prefix {
-            let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
+            let mut updated = Leaf::clone(leaf);
             updated.live.clear();
             updated.masks.clear();
             for (name, life) in &leaf.life {
                 if life.removed.is_none() {
-                    updated.life.get_mut(name).expect("source file lifetime").removed = Some(retirement.at);
+                    updated.life.insert(*name, Life { removed: Some(retirement.at), ..*life });
                 }
             }
+            next.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
         }
         next.retired = Some(retirement);
         next

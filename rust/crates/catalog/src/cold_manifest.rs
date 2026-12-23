@@ -321,11 +321,11 @@ impl ColdManifest {
             entry.validate()?;
         }
         entries.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
-        for pair in entries.windows(2) {
-            if pair[0].sort_key() == pair[1].sort_key() {
+        for (left, right) in entries.iter().zip(entries.iter().skip(1)) {
+            if left.sort_key() == right.sort_key() {
                 return Err(corrupt(format!(
                     "duplicate cold run entry for {} ({})",
-                    pair[0].trie_key, pair[0].data_key,
+                    left.trie_key, left.data_key,
                 )));
             }
         }
@@ -340,10 +340,8 @@ impl ColdManifest {
         for entry in &self.entries {
             entry.validate()?;
         }
-        for pair in self.entries.windows(2) {
-            if pair[0].sort_key() >= pair[1].sort_key() {
-                return Err(corrupt("cold manifest entries are not strictly ascending"));
-            }
+        if !self.entries.is_sorted_by(|left, right| left.sort_key() < right.sort_key()) {
+            return Err(corrupt("cold manifest entries are not strictly ascending"));
         }
         let mut out = Vec::with_capacity(64 + self.entries.len() * 192);
         out.extend_from_slice(COLD_MANIFEST_MAGIC);
@@ -473,9 +471,9 @@ impl ColdManifest {
     ) -> Result<Self> {
         let mut next = self.entries.clone();
         for (trie_key, backfill, view) in backfills {
-            let position = next.iter().position(|entry| &entry.trie_key == trie_key)
+            let entry = next.iter_mut().find(|entry| &entry.trie_key == trie_key)
                 .ok_or_else(|| corrupt(format!("cold manifest does not hold run {trie_key}")))?;
-            next[position] = next[position].clone().with_index_backfill(backfill, view)?;
+            *entry = entry.clone().with_index_backfill(backfill, view)?;
         }
         Self::new(next)
     }
@@ -484,11 +482,11 @@ impl ColdManifest {
     pub fn with_replaced_entry(&self, target_trie_key: &TrieKey, replacement: ColdRunEntry) -> Result<Self> {
         replacement.validate()?;
         let mut next = self.entries.clone();
-        let position = next
-            .iter()
-            .position(|entry| &entry.trie_key == target_trie_key)
+        let entry = next
+            .iter_mut()
+            .find(|entry| &entry.trie_key == target_trie_key)
             .ok_or_else(|| corrupt(format!("cold manifest does not hold run {target_trie_key}")))?;
-        next[position] = replacement;
+        *entry = replacement;
         Self::new(next)
     }
 
@@ -576,7 +574,7 @@ impl ColdManifestSummary {
                 self.run_count,
             )));
         }
-        if self.sections.windows(2).any(|pair| pair[0] >= pair[1]) {
+        if !self.sections.is_sorted_by(|left, right| left < right) {
             return Err(corrupt("summary section keys are not strictly ascending"));
         }
         Ok(())
@@ -710,23 +708,23 @@ impl ColdArchiveRoot {
         replacement: ColdManifestSummary,
     ) -> Result<()> {
         replacement.validate()?;
-        let index = self
-            .manifests
-            .iter()
-            .position(|existing| &existing.manifest_key == old_manifest_key)
+        let (mut replaced, mut collides) = (None, false);
+        for existing in &mut self.manifests {
+            if replaced.is_none() && &existing.manifest_key == old_manifest_key {
+                replaced = Some(existing);
+            } else {
+                collides |= existing.manifest_key == replacement.manifest_key;
+            }
+        }
+        let replaced = replaced
             .ok_or_else(|| corrupt(format!("cold archive does not hold manifest {old_manifest_key}")))?;
-        if self
-            .manifests
-            .iter()
-            .enumerate()
-            .any(|(idx, existing)| idx != index && existing.manifest_key == replacement.manifest_key)
-        {
+        if collides {
             return Err(corrupt(format!(
                 "replacement cold manifest key {} collides with an existing entry",
                 replacement.manifest_key,
             )));
         }
-        self.manifests[index] = replacement;
+        *replaced = replacement;
         self.sort();
         Ok(())
     }

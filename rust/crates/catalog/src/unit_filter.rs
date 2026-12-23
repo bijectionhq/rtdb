@@ -58,11 +58,7 @@ impl SegmentUnits {
     pub fn observe_unit(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self.fingerprints.insert(fingerprint(&digest.0)) {
             let bytes = (self.fingerprints.len() * FINGERPRINT_CHARGE).next_power_of_two();
-            match &mut self.set_charge {
-                None => self.set_charge = Some(memory.reserve(bytes)?),
-                Some(charge) if charge.bytes() < bytes => Arc::get_mut(charge).expect("segment set owns its charge").grow_to(bytes)?,
-                Some(_) => {}
-            }
+            cover(&mut self.set_charge, bytes, memory)?;
         }
         self.insert_filter(digest, memory)
     }
@@ -73,11 +69,7 @@ impl SegmentUnits {
         // A dense bitmap of 2^22 bits and its serialization fit below the ceiling.
         let positions = self.filter.cardinality() as usize + BLOOM_K as usize;
         let bytes = (4096 + 8 * positions).next_power_of_two().min(2 << 20);
-        match &mut self.charge {
-            None => self.charge = Some(memory.reserve(bytes)?),
-            Some(charge) if charge.bytes() < bytes => Arc::get_mut(charge).expect("segment filter owns its charge").grow_to(bytes)?,
-            Some(_) => {}
-        }
+        cover(&mut self.charge, bytes, memory)?;
         self.filter.insert_hashes(first, step);
         Ok(())
     }
@@ -88,6 +80,16 @@ impl SegmentUnits {
         let filter = if self.held { [HELD_EVIDENCE, &bytes].concat() } else { bytes };
         Ok(UnitEvidence { filter, set: UnitSet::of(self.fingerprints) })
     }
+}
+
+/// Makes `charge` hold at least `bytes`: it grows a charge that has no other holder, and takes a new one otherwise.
+fn cover(charge: &mut Option<Arc<MemoryReservation>>, bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+    if let Some(held) = charge {
+        if held.bytes() >= bytes { return Ok(()); }
+        if let Some(own) = Arc::get_mut(held) { return own.grow_to(bytes); }
+    }
+    *charge = Some(memory.reserve(bytes)?);
+    Ok(())
 }
 
 /// The units in a put's own attachment cell, for registration before a file's table is available.
@@ -204,8 +206,8 @@ pub fn attachment_digests(columns: &[&str], first: Option<&Value>) -> Result<Vec
 
 // The input is already a domain-separated SHA-256 digest. An odd step gives distinct positions for the five probes.
 fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
-    let [first, step, ..] = digest.0.as_chunks::<4>().0 else { unreachable!("unit digest has eight words") };
-    (i32::from_le_bytes(*first), i32::from_le_bytes(*step) | 1)
+    let [a, b, c, d, e, f, g, h, ..] = digest.0;
+    (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]) | 1)
 }
 
 impl publication::File {

@@ -244,7 +244,8 @@ impl Admission {
         self.hold_staged(bytes)?;
         if let Scope::Unpublished { batch, .. } = self.scope {
             let retained = batch.max(bytes);
-            self.reservation.shrink_to(usize::try_from(retained).expect("held reservation fits usize"))?;
+            self.reservation.shrink_to(usize::try_from(retained)
+                .map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?)?;
             self.charged = 0;
         }
         Ok(self)
@@ -253,6 +254,7 @@ impl Admission {
     /// Returns charged read bytes once the decision or operator that needed them has finished.
     /// For typed read admissions (`Scope::Typed`), shrinks the underlying reservation immediately
     /// so freed resident memory returns to the shared `MemoryBudget` while the read remains open.
+    #[allow(clippy::expect_used, reason = "It asks for less than the reservation holds, which a reservation never refuses.")]
     pub fn release(&mut self, bytes: u64) {
         self.charged = self.charged.saturating_sub(bytes);
         if matches!(self.scope, Scope::Typed) {

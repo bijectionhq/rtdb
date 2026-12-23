@@ -19,6 +19,7 @@ impl ForkCap {
     }
 
     /// The valid time this cap leaves an inherited row, or `None` where it hides the row ([`Self::leaves`]).
+    #[allow(clippy::expect_used, reason = "`leaves` answers ordered bounds, and an error taken for `None` would hide a row.")]
     fn left_of(self, header: &rtdb_value::time::EventHeader) -> Option<rtdb_value::time::Interval> {
         let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
         let erase = header.op == rtdb_value::time::EventOp::Erase;
@@ -549,8 +550,10 @@ impl TrieCatalog {
         let mut next = self.clone();
         let existing_tables: Vec<TableRef> = next.tables.keys().cloned().collect();
         for table in existing_tables {
-            if !archives.contains_key(&table) && next.tables.get(&table).is_some_and(|state| !state.cold.is_empty()) {
-                let mut state = (**next.tables.get(&table).expect("table exists")).clone();
+            if !archives.contains_key(&table)
+                && let Some(held) = next.tables.get(&table).filter(|state| !state.cold.is_empty())
+            {
+                let mut state = (**held).clone();
                 state.cold = crate::cold_manifest::ColdArchiveRoot::default();
                 if state.tries.is_empty() && state.retired.is_none() {
                     next.tables.remove(&table);

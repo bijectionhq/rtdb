@@ -2,7 +2,9 @@
 
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod account;
 pub mod rebuild_account;
 pub mod cold_manifest;
@@ -11,6 +13,7 @@ pub mod errors;
 pub mod io;
 mod publication;
 mod erasure_behind;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fork_cap;
 mod page_view;
 mod pressure;
