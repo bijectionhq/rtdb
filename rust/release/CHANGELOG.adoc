@@ -22,7 +22,7 @@ It holds up no other item, and it deletes nothing that the refused write has to 
 After an hour it counts in `rtdb_due_failures_total` with the phase `overdue`, which raises `RtdbDueOverdue`; the timer of an unfinished birth counts once after a day.
 Correct the policy, and the next attempt finishes the item.
 
-A build from before `03a1ee2766` and a later one cannot serve one cell together, because each refuses the other's `route`, `name-binding`, `fork-disposition` and other registers with `rtdb/format-unsupported`.
+A build from before `03a1ee2766` and a later one cannot serve one cell together, because each refuses the other's `route`, `name-binding`, `fork-disposition` and other registers with `rtdb.directory/format-unsupported`.
 Such a step is a reset of the cell and not a rolling release.
 
 The register families `pool-kek-order` and `unborn-birth` are new after that commit.
