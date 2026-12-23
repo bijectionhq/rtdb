@@ -490,6 +490,14 @@ impl Filter {
     }
 }
 
+/// Checks place families: a family ends before the member separator, so one that holds a zero byte has no member.
+pub(crate) fn check_families(families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
+    if families.iter().any(|family| family.contains(&0)) {
+        return Err("A place family is named without its member separator, a zero byte".to_owned());
+    }
+    Ok(())
+}
+
 /// Checks an order: every key names an orderable column once.
 pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
     for (index, key) in order.iter().enumerate() {
@@ -707,6 +715,7 @@ impl Predicate {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
+        check_families(&self.families)?;
         if !def.valid_time() && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
         }
@@ -836,6 +845,13 @@ mod tests {
             let after = Filter::Keyset { order: vec![OrderKey { column: field(), descending: false }], key, side: KeysetSide::After };
             assert_eq!(after.matches(&row), holds.contains(&Ge), "the id follows the position's id where the numbers tie");
         }
+    }
+
+    #[test]
+    fn a_family_is_named_without_its_separator() {
+        let checked = |family: &[u8]| check_families(&[b"tenant".to_vec(), family.to_vec()].into());
+        assert!(checked(b"team").is_ok());
+        assert!(checked(b"team\0").is_err() && checked(b"team\0one").is_err());
     }
 
     #[test]

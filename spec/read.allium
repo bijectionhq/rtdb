@@ -166,6 +166,7 @@
 -- An integer and a decimal are one kind there and compare as numbers, a null operand is of every kind, and a containment test over a column that is no list is refused.
 -- An id column takes an id for these tests, and bytes for a prefix.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
+-- A place family that holds a zero byte has no member, so a read, a guard or a feed selection that names one is refused.
 -- A keyset bound and the position that an ordered row page resumes after follow the same rule: each value has the kind of its order column, and the one after them is an id.
 -- A null is admitted at each of them, as an absent value has a place in every order.
 -- A page in storage order, at one place under no order or the order of ids, resumes after a row key in that place instead, and no other page takes one.

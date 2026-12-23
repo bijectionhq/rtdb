@@ -2216,6 +2216,12 @@ impl Fixture {
         let refused = || Expected::Read(ReadAnswer::InvalidQuery);
         let mut two_places = page(vec![], vec![key(2)]);
         two_places.predicate.places.insert(THERE.to_vec());
+        let family = |name: &[u8]| {
+            let mut read = shape(&def, Shape::Count);
+            read.predicate.places.clear();
+            read.predicate.families.insert(name.to_vec());
+            read
+        };
         let guarded = |retry, values| Batch {
             guards: vec![Guard::Absent { predicate: beyond(values) }], ..self.batch(retry, vec![written(4)])
         };
@@ -2235,6 +2241,8 @@ impl Fixture {
                 read(at(), page(n(), vec![Value::Int64(2), Value::Binary(vec![2])]), refused()),
                 read(at(), page(vec![], vec![Value::Binary(vec![2])]), refused()),
                 read(at(), two_places, refused()),
+                read(at(), family(b"tenant"), Expected::Read(ReadAnswer::Count(3))),
+                read(at(), family(HERE), refused()),
                 read(at(), counted(vec![key(2), id(2)]), refused()),
                 submit(guarded(3, vec![key(2), id(2)]), Expected::Refused(Refusal::InvalidPredicate {
                     detail: "Guard 0: The operand for column n must be Int64, and it is Binary".into(),
