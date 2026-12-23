@@ -16,6 +16,7 @@ use num_bigint::BigInt;
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
+    cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
     error::{Anomaly, Result},
@@ -769,9 +770,12 @@ fn cast_to_timestamp(
 
 fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Result<i64> {
     let Some(precision) = precision else { return Ok(ticks) };
-    let precision = crate::fractional_precision(precision, false)?;
-    let quantum = (unit.units_per_second() / 10i64.pow(precision)).max(1);
-    ticks.div_euclid(quantum).checked_mul(quantum).ok_or_else(overflow)
+    cut_tick(ticks, tick(unit, precision)?, Cut::Before).ok_or_else(overflow)
+}
+
+/// The ticks of `unit` in one step of a fraction with `digits` digits, 1 where the unit is no finer than the step.
+fn tick(unit: TimeUnit, digits: i64) -> Result<i64> {
+    Ok((unit.units_per_second() / 10i64.pow(crate::fractional_precision(digits, false)?)).max(1))
 }
 
 /// Cuts a temporal value off at `digits` digits of a second: an instant and a time to the tick before, a duration toward zero.
@@ -780,14 +784,8 @@ fn cut_fraction(value: Value, digits: u32) -> Result<Value> {
     Ok(match value {
         Value::Timestamp { value, unit, timezone } => Value::Timestamp { value: truncate_fraction(value, unit, precision)?, unit, timezone },
         Value::Time { value, unit, bit_width } => Value::Time { value: truncate_fraction(value, unit, precision)?, unit, bit_width },
-        Value::Duration { value, unit } => {
-            let ticks = if value < 0 {
-                truncate_fraction(value.checked_neg().ok_or_else(overflow)?, unit, precision)?.checked_neg().ok_or_else(overflow)?
-            } else {
-                truncate_fraction(value, unit, precision)?
-            };
-            Value::Duration { value: ticks, unit }
-        }
+        Value::Duration { value, unit } =>
+            Value::Duration { value: cut_tick(value, tick(unit, i64::from(digits))?, Cut::TowardZero).ok_or_else(overflow)?, unit },
         other => other,
     })
 }

@@ -25,6 +25,7 @@ pub mod claim;
 pub mod coord;
 pub mod counter;
 pub mod cut_selection;
+pub mod cut_tick;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;

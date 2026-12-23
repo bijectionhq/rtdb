@@ -4061,6 +4061,15 @@ verification/verus/standing_discharge/laws.rs	-	verus	keep	r-w7-erase	archived d
 verification/verus/standing_discharge/laws.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
 verification/verus/standing_discharge/proof.rs	-	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
 verification/verus/standing_discharge/proof.rs	standing_discharge	verus	keep	r-w7-erase	archived discharges at retirement: no later pass withdraws one, and coverage replaces no completed pass	design	active
+rust/crates/value/src/cut_tick.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+rust/crates/lang/src/cast.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+rust/crates/lang/src/functions/temporal.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/area.json	-	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/area.json	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/laws.rs	-	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/laws.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/proof.rs	-	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
+verification/verus/cut_tick/proof.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
 rust/crates/history/src/audit/bound_step.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 rust/crates/history/src/audit.rs	audit_bound	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active
 verification/verus/audit_bound/area.json	-	verus	keep	r-w1-core	An audited page verifies only if each of its rows is bound to a frame of a certified writer at or before the cut [rtdb-history]	design	active

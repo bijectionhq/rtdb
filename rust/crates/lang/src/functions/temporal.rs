@@ -5,6 +5,7 @@
 
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, age::{Age, Apart, age}},
+    cut_tick::{Cut, cut_tick},
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
@@ -230,7 +231,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         };
         if let Some(fraction) = fraction {
             let quantum = (unit.units_per_second() / fraction).max(1);
-            let value = value.div_euclid(quantum).checked_mul(quantum).ok_or_else(overflow)?;
+            let value = cut_tick(*value, quantum, Cut::Before).ok_or_else(overflow)?;
             return Ok(Value::Timestamp { value, unit: *unit, timezone: timezone.clone() });
         }
     }

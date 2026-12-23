@@ -1,0 +1,67 @@
+{
+  "summary": "A time with more digits than its SQL type goes to a whole tick less than one tick away: an instant to the one before it, a duration to the one nearer to zero, and nothing is given only where that tick lies below the 64-bit range.",
+  "caller_sources": [
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/functions/temporal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs",
+    "proof::laws::a_cut_is_less_than_one_tick_away": "verification/verus/cut_tick/laws.rs"
+  },
+  "controls": {
+    "an_instant_before_the_epoch_goes_up": {
+      "defect": "The instant one nanosecond before the epoch becomes the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "find": "        Cut::Before => value.checked_sub(short),",
+          "replace": "        Cut::Before => Some(value + rest + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "function": "cut_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_duration_loses_a_tick": {
+      "defect": "A duration of -1 s becomes 0 s.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "find": "        Cut::TowardZero if short == 0 => Some(value),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "function": "cut_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_goes_past_its_tick": {
+      "defect": "The instant 1.234567 s becomes the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "find": "        return Some(value - rest);",
+          "replace": "        return Some(rest);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "function": "cut_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
