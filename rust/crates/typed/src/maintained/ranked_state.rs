@@ -1713,10 +1713,10 @@ pub struct RankedChangePage {
 /// Outcome of stepping [`MaintainedRankedState::step_page`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RankedStateStep {
-    /// The answer after the page has the digest of the answer before it. The digest covers the hits that the projection
-    /// shows, truncation, the counters and the joined pairs. It leaves out the text statistics, a fused hit that
-    /// `require_all` drops and a left hit without a pair. Over several groups it compares the two ends only, so an
-    /// answer that changes and changes back is quiet. To learn which commit changed the answer, step one group at a time.
+    /// The answer after the page has the digest of the answer before it. The digest covers all that
+    /// [`MaintainedRankedState::snapshot_answer`] shows, except the origins where the projection does not include them.
+    /// Over several groups it compares the two ends only, so an answer that changes and changes back is quiet. To learn
+    /// which commit changed the answer, step one group at a time.
     Quiet,
     /// Observable top-`limit` answer, truncation, or counters changed; carries O(1) updated digest.
     Changed {
@@ -1736,6 +1736,7 @@ pub enum RankedSnapshot<R = Row> {
     Vector {
         entries: Vec<(RankedEntry<R>, F64)>,
         truncated: bool,
+        /// The counters at the current cut where the leg tracks them, else those of the seed.
         served: ExactVectorCounter,
     },
     Text {
@@ -1752,6 +1753,7 @@ pub enum RankedSnapshot<R = Row> {
         /// True iff pre-`require_all` fused candidates exceeded `limit`.
         pre_require_all_truncated: bool,
         leg_truncated: Vec<bool>,
+        /// Per vector leg, as `served` of [`Self::Vector`].
         leg_served: Vec<Option<ExactVectorCounter>>,
     },
     JoinedLeft {
@@ -4763,39 +4765,17 @@ fn hash_vector_counter(hasher: &mut Sha256, counter: ExactVectorCounter) {
     }
 }
 
-fn hash_left_metadata(hasher: &mut Sha256, left: &RankedInner) {
-    match left {
-        RankedInner::Spatial { operator, .. } => {
-            hasher.update([1u8, u8::from(operator.truncated())]);
-        }
-        RankedInner::Vector { operator, .. } => {
-            hasher.update([2u8, u8::from(operator.truncated())]);
-            hash_vector_counter(hasher, operator.counter());
-        }
-        RankedInner::Text { operator, .. } => {
-            hasher.update([3u8, u8::from(operator.truncated())]);
-        }
-        RankedInner::Fused { operator, .. } => {
-            hasher.update([4u8, u8::from(operator.pre_require_all_truncated())]);
-            hasher.update((operator.leg_truncated().len() as u64).to_be_bytes());
-            for &flag in operator.leg_truncated() {
-                hasher.update([u8::from(flag)]);
-            }
-            hasher.update((operator.leg_served().len() as u64).to_be_bytes());
-            for served in operator.leg_served() {
-                match served {
-                    Some(counter) => {
-                        hasher.update([1u8]);
-                        hash_vector_counter(hasher, *counter);
-                    }
-                    None => hasher.update([0u8]),
-                }
-            }
-        }
-        RankedInner::Joined { left, .. } => hash_left_metadata(hasher, left),
+fn hash_statistics(hasher: &mut Sha256, statistics: &TextStatistics) {
+    hasher.update(statistics.documents.to_be_bytes());
+    hasher.update(statistics.length.to_be_bytes());
+    hasher.update((statistics.frequencies.len() as u64).to_be_bytes());
+    for frequency in &statistics.frequencies {
+        hasher.update(frequency.to_be_bytes());
     }
 }
 
+/// Hashes everything that [`RankedInner::snapshot_answer`] shows under the same projection, except an origin that the
+/// projection does not include.
 fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &RankedProjection) {
     match inner {
         RankedInner::Spatial { leg, operator, .. } => {
@@ -4825,6 +4805,11 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &Rank
         RankedInner::Text { leg, operator, .. } => {
             let output = projection.output_for_table(&leg.predicate.table);
             hasher.update([3u8, u8::from(operator.truncated())]);
+            hasher.update([match operator.mode() {
+                TextCorpusMode::Exact => 0u8,
+                TextCorpusMode::PublishedEpoch => 1u8,
+            }]);
+            hash_statistics(hasher, operator.statistics());
             let mut count = 0u64;
             for (_, score, entry) in operator.top_entries() {
                 count += 1;
@@ -4849,9 +4834,9 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &Rank
                     None => hasher.update([0u8]),
                 }
             }
-            let snap = operator.snapshot();
-            hasher.update((snap.len() as u64).to_be_bytes());
-            for entry in snap {
+            let window = operator.pre_require_all_window();
+            hasher.update((window.len() as u64).to_be_bytes());
+            for entry in window {
                 let output = projection.output_for_table(&entry.table);
                 hash_bytes(hasher, entry.table.schema.as_bytes());
                 hash_bytes(hasher, entry.table.name.as_bytes());
@@ -4869,7 +4854,7 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &Rank
                 hash_entry(hasher, &entry.row, output, projection.include_origin);
             }
         }
-        RankedInner::Joined { left, join_state, .. } => {
+        RankedInner::Joined { left, guard_projection, join_state, .. } => {
             if join_state.is_partner_complete()
                 && left.is_complete()
                 && !left.truncated()
@@ -4877,104 +4862,21 @@ fn hash_inner_answer(hasher: &mut Sha256, inner: &RankedInner, projection: &Rank
             {
                 hasher.update([6u8, u8::from(out.has_more)]);
                 hasher.update(out.omitted.to_be_bytes());
-                hash_left_metadata(hasher, left);
+                hash_inner_answer(hasher, left, projection);
                 hasher.update((out.pairs.len() as u64).to_be_bytes());
-                // Collect lightweight borrowed views of left hits once so pair hashing is O(N).
-                match left.as_ref() {
-                    RankedInner::Spatial { leg, operator, .. } => {
-                        let output = projection.output_for_table(&leg.predicate.table);
-                        let hits: Vec<(Rank, &RankedEntry<Row>)> =
-                            operator.top_entries().map(|(_, r, e)| (*r, e)).collect();
-                        for (ordinal, right_opt) in &out.pairs {
-                            hasher.update((*ordinal as u64).to_be_bytes());
-                            if let Some((rank, entry)) = hits.get(*ordinal) {
-                                hasher.update(canonical_f64_bits(rank.score.0).to_be_bytes());
-                                hasher.update(rank.cell.to_be_bytes());
-                                hash_entry(hasher, entry, output, projection.include_origin);
-                            }
-                            match right_opt {
-                                Some(right) => {
-                                    hasher.update([1u8]);
-                                    hash_entry(hasher, right, &Projection::All, true);
-                                }
-                                None => hasher.update([0u8]),
-                            }
+                for (ordinal, right) in &out.pairs {
+                    hasher.update((*ordinal as u64).to_be_bytes());
+                    match right {
+                        Some(right) => {
+                            hasher.update([1u8]);
+                            hash_entry(hasher, right, &Projection::All, true);
                         }
+                        None => hasher.update([0u8]),
                     }
-                    RankedInner::Vector { leg, operator, .. } => {
-                        let output = projection.output_for_table(&leg.predicate.table);
-                        let hits: Vec<(F64, &RankedEntry<Row>)> =
-                            operator.top_entries().map(|(_, s, e)| (*s, e)).collect();
-                        for (ordinal, right_opt) in &out.pairs {
-                            hasher.update((*ordinal as u64).to_be_bytes());
-                            if let Some((score, entry)) = hits.get(*ordinal) {
-                                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                                hash_entry(hasher, entry, output, projection.include_origin);
-                            }
-                            match right_opt {
-                                Some(right) => {
-                                    hasher.update([1u8]);
-                                    hash_entry(hasher, right, &Projection::All, true);
-                                }
-                                None => hasher.update([0u8]),
-                            }
-                        }
-                    }
-                    RankedInner::Text { leg, operator, .. } => {
-                        let output = projection.output_for_table(&leg.predicate.table);
-                        let hits: Vec<(F64, &RankedEntry<Row>)> =
-                            operator.top_entries().map(|(_, s, e)| (*s, e)).collect();
-                        for (ordinal, right_opt) in &out.pairs {
-                            hasher.update((*ordinal as u64).to_be_bytes());
-                            if let Some((score, entry)) = hits.get(*ordinal) {
-                                hasher.update(canonical_f64_bits(score.0).to_be_bytes());
-                                hash_entry(hasher, entry, output, projection.include_origin);
-                            }
-                            match right_opt {
-                                Some(right) => {
-                                    hasher.update([1u8]);
-                                    hash_entry(hasher, right, &Projection::All, true);
-                                }
-                                None => hasher.update([0u8]),
-                            }
-                        }
-                    }
-                    RankedInner::Fused { operator, .. } => {
-                        let hits = operator.snapshot();
-                        for (ordinal, right_opt) in &out.pairs {
-                            hasher.update((*ordinal as u64).to_be_bytes());
-                            if let Some(entry) = hits.get(*ordinal) {
-                                let output = projection.output_for_table(&entry.table);
-                                hash_bytes(hasher, entry.table.schema.as_bytes());
-                                hash_bytes(hasher, entry.table.name.as_bytes());
-                                hasher.update(canonical_f64_bits(entry.score.0).to_be_bytes());
-                                hasher.update((entry.ranks.len() as u64).to_be_bytes());
-                                for rank in &entry.ranks {
-                                    match rank {
-                                        Some(r) => {
-                                            hasher.update([1u8]);
-                                            hasher.update(r.to_be_bytes());
-                                        }
-                                        None => hasher.update([0u8]),
-                                    }
-                                }
-                                hash_entry(hasher, &entry.row, output, projection.include_origin);
-                            }
-                            match right_opt {
-                                Some(right) => {
-                                    hasher.update([1u8]);
-                                    hash_entry(hasher, right, &Projection::All, true);
-                                }
-                                None => hasher.update([0u8]),
-                            }
-                        }
-                    }
-                    #[allow(clippy::unreachable, reason = "`collect_resident_join_keys` and `left_visible_join_keys` refuse a joined left side, so no joined state is built on one.")]
-                    RankedInner::Joined { .. } => unreachable!("nested Joined is rejected"),
                 }
             } else {
                 hasher.update([5u8, u8::from(join_state.is_left_complete())]);
-                hash_inner_answer(hasher, left, projection);
+                hash_inner_answer(hasher, left, guard_projection);
             }
         }
     }
@@ -4984,7 +4886,7 @@ fn compute_answer_fingerprint(
     inner: &RankedInner,
     projection: &RankedProjection,
 ) -> RankedAnswerFingerprint {
-    let mut hasher = Sha256::new_with_prefix(b"rtdb.maintained.ranked-answer-fingerprint.v1\0");
+    let mut hasher = Sha256::new_with_prefix(b"rtdb.maintained.ranked-answer-fingerprint.v2\0");
     hash_inner_answer(&mut hasher, inner, projection);
     RankedAnswerFingerprint(hasher.finalize().into())
 }
@@ -5562,6 +5464,40 @@ mod tests {
             RankedStateStep::Changed { fingerprint } => assert_ne!(fingerprint, fp_before),
             other => panic!("expected Changed BM25 rescore, got {other:?}"),
         }
+
+        // The query has no hit in this corpus, and yet the statistics that the snapshot shows change.
+        let mut empty_sess = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
+        empty_sess
+            .ingest_ranked_page(
+                0,
+                RankedPage {
+                    rows: Vec::new(),
+                    resume: None,
+                    footprint: ReadFootprint::from(&leg.predicate),
+                    meta: Some(RankedPageMeta {
+                        index_version: ver(3, 5),
+                        text_served: Some(TextServed {
+                            statistics: TextStatistics { documents: 0, length: 0, frequencies: vec![0] },
+                            mode: TextCorpusMode::Exact,
+                        }),
+                    }),
+                },
+                None,
+            )
+            .unwrap();
+        let mut empty_state = empty_sess.finish().unwrap();
+        assert!(matches!(
+            empty_state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("docs"),
+                after: RankedEntry { row: unrelated.clone(), origin: origin(2) },
+                before: Vec::new(),
+            }])),
+            RankedStateStep::Changed { .. }
+        ));
+        assert!(matches!(
+            empty_state.snapshot_answer(),
+            RankedSnapshot::Text { entries, statistics, .. } if entries.is_empty() && statistics.documents == 1
+        ));
 
         // 2. PublishedEpoch mode: same unrelated doc insert forces CorpusStatsDrifted refill!
         let mut pub_sess = RankedSeedSession::new(spec, 1 << 20).unwrap();
@@ -6982,13 +6918,34 @@ mod tests {
         assert!(matches!(
             state.step_page(&clear_page(vec![RankedChangeEvent::Put {
                 table: table("chunks"),
-                after: RankedEntry { row: left_row2, origin: origin(6) },
+                after: RankedEntry { row: left_row2.clone(), origin: origin(6) },
                 before: Vec::new(),
             }])),
             RankedStateStep::Changed { .. },
         ));
         let RankedSnapshot::Joined { pairs, .. } = state.snapshot_answer() else { unreachable!() };
         assert_eq!(pairs.len(), 4);
+
+        // A left hit without a pair is still in the snapshot, so a change of it is told.
+        let gone = [p_row1_fast, p_row2.clone()].map(|partner| RankedChangeEvent::Delete {
+            table: table("heads"),
+            place: partner.place.clone(),
+            id: partner.id.clone(),
+            before: vec![partner],
+        });
+        assert!(matches!(state.step_page(&clear_page(gone.into())), RankedStateStep::Changed { .. }));
+        let mut retitled = left_row2.clone();
+        retitled.columns.insert("title".into(), Value::Utf8("chunk-2b".into()));
+        assert!(matches!(
+            state.step_page(&clear_page(vec![RankedChangeEvent::Put {
+                table: table("chunks"),
+                after: RankedEntry { row: retitled, origin: origin(7) },
+                before: vec![left_row2],
+            }])),
+            RankedStateStep::Changed { .. },
+        ));
+        let RankedSnapshot::Joined { pairs, omitted, .. } = state.snapshot_answer() else { unreachable!() };
+        assert!(pairs.is_empty() && omitted == 2);
 
         // 4. Left mutation introducing UNCACHED key "h2" triggers refillable PartnerKeyUncached!
         let left_row3 = mk_row(

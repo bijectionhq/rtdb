@@ -2555,6 +2555,8 @@ entity ReadWithEpoch {
 -- The deltas of a batch that restores the answer start from the groups published before the overflow, so they may be empty.
 -- A failed state refuses every later batch and read, and only a new baseline replaces it.
 -- A maintained ranked step is quiet when the answers at the two ends of its page have equal digests, so only a page of one commit group names the commit that changed the answer.
+-- That digest covers all that the snapshot shows: the text statistics, the fused hits that require_all drops, and the left hits without a pair.
+-- It leaves out only the commit origins that the projection does not include.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.
 -- A negative net integer, floating, NaN or infinity contributor count is an invalid multiplicity; a signed intermediate sum is not.

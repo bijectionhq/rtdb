@@ -153,9 +153,9 @@ pub enum ExactTextChange<R> {
 /// Result of stepping [`MaintainedExactTextTopK`] over one consolidated commit batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExactTextStep<R> {
-    /// Certified top-`k` rows, exact BM25 scores, and `truncated` flag are unchanged.
+    /// Certified top-`k` rows, exact BM25 scores, `truncated` flag, and corpus statistics are unchanged.
     Quiet,
-    /// Certified top-`k` rows, exact BM25 scores, order, or `truncated` flag changed.
+    /// Certified top-`k` rows, exact BM25 scores, order, `truncated` flag, or corpus statistics changed.
     Changed {
         deltas: Vec<TopKDelta<F64, RankedRowKey, R>>,
         top: Vec<(RankedRowKey, F64, R)>,
@@ -510,7 +510,16 @@ impl<R: Clone + PartialEq> MaintainedExactTextTopK<R> {
             }
             TopKStep::Quiet => {
                 self.statistics = next_stats;
-                ExactTextStep::Quiet
+                if stats_changed {
+                    ExactTextStep::Changed {
+                        deltas: Vec::new(),
+                        top: self.snapshot(),
+                        truncated: self.truncated(),
+                        statistics: self.statistics.clone(),
+                    }
+                } else {
+                    ExactTextStep::Quiet
+                }
             }
             TopKStep::Changed { deltas, top, truncated } => {
                 self.statistics = next_stats;

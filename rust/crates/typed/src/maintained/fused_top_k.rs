@@ -138,9 +138,9 @@ pub struct FusedTopEntry<R> {
 /// Result of stepping [`MaintainedExactFusedTopK`] over one commit batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FusedTopKStep<R> {
-    /// Fused top-`limit`, overall `truncated`, and all per-leg `truncated`/`served` are unchanged.
+    /// The fused window before and after `require_all`, overall `truncated`, and all per-leg `truncated`/`served` are unchanged.
     Quiet,
-    /// Fused top-`limit`, `truncated`, or any component's `truncated`/`served` changed.
+    /// The fused window before or after `require_all`, `truncated`, or any component's `truncated`/`served` changed.
     Changed {
         top: Vec<FusedTopEntry<R>>,
         truncated: bool,
@@ -158,7 +158,7 @@ pub struct MaintainedExactFusedTopK<R> {
     legs: Vec<FusedLeg<R>>,
     /// Pre-`require_all` top-`limit` fused window (matches RTDB `fuse_rank` before `require_all`).
     current_window: Vec<FusedTopEntry<R>>,
-    /// Post-`require_all` visible fused hits (used for quietness / wake comparison).
+    /// Post-`require_all` visible fused hits.
     current_top: Vec<FusedTopEntry<R>>,
     current_truncated: bool,
     current_leg_truncated: Vec<bool>,
@@ -412,8 +412,8 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
                 }
             };
 
-        self.current_window = next_window;
-        if next_top == self.current_top
+        if next_window == self.current_window
+            && next_top == self.current_top
             && next_truncated == self.current_truncated
             && next_leg_truncated == self.current_leg_truncated
             && next_leg_served == self.current_leg_served
@@ -421,6 +421,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
             return FusedTopKStep::Quiet;
         }
 
+        self.current_window = next_window;
         self.current_top = next_top.clone();
         self.current_truncated = next_truncated;
         self.current_leg_truncated = next_leg_truncated.clone();
@@ -1579,12 +1580,31 @@ mod tests {
         // limit=1, require_all=true: "a" beats "b" pre-truncation (10/61 > 10/62 + 0.1/61),
         // so truncating to limit=1 keeps only ["a"], then require_all drops "a" -> empty snapshot,
         // while pre_require_all_truncated == true (matching RTDB fuse_rank + Bijection engine.rs)!
-        let fused = MaintainedExactFusedTopK::new(1, true, mk_legs(0.1), |_, _| Ok(true)).unwrap();
+        let mut fused = MaintainedExactFusedTopK::new(1, true, mk_legs(0.1), |_, _| Ok(true)).unwrap();
         assert!(fused.snapshot().is_empty());
         assert_eq!(fused.pre_require_all_window().len(), 1);
         assert_eq!(fused.pre_require_all_window()[0].id, b"a");
         assert!(fused.pre_require_all_truncated());
         assert!(fused.all_legs_complete());
+
+        // The window shows the dropped "a", so a change of its row is told although no visible hit changes.
+        let edited = mk_doc("a", "p1", "edited", Some(&[1.0, 0.0]));
+        let step = fused.apply_batch(
+            vec![
+                FusedLegChange::Vector(vec![ExactVectorChange::Upsert {
+                    id: a.id.clone(),
+                    place: a.place.clone(),
+                    before: PriorRowState::Known(VectorRowState::Candidate(F64(0.0))),
+                    after: VectorRowState::Candidate(F64(0.0)),
+                    row: edited.clone(),
+                }]),
+                FusedLegChange::Text(Vec::new()),
+            ],
+            row_bytes,
+            |_, _| Ok(true),
+        );
+        assert!(matches!(step, FusedTopKStep::Changed { top, .. } if top.is_empty()));
+        assert_eq!(fused.pre_require_all_window()[0].row, edited);
 
         // Zero-weight leg produces `ranks[1] == None`; under `require_all == true` all rows drop
         // (`ranks.iter().any(Option::is_none)`), matching `engine.rs:523`, while pre_require_all_window
