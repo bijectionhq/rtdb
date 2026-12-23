@@ -549,6 +549,7 @@ A pool without a node ends nothing until one comes back.
 | An ended database whose disposal waits | none: it is gone by its End | | A legal hold or an unread log can keep its birth record for ever, and that of a lost database always stays. |
 
 A name that nobody ever claimed is `rtdb.multi/unknown-name` for an operator and gone for a reader.
+Both answers are final.
 
 ### Who finishes an act whose process died
 
@@ -561,7 +562,7 @@ The table says who finds the mark when the process dies between the two.
 | A Resume whose annex says `Resuming` | The next wake or due item of the database, or the caller's repeat | With that wake | `rtdb/resuming` |
 | A Suspend | Nobody has to: one seal parks the database and suspends it. A head that was fenced before the seal is served again by the `Awake` due item or the next wake. | With that wake | The writer changes. The caller repeats the Suspend. |
 | A route that says `Moving` | Every control process (`recover_moves`) | Two scans, every 5 seconds each | `rtdb.multi/move-in-flight` |
-| The balance work of a pool class (`ClassTenure`) | The control process that ranks first for the class takes over the holder and its work. | The next change of the membership | As for a move |
+| The balance work of a pool class (`ClassTenure`) | The control process that ranks first for the class takes over the holder and its work. | The next publication of a pool's membership, about every heartbeat. A step that fails for an hour is an incident. | As for a move |
 | A fork whose attach is claimed | Every control process (`recover_attaches`) | Two scans, every 5 seconds each. After an hour an incident. | `rtdb.multi/database-under-way` |
 | A birth or a prepared fork | The `Unbound`, `LateBirth`, `Fork`, `ForkStaging` and `ForkEdge` due items, each armed before the act | The section above | The section above |
 | A Restore | The `Restore` due item, armed before the head is hidden, and every wake | With that item | The database is stopped. |
@@ -570,7 +571,6 @@ The table says who finds the mark when the process dies between the two.
 | A Drop that was judged and did not end the head | The `Dispose` due item, armed before the Drop is judged. It tells an operator (`rtdb_drop_unfinished_total`), who looks at the legal holds again and repeats the Drop or resumes the database. | After 30 minutes, and again about every minute | The database stays stopped, as [below](#receipts-of-a-suspension). |
 | A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
 | A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
-Both answers are final.
 
 ### How long a process may take to stop
 

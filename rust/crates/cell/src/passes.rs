@@ -6,6 +6,7 @@
 
 mod cadence;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use futures::{FutureExt, Stream, future::BoxFuture, stream};
@@ -67,6 +68,32 @@ impl Sources<Cadence, CadenceNews> for Stop<'_> {
     fn sources(&mut self, _: &Cadence) -> Vec<(CadenceSource, BoxFuture<'_, CadenceNews>)> {
         vec![(CadenceSource::Stop, self.0.as_mut().map(|()| CadenceNews::Stop).boxed())]
     }
+}
+
+/// When each thing that is not finished was first seen, or last reported to an operator.
+pub(crate) struct Unfinished<K> {
+    since: BTreeMap<K, i64>,
+    after: Duration,
+}
+
+impl<K: Ord + Clone> Unfinished<K> {
+    pub(crate) fn told_after(after: Duration) -> Self { Self { since: BTreeMap::new(), after } }
+
+    /// What of `open` stands for longer than its time, each once for each such time. What is not open any more is forgotten.
+    pub(crate) fn left(&mut self, open: &BTreeSet<K>, now_millis: i64) -> Vec<K> {
+        self.since.retain(|one, _| open.contains(one));
+        let mut left = Vec::new();
+        for one in open {
+            let since = self.since.entry(one.clone()).or_insert(now_millis);
+            if Duration::from_millis(now_millis.saturating_sub(*since).max(0).unsigned_abs()) > self.after {
+                *since = now_millis;
+                left.push(one.clone());
+            }
+        }
+        left
+    }
+
+    pub(crate) fn open(&self) -> impl Iterator<Item = &K> { self.since.keys() }
 }
 
 /// Ends once either token is cancelled.

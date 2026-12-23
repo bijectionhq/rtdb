@@ -4,7 +4,7 @@
 mod attach_turns;
 mod pressure;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rtdb_effects::actor::drive;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::passes::{Due, Job, run_job, ticks};
+use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
@@ -22,6 +22,8 @@ use pressure::{JournalWindow, PoolPressure};
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 /// How long a stopped attach may fail before an operator hears of it, and again after each such time.
 const ATTACH_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
+/// How long the balance of a class may fail before an operator hears of it, and again after each such time.
+const BALANCE_FAILS_FOR: Duration = Duration::from_secs(60 * 60);
 /// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
 const RECOVERED_MOVES: usize = 8;
 
@@ -60,13 +62,16 @@ struct AttachScan {
     failing: BTreeMap<Db, i64>,
 }
 
-/// Balances the cell once at the start and again after each change of the membership.
+/// Balances the cell once at the start and again after each publication of a pool's membership, which comes about once in
+/// each heartbeat. So a step that failed is tried again within seconds.
 struct MembershipBalance<'a> {
     plane: &'a ControlPlane,
     changes: tokio::sync::watch::Receiver<()>,
     /// The membership was looked at once.
     seen: bool,
     journals: BTreeMap<Pool, JournalWindow>,
+    /// The classes whose steps fail. `None` stands for the view of the whole cell.
+    failing: Unfinished<Option<PoolClass>>,
 }
 
 impl Job for MembershipBalance<'_> {
@@ -76,8 +81,18 @@ impl Job for MembershipBalance<'_> {
     }
 
     async fn pass(&mut self) {
-        if let Err(error) = self.plane.balance_cell(&mut self.journals).await {
-            tracing::debug!(code = %error.code, "The balance view was unavailable");
+        let (failed, codes) = match self.plane.balance_cell(&mut self.journals).await {
+            Ok(codes) => (codes.keys().cloned().map(Some).collect(), codes),
+            Err(error) => {
+                tracing::warn!(code = %error.code, "The balance view was unavailable");
+                (self.failing.open().cloned().chain([None]).collect::<BTreeSet<_>>(), BTreeMap::new())
+            }
+        };
+        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
+        for class in self.failing.left(&failed, now) {
+            let code = class.as_ref().and_then(|class| codes.get(class)).map_or("view-unavailable", |error| error.code.name);
+            tracing::error!(target: "rtdb::incident", class = class.as_ref().map_or("every class", PoolClass::as_str), code,
+                "The balance of a pool class fails for an hour more. No database of the class moves off a full or draining pool");
         }
     }
 }
@@ -167,6 +182,7 @@ impl ControlPlane {
     async fn balance_on_membership(&self) {
         let balance = MembershipBalance {
             plane: self, changes: self.membership().changes(), seen: false, journals: BTreeMap::new(),
+            failing: Unfinished::told_after(BALANCE_FAILS_FOR),
         };
         run_job(balance, std::future::pending()).await;
     }
@@ -240,7 +256,8 @@ impl ControlPlane {
         Ok(())
     }
 
-    async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
+    /// Takes one step for each class, and answers why the step of a class failed.
+    async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<BTreeMap<PoolClass, Anomaly>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
@@ -261,12 +278,18 @@ impl ControlPlane {
         }
         journals.retain(|pool, _| pressure.contains_key(pool));
         let pressure = &pressure;
-        stream::iter(classes).for_each_concurrent(CANDIDATES, |(class, pools)| async move {
-            if let Err(error) = self.balance_class(&class, &pools, pressure).await {
+        let mut steps = stream::iter(classes).map(|(class, pools)| async move {
+            let step = self.balance_class(&class, &pools, pressure).await;
+            (class, step)
+        }).buffer_unordered(CANDIDATES);
+        let mut failed = BTreeMap::new();
+        while let Some((class, step)) = steps.next().await {
+            if let Err(error) = step {
                 tracing::debug!(class = class.as_str(), code = %error.code, "The class balance step was deferred");
+                failed.insert(class, error);
             }
-        }).await;
-        Ok(())
+        }
+        Ok(failed)
     }
 
     fn class_tenures(&self) -> Register<ClassTenure> {

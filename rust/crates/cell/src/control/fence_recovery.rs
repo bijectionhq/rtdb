@@ -25,7 +25,7 @@ use crate::head_evidence::member_end;
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
 use super::*;
-use crate::passes::{Due, Job, run_job, ticks};
+use crate::passes::{Due, Job, Unfinished, run_job, ticks};
 
 pub(super) const FENCE_RECOVERY_BUDGET: Duration = Duration::from_secs(30 * 60);
 const RECOVERY_HEAD_READS: usize = 32;
@@ -36,27 +36,7 @@ const OPEN_REBUILDS_EVERY: Duration = Duration::from_secs(5 * 60);
 struct OpenRebuilds<'a> {
     plane: &'a ControlPlane,
     ticks: tokio::time::Interval,
-    since: RebuildsSince,
-}
-
-/// When each open rebuild was first seen, or last reported.
-#[derive(Default)]
-struct RebuildsSince(BTreeMap<Uuid, i64>);
-
-impl RebuildsSince {
-    /// The rebuilds of `open` that stand for longer than one call can take.
-    fn left(&mut self, open: &BTreeSet<Uuid>, now_millis: i64) -> Vec<Uuid> {
-        self.0.retain(|rebuild, _| open.contains(rebuild));
-        let mut left = Vec::new();
-        for rebuild in open {
-            let since = self.0.entry(*rebuild).or_insert(now_millis);
-            if Duration::from_millis(now_millis.saturating_sub(*since).max(0).unsigned_abs()) > FENCE_RECOVERY_BUDGET {
-                *since = now_millis;
-                left.push(*rebuild);
-            }
-        }
-        left
-    }
+    since: Unfinished<Uuid>,
 }
 
 impl Job for OpenRebuilds<'_> {
@@ -180,7 +160,7 @@ impl ControlPlane {
 
     /// Reports the fence rebuilds that their call left. Every control process does this.
     pub(super) async fn report_open_rebuilds(&self) {
-        let job = OpenRebuilds { plane: self, ticks: ticks(OPEN_REBUILDS_EVERY), since: RebuildsSince::default() };
+        let job = OpenRebuilds { plane: self, ticks: ticks(OPEN_REBUILDS_EVERY), since: Unfinished::told_after(FENCE_RECOVERY_BUDGET) };
         run_job(job, std::future::pending()).await;
     }
 
@@ -669,7 +649,7 @@ mod tests {
         let limit = i64::try_from(FENCE_RECOVERY_BUDGET.as_millis()).unwrap();
         let rebuild = Uuid::from_u128(7);
         let open = BTreeSet::from([rebuild]);
-        let mut since = RebuildsSince::default();
+        let mut since = Unfinished::told_after(FENCE_RECOVERY_BUDGET);
         assert!(since.left(&open, 100).is_empty());
         assert!(since.left(&open, 100 + limit).is_empty());
         assert_eq!(since.left(&open, 101 + limit), [rebuild]);
