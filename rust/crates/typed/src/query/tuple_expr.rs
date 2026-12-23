@@ -24,7 +24,7 @@ use crate::{
     filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
 };
-use rtdb_value::{division, error::Anomaly, truth};
+use rtdb_value::{decimal_order, division, error::Anomaly, truth};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -375,36 +375,17 @@ fn fits_decimal(unscaled: i128, precision: u8) -> bool {
     unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
 }
 
-/// Compare two decimals numerically across arbitrary scales without overflow.
-fn compare_decimals(left_unscaled: i128, left_scale: u8, right_unscaled: i128, right_scale: u8) -> Ordering {
-    if left_scale == right_scale {
-        return left_unscaled.cmp(&right_unscaled);
-    }
-    match (left_unscaled.signum(), right_unscaled.signum()) {
-        (a, b) if a != b => return a.cmp(&b),
-        (0, 0) => return Ordering::Equal,
-        _ => {}
-    }
-    // Split into integer part and fractional part scaled to max(left_scale, right_scale)
-    // or compare directly when rescaling fits in i128.
-    if left_scale < right_scale {
-        let diff = right_scale - left_scale;
-        if let Some(factor) = pow10(diff)
-            && let Some(scaled) = left_unscaled.checked_mul(factor)
-        {
-            return scaled.cmp(&right_unscaled);
-        }
-        // `left_unscaled * 10^diff` overflows i128 while `right_unscaled` fits in i128,
-        // so |left| > |right| strictly.
-        return if left_unscaled > 0 { Ordering::Greater } else { Ordering::Less };
-    }
-    let diff = left_scale - right_scale;
-    if let Some(factor) = pow10(diff)
-        && let Some(scaled) = right_unscaled.checked_mul(factor)
-    {
-        return left_unscaled.cmp(&scaled);
-    }
-    if right_unscaled > 0 { Ordering::Less } else { Ordering::Greater }
+/// The order of two decimals by value: verified `decimal_order::decimals`, and `decimal_order::numerals` where a rescaled
+/// coefficient leaves `i128`. Both decide one order, which is mirrored and transitive across scales (Verus
+/// `decimal_order`).
+#[allow(clippy::expect_used, reason = "The text of an `i128` is a sign and digits, and any default order would be a wrong answer.")]
+fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Ordering {
+    decimal_order::decimals(left, i32::from(left_scale), right, i32::from(right_scale))
+        .or_else(|| decimal_order::numerals(
+            left.to_string().as_bytes(), i64::from(left_scale), right.to_string().as_bytes(), i64::from(right_scale),
+        ))
+        .expect("the text of an integer is a numeral")
+        .into()
 }
 
 /// Whether `value` belongs to an ordered scalar domain admissible in relation-IR

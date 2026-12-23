@@ -17,6 +17,7 @@ pub(crate) mod span;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_value::index_key::signed_order;
 use span::Span;
 
 /// The most change points one leaf holds.
@@ -30,9 +31,7 @@ pub const DEPTHS: u8 = 11;
 pub struct At(u64);
 
 impl At {
-    pub fn new(micros: i64) -> Self { Self(micros as u64 ^ 1 << 63) }
-
-    pub fn micros(self) -> i64 { (self.0 ^ 1 << 63) as i64 }
+    pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
 
     /// The digit at `depth`, below [`DEPTHS`].
     fn digit(self, depth: u8) -> u64 { self.0 >> (60 - 6 * u32::from(depth)) & if depth == 0 { 0xF } else { 0x3F } }
@@ -454,7 +453,6 @@ mod tests {
         let ends = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
         assert!(ends.windows(2).all(|pair| At::new(pair[0]) < At::new(pair[1])));
         for at in ends {
-            assert_eq!(At::new(at).micros(), at);
             for depth in 0..=DEPTHS {
                 let place = Place::of(depth, At::new(at));
                 assert!(place.contains(At::new(at)) && Place::from_bytes(&place.to_bytes()) == Some(place));

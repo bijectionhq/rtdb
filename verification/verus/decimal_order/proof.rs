@@ -12,4 +12,6 @@ mod scalar_order;
 #[path = "../../../rust/crates/value/src/decimal_order.rs"]
 mod production;
 
+mod laws;
+
 fn main() {}

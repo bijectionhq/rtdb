@@ -34,8 +34,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_ordered_place,
-    successor,
+    KeyRange, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_instant,
+    split_ordered_place, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -130,8 +130,8 @@ pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
 /// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
 pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
     let (place, rest) = split_ordered_place(key)?;
-    let (instant, id) = rest.split_first_chunk::<8>()?;
-    Some((place, (u64::from_be_bytes(*instant) ^ (1 << 63)) as i64, id))
+    let (instant, id) = split_instant(rest)?;
+    Some((place, instant, id))
 }
 
 /// The typed table whose `expires` index has this storage name.

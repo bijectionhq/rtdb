@@ -1,12 +1,15 @@
 {
-  "summary": "The exact order of two decimals at every coefficient size: decimals compares the signs, then the coefficients at the larger scale within i128 (None when that leaves i128), and numerals decides the same order over coefficients written as numerals (the big-integer path of order.rs compare_decimals): the signs, the places of the leading digits, then the digits padded with zeros to one length (padded_value: rescaling is padding; digit_order_value: equal-length digits order by value lexicographically). Both are proved against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (text_value is numeralText).",
+  "summary": "The exact order of two decimals at every coefficient size: decimals compares the signs, then the coefficients at the larger scale within i128 (None when that leaves i128), and numerals decides the same order over coefficients written as numerals (the big-integer path of order.rs compare_decimals): the signs, the places of the leading digits, then the digits padded with zeros to one length (padded_value: rescaling is padding; digit_order_value: equal-length digits order by value lexicographically). Both are proved against the spec decimal_order, which link area decimal_order proves equal to Lean RTDB.Query.Relational.decimalOrder (text_value is numeralText). The order is mirrored and transitive across scales.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs"
+    "rust/crates/value/src/order.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "production"
+    "production",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::production::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
@@ -25,7 +28,11 @@
     "proof::production::decimal_order_negated": "rust/crates/value/src/decimal_order.rs",
     "proof::production::read_numeral": "rust/crates/value/src/decimal_order.rs",
     "proof::production::magnitudes": "rust/crates/value/src/decimal_order.rs",
-    "proof::production::numerals": "rust/crates/value/src/decimal_order.rs"
+    "proof::production::numerals": "rust/crates/value/src/decimal_order.rs",
+    "proof::laws::a_factor_keeps_the_order": "verification/verus/decimal_order/laws.rs",
+    "proof::laws::at_one_scale": "verification/verus/decimal_order/laws.rs",
+    "proof::laws::the_order_is_mirrored": "verification/verus/decimal_order/laws.rs",
+    "proof::laws::the_order_is_transitive": "verification/verus/decimal_order/laws.rs"
   },
   "controls": {
     "signs_reversed": {
