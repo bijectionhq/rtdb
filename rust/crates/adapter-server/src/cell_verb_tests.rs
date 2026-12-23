@@ -127,7 +127,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
-        expected_head_version: std::num::NonZeroU64::new(expected_head_version).unwrap(),
+        expected_head_version: std::num::NonZeroU64::new(expected_head_version),
+        final_at: None,
     };
     let (entries, release) = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
     assert_eq!(release.unwrap().windows().len(), 2);

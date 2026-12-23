@@ -667,6 +667,7 @@ Cold park archives the seated segment's Exact evidence through the proposed cut 
 The writer then invalidates the segment lease before requesting the keeper fence and returns a park for sealing only when the recovered end matches that cut.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
+The census moment of a batch starts at the one of its predecessor and at the lower time bound that the log has witnessed (`DbHead::census_floor`).
 An anchored peer request passes the seated node's placement check before entering its writer's queue.
 The writer checks the forwarded epoch at dequeue and decides under the caller's admitted visibility.
 Anchored receipt status reads the seated writer's fresh cut, and a forwarded erase still settles home's erase ledger before ingress releases its receipt.

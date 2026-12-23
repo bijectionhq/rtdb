@@ -754,7 +754,8 @@ message RetainedFloorReply {
 }
 
 // LogicalCensus. A batched footprint read with no rows or
-// database route. An expected version addresses that head's recorded cut.
+// database route. A parked or suspended database is read at its recorded
+// cut, and an awake one at the durable end of its log.
 
 message LogicalCensusRequest {
   reserved 1, 2;
@@ -765,7 +766,13 @@ message LogicalCensusRequest {
 
 message LogicalCensusQuery {
   bytes database_id = 1;
-  uint64 expected_head_version = 2;
+  // The head that the totals must belong to, for a caller that holds a park or a suspension of it. The entry is
+  // HeadChanged if the database is at another one: a wake, a resume or an erase came in between.
+  // Leave it out for an awake database. Its totals name their own cut, and its head may move on.
+  optional uint64 expected_head_version = 2;
+  // The moment up to which the totals must be final, such as the end of a billing period.
+  // The entry is NotFinal, without totals, while a batch timed before it can still follow.
+  optional sint64 final_at_micros = 3;
 }
 
 enum CensusUnknown {
@@ -788,7 +795,7 @@ message CensusTotals {
 }
 
 message LogicalCensus {
-  reserved 3;
+  reserved 2, 3;
   reserved "tables";
   message Group {
     string name = 1;
@@ -806,10 +813,14 @@ message LogicalCensus {
     bytes moment = 3;
   }
   uint64 head_version = 1;
-  Cut cut = 2;
+  // The version that the totals hold at. An awake database is read at the durable end of its log.
+  Cut cut = 9;
+  // The place of cut in the log. Set only for a parked or suspended database.
+  LogCut log_cut = 10;
   uint32 register_version = 5;
   bytes register_digest = 6;
-  // Keeper-witnessed time at the read; every later batch of this database is timed at or after this value.
+  // Every batch after cut is timed at or after this moment, by its census moment and by its commit time.
+  // With unknown contents it is only the time of the read.
   sint64 as_of_micros = 8;
   oneof contents {
     CensusUnknown unknown = 4;
@@ -819,16 +830,27 @@ message LogicalCensus {
 
 message LogicalCensusEntry {
   message HeadChanged {
+    reserved 2;
     uint64 current_head_version = 1;
-    Cut current_cut = 2;
+    // The version of the recorded cut of the head, and its place in the log.
+    Cut current_cut = 6;
+    LogCut current_log_cut = 7;
     SuspensionIdentity held = 3;
     uint32 register_version = 4;
     bytes register_digest = 5;
+  }
+  // A batch timed before final_at_micros can still follow cut. Ask again.
+  message NotFinal {
+    uint64 head_version = 1;
+    Cut cut = 2;
+    // Every batch after cut is timed at or after this moment.
+    sint64 as_of_micros = 3;
   }
   oneof outcome {
     LogicalCensus census = 1;
     HeadChanged head_changed = 2;
     Refusal refusal = 3;
+    NotFinal not_final = 5;
   }
   bytes database_id = 4;
 }

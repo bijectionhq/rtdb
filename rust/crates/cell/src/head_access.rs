@@ -46,7 +46,7 @@ mod owner_archive;
 pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
-pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
+pub use logical_census::{Census, CensusAsk, CensusAt, CensusContents, CensusCut, CensusHead};
 pub use row_deadlines::{
     ARMED_DEADLINE_SCAN, DatabaseFiredDues, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
 };
@@ -102,10 +102,10 @@ pub struct SealedChangesReader {
     idle_beacon: Option<Arc<dyn IdleBeacon>>,
 }
 
-/// Requests the single-log Home's idle time through the authenticated peer route.
+/// Requests the single-log Home's idle time through the authenticated peer route. `None` where the writer marked none.
 #[async_trait::async_trait]
 pub trait IdleBeacon: Send + Sync {
-    async fn request(&self, database: DatabaseId, through: Version) -> Result<Version>;
+    async fn request(&self, database: DatabaseId, through: Version) -> Result<Option<rtdb_writer::writer::IdleMark>>;
 }
 
 impl SealedChangesReader {
@@ -557,7 +557,7 @@ impl HeadAccess {
         if !matches!(observed.value, Head::Hot { .. }) {
             return Ok(false);
         }
-        Ok(beacon.request(DatabaseId::from(database), through).await? > archive.applied)
+        Ok(beacon.request(DatabaseId::from(database), through).await?.is_some_and(|mark| mark.at > archive.applied))
     }
 
     /// Opens an owner archive without waking Home or taking either writer seat.

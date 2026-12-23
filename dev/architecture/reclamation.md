@@ -772,7 +772,19 @@ Each database keeps a versioned `CensusRegister` of at most 64 groups and `Bound
 A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
-For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.
+For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend.
+
+`LogicalCensus` answers the totals at a cut and a moment `as_of`, and no batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
+For an awake database the order of the log proves it: `RecordOrder::check` refuses a record whose census moment lies below its predecessor's, in the writer and in every replay.
+A restore marker, a register edit and an inherited erase are held to the same order.
+The census reads a copy of the database at the durable end of its log, and `as_of` is the moment of the last batch in it.
+A busy writer pays nothing for it: the node that answers replays the records since the newest root, and the writer neither waits nor holds a commit back.
+A quiet database is asked for one Beacon, and only where the caller names a moment (`final_at_micros`) that its last batch does not reach.
+The Beacon is ordered with nothing in flight, and `DbHead::census_floor` starts every later grant at its time.
+If no writer can be reached, or if it wrote less than a second ago, the answer is `NotFinal` without totals, and the caller asks again.
+For a parked or suspended database `as_of` is the keeper time of the read.
+Nothing in its log carries that time, so the census writes it as a durable fence that the next writer reads.
+The retained size of the files is not read at the same cut: a cut of an awake database lies above its newest root, and only a root names files.
 
 
 ## Wrapping generation floors

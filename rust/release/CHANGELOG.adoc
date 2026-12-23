@@ -672,6 +672,20 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
+=== A logical census says up to when it is final
+
+`LogicalCensus` promised that every later batch is timed at or after `as_of_micros`.
+That did not hold for an awake database: the totals ended at the last root that its head names, and `as_of_micros` was the time of the read, so batches in between were in neither this census nor, by their time, the next one.
+Totals of an awake database now hold every batch that was acknowledged before the call, and `as_of_micros` is the time of the last one.
+Take a census of an awake database again if you billed by one.
+On an imported database the check for a later erase compared a log position with a version, and could let totals out that an erase had overtaken. It now compares versions.
+
+* `expected_head_version` is optional. Leave it out for an awake database, and the answer is never `HeadChanged` only because the database went on. Name it for a database that you hold parked or suspended.
+* `final_at_micros` names the moment up to which the totals must be final, such as the end of a billing period. If a batch before it can still follow, the entry is the new outcome `not_final` without totals. Ask again a little later.
+* The cut of a census and of `HeadChanged` moved to a new field and is always a version. The position in the log, which the old field held, is in `log_cut` and `current_log_cut`, for a parked or suspended database only. The two differ on an imported database.
+
+A client of an earlier release finds no cut in the answer. Upgrade it before it asks this release for a census.
+
 === A read can say that it presents no witness
 
 `ReadRequest.unwitnessed` is new, under the capability `typed.unwitnessed-read`.

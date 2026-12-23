@@ -234,16 +234,17 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
 async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply() {
     use rtdb_cell::head_access::IdleBeacon;
     use rtdb_value::coord::{DatabaseId, Version};
+    use rtdb_writer::writer::IdleMark;
     use std::sync::Mutex;
 
     struct Beacon {
-        response: Version,
+        response: Option<IdleMark>,
         requests: Mutex<Vec<(DatabaseId, Version)>>,
     }
 
     #[async_trait::async_trait]
     impl IdleBeacon for Beacon {
-        async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
+        async fn request(&self, database: DatabaseId, through: Version) -> Result<Option<IdleMark>> {
             self.requests.lock().unwrap().push((database, through));
             Ok(self.response)
         }
@@ -271,7 +272,8 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
     let passive = access.open_owner_archive(&reader(), "pool", AdmittedDatabase::unasked(database)).await.unwrap();
     assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
 
-    for (response, advanced) in [(Version(0), false), (at, false), (through, true)] {
+    for (response, advanced) in [(None, false), (Some(at), false), (Some(through), true)] {
+        let response = response.map(|at| IdleMark { at, time: Timestamp(100) });
         let beacon = Arc::new(Beacon { response, requests: Mutex::default() });
         let reader = reader().with_idle_beacon(beacon.clone());
         let archive = access.open_owner_archive(&reader, "pool", AdmittedDatabase::unasked(database)).await.unwrap();
@@ -878,7 +880,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
     let reply = client.logical_census(directory_request("reader", proto::LogicalCensusRequest {
         databases: [id.clone(), absent].into_iter().map(|database_id| proto::LogicalCensusQuery {
-            database_id, expected_head_version: current,
+            database_id, expected_head_version: Some(current), final_at_micros: None,
         }).collect(),
     })).await.unwrap().into_inner();
     let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
@@ -901,7 +903,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
     let census = || proto::LogicalCensusRequest {
-        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: 0 }],
+        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: Some(0), final_at_micros: None }],
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
     let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };

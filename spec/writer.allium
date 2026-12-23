@@ -712,6 +712,7 @@ entity WriterState {
     invariant CommitTimeRespectsCensusAndWitness {
         -- Assigned transaction commit times increase strictly in emission, with ties lawful to decode, replay and look up.
         -- Each assigned instant covers both witnessed bounds and every census as_of fence issued before the grant.
+        -- Its census moment covers the moment of the predecessor and the lower bound that the log has witnessed, a Beacon's included, in this writer and in each later one.
         last_commit_time_micros >= census_read_fence_micros
     }
 }

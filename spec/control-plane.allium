@@ -1492,7 +1492,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- It names the restore by the log position of its marker. It wakes nothing, and a head that ServingScope would refuse is refused alike. An epoch above the head is refused WriterEpochStale, so broken is always a decision.
 -- A restore of a suspended database retires the epoch as well. WriterContinuation then names the restore, and it names the retirement only when the restore that the caller named still opened the live incarnation.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
--- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
+-- An admitted LogicalCensus request decodes distinct database identities before the directory reads them, and a positive head version where it names one.
+-- It answers HeadChanged only to a request that names a head version, and NotFinal only to one that names the moment up to which the totals must be final.
+-- Every cut of a census is a version. The log position of a recorded cut has a field of its own, because the two differ on an imported database.
 -- An admitted RetainedFootprint request decodes each distinct database identity, retaining a malformed identity in its own refusal entry in request order.
 -- RetainedFootprint judges whether the caller may read footprints at all before it looks at the identities: a malformed identity is refused as InvalidRequest to a caller with the right and as Unauthorized to one without it.
 -- A capability has the right by its own rights over all labels, and a configured account by its default or any of its named grants. The right on a named database is judged afterwards in its entry.

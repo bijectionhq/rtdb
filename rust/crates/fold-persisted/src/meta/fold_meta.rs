@@ -336,6 +336,12 @@ impl DbHead {
     /// consume this value directly and MUST NOT subtract `max_ahead_us` a second time.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.index.witness.0 }
 
+    /// The least census moment that a writer grants to the next batch: the one of the last batch, and the time that the log
+    /// has witnessed since.
+    pub fn census_floor(&self) -> Timestamp {
+        self.witnessed_lo().map_or(self.census_fold().moment_time(), |lo| lo.max(self.census_fold().moment_time()))
+    }
+
     /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
     pub fn witnessed_lower(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
         self.index.witness.0.map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)

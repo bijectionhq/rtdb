@@ -2,9 +2,10 @@ use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAt, CensusContents, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
+    Census, CensusAsk, CensusAt, CensusContents, CensusCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
 use rtdb_database::serving::AttachmentAccess;
+use std::num::NonZeroU64;
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage, RootRef}, rights::Right};
 
 use super::*;
@@ -237,22 +238,27 @@ impl BoundHeads {
     async fn census(
         &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
-        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
+        use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
-        let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.as_ref()).await;
+        let ask = CensusAsk { expected: query.expected_head_version.map(NonZeroU64::get), final_at: query.final_at };
+        let result = node.access.logical_census(pool, *database, ask, node.footprint_inventory.as_ref()).await;
         let release = grant.release(self.renewed().await?, &binding)?;
-        let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
-            database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
+        let cut_message = |cut: CensusCut| proto::Cut {
+            database_id: database_id.clone(), position: cut.version.0, time_micros: cut.time_micros,
         };
+        let log_cut = |cut: CensusCut| cut.log_position.map(|position| proto::LogCut {
+            database_id: database_id.clone(), log_position: position.0, time_micros: cut.time_micros,
+        });
         let (census, closure) = result.map_err(|error| refusal(&error))?.split();
         let outcome = match census {
             Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
+                current_log_cut: log_cut(current.cut),
                 register_version: current.register.version(),
                 register_digest: current.register.digest().to_vec().into(),
                 held: current.held.map(|held| SuspensionIdentity {
@@ -265,6 +271,9 @@ impl BoundHeads {
                         cell: node.access.cell().to_owned(),
                     }),
                 }),
+            }),
+            Census::NotFinal { version, cut, as_of } => Outcome::NotFinal(NotFinal {
+                head_version: version, cut: Some(cut_message(cut)), as_of_micros: as_of.0,
             }),
             Census::At(CensusAt { version, cut, register, as_of, contents }) => {
                 let contents = match contents {
@@ -284,6 +293,7 @@ impl BoundHeads {
                 Outcome::Census(proto::LogicalCensus {
                     head_version: version,
                     cut: Some(cut_message(cut)),
+                    log_cut: log_cut(cut),
                     register_version: register.version(),
                     register_digest: register.digest().to_vec().into(),
                     as_of_micros: as_of.0,

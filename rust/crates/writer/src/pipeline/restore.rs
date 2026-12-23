@@ -1313,7 +1313,7 @@ impl Forks<'_> {
                 };
                 let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
                 let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
-                    .max(fence).max(head.meta.census_fold().moment_time());
+                    .max(fence).max(head.meta.census_floor());
                 let time = assign_restore_commit(previous, observed)?;
                 let restore = Restore {
                     position: to.position, cap: cap_time, marker_commit: Some(time), at: version.0,

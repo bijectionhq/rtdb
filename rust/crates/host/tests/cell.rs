@@ -87,7 +87,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let at = before.basis.version();
     let table = archive.home().state().snapshot().table_entry(&TableRef::new("public", "docs")).unwrap().oid;
     let selection = Selection { tables: vec![table], windows: vec![CellRange::ALL] };
-    assert_eq!(beacon.request(database, at).await.unwrap(), Version(0));
+    assert_eq!(beacon.request(database, at).await.unwrap(), None);
     cell.advance_witness(Duration::from_secs(2));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(access.advance_idle_owner_time(pool.as_str(), &archive, at, Version(u64::MAX)).await.unwrap());

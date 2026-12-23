@@ -1057,7 +1057,7 @@ impl WriterCore {
         Ok(reader.read(&cell, db).await?.map_or(Timestamp::MIN, Timestamp))
     }
 
-    /// The next census moment, bounded by the keeper witness, prior moments and the census read fence.
+    /// The next census moment, bounded by the keeper witness, the prior moments and witnesses of the log, and the census read fence.
     pub async fn census_moment(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
         self.census_moment_at(witnessed).await
@@ -1066,8 +1066,8 @@ impl WriterCore {
     async fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
         let fence = self.read_census_fence().await?;
         let previous = match self.seat.phase.writer() {
-            Some(writer) => writer.pipeline.meta().census_fold().moment_time(),
-            None => self.require_prefix()?.transactions.head().meta.census_fold().moment_time(),
+            Some(writer) => writer.pipeline.meta().census_floor(),
+            None => self.require_prefix()?.transactions.head().meta.census_floor(),
         };
         Ok(witnessed.max(fence).max(previous))
     }

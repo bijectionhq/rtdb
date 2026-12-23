@@ -1237,6 +1237,26 @@ rule UpdateCensusAtCommitTime {
         state.census_as_of_micros = census_moment_micros
 }
 
+rule AnswerLogicalCensus {
+    -- LogicalCensus answers totals at a cut together with the moment as_of. No batch after the cut has a census moment or a commit time below as_of.
+    -- Law: after a batch with the census moment t no batch of the database has a census moment below t.
+    -- UpdateCensusAtCommitTime, RestoreCensusUsesTheMarkerMoment and EditCensusRegister each refuse a lower one, so replay refuses it as well. A grant starts its commit time at the census moment.
+    -- An awake database is read on a copy at the durable end of its log, which a fresh quorum round names. No writer waits for the read.
+    -- Its as_of is the moment of the last batch in the totals. The clock proves nothing there, since a batch that was granted earlier can still land.
+    -- A quiet database is asked for a Beacon where that moment lies before the one that the caller needs. The writer orders it with nothing in flight and grants no later batch a moment below it.
+    -- Where a successor has fenced the segment, the totals can end before an acknowledged batch, and as_of ends with them.
+    -- A parked or suspended database has nothing in flight. Its as_of is the keeper time of the read, which a durable fence holds against the next writer.
+    -- The caller names a head only for a park or a suspension that it holds. Without one a moving head does not end the read.
+    -- The answer is not final, and it has no totals, while as_of lies below the moment that the caller asks for.
+    -- Totals leave only under the masks of every committed erase.
+    when: LogicalCensusRead(state, as_of_micros, final_at_micros)
+    requires: not state.quarantined
+        and as_of_micros >= final_at_micros
+
+    ensures:
+        state.census_as_of_micros = max(state.census_as_of_micros, as_of_micros)
+}
+
 rule RestoreCensusUsesTheMarkerMoment {
     -- The restored rows and quantities are evaluated at the admitted cap.
     -- The restored first moments advance at the authenticated marker instant.

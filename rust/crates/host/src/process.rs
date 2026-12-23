@@ -1077,6 +1077,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
                     let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
                     let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+                    let footprint_inventory = footprint_inventory.with_idle_beacon(beacon.clone());
                     let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
                     let heads = NodeHeads::new(settings.access, settings.runtime.frame_facts(), CellHeadsCollaborators {
                         pool_watch: Some(PoolWatch::new(

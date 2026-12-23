@@ -160,7 +160,7 @@ enum Submission {
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
-    IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<Version>> },
+    IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<IdleMark>> },
     ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
     Park(Reply<Parked>),
     Publication(Box<PreparedPublication>, Reply<CatalogDecision>),
@@ -823,6 +823,14 @@ impl Observations {
     }
 }
 
+/// A Beacon that a writer appended with nothing in flight. No batch after `at` is timed before `time`: every grant starts at
+/// [`rtdb_fold_persisted::history::DbHead::census_floor`] of the head it follows, in this writer and in each later one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleMark {
+    pub at: Version,
+    pub time: Timestamp,
+}
+
 /// Result of attempting to advance the keeper-witnessed lower bound for receipt reclamation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReceiptWitness {
@@ -917,7 +925,7 @@ impl WriterHandle {
     }
 
     /// Asks the current single-log writer for time progress at the open end of an owner page.
-    pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<Version>> {
+    pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<IdleMark>> {
         self.request(|reply| Submission::IdleOwnerTime { after, through, reply }).await
     }
 
@@ -3672,7 +3680,7 @@ impl Writes<'_> {
         Ok(asks_owner_time(after.0, state.stream.version(state.head)?.0, through.0))
     }
 
-    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
+    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<IdleMark>> {
         self.database.refresh_for_write().await?;
         let epoch = self.database.settled_prefix()?.authority;
         if !self.asks_owner_time(after, through)? { return Ok(None); }
@@ -3691,7 +3699,7 @@ impl Writes<'_> {
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
         self.publish_head(epoch).await?;
         let committed_lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
-        Ok(committed_lo.is_some_and(|lo| lo > floor).then_some(at))
+        Ok(committed_lo.filter(|lo| *lo > floor).map(|time| IdleMark { at, time }))
     }
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {

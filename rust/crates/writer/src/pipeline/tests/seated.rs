@@ -5187,7 +5187,8 @@ impl FrontLog {
 async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, after: u64) -> (Version, Timestamp) {
     use rtdb_history::certificate::{ClientState, ReadKind, SealedFrame, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
 
-    let at = writer.advance_idle_owner_time(Version(after), Version(u64::MAX)).await.unwrap().unwrap();
+    let mark = writer.advance_idle_owner_time(Version(after), Version(u64::MAX)).await.unwrap().unwrap();
+    let at = mark.at;
     let position = Lsn(at.0);
     let sealed = handle.frame_batch(&segment(handle).await, position).await.unwrap().take(position).unwrap();
     let frame = SealedFrame {
@@ -5200,7 +5201,8 @@ async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, 
         &mut ClientState::default(), Some(handle.verifier.as_ref())).unwrap();
     let time = verified.owner_page.unwrap().time.unwrap();
     assert_eq!(frame.opening.header.idle_witness(), Some(time));
-    assert!(writer.applied_head().await.unwrap().meta.witnessed_lo().unwrap() >= time);
+    assert!(mark.time >= time);
+    assert_eq!(writer.applied_head().await.unwrap().meta.witnessed_lo(), Some(mark.time));
     (at, time)
 }
 
@@ -5278,6 +5280,7 @@ async fn n1_idle_floor_bounds_a_commit_after_home_failover() {
     assert!(successor.keeper_time().await.unwrap().upper() < witness);
     let receipt = successor.apply_transaction(&put(2, 2, "successor")).await.unwrap();
     assert!(receipt.system_time > witness);
+    assert!(successor.head().meta.census_fold().moment_time() >= witness, "a census that ends at the mark is final up to it");
 }
 
 #[tokio::test(start_paused = true)]
@@ -5297,6 +5300,7 @@ async fn n1_idle_floor_bounds_a_commit_after_restore_inside_the_window() {
     assert_eq!(restored.cap, kept.system_time);
     let receipt = writer.transact(put(3, 3, "after restore")).await.unwrap();
     assert!(receipt.system_time > witness);
+    assert!(writer.applied_head().await.unwrap().meta.census_fold().moment_time() >= witness, "a restore gives back no time");
 }
 
 #[tokio::test(start_paused = true)]

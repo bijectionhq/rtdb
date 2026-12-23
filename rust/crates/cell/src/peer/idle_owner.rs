@@ -144,8 +144,8 @@ impl UnaryService<MarkRequest> for IdleOwnerMark {
         Box::pin(async move {
             let through = Version(request.into_inner().through);
             let reply = match seat.advance_idle_owner_time(Version(0), through).await {
-                Ok(w) => MarkReply { w: w.map_or(0, |version| version.0), error: None },
-                Err(error) => MarkReply { w: 0, error: Some(encode_anomaly(&error)) },
+                Ok(mark) => MarkReply { w: mark.map_or(0, |mark| mark.at.0), time_micros: mark.map(|mark| mark.time.0), error: None },
+                Err(error) => MarkReply { w: 0, time_micros: None, error: Some(encode_anomaly(&error)) },
             };
             Ok(Response::new(reply))
         })

@@ -274,7 +274,7 @@ impl GroupClock {
                 }
             };
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
+            let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_floor());
             let window = rtdb_tx::time_window::TimeWindow::of(request);
             let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
                 WindowCheck::Open => true,
