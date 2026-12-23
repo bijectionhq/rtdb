@@ -24,9 +24,13 @@ pub struct Audits {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// A pass stands against a proof: it owes an answer, and the proof does not give one.
+// lean-link: failed_audit = RTDB.Erase.FailedAudit.stands
+pub open spec fn stands(owed: bool, answered: bool) -> bool { owed && !answered }
+
 /// `answers` names each pass of `passes`.
 pub open spec fn answers_all(passes: Seq<[u8; 16]>, answers: Seq<[u8; 16]>) -> bool {
-    forall|i: int| 0 <= i < passes.len() ==> answers.contains(#[trigger] passes[i])
+    forall|i: int| 0 <= i < passes.len() ==> !stands(true, answers.contains(#[trigger] passes[i]))
 }
 
 pub open spec fn later(left: Option<i64>, right: Option<i64>) -> Option<i64> {
@@ -48,7 +52,7 @@ impl Audits {
 
     /// Some audit failed and no audit that passed answers it.
     pub open spec fn reached(self) -> bool {
-        exists|pass: [u8; 16]| #[trigger] self.has_failed(pass) && !self.has_answered(pass)
+        exists|pass: [u8; 16]| stands(#[trigger] self.has_failed(pass), self.has_answered(pass))
     }
 }
 

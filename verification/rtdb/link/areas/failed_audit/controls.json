@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_failure_stands_against_nothing",
+    "file": "rust/crates/erasure/src/audits.rs",
+    "find": "-> bool { owed && !answered }",
+    "replace": "-> bool { owed && answered }",
+    "theorem": "link_stands"
+  }
+]
