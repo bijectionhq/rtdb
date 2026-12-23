@@ -1,5 +1,5 @@
 {
-  "summary": "The entries a count or a total takes from the summary blocks of a section: every entry of the range lies in one clip, a whole clip holds every entry of its block, and a block skipped by its bounds shows nothing.",
+  "summary": "The entries a count or a total takes from the summary blocks of a section: every entry of the range lies in one clip, a whole clip holds every entry of its block, and a block skipped by its bounds shows nothing. A total names an instant before which time alone does not change it: the first start, end or expiry of an entry of either sign for a moving one, the first expiry for a fixed window.",
   "caller_sources": [
     "rust/crates/index/src/section.rs"
   ],
@@ -22,7 +22,13 @@
     "proof::blocks::Reach::with": "rust/crates/index/src/section/blocks.rs",
     "proof::blocks::Reach::with_slice": "rust/crates/index/src/section/blocks.rs",
     "proof::laws::a_kept_sum_holds_what_stands_at_the_cut": "verification/verus/section_blocks/laws.rs",
-    "proof::laws::a_block_bounds_its_entries": "verification/verus/section_blocks/laws.rs"
+    "proof::laws::a_block_bounds_its_entries": "verification/verus/section_blocks/laws.rs",
+    "proof::clock::clock_at_valid_boundary": "rust/crates/index/src/section/clock.rs",
+    "proof::clock::expiry_boundary": "rust/crates/index/src/section/clock.rs",
+    "proof::clock::earliest": "rust/crates/index/src/section/clock.rs",
+    "proof::clock::moving_boundary": "rust/crates/index/src/section/clock.rs",
+    "proof::laws::a_moving_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs",
+    "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
     "a_partial_block_passes_for_whole": {
@@ -140,6 +146,74 @@
         {
           "file": "rust/crates/index/src/section/blocks.rs",
           "function": "live_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_a_slice_names_no_instant": {
+      "defect": "A moving total stays unchanged after a row left it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "earliest(earliest(admission, removal), expiry_boundary(expiry))",
+          "replace": "{ let _ = removal; earliest(admission, expiry_boundary(expiry)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "function": "moving_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_instant_is_named": {
+      "defect": "A total names the later of two instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "if right < left { right } else { left }",
+          "replace": "if right < left { left } else { right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_an_expiry_ends_the_answer": {
+      "defect": "An instant that no clock reaches is named as an expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "if expiry < i64::MAX { Some(expiry) } else { None }",
+          "replace": "Some(expiry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "function": "expiry_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_valid_instant_is_taken_for_the_clock": {
+      "defect": "A moving total names the valid instant itself and not the clock that reaches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "if clock <= i64::MAX as i128 { Some(clock as i64) } else { None }",
+          "replace": "if clock <= i64::MAX as i128 { Some(boundary) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/clock.rs",
+          "function": "clock_at_valid_boundary",
           "category": "postcondition not satisfied"
         }
       ]

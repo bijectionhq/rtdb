@@ -26,6 +26,9 @@ use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod blocks;
+mod clock;
+
+pub use clock::clock_at_valid_boundary;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
 /// ([`super::projection::Projection::identity`]) and the generation of the table the entries were
@@ -228,11 +231,7 @@ impl ValidSlice {
     }
 
     fn moving_boundary(self, valid_at: i64, live_at: i64, expiry: i64) -> Option<i64> {
-        if expiry <= live_at || self.to <= valid_at { return None; }
-        let admission = clock_at_valid_boundary(live_at, valid_at, self.from);
-        if admission.is_some_and(|clock| clock >= expiry) { return None; }
-        let removal = clock_at_valid_boundary(live_at, valid_at, self.to);
-        admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
+        clock::moving_boundary(self.from, self.to, expiry, valid_at, live_at)
     }
 
     /// The width of this valid slice inside the requested window.
@@ -1277,12 +1276,12 @@ impl<'a> IndexRead<'a> {
     pub fn total_boundary(&self, range: &KeyRange, window: ValidSlice, live_at: i64, moving: bool) -> Option<i64> {
         if !moving {
             return self.scan_valid(range, window, live_at).filter_map(temporal_bounds)
-                .map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX).min();
+                .map(|(_, expiry)| clock::expiry_boundary(expiry)).fold(None, clock::earliest);
         }
         self.active_sections().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
             .filter_map(temporal_bounds)
-            .filter_map(|(slice, expiry)| slice.moving_boundary(window.from, live_at, expiry))
-            .min()
+            .map(|(slice, expiry)| slice.moving_boundary(window.from, live_at, expiry))
+            .fold(None, clock::earliest)
     }
 
     /// The earliest clock boundary strictly after `at` among netted live slices in `range`.
@@ -1291,8 +1290,8 @@ impl<'a> IndexRead<'a> {
         let horizon = ValidSlice { from: at, to: i64::MAX };
         self.scan_valid_slices(range, horizon, live_at)
             .filter_map(temporal_bounds)
-            .filter_map(|(slice, expiry)| slice.moving_boundary(at, live_at, expiry))
-            .min()
+            .map(|(slice, expiry)| slice.moving_boundary(at, live_at, expiry))
+            .fold(None, clock::earliest)
     }
 
     /// Produces each live version once, in either index direction.
@@ -1404,13 +1403,6 @@ impl<'a> IndexRead<'a> {
 }
 
 fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
-
-/// Project a future valid instant into the evaluation clock, retaining the current offset.
-pub fn clock_at_valid_boundary(live_at: i64, valid_at: i64, boundary: i64) -> Option<i64> {
-    (boundary > valid_at && boundary < i64::MAX).then(|| {
-        i64::try_from(i128::from(live_at) + i128::from(boundary) - i128::from(valid_at)).ok()
-    }).flatten()
-}
 
 fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
     temporal_bounds(entry).map_or(0, |(slice, expiry)| slice.live_width(window, now, expiry))

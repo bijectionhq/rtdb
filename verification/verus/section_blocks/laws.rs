@@ -1,4 +1,5 @@
 use crate::blocks::{block_of, clip_first, clip_past, ordered, prefixes, shown, standing, Reach};
+use crate::clock::{before, earliest, expiry_boundary, moving_boundary, shown_moving};
 use vstd::prelude::*;
 
 verus! {
@@ -212,6 +213,117 @@ pub(crate) fn a_block_bounds_its_entries(entries: &[(u64, i64, i64, i64, i64)]) 
         i += 1;
     }
     reach
+}
+
+/// An entry of either sign, as a total reads its clock.
+pub struct Timed { pub asserts: bool, pub from: i64, pub to: i64, pub expiry: i64 }
+
+/// What the first `count` entries add up to at `clock`, for a read of the one valid instant that moves with the clock.
+pub(crate) open spec fn moving_total(entries: Seq<Timed>, count: int, live_at: int, valid_at: int, clock: int) -> int
+    decreases count,
+{
+    if count <= 0 {
+        0
+    } else {
+        let entry = entries[count - 1];
+        let adds = shown_moving(entry.from as int, entry.to as int, entry.expiry as int, live_at, valid_at, clock);
+        moving_total(entries, count - 1, live_at, valid_at, clock) + if entry.asserts { adds } else { -adds }
+    }
+}
+
+/// What the first `count` entries add up to at `clock`, for a read of the fixed window `from..to`.
+pub(crate) open spec fn fixed_total(entries: Seq<Timed>, count: int, from: int, to: int, clock: int) -> int
+    decreases count,
+{
+    if count <= 0 {
+        0
+    } else {
+        let entry = entries[count - 1];
+        let adds = shown(entry.from as int, entry.to as int, from, to, clock, entry.expiry as int);
+        fixed_total(entries, count - 1, from, to, clock) + if entry.asserts { adds } else { -adds }
+    }
+}
+
+// LAW SECTION-BLOCKS-7. A moving total stays the same at every clock before the instant that it names, and the instant
+// comes after the read. The entries of both signs name one, so what they net to need not be known. `total_boundary` folds
+// the same two functions over the entries that it counts.
+pub(crate) fn a_moving_total_stands_until_its_boundary(entries: &[Timed], valid_at: i64, live_at: i64) -> (out: Option<i64>)
+    ensures
+        out is Some ==> live_at < out->0,
+        forall|clock: int| #![trigger moving_total(entries@, entries@.len() as int, live_at as int, valid_at as int, clock)]
+            before(out, live_at as int, valid_at as int, clock) ==>
+                moving_total(entries@, entries@.len() as int, live_at as int, valid_at as int, clock)
+                    == moving_total(entries@, entries@.len() as int, live_at as int, valid_at as int, live_at as int),
+{
+    let mut out: Option<i64> = None;
+    let mut i = 0;
+    while i < entries.len()
+        invariant
+            i <= entries@.len(),
+            out is Some ==> live_at < out->0,
+            forall|clock: int| #![trigger moving_total(entries@, i as int, live_at as int, valid_at as int, clock)]
+                before(out, live_at as int, valid_at as int, clock) ==>
+                    moving_total(entries@, i as int, live_at as int, valid_at as int, clock)
+                        == moving_total(entries@, i as int, live_at as int, valid_at as int, live_at as int),
+        decreases entries@.len() - i,
+    {
+        let entry = &entries[i];
+        let next = moving_boundary(entry.from, entry.to, entry.expiry, valid_at, live_at);
+        let ghost earlier = out;
+        out = earliest(out, next);
+        proof {
+            let (live, valid) = (live_at as int, valid_at as int);
+            assert forall|clock: int| before(out, live, valid, clock) implies
+                #[trigger] moving_total(entries@, i + 1, live, valid, clock) == moving_total(entries@, i + 1, live, valid, live) by {
+                assert(before(earlier, live, valid, clock));
+                assert(before(next, live, valid, clock));
+                assert(moving_total(entries@, i as int, live, valid, clock) == moving_total(entries@, i as int, live, valid, live));
+                assert(shown_moving(entry.from as int, entry.to as int, entry.expiry as int, live, valid, clock)
+                    == shown_moving(entry.from as int, entry.to as int, entry.expiry as int, live, valid, live));
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+// LAW SECTION-BLOCKS-8. A total over a fixed window stays the same until the earliest expiry of the entries that are live at
+// the read. An entry that had expired before adds nothing at any later clock.
+pub(crate) fn a_fixed_total_stands_until_its_boundary(entries: &[Timed], from: i64, to: i64, live_at: i64) -> (out: Option<i64>)
+    ensures
+        out is Some ==> live_at < out->0,
+        forall|clock: int| #![trigger fixed_total(entries@, entries@.len() as int, from as int, to as int, clock)]
+            live_at <= clock < i64::MAX && (out is Some ==> clock < out->0) ==>
+                fixed_total(entries@, entries@.len() as int, from as int, to as int, clock)
+                    == fixed_total(entries@, entries@.len() as int, from as int, to as int, live_at as int),
+{
+    let mut out: Option<i64> = None;
+    let mut i = 0;
+    while i < entries.len()
+        invariant
+            i <= entries@.len(),
+            out is Some ==> live_at < out->0,
+            forall|clock: int| #![trigger fixed_total(entries@, i as int, from as int, to as int, clock)]
+                live_at <= clock < i64::MAX && (out is Some ==> clock < out->0) ==>
+                    fixed_total(entries@, i as int, from as int, to as int, clock)
+                        == fixed_total(entries@, i as int, from as int, to as int, live_at as int),
+        decreases entries@.len() - i,
+    {
+        let entry = &entries[i];
+        let next = if live_at < entry.expiry { expiry_boundary(entry.expiry) } else { None };
+        out = earliest(out, next);
+        proof {
+            let (from, to, live) = (from as int, to as int, live_at as int);
+            assert forall|clock: int| live <= clock < i64::MAX && (out is Some ==> clock < out->0) implies
+                #[trigger] fixed_total(entries@, i + 1, from, to, clock) == fixed_total(entries@, i + 1, from, to, live) by {
+                assert(fixed_total(entries@, i as int, from, to, clock) == fixed_total(entries@, i as int, from, to, live));
+                assert(shown(entry.from as int, entry.to as int, from, to, clock, entry.expiry as int)
+                    == shown(entry.from as int, entry.to as int, from, to, live, entry.expiry as int));
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 }
