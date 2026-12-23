@@ -20,7 +20,7 @@ use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{DerivedStep, PlanningRoot, derived_step, keeps_judgement};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, journalled_drop, owed_outside, withheld};
-use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
+use self::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, leaves_tail, may_cut_catalog};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
@@ -1925,13 +1925,9 @@ impl FlushWriter<'_> {
     fn catalog_due(&self, writer_epoch: AppendAuthority) -> Result<bool> {
         let state = self.database.require_prefix()?;
         let head = state.transactions.head();
-        if !self.database.flush_read().settled_for_flush(writer_epoch)?
-            || state.cut.is_some()
-            || !head.live().last_writes().is_empty()
-            || !head.live().batch_times().is_empty()
-        {
-            return Ok(false);
-        }
+        let settled = self.database.flush_read().settled_for_flush(writer_epoch)?;
+        let (rows_wait, times_wait) = (!head.live().last_writes().is_empty(), !head.live().batch_times().is_empty());
+        if !may_cut_catalog(settled, state.cut.is_some(), rows_wait, times_wait) { return Ok(false); }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
                 // When a sealed predecessor segment ends past the newest root (e.g. its tail holds
@@ -1959,11 +1955,9 @@ impl FlushWriter<'_> {
                     IdleRoot::Replace => {}
                 }
             }
-            // A birth root names no position in this log, and a fork child's names its parent's pages, so nothing forks
-            // from either: the first root is cut here, once the database has a record to root or is a fork child.
-            // A non-birth cold root that opened withheld must also be replaced here before any fork or job uses it.
-            None if state.forked.is_some() || state.head >= state.floor || self.database.withheld_root().is_some() => {}
-            None => return Ok(false),
+            None => return Ok(first_root_due(
+                state.forked.is_some(), self.database.withheld_root().is_some(), state.head.0, state.floor.0,
+            )),
         }
         Ok(true)
     }

@@ -43,6 +43,24 @@ pub(super) open spec fn sound(root: NewestRoot) -> bool {
 
 } // verus!
 
+/// Whether a root of the catalog alone may be cut: the writer has settled, cuts no root, and nothing waits to be flushed.
+/// Rows and batch times that wait need a flush, which cuts its own root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (settled && !cutting && !rows_wait && !times_wait),
+))]
+pub(super) fn may_cut_catalog(settled: bool, cutting: bool, rows_wait: bool, times_wait: bool) -> bool {
+    settled && !cutting && !rows_wait && !times_wait
+}
+
+/// Whether a writer without a root of its own cuts the first. Nothing forks from a birth root, which names no position in
+/// this log, nor from the root of a fork child, which names its parent's pages. An empty database has nothing to root yet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (fork_child || withheld || floor <= head),
+))]
+pub(super) fn first_root_due(fork_child: bool, withheld: bool, head: u64, floor: u64) -> bool {
+    fork_child || withheld || head >= floor
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Behind == !root.complete,

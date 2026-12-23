@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a writer with nothing to flush cuts another root. idle_root replaces a complete newest root that is withheld, does not name the head catalog, leaves a rolled segment, stores a lapsed turn or cannot be used, and leaves any other. leaves_tail says when a root through the head frees a rolled segment. A root through the head never leaves one.",
+  "summary": "Whether a writer with nothing to flush cuts another root. idle_root replaces a complete newest root that is withheld, does not name the head catalog, leaves a rolled segment, stores a lapsed turn or cannot be used, and leaves any other. leaves_tail says when a root through the head frees a rolled segment. A root through the head never leaves one. No root of the catalog alone is cut while rows or batch times wait, and a writer without a root of its own cuts the first once it has a record, is a fork child or opened from a withheld root.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -11,7 +11,11 @@
     "proof::idle_root::leaves_tail": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
     "proof::laws::a_root_through_the_head_leaves_no_tail": "verification/verus/idle_root/laws.rs",
     "proof::laws::a_segment_over_the_limit_asks_for_no_root": "verification/verus/idle_root/laws.rs",
-    "proof::laws::a_root_behind_its_tables_waits": "verification/verus/idle_root/laws.rs"
+    "proof::laws::a_root_behind_its_tables_waits": "verification/verus/idle_root/laws.rs",
+    "proof::idle_root::may_cut_catalog": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+    "proof::idle_root::first_root_due": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+    "proof::laws::waiting_rows_leave_the_root_to_a_flush": "verification/verus/idle_root/laws.rs",
+    "proof::laws::an_empty_database_cuts_no_root": "verification/verus/idle_root/laws.rs"
   },
   "controls": {
     "a_root_behind_its_tables_is_replaced": {
@@ -78,6 +82,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
           "function": "leaves_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_root_passes_waiting_times": {
+      "defect": "A root of the catalog alone is cut while batch times wait to be flushed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "    settled && !cutting && !rows_wait && !times_wait\n}",
+          "replace": "    settled && !cutting && !rows_wait\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "may_cut_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withheld_cold_root_stays": {
+      "defect": "A cold root that opened withheld is never replaced, so no fork or job can read a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "find": "    fork_child || withheld || head >= floor\n",
+          "replace": "    fork_child || head >= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
+          "function": "first_root_due",
           "category": "postcondition not satisfied"
         }
       ]
