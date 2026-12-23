@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::read_step::{audit_admits, judge, may_leave, read_path, read_seat, relayed_cut, PageCut, ReadAsks, ReadCut, ReadPath, ReadSeat};
+use crate::read_step::{judge, may_leave, read_path, read_seat, relayed_cut, PageCut, ReadAsks, ReadCut, ReadPath, ReadSeat};
 
 verus! {
 
@@ -26,25 +26,10 @@ pub fn no_page_lies_below_its_cut(position: u64, page: PageCut) {
     assert(exact ==> at_least);
 }
 
-/// An audited read answers with the evidence of a committed cut, and over no staged edit.
-pub fn an_audit_is_of_committed_rows(cut: ReadCut, asks: ReadAsks)
-    requires asks.audited,
-{
-    let out = judge(cut, asks);
-    assert(out matches Ok(evidence) ==> evidence && !(cut is Speculative) && !asks.staged);
-}
-
 /// A speculative read promises no evidence, so nothing that the reader keeps from it looks durable.
 pub fn a_speculative_read_promises_no_evidence(asks: ReadAsks) {
     let out = judge(ReadCut::Speculative, asks);
     assert(out matches Ok(evidence) ==> !evidence);
-}
-
-/// A sealed read and a live one refuse the same audits.
-pub fn an_audit_never_covers_staged_rows(cut: ReadCut, asks: ReadAsks) {
-    let sealed = audit_admits(asks.audited, asks.staged);
-    let live = judge(cut, asks);
-    assert(!sealed ==> live is Err);
 }
 
 /// Only the writer answers a speculative read, whatever else the read asks.

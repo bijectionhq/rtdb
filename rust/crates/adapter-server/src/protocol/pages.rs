@@ -699,12 +699,6 @@ pub async fn typed_read_page(
         .filter(|answer| defined.insert(answer.def.table.clone()))
         .map(|answer| typed_wire::definition_with_coverage_to_wire(&answer.def, answer.visibility_column.as_deref(), &answer.uncovered_fields))
         .collect();
-    let audit = read
-        .audit
-        .as_ref()
-        .map(rtdb_adapter_api::evidence::audit::encode_read_audit)
-        .transpose()
-        .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::ReadPage {
         cut: Some(cut),
         answers,
@@ -716,7 +710,7 @@ pub async fn typed_read_page(
         definitions,
         speculative: None,
         edep_evidence,
-        audit,
+        audit: None,
         epochs: None,
         clock_bounds: None,
         witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),
@@ -727,7 +721,7 @@ pub async fn typed_read_page(
 }
 
 /// Consume the completed page so callers cannot measure an earlier projection
-/// without the sealed cursors, recorded recipes, audit or clock evidence.
+/// without the sealed cursors, recorded recipes or clock evidence.
 pub(crate) fn bounded_read_page(page: proto::ReadPage, ceiling: Option<u64>) -> Outcome<proto::ReadPage> {
     if let Some(limit) = ceiling
         && u64::try_from(prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit)

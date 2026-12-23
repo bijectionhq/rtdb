@@ -35,7 +35,7 @@ impl BoundHeads {
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
         let page = async {
-            let mut read = AdapterRows::read_typed_columnar_bounded(
+            let read = AdapterRows::read_typed_columnar_bounded(
                 sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.max_page_bytes, request.work.clone(),
             ).await.map_err(|error| {
                 if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
@@ -69,17 +69,6 @@ impl BoundHeads {
                     }
                 }
             };
-            if request.require_audit_proof {
-                if cut.position == 0 && read.answers.iter().all(|a| matches!(a.answer, rtdb_typed::query::Answer::Rows { ref rows, .. } if rows.is_empty())) {
-                    read.audit = Some(rtdb_history::audit::ReadAuditEvidence {
-                        cut_frame: None,
-                        quorum_anchor: None,
-                        row_proofs: Vec::new(),
-                    });
-                } else {
-                    return Err(Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) }));
-                }
-            }
             let mut page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
             if let Some(cut) = page.cut.as_ref() {
                 let bounds = sealed.fleet_clock_bounds();

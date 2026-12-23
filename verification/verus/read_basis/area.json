@@ -1,5 +1,5 @@
 {
-  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
+  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
   "caller_sources": [
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
@@ -9,16 +9,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::read_step::audit_admits": "rust/crates/adapter-server/src/protocol/read_step.rs",
     "proof::read_step::judge": "rust/crates/adapter-server/src/protocol/read_step.rs",
     "proof::read_step::read_seat": "rust/crates/adapter-server/src/protocol/read_step.rs",
     "proof::read_step::may_leave": "rust/crates/adapter-server/src/protocol/read_step.rs",
     "proof::laws::no_reader_gets_speculation_unasked": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_speculative_page_says_so": "verification/verus/read_basis/laws.rs",
     "proof::laws::no_page_lies_below_its_cut": "verification/verus/read_basis/laws.rs",
-    "proof::laws::an_audit_is_of_committed_rows": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_speculative_read_promises_no_evidence": "verification/verus/read_basis/laws.rs",
-    "proof::laws::an_audit_never_covers_staged_rows": "verification/verus/read_basis/laws.rs",
     "proof::laws::only_the_writer_answers_a_speculative_read": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_head_read_is_never_bounded": "verification/verus/read_basis/laws.rs",
     "proof::read_step::read_path": "rust/crates/adapter-server/src/protocol/read_step.rs",
@@ -60,23 +57,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
           "function": "may_leave",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_speculative_read_is_audited": {
-      "defect": "A speculative read is audited.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
-          "find": "    if asks.audited && speculative {\n        return Err(ReadFault::AuditOfSpeculation);\n    }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
-          "function": "judge",
           "category": "postcondition not satisfied"
         }
       ]

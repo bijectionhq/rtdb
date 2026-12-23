@@ -24,7 +24,6 @@ pub(crate) enum ReadCut {
 pub(crate) struct ReadAsks {
     pub(crate) one_query: bool,
     pub(crate) strict_scan: bool,
-    pub(crate) audited: bool,
     pub(crate) cut_evidence: bool,
     pub(crate) signed_cut: bool,
     /// A query reads over the edits that the caller has staged.
@@ -40,36 +39,22 @@ pub(crate) struct ReadAsks {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) enum ReadFault {
     ScanNeedsOneCommittedQuery,
-    AuditOfSpeculation,
-    AuditOfStagedRows,
     SpeculationProvesNothing,
     EpochsOfSpeculation,
-}
-
-/// An audit proves rows that the log holds, and the staged edits of a caller are not there.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(audited && staged)))]
-pub(crate) fn audit_admits(audited: bool, staged: bool) -> bool {
-    !audited || !staged
 }
 
 /// Whether the read answers with the evidence of its cut, or why it is refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Ok == ((asks.strict_scan ==> asks.one_query && !(cut is Speculative)) && !(asks.audited && asks.staged)
-            && (cut is Speculative ==> !asks.audited && !asks.cut_evidence && !asks.signed_cut && !asks.staged
+        out is Ok == ((asks.strict_scan ==> asks.one_query && !(cut is Speculative))
+            && (cut is Speculative ==> !asks.cut_evidence && !asks.signed_cut && !asks.staged
                 && !asks.resumed && !asks.complete && !asks.epochs)),
-        out matches Ok(evidence) ==> evidence == (asks.strict_scan || cut is Exact || asks.audited || asks.cut_evidence),
+        out matches Ok(evidence) ==> evidence == (asks.strict_scan || cut is Exact || asks.cut_evidence),
 ))]
 pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
     let speculative = matches!(cut, ReadCut::Speculative);
     if asks.strict_scan && (!asks.one_query || speculative) {
         return Err(ReadFault::ScanNeedsOneCommittedQuery);
-    }
-    if asks.audited && speculative {
-        return Err(ReadFault::AuditOfSpeculation);
-    }
-    if !audit_admits(asks.audited, asks.staged) {
-        return Err(ReadFault::AuditOfStagedRows);
     }
     if speculative && (asks.cut_evidence || asks.signed_cut || asks.staged || asks.resumed || asks.complete) {
         return Err(ReadFault::SpeculationProvesNothing);
@@ -77,7 +62,7 @@ pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
     if speculative && asks.epochs {
         return Err(ReadFault::EpochsOfSpeculation);
     }
-    Ok(asks.strict_scan || matches!(cut, ReadCut::Exact(_)) || asks.audited || asks.cut_evidence)
+    Ok(asks.strict_scan || matches!(cut, ReadCut::Exact(_)) || asks.cut_evidence)
 }
 
 /// Who may answer a read.

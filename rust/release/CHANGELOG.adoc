@@ -466,6 +466,13 @@ A Data or Cell request of an old client is now refused with `INVALID_ARGUMENT` w
 Until this release the server ignored them: a request for a later page got the first one again, and an attach succeeded without admitting the tenants that it named.
 A client built from the current protos cannot set them.
 
+=== Audited reads are refused
+
+A `Read` or `SealedRead` with `require_audit_proof` is now refused with `UNIMPLEMENTED`, `NOT_APPLIED` and the feature `data.audited-read`.
+Earlier releases sent proofs in which nothing bound a returned row to a commit, so an answer that verified proved nothing about its rows.
+Do not rely on such an answer.
+A read without the field is answered as before.
+
 === Required features on Cell calls
 
 A Cell or installation call that names an unknown feature in `x-rtdb-require` is now refused with `FAILED_PRECONDITION` and that name.

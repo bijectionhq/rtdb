@@ -2623,8 +2623,8 @@ entity CertifiedOwnerPage {
 -- Legal holds retain their derived unit semantics and required unit seeks retain their postings path.
 -- A filtered primary page examines through its first extra match for custody and progress but emits only the preceding matches.
 -- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
--- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
--- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
+-- A read that asks for audit proofs (`require_audit_proof`) is refused as unsupported with the feature `data.audited-read` and NOT_APPLIED, before anything else of it is looked at.
+-- No page carries audit evidence, because no commit binds the rows that it writes and so no proof of a returned row can hold.
 -- Sparse fused and staged metadata distinguish an absent slot from a present encoded null.
 -- A typed IPC payload ends at its first stream terminator and refuses any suffix.
 -- Live list items and required custody unit lists cannot be null.

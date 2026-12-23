@@ -526,7 +526,7 @@ message OrderedBoundAttempt {
   bytes incarnation = 4;
 }
 
-// Opt-in keyless audit proof types (omitted on normal reads for zero wire/CPU overhead).
+// The proofs of an audited read. No server sends them: `ReadRequest.require_audit_proof` is refused.
 
 message AuditTreeRoot {
   bytes root = 1;

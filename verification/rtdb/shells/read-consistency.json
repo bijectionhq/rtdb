@@ -140,7 +140,7 @@
       "require": {
         "read byte overflow carries the typed limit and the maximum": "require_at_most\\(bytes, READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
         "a read frame checks its length before decoding protobuf": "decode_read_frame\\(frame\\)\\.map\\(Some\\)[\\s\\S]*?fn\\s*decode_read_frame<M:\\s*ReadFrame>\\(mut\\s*frame:\\s*impl\\s*Buf\\)\\s*->\\s*std::result::Result<M,\\s*Status>\\s*\\{\\s*let\\s*bytes\\s*=\\s*frame\\.remaining\\(\\);\\s*M::check_frame_budget\\(bytes\\)\\?;[\\s\\S]*?M::decode\\(frame\\)[\\s\\S]*?request\\.check_bytes\\(bytes\\)\\?;[\\s\\S]*?fn\\s*require_read_frame_budget\\(bytes:\\s*usize,\\s*resume_budget:\\s*usize\\)\\s*->\\s*std::result::Result<\\(\\),\\s*Status>\\s*\\{\\s*let\\s*limit\\s*=\\s*READ_ENVELOPE_BYTES\\s*\\+\\s*resume_budget;\\s*require_at_most\\(bytes, limit,[\\s\\S]*?fn\\s*check_frame_budget\\(bytes:\\s*usize\\)\\s*->\\s*std::result::Result<\\(\\),\\s*Status>\\s*\\{\\s*require_read_frame_budget\\(bytes,\\s*Self::resume_budget\\(\\)\\)",
-        "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*request\\.check_bytes\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
+        "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*refuse_audit_proof\\(request\\.require_audit_proof\\)\\.map_err\\(Malformed\\)\\?;\\s*request\\.check_bytes\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }
     },
     {

@@ -1853,7 +1853,8 @@ Neither signature proves these, which stay the serving node's word:
 
 RTDB's roots commit to encoded runs and levels, not to the current rows of a table, so no short proof opens a row against them and none shows that a row is absent.
 A signature over the returned rows would repeat the node's word at the price of one signature per page.
-`require_audit_proof` shows that each returned row was committed.
+Nothing shows a caller that a returned row was committed.
+A read that sets `require_audit_proof` is refused as unsupported with the feature `data.audited-read`, because no commit binds the rows that it writes ([what an audited read must prove](read-audit-proposal.md)).
 
 The cost is one writer signature per committed head, not per read.
 A serving node keeps the last signed tip and hands it to every answer at or below it, and concurrent askers of a newer head wait for one signature.

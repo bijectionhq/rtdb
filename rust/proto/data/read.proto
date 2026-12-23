@@ -526,8 +526,8 @@ message ReadRequest {
   uint32 wait_millis = 13;
   // Include one logical work report per query.
   bool report_work = 14;
-  // Opt-in keyless audit proofs for every returned row. Implies EXACT cut evidence
-  // and forbids speculative reads and staged overlays. Omitted on normal reads (zero overhead).
+  // Refused: a read that sets it is answered with Unsupported and the feature `data.audited-read`, NOT_APPLIED, before
+  // anything else of it is looked at. No commit binds the rows that it writes, so no proof of a returned row can hold.
   bool require_audit_proof = 16;
   // When present, the read requires these structural epochs at the cut it answers at, which a historical cut checks
   // against its own epochs; a mismatch is refused EpochMismatch, and a hit returns them in ReadPage.epochs.
@@ -619,7 +619,7 @@ message SealedReadRequest {
   reserved "preparation_estimate";
   // Include one logical work report per query.
   bool report_work = 5;
-  // Opt-in keyless audit proofs for every returned row. Forbids staged overlays.
+  // Refused as `ReadRequest.require_audit_proof` is.
   bool require_audit_proof = 6;
   // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
   // Must be positive when present; zero is refused InvalidRequest.

@@ -18,8 +18,8 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
-use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, audit_admits, judge};
-use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status};
+use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_external, unappended_write_status, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -314,7 +314,6 @@ pub struct DecodedSealedRead {
     pub at: u64,
     pub queries: Vec<DecodedQuery>,
     pub work: rtdb_typed::read::ReadReport,
-    pub require_audit_proof: bool,
     pub max_page_bytes: Option<u64>,
 }
 
@@ -508,7 +507,6 @@ pub struct DecodedRead {
     pub cut_evidence: bool,
     /// The writer's signature over the cut, asked with the segment whose genesis the caller holds.
     pub signed_cut: Option<HeldSegment>,
-    pub require_audit_proof: bool,
     pub wait: Duration,
     pub work: rtdb_typed::read::ReadReport,
     pub query_count: usize,
@@ -544,11 +542,18 @@ impl From<typed_wire::planning::PlanSelector> for ReadCut {
     }
 }
 
+/// Refuses a read that asks for audit proofs, before anything else of it is looked at. No record binds the rows that it
+/// writes, so no proof of a row can hold.
+fn refuse_audit_proof(asked: bool) -> std::result::Result<(), Status> {
+    if asked {
+        return Err(unsupported_status("data.audited-read", "this build proves no returned row, so it refuses require_audit_proof"));
+    }
+    Ok(())
+}
+
 fn read_fault(fault: ReadFault) -> Status {
     invalid_request_status(match fault {
         ReadFault::ScanNeedsOneCommittedQuery => "a strict scan requires one committed query",
-        ReadFault::AuditOfSpeculation => "an audited read forbids speculative reads",
-        ReadFault::AuditOfStagedRows => "an audited read forbids staged overlays",
         ReadFault::SpeculationProvesNothing => "a speculative read carries no cut evidence, staged edits or retained section cursor",
         ReadFault::EpochsOfSpeculation => "an epoch expectation requires a committed read",
     })
@@ -572,6 +577,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     type Error = Status;
 
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
+        refuse_audit_proof(request.require_audit_proof)?;
         request.check_bytes(request.encoded_len())?;
         let cursor = typed_wire::typed_read_cursor_cut(request)
             .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
@@ -611,7 +617,6 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let cut_evidence = judge(at.into(), ReadAsks {
             one_query: query_count == 1,
             strict_scan,
-            audited: request.require_audit_proof,
             cut_evidence: request.require_cut_evidence,
             signed_cut: request.signed_cut.is_some(),
             staged: request.queries.iter().any(stages),
@@ -632,7 +637,6 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             describes,
             cut_evidence,
             signed_cut,
-            require_audit_proof: request.require_audit_proof,
             wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT),
             work: request.report_work.into(),
             query_count,
@@ -784,6 +788,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
 
     fn try_from(request: proto::SealedReadRequest) -> std::result::Result<Self, Self::Error> {
         use SealedReadDecodeError::{InvalidPredicate, Malformed};
+        refuse_audit_proof(request.require_audit_proof).map_err(Malformed)?;
         request.check_bytes(request.encoded_len()).map_err(Malformed)?;
         let database = database(&request.database_id).map_err(Malformed)?;
         require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
@@ -802,8 +807,6 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
             }
         }
-        require(audit_admits(request.require_audit_proof, request.queries.iter().any(stages)),
-            "an audited sealed read forbids staged overlays").map_err(Malformed)?;
         require(request.max_page_bytes != Some(0), "max_page_bytes must be positive").map_err(Malformed)?;
         let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
         Ok(Self {
@@ -811,7 +814,6 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
             at: request.at,
             queries,
             work: request.report_work.into(),
-            require_audit_proof: request.require_audit_proof,
             max_page_bytes: request.max_page_bytes,
         })
     }
@@ -1597,8 +1599,9 @@ mod tests {
     }
 
     #[test]
-    fn audit_proof_decode_implies_exact_and_forbids_speculative_and_staged() {
-        let base_query = proto::Query {
+    fn a_read_that_asks_for_audit_proofs_is_refused_whatever_else_it_asks() {
+        use crate::protocol::status::decode_status_refusal;
+        let query = proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 ..Default::default()
@@ -1606,59 +1609,35 @@ mod tests {
             shape: Some(proto::query::Shape::Rows(proto::query::Rows::default())),
             ..Default::default()
         };
-
-        // Valid audited head read implies cut evidence.
-        let req = proto::ReadRequest {
-            queries: vec![base_query.clone()],
-            require_audit_proof: true,
-            ..Default::default()
+        let head = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
+        assert!(!DecodedRead::try_from(&head).unwrap().cut_evidence);
+        let sealed = proto::SealedReadRequest {
+            database_id: Bytes::from_static(&[1; 16]), at: 1, queries: vec![query.clone()], ..Default::default()
         };
-        let decoded = DecodedRead::try_from(&req).unwrap();
-        assert!(decoded.require_audit_proof);
-        assert!(decoded.cut_evidence);
+        assert!(DecodedSealedRead::try_from(sealed.clone()).is_ok());
 
-        // Normal non-audit read carries neither.
-        let normal = proto::ReadRequest {
-            queries: vec![base_query.clone()],
-            ..Default::default()
-        };
-        let decoded_normal = DecodedRead::try_from(&normal).unwrap();
-        assert!(!decoded_normal.require_audit_proof);
-        assert!(!decoded_normal.cut_evidence);
-
-        // Speculative + require_audit_proof is forbidden.
-        let speculative = proto::ReadRequest {
-            database_id: Some(Bytes::from_static(&[1; 16])),
-            selector: Some(proto::read_request::Selector::Speculative(proto::Empty {})),
-            queries: vec![base_query.clone()],
-            require_audit_proof: true,
-            ..Default::default()
-        };
-        assert_eq!(DecodedRead::try_from(&speculative).err().unwrap().code(), tonic::Code::InvalidArgument);
-
-        // Staged overlay + require_audit_proof is forbidden on ReadRequest.
-        let mut staged_query = base_query.clone();
-        staged_query.staged = Some(proto::query::Staged::default());
-        let staged = proto::ReadRequest {
-            queries: vec![staged_query.clone()],
-            require_audit_proof: true,
-            ..Default::default()
-        };
-        assert_eq!(DecodedRead::try_from(&staged).err().unwrap().code(), tonic::Code::InvalidArgument);
-
-        // Staged overlay + require_audit_proof is forbidden on SealedReadRequest.
-        let sealed_staged = proto::SealedReadRequest {
-            database_id: Bytes::from_static(&[1; 16]),
-            at: 1,
-            queries: vec![staged_query],
-            report_work: false,
-            require_audit_proof: true,
-            max_page_bytes: None,
-        };
-        assert!(matches!(
-            DecodedSealedRead::try_from(sealed_staged),
-            Err(SealedReadDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument
-        ));
+        let mut refused = Vec::new();
+        for read in [
+            head.clone(),
+            proto::ReadRequest { require_cut_evidence: true, ..head.clone() },
+            proto::ReadRequest { max_page_bytes: Some(0), ..head.clone() },
+            proto::ReadRequest { queries: vec![proto::Query { shape: None, ..query.clone() }], ..head },
+        ] {
+            refused.push(DecodedRead::try_from(&proto::ReadRequest { require_audit_proof: true, ..read }).err().unwrap());
+        }
+        for read in [sealed.clone(), proto::SealedReadRequest { database_id: Bytes::new(), ..sealed }] {
+            let Err(SealedReadDecodeError::Malformed(status)) =
+                DecodedSealedRead::try_from(proto::SealedReadRequest { require_audit_proof: true, ..read })
+            else { panic!("an audited sealed read is refused") };
+            refused.push(status);
+        }
+        for status in refused {
+            assert_eq!(status.code(), tonic::Code::Unimplemented);
+            let refusal = decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Unsupported(ref unsupported))
+                if unsupported.feature == "data.audited-read"));
+        }
     }
 
     #[test]

@@ -504,8 +504,8 @@ message ReadPage {
   reserved 15;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 16;
-  // Present ONLY when require_audit_proof = true on ReadRequest or SealedReadRequest.
-  // Absent on normal reads (zero wire bytes).
+  // Always absent, since every read that asks for it is refused. A client that meets it checks it with the verifier and
+  // takes nothing as proven that the verifier refuses.
   ReadAuditEvidence audit = 17;
   // Present on the first page when the request carried expect_epochs: the structural epochs in force at cut.
   // Absent when expect_epochs checked no epoch and the bounded epoch history no longer reaches back to cut.
