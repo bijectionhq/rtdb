@@ -1004,6 +1004,12 @@ It now reads what was written since the transaction began, and what stood then.
 A version that had ended before the transaction began no longer fails the commit, when its valid time or lifetime begins or ends meanwhile.
 A statement with `FOR SYSTEM_TIME`, and one below a `SNAPSHOT_TIME`, is still checked against every version.
 
+=== A database whose history floor was raised can be imported
+
+A replacement in another region was refused with `rtdb.fold-persisted/invalid-section` once the history floor of its source had passed the first version.
+A database whose versions run ahead of its log, which is an imported one or a fork of it, could for the same reason publish no root once its floor passed its log position.
+Both now work. Nothing stored changes.
+
 === How much a region loss costs
 
 A node of a cell that ships recovery images exports `rtdb_region_uncovered_commits` for each database it writes, and `rtdb_region_covered_timestamp_seconds`.

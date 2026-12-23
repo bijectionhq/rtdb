@@ -150,6 +150,7 @@
 -- A catalog event, census edit, restore or lineage mask supersedes that image.
 -- Repeating an identity keeps one recovery slot and leaves the later live head intact.
 -- RootPublish and HistoryFloorRaised advance the live readable floor monotonically and immediately prune the visible registry.
+-- The writer history floor of a RootPublish is a version, at most the version that the root covers. It is never compared with the root's log position, which an imported or forked line numbers from its own start.
 -- The live floor and pruning allocate no pages and change neither digest of the installed root (RootLife.image_floor_free).
 -- The next fresh checkpoint records the floor and pruned schema together.
 -- Whether the head still names its newest root is a fold of the records applied since it (Committed::names_newest_root): every unrooted record moves it but a re-publication, RootCovered, a puncture log and a floor raise.

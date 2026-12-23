@@ -100,8 +100,8 @@ impl RootPublish {
         if !crate::catalog::readback::representable(self.0.through.0) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
-        if self.0.writer_history_floor > self.0.through.0 {
-            return Err(invalid("Root publish writer history floor exceeds its covered position"));
+        if self.0.writer_history_floor > self.0.frontier.0 {
+            return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         let frontier = (self.0.frontier != Version(self.0.through.0)).then_some(self.0.frontier.0);
         Ok(proto::RootPublish {
@@ -149,8 +149,9 @@ impl TryFrom<proto::RootPublish> for RootPublish {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
         let writer_history_floor = wire.writer_history_floor.ok_or_else(missing)?;
-        if writer_history_floor > through {
-            return Err(invalid("Root publish writer history floor exceeds its covered position"));
+        // The floor is a version, as the frontier is. The versions of an imported or forked line run ahead of its positions.
+        if writer_history_floor > wire.frontier.unwrap_or(through) {
+            return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
         if wire.frontier == Some(through) {
             return Err(invalid("Root publish repeats its covered position as its frontier"));
@@ -326,6 +327,23 @@ mod tests {
                 through_tx: Some(0), tip: Some(proto::flush_cut::Tip::Seal(vec![0; width])),
             }.encode_to_vec();
             assert!(FlushCut::try_decode(&wire).is_err());
+        }
+    }
+
+    #[test]
+    fn the_history_floor_of_a_root_is_bounded_by_its_version_and_not_by_its_log_position() {
+        let root = |through, frontier, writer_history_floor| RootPublish(KernelRootPublish {
+            frontier: Version(frontier), through: Lsn(through), root: [1; 32], chain: [3; 32], fold: [4; 32],
+            t_through: Timestamp(5), reader_lease_floor: Timestamp::MIN, writer_history_floor,
+        });
+        for held in [root(8, 8, 8), root(0, 40, 40), root(3, 43, 41)] {
+            assert_eq!(RootPublish::try_decode(&held.encode().unwrap()).unwrap(), held);
+        }
+        for (past, bounded) in [(root(8, 8, 9), root(8, 8, 8)), (root(0, 40, 41), root(0, 40, 40))] {
+            assert!(past.encode().is_err());
+            let mut wire = bounded.to_proto().unwrap();
+            wire.writer_history_floor = Some(past.0.writer_history_floor);
+            assert!(RootPublish::try_decode(&wire.encode_to_vec()).is_err());
         }
     }
 
