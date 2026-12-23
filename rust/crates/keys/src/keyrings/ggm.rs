@@ -7,17 +7,17 @@
 //! `OBJECT_BITS + PAGE_BITS` = 32 nodes of 41 bytes (1,312 bytes), and an object puncture at most 16 (656 bytes).
 
 mod apart;
+mod path;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
 use keyhome::{Error, Key32, Result};
 use rtdb_crypto::symmetric::HmacSha256;
 
-use apart::{Span, apart};
+use apart::{Leaves, apart};
+use path::{DEPTH, turn};
 
-pub const OBJECT_BITS: u8 = 16;
-pub const PAGE_BITS: u8 = 16;
-const DEPTH: u8 = OBJECT_BITS + PAGE_BITS;
+pub use path::{OBJECT_BITS, PAGE_BITS};
 
 /// One page of one object of a publication.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -29,12 +29,9 @@ pub struct Leaf {
 impl Leaf {
     /// Refuses an ordinal past the format's widths rather than letting it wrap onto another leaf.
     pub(crate) fn index(self) -> Result<u64> {
-        if self.object >> OBJECT_BITS != 0 || self.page >> PAGE_BITS != 0 {
-            return Err(Error::Invalid(format!(
-                "leaf {self:?} is past the keyring's {OBJECT_BITS}+{PAGE_BITS}-bit widths"
-            )));
-        }
-        Ok((u64::from(self.object) << PAGE_BITS) | u64::from(self.page))
+        path::leaf_index(self.object, self.page).ok_or_else(|| {
+            Error::Invalid(format!("leaf {self:?} is past the keyring's {OBJECT_BITS}+{PAGE_BITS}-bit widths"))
+        })
     }
 }
 
@@ -62,19 +59,18 @@ impl Subtree {
     }
 
     pub(crate) fn valid(self) -> bool {
-        self.depth <= DEPTH && self.prefix >> self.depth == 0
+        path::in_tree(self.depth, self.prefix)
     }
 
     /// Whether `other` lies within this subtree.
     pub(super) fn contains(self, other: Subtree) -> bool {
-        other.depth >= self.depth && other.prefix >> (other.depth - self.depth) == self.prefix
+        path::holds(self.depth, self.prefix, other.depth, other.prefix)
     }
 
     /// The indices of the leaves of a valid subtree.
-    fn span(self) -> Span {
-        let width = 1u64 << (DEPTH - self.depth);
-        let start = self.prefix * width;
-        Span { start, end: start + width }
+    fn leaves(self) -> Leaves {
+        let (start, end) = path::leaves(self.depth, self.prefix);
+        Leaves { start, end }
     }
 }
 
@@ -115,7 +111,7 @@ impl PrefixCache {
             let mut seed = base.clone();
             let bits = bucket as u64;
             for depth in 0..8 {
-                seed = child(&seed, (bits >> (7 - depth)) & 1);
+                seed = child(&seed, turn(bits, 8, depth).bit);
             }
             seed
         })
@@ -167,7 +163,7 @@ impl Cover {
         {
             let mut seed = self.cache.seed_at_depth12(&root.seed, (leaf.object >> 4) as usize).clone();
             for depth in 12..DEPTH {
-                seed = child(&seed, (target.prefix >> (DEPTH - depth - 1)) & 1);
+                seed = child(&seed, turn(target.prefix, DEPTH, depth).bit);
             }
             return Ok(seed);
         }
@@ -178,19 +174,19 @@ impl Cover {
             .ok_or(Error::Punctured)?;
         let mut seed = node.seed.clone();
         for depth in node.at.depth..DEPTH {
-            seed = child(&seed, (target.prefix >> (DEPTH - depth - 1)) & 1);
+            seed = child(&seed, turn(target.prefix, DEPTH, depth).bit);
         }
         Ok(seed)
     }
 
     /// Whether the nodes are disjoint and derive no leaf of `punctures`.
     pub(crate) fn excludes(&self, punctures: &BTreeSet<Subtree>) -> bool {
-        let ascending = |mut spans: Vec<Span>| {
+        let ascending = |mut spans: Vec<Leaves>| {
             spans.sort_unstable_by_key(|span| span.start);
             spans
         };
-        let cover = ascending(self.nodes.iter().map(|node| node.at.span()).collect());
-        apart(&cover, &ascending(punctures.iter().map(|gone| gone.span()).collect()))
+        let cover = ascending(self.nodes.iter().map(|node| node.at.leaves()).collect());
+        apart(&cover, &ascending(punctures.iter().map(|gone| gone.leaves()).collect()))
     }
 
     /// Removes `gone` from the cover; a subtree already outside it changes nothing.
@@ -203,12 +199,11 @@ impl Cover {
         let Node { at, seed } = self.nodes.swap_remove(position);
         let mut seed = seed;
         for depth in at.depth..gone.depth {
-            let bit = (gone.prefix >> (gone.depth - depth - 1)) & 1;
-            let prefix = gone.prefix >> (gone.depth - depth - 1);
+            let path::Turn { bit, left, .. } = turn(gone.prefix, gone.depth, depth);
             self.nodes.push(Node {
                 at: Subtree {
                     depth: depth + 1,
-                    prefix: prefix ^ 1,
+                    prefix: left,
                 },
                 seed: child(&seed, bit ^ 1),
             });

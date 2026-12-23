@@ -1,38 +1,125 @@
 {
-  "summary": "A keyring whose cover passes the check derives no leaf it records as punctured, and its cover nodes are pairwise disjoint, so a later puncture that removes one node removes the leaf.",
-  "flags": ["--no-external-by-default"],
+  "summary": "A keyring whose cover passes the check derives no leaf it records as punctured, and its cover nodes are pairwise disjoint, so a later puncture that removes one node removes the leaf. A node derives exactly the leaves of its range, a step down a path splits a subtree in two halves (turn), and the halves that a puncture leaves derive every leaf of the node but the punctured ones.",
+  "flags": [
+    "--no-external-by-default"
+  ],
   "caller_sources": [
     "rust/crates/keys/src/keyrings/ggm.rs",
     "rust/crates/keys/src/keyrings/keyring/format.rs"
   ],
   "required_functions": {
     "proof::production::apart": "rust/crates/keys/src/keyrings/ggm/apart.rs",
-    "proof::an_accepted_cover_derives_no_punctured_leaf": "verification/verus/puncture_cover/proof.rs"
+    "proof::an_accepted_cover_derives_no_punctured_leaf": "verification/verus/puncture_cover/proof.rs",
+    "proof::path::leaf_index": "rust/crates/keys/src/keyrings/ggm/path.rs",
+    "proof::path::in_tree": "rust/crates/keys/src/keyrings/ggm/path.rs",
+    "proof::path::holds": "rust/crates/keys/src/keyrings/ggm/path.rs",
+    "proof::path::leaves": "rust/crates/keys/src/keyrings/ggm/path.rs",
+    "proof::path::turn": "rust/crates/keys/src/keyrings/ggm/path.rs",
+    "proof::laws::two_halves_make_a_subtree": "verification/verus/puncture_cover/laws.rs",
+    "proof::laws::a_puncture_keeps_every_other_leaf": "verification/verus/puncture_cover/laws.rs",
+    "proof::laws::a_step_leaves_no_punctured_leaf": "verification/verus/puncture_cover/laws.rs",
+    "proof::laws::a_node_derives_the_leaves_of_its_range": "verification/verus/puncture_cover/laws.rs"
   },
   "controls": {
     "accept_overlapping_nodes": {
-      "mutate": [{
-        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
-        "find": "        if cover[i].start < end || cover[i].end <= cover[i].start { return false; }",
-        "replace": "        if cover[i].end <= cover[i].start { return false; }"
-      }],
-      "expect": [{
-        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
-        "function": "apart",
-        "category": "invariant not satisfied at end of loop body"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+          "find": "        if cover[i].start < end || cover[i].end <= cover[i].start { return false; }",
+          "replace": "        if cover[i].end <= cover[i].start { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+          "function": "apart",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "accept_a_node_over_a_puncture": {
-      "mutate": [{
-        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
-        "find": "        if next < cover.len() && cover[next].start < gone[j].end { return false; }\n",
-        "replace": ""
-      }],
-      "expect": [{
-        "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
-        "function": "apart",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+          "find": "        if next < cover.len() && cover[next].start < gone[j].end { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+          "function": "apart",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_puncture_keeps_the_half_it_takes": {
+      "defect": "A puncture keeps a seed of the half that holds the punctured leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "left: taken ^ 1 }",
+          "replace": "left: taken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_holds_its_neighbours": {
+      "defect": "A node is taken to hold a subtree above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "    if below < depth {\n        return false;\n    }\n",
+          "replace": "    if below < depth {\n        return true;\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_page_ordinal_names_another_object": {
+      "defect": "A page ordinal past its bits names a page of the next object.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "object >= 65536 || page >= 65536",
+          "replace": "object >= 65536"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "function": "leaf_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_outside_the_tree_is_read": {
+      "defect": "A stored node with a depth past the leaves is taken for one of the tree.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "find": "prefix >> shift == 0\n",
+          "replace": "prefix >> shift <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/ggm/path.rs",
+          "function": "in_tree",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

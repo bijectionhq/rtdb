@@ -1,0 +1,9 @@
+[
+  {
+    "name": "nodes_that_share_a_leaf_are_disjoint",
+    "file": "rust/crates/keys/src/keyrings/ggm/apart.rs",
+    "find": "{ a.end <= b.start || b.end <= a.start }",
+    "replace": "{ a.end <= b.start || b.start <= a.end }",
+    "theorem": "link_disjoint"
+  }
+]

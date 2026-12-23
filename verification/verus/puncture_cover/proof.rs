@@ -1,13 +1,18 @@
+#![feature(proc_macro_hygiene)]
+
 #[path = "../../../rust/crates/keys/src/keyrings/ggm/apart.rs"]
 mod production;
+#[path = "../../../rust/crates/keys/src/keyrings/ggm/path.rs"]
+mod path;
+mod laws;
 
-use production::Span;
+use production::Leaves;
 use vstd::prelude::*;
 
 verus! {
 
 /// No node of an accepted cover derives a leaf inside a recorded puncture.
-fn an_accepted_cover_derives_no_punctured_leaf(cover: &[Span], gone: &[Span], node: usize, puncture: usize, leaf: u64)
+fn an_accepted_cover_derives_no_punctured_leaf(cover: &[Leaves], gone: &[Leaves], node: usize, puncture: usize, leaf: u64)
     requires
         node < cover@.len(),
         puncture < gone@.len(),

@@ -8,17 +8,19 @@ use vstd::prelude::*;
 
 /// The leaf indices `start..end` of one subtree.
 #[derive(Clone, Copy)]
-pub(super) struct Span {
+// lean-link: puncture_cover
+pub(super) struct Leaves {
     pub(super) start: u64,
     pub(super) end: u64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn disjoint(a: Span, b: Span) -> bool { a.end <= b.start || b.end <= a.start }
+    // lean-link: puncture_cover = RTDB.Erase.PunctureCover.Disjoint
+    pub(super) open spec fn disjoint(a: Leaves, b: Leaves) -> bool { a.end <= b.start || b.end <= a.start }
 
     /// The first `n` spans are nonempty and ascend without overlap.
-    pub(super) open spec fn ascending(spans: Seq<Span>, n: int) -> bool {
+    pub(super) open spec fn ascending(spans: Seq<Leaves>, n: int) -> bool {
         &&& forall|i: int| 0 <= i < n ==> (#[trigger] spans[i]).start < spans[i].end
         &&& forall|i: int, j: int| 0 <= i < j < n ==> (#[trigger] spans[i]).end <= (#[trigger] spans[j]).start
     }
@@ -32,7 +34,7 @@ verus! {
         out ==> forall|i: int, j: int| 0 <= i < cover@.len() && 0 <= j < gone@.len()
             ==> disjoint(#[trigger] cover@[i], #[trigger] gone@[j]),
 ))]
-pub(super) fn apart(cover: &[Span], gone: &[Span]) -> bool {
+pub(super) fn apart(cover: &[Leaves], gone: &[Leaves]) -> bool {
     let mut end = 0;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -88,7 +90,7 @@ pub(super) fn apart(cover: &[Span], gone: &[Span]) -> bool {
 mod tests {
     use super::*;
 
-    fn spans(all: &[(u64, u64)]) -> Vec<Span> { all.iter().map(|&(start, end)| Span { start, end }).collect() }
+    fn spans(all: &[(u64, u64)]) -> Vec<Leaves> { all.iter().map(|&(start, end)| Leaves { start, end }).collect() }
 
     #[test]
     fn a_cover_that_reaches_a_recorded_puncture_is_refused() {

@@ -4,8 +4,8 @@ import Std
 # A stored keyring derives no page it punctured
 
 A keyring holds the seeds of disjoint subtrees over its `2 ^ 32` leaves and records the subtrees it punctured. A node
-derives exactly the leaves whose top `depth` bits are its prefix (`ggm::Subtree::contains`).
-`ggm::Cover::excludes` maps each subtree to its range of leaf indices (`ggm::Subtree::span`) and
+derives exactly the leaves whose top `depth` bits are its prefix (`ggm::path::holds`).
+`ggm::Cover::excludes` maps each subtree to its range of leaf indices (`ggm::path::leaves`) and
 `ggm::apart::apart` checks the ranges. `format::seal` and `format::decode` both require that check, so no keyring is
 stored or read whose cover derives a recorded puncture (`no_node_derives_a_punctured_leaf`).
 -/
@@ -22,13 +22,13 @@ structure Subtree where
 /-- The number of leaves of a subtree. -/
 def Subtree.width (s : Subtree) : Nat := 2 ^ (PunctureCover.depth - s.depth)
 
-/-- `ggm::Subtree::contains` for a leaf: shifting its index right by the remaining depth gives the prefix. -/
+/-- `ggm::path::holds` for a leaf: shifting its index right by the remaining depth gives the prefix. -/
 def Subtree.Derives (s : Subtree) (leaf : Nat) : Prop := leaf / s.width = s.pre
 
-/-- `ggm::Subtree::span`. -/
+/-- `ggm::path::leaves`. -/
 def Subtree.InSpan (s : Subtree) (leaf : Nat) : Prop := s.width * s.pre ≤ leaf ∧ leaf < s.width * s.pre + s.width
 
-/-- `apart::disjoint` on the spans of two subtrees. -/
+/-- `apart::disjoint` on the leaves of two subtrees, bound by the link area `puncture_cover`. -/
 def Disjoint (a b : Subtree) : Prop :=
   a.width * a.pre + a.width ≤ b.width * b.pre ∨ b.width * b.pre + b.width ≤ a.width * a.pre
 
