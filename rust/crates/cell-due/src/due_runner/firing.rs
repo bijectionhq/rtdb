@@ -339,7 +339,10 @@ impl DueRunner {
                 DuePurpose::Unbound { at_micros }
             }
             DueKind::Awake => DuePurpose::Awake { at_micros },
-            DueKind::Dispose => DuePurpose::Dispose { at_micros },
+            DueKind::Dispose => {
+                let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };
+                DuePurpose::Dispose { at_micros: body.failing_since().unwrap_or(marker.at).saturating_mul(1_000) }
+            }
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
             DueKind::AfterErase => {
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };

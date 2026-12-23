@@ -2832,6 +2832,8 @@ rule OnlyAFailedActCountsTowardEscalation {
     -- From one hour after that time on, an escalated failure counts as overdue for its kind, which alerts an operator. Restore, Erasure and AfterErase have alerts of their own. Unbound can lawfully wait without a bound, so it counts once after a day and then once a week.
     -- A due whose database is in another pool that does not take it has failed, for every kind, and counts as overdue from one hour on: no run of it can raise the alerts of its kind.
     -- An act whose precondition must eventually hold and never does is a failure, not a wait: an admitted drop whose head never seals answers failed and escalates (Pass C §3.3).
+    -- A drop arms its due before it is judged. From 30 minutes after the due first failed on, each failure over a suspension that a judged drop marked also tells an operator, who repeats the drop or resumes the database.
+    -- At that time the due ends over a head that no judged drop stops, because the drop was refused or an operator resumed the database. A quarantined head keeps it.
     when: DueAttemptSettled(attempt)
     ensures:
         if attempt.outcome = "failed":

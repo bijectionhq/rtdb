@@ -35,7 +35,7 @@ use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
 use crate::peer::HoldCloseOutcome;
-use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::standing::{Service, Standing, SuspensionId, TerminalDecision};
 
 mod segment_fence;
 use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
@@ -44,15 +44,46 @@ use segment_fence::{ConfirmedSegmentFence, certified_predecessor};
 /// database does not open. The due comes again within a minute or so, and each failure counts once.
 pub const RESTORE_UNFINISHED_TOTAL: &str = "rtdb_restore_unfinished_total";
 
+/// Failures of the due of a Drop that was judged and did not end its database, counted from [`DROP_UNFINISHED_AFTER`] on.
+/// The database stays stopped. The due comes again within a minute or so, and each failure counts once.
+pub const DROP_UNFINISHED_TOTAL: &str = "rtdb_drop_unfinished_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 1] = [(RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY)];
+pub const METRICS: [(&str, Code); 2] = [
+    (RESTORE_UNFINISHED_TOTAL, rtdb_log::errors::REFUSED_BUSY), (DROP_UNFINISHED_TOTAL, rtdb_writer::errors::SUSPENDED),
+];
 
 /// How long the due of a restore fails before an operator is told.
 const RESTORE_UNFINISHED_AFTER: Millis = 3_600_000;
 
+/// How long a due finds a Drop unended before an operator is told, or before the due lets a database go that no Drop stops.
+/// No call works on a Drop for so long.
+const DROP_UNFINISHED_AFTER: Millis = 1_800_000;
+
 /// How often the maintenance pass of a suspended database looks for an erase that needs its writer, as often as the issuer's
 /// follow-up reviews it.
 const SUSPENDED_PASS_EVERY: Millis = 3_600_000;
+
+/// What the due of a Drop does with a head that no Drop has ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Unended<'a> {
+    /// The Drop can be under way.
+    Wait,
+    /// The Drop was judged and stopped. Its suspension stands, and only a repeat or an operator ends it.
+    Left(&'a SuspensionId),
+    /// The Drop was refused, or an operator lifted its suspension. The database owes no disposal.
+    Refused,
+}
+
+/// A Drop reports its due before it is judged, so the due alone does not say that a Drop stands. The Drop marks the suspension
+/// once it is judged. No mark can stand on a quarantined head, so there the due goes on.
+fn unended(standing: &Standing, waited: Millis) -> Unended<'_> {
+    match standing {
+        _ if waited < DROP_UNFINISHED_AFTER || standing.is_quarantined() => Unended::Wait,
+        Standing::Live { service: Service::Suspended { identity, relied_on: true, .. }, .. } => Unended::Left(identity),
+        _ => Unended::Refused,
+    }
+}
 
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
 /// by [`NodeDueExecutor`].
@@ -991,7 +1022,8 @@ impl NodeDueExecutor {
         }
     }
 
-    async fn run_dispose(&self, db: Db) -> Result<FireOutcome> {
+    /// `since` is when the due was due, or when it first failed. Zero is now.
+    async fn run_dispose(&self, db: Db, since: Millis) -> Result<FireOutcome> {
         let log = self.log.database(db.0);
         let head = match log.head().await {
             Ok(head) => {
@@ -1024,11 +1056,29 @@ impl NodeDueExecutor {
                     Err(error) => Err(error),
                 }
             }
-            Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::Failed {
-                error: format!("{db} is armed for disposal but its drop has not sealed its head"),
-            }),
+            Head::Hot { .. } | Head::Cold(..) => self.look_at_unended(db, since).await,
             Head::End { .. } => Ok(FireOutcome::Superseded),
         }
+    }
+
+    async fn look_at_unended(&self, db: Db, since: Millis) -> Result<FireOutcome> {
+        let Some(view) = self.acts.heads().head_view(db).await? else { return Ok(FireOutcome::Superseded) };
+        let waited = if since == 0 { 0 } else { rtdb_cell_records::timing::wall_millis(self.wall.as_ref()).saturating_sub(since) };
+        match unended(&view.standing, waited) {
+            Unended::Wait => {}
+            Unended::Left(suspension) => {
+                let detail = format!(
+                    "A Drop over writer epoch {} was judged and has not ended its database for {} minutes, and the database stays \
+                     stopped. Look at its legal holds again, then repeat the Drop, or resume the database as the operator",
+                    suspension.writer_epoch, waited / 60_000,
+                );
+                self.incidents.record(rtdb_observe::Incident::new(
+                    DROP_UNFINISHED_TOTAL, rtdb_writer::errors::SUSPENDED.name, detail,
+                ).with_database(db.to_string()));
+            }
+            Unended::Refused => return Ok(FireOutcome::Superseded),
+        }
+        Ok(FireOutcome::Failed { error: format!("{db} is armed for disposal but its drop has not sealed its head") })
     }
 }
 
@@ -1145,7 +1195,7 @@ impl DueExecutor for NodeDueExecutor {
                     }
                 }
             },
-            DuePurpose::Dispose { .. } => self.run_dispose(db).await,
+            DuePurpose::Dispose { at_micros } => self.run_dispose(db, rtdb_cell_due::pacing::pacing_millis(*at_micros)).await,
             DuePurpose::Unbound { at_micros } => {
                 if *at_micros > 0 {
                     let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
@@ -1276,6 +1326,28 @@ mod tests {
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
+
+    #[test]
+    fn only_a_judged_drop_that_stopped_is_told_and_a_refused_one_leaves_no_due() {
+        use rtdb_cell_records::standing::{SuspensionCut, SuspensionParty};
+
+        let identity = SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner") };
+        let cut = SuspensionCut { head_version: 5, head_position: 9, time_micros: None, frame_digest: None };
+        let suspended = |relied_on| Standing::Live {
+            service: Service::Suspended {
+                identity: identity.clone(), fence: cut, cut, verified_through: 9, non_erase_at: None, retired_through: 0,
+                fence_sealed: None, relied_on,
+            },
+            quarantine: None,
+            retired_move: None,
+        };
+        for standing in [Standing::default(), suspended(false), suspended(true)] {
+            assert_eq!(unended(&standing, DROP_UNFINISHED_AFTER - 1), Unended::Wait);
+        }
+        assert_eq!(unended(&suspended(true), DROP_UNFINISHED_AFTER), Unended::Left(&identity));
+        assert_eq!(unended(&suspended(false), DROP_UNFINISHED_AFTER), Unended::Refused, "its caller can resume it");
+        assert_eq!(unended(&Standing::default(), DROP_UNFINISHED_AFTER), Unended::Refused, "it serves");
+    }
 
     #[tokio::test]
     async fn interrupted_registration_is_nominated_from_storage_without_a_report_or_notice() {

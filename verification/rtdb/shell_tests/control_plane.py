@@ -3071,7 +3071,7 @@ class ControlPlaneShellTests(ShellCase):
               "                    Some(at) => Ok(FireOutcome::Later { at }),"), ("return match self.work.dispose(ended).await? {\n"
                                                             "                    None => Ok(FireOutcome::Done),\n"
                                                             "                    Some(_) => Ok(FireOutcome::NotYet),")),
-            ("Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::Failed {", "Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::NotYet), _ => Ok(FireOutcome::Failed {"),
+            ("            Unended::Wait => {}\n", "            Unended::Wait => return Ok(FireOutcome::NotYet),\n"),
         ):
             self.check_rejected_replacements(
                 shell, "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates",

@@ -464,6 +464,12 @@ Before, such an item stood still until its claim ran out, for up to a minute.
 A fence rebuild whose control process stopped refused every use of its lineage, and only the operator who had ordered it knew its identity.
 Control reports such a rebuild as an incident after 30 minutes and names the identity, under which any operator can repeat it.
 
+=== A drop that stopped is reported, and a refused one is not
+
+A drop that was judged and did not end its database leaves the database stopped. After 30 minutes `rtdb_drop_unfinished_total` counts it, and the new alert `RtdbDropUnfinished` tells an operator, who looks at the legal holds again and repeats the drop or resumes the database.
+A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
+That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.

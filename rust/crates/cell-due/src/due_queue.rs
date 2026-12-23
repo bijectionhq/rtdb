@@ -439,6 +439,8 @@ impl MarkerBody {
     }
 
     pub(crate) fn name(&self) -> Option<&str> { self.name.as_deref() }
+
+    pub(crate) fn failing_since(&self) -> Option<Millis> { self.failing_since }
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the

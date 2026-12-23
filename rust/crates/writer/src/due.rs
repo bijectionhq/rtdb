@@ -299,7 +299,7 @@ pub enum DuePurpose {
     LateBirth { attempt: Uuid, at_micros: i64 },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
     ForkStaging { attempt: String, at_micros: i64 },
-    /// Pool-level disposal of a dropped database.
+    /// Pool-level disposal of a dropped database. A failing one keeps the time of its first failure.
     Dispose { at_micros: i64 },
     /// Pool-level silent-writer awake check.
     Awake { at_micros: i64 },

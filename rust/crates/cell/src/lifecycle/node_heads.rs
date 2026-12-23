@@ -142,6 +142,8 @@ impl HeadAuthority for NodeHeads {
                 // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
                 // End is checked and the masking mark is closed.
                 if !standing.is_quarantined() {
+                    // The due that this Drop reported can be an old one that ended before the mark. The mark needs one.
+                    self.seats.arm_disposal(db).await?;
                     self.seats.require_hold_drained(db).await?;
                 }
                 let place = self.seats.locate(db).await?.map(|(_, place)| place);

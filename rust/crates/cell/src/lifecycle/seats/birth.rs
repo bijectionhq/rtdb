@@ -174,6 +174,10 @@ impl Seats {
     /// `DueKind::LateBirth` is armed first, which no disposal clears.
     pub(crate) async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
         arm_late_birth(&self.registers, &self.own, self.databases.opener(), &self.pool, self.node.as_str(), db).await?;
+        self.arm_disposal(db).await
+    }
+
+    pub(in crate::lifecycle) async fn arm_disposal(&self, db: Db) -> Result<()> {
         let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Dispose, db);
         self.registers.timers().arm(&marker, self.node.as_str()).await
     }

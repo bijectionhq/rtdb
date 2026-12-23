@@ -135,6 +135,9 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |`rtdb_restore_unfinished_total`
 |Failed attempts to finish or take back a restore whose own due is more than an hour old, about one a minute for each database. The database does not open while it lasts. The log line names the database, the minutes and the error code. `RtdbRestoreUnfinished` alerts on it, and the link:../dev/architecture/control-plane.md[control plane guide] says what can hold a restore.
 
+|`rtdb_drop_unfinished_total`
+|Looks at a drop that was judged and has not ended its database for 30 minutes, about one a minute for each database. The database stays stopped, and RTDB does not finish the drop by itself, because a legal hold can have come since. The log line names the database and the writer epoch that the drop was ordered over. Look at the legal holds again. Then repeat the drop, or resume the database as the operator. `RtdbDropUnfinished` alerts on it. The nodes of the database's pool look, so a pool without a live node tells nobody.
+
 |`rtdb_incident_lines_total`
 |Lines that the process logged under `rtdb.incident` at the level `ERROR`: a quarantined database, a member that lost its place, a fork attach that nobody can finish, and every other finding that has no metric of its own or that only a control process makes. They are logged at every configured level. `RtdbIncidentLogged` alerts on any. The line says what was found and what to do. An incident can also raise a metric of its own.
 
@@ -184,7 +187,7 @@ The alert ends within 15 minutes of the last failure. Do not delete a due: the w
 
 |`dispose`
 |A dropped database is not destroyed, or its drop never ended its log.
-|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, repeat the drop.
+|Its data stays past the drop. Look for `rtdb_erasure_disposal_waits_total` and `rtdb_erasure_drop_unreadable_late_total`. If the error says that the head is not sealed, `RtdbDropUnfinished` says what to do. Without that alert the database is quarantined, or no drop was judged: then repeat nothing.
 
 |`collect`
 |Files that nothing needs any more are not removed.

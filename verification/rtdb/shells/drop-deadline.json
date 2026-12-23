@@ -150,7 +150,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "return\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Ok\\(ended\\)\\s*=>\\s*match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => Ok\\(FireOutcome::Failed \\{"
+        "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "return\\s+match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Ok\\(ended\\)\\s*=>\\s*match\\s+self\\.work\\.dispose\\(ended\\)\\.await\\?\\s*\\{\\s*None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => self\\.look_at_unended\\(db, since\\)\\.await,[\\s\\S]*?Unended::Wait => \\{\\}\\s*Unended::Left\\(suspension\\) => \\{[\\s\\S]*?self\\.incidents\\.record\\([\\s\\S]*?Unended::Refused => return Ok\\(FireOutcome::Superseded\\),\\s*\\}\\s*Ok\\(FireOutcome::Failed \\{"
       }
     },
     {

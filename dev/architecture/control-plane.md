@@ -563,7 +563,7 @@ The table says who finds the mark when the process dies between the two.
 | A Restore | The `Restore` due item, armed before the head is hidden, and every wake | With that item | The database is stopped. |
 | A Drop that ended the head | The `Dispose` due item, armed before the End | With that item | None: the database is gone. |
 | An erase | The `Erasure`, `HeldCopies`, `AfterErase` and `ScopeJob` due items | With that item | None: the rows are already hidden. |
-| A Drop that was judged and did not end the head | Nobody. The caller repeats it, or an operator lifts the suspension. | No bound | The database stays stopped, as [below](#receipts-of-a-suspension). |
+| A Drop that was judged and did not end the head | The `Dispose` due item, armed before the Drop is judged. It tells an operator (`rtdb_drop_unfinished_total`), who looks at the legal holds again and repeats the Drop or resumes the database. | After 30 minutes, and again about every minute | The database stays stopped, as [below](#receipts-of-a-suspension). |
 | A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
 | A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
 Both answers are final.
@@ -987,6 +987,10 @@ A Drop is judged first, against the head, the writer epoch and the fence of its 
 So a Drop that is refused leaves the caller able to resume, and one that was judged is not outrun by a Resume.
 Control's own freeze carries the mark from the start, and Control marks a suspension that it finds.
 If the caller of a judged Drop never repeats it, the database stays stopped until any Drop ends it or the operator resumes it.
+RTDB does not end it by itself, because a legal hold can have come since the Drop was ordered.
+Its `Dispose` due item was armed before it was judged, so a node of the pool finds it without a writer and tells an operator from 30 minutes on (`NodeDueExecutor::look_at_unended`).
+The incident names the database and the writer epoch of the suspension. It does not name the order of the Drop, because the mark does not keep it.
+After the same time the item of a refused Drop ends, so nobody is told to repeat a Drop over a database that was kept.
 `RTDB.Cell.HostedSuspension` states these rules.
 
 `ListForks` tells the one who deletes a database which copies of it live, because a fork that a Restore removed from the caller's own catalog is recorded nowhere else.
