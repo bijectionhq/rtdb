@@ -65,6 +65,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
 [A signed statement of how a database ended](signed-end-proposal.md) is a proposal, and nothing in it is built.
 [The open questions on SQL numbers and casts](sql-numbers-proposal.md) is a proposal, and nothing in it is built.
+[Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 
