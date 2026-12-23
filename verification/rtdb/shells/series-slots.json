@@ -5,7 +5,7 @@
         "rust/crates/format/src/timeseries.rs"
       ],
       "require": {
-        "a row is hidden by the base and by the deltas that name it": "pub fn is_retracted_at\\(&self, row_idx: u32, cut: Version\\) -> bool \\{\\s*retraction_cut::masked_at\\(self\\.base\\.contains\\(row_idx\\), &self\\.deltas, cut, \\|bm\\| bm\\.contains\\(row_idx\\)\\)\\s*\\}"
+        "a row is hidden by the base and by the deltas that name it": "pub fn is_retracted_at\\(&self, row_idx: u32, cut: Version\\) -> bool \\{\\s*retraction_cut::masked_at\\(self\\.base\\.contains\\(row_idx\\), self\\.deltas\\.all\\(\\), cut, \\|bm\\| bm\\.contains\\(row_idx\\)\\)\\s*\\}"
       }
     },
     {

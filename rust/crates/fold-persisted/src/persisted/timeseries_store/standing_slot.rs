@@ -17,6 +17,12 @@ pub type Slot = (usize, u32);
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// When each block was made.
+pub type Births = spec_fn(usize) -> u64;
+
+/// Which slots a mask names.
+pub type Hidden = spec_fn(Slot) -> bool;
+
 /// A slot made at `born` is open at `cut`. `hidden` is whether its mask names it by then.
 // lean-link: series_slot = RTDB.Erase.SeriesInstant.Slot.openAt
 pub open spec fn open_slot(born: u64, hidden: bool, cut: u64) -> bool {
@@ -45,7 +51,7 @@ pub open spec fn alone(
 /// hidden at `cut`.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(births): Ghost<spec_fn(usize) -> u64>, Ghost(hidden): Ghost<spec_fn(Slot) -> bool>
+    with Ghost(births): Ghost<Births>, Ghost(hidden): Ghost<Hidden>
     requires
         forall|block: usize| #[trigger] call_requires(created, (block,)),
         forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at) ==> at.0 == births(block),

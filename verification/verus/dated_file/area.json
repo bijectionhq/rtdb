@@ -16,6 +16,7 @@
     "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs",
     "proof::dated_file::date_end": "rust/crates/format/src/dated_file.rs",
     "proof::laws::a_skipped_file_answers_nothing": "verification/verus/dated_file/laws.rs",
+    "proof::probe_step::hashes": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::probe_step::mark_all": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::probe_step::all_marked": "rust/crates/format/src/bloom/probe_step.rs",
     "proof::laws::an_added_value_is_found": "verification/verus/dated_file/laws.rs",
@@ -130,6 +131,23 @@
         {
           "file": "rust/crates/format/src/dated_file.rs",
           "function": "date_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_lies_past_the_filter": {
+      "defect": "A place can lie past the end of the filter, so a dense join filter indexes outside its words.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "as u32 % PLACES }",
+          "replace": "as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19,7 +19,8 @@ mod run_step;
 
 use low_values::{Lows, is_marked};
 use place_walk::{Container, PlaceWalk};
-use probe_step::{Marks, all_marked, mark_all};
+use probe_step::{Marks, PLACES, all_marked, mark_all};
+pub use probe_step::hashes;
 use run_step::Runs;
 
 impl Marks for RoaringBitmap {
@@ -27,7 +28,7 @@ impl Marks for RoaringBitmap {
     fn is_marked(&self, place: u32) -> bool { self.contains(place) }
 }
 
-pub const BLOOM_BITS: u32 = 22;
+pub const BLOOM_BITS: u32 = PLACES.ilog2();
 pub const BLOOM_K: u32 = 5;
 const RADIX_DIGIT_BITS: u32 = BLOOM_BITS.div_ceil(2);
 
@@ -312,10 +313,6 @@ fn byte_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
         _ => return Err(Anomaly::from_code(crate::errors::NON_BYTE_BLOOM, "Persisted column Bloom metadata supports byte-backed values")),
     };
     Ok(hash_bytes(bytes, seed))
-}
-
-pub fn hashes(hash1: i32, hash2: i32) -> [u32; BLOOM_K as usize] {
-    std::array::from_fn(|index| hash1.wrapping_add(hash2.wrapping_mul(index as i32)) as u32 & ((1 << BLOOM_BITS) - 1))
 }
 
 pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<BloomFilter> {

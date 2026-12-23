@@ -53,6 +53,7 @@ pub use value_tag::TimeSeriesValueType;
 use block_frame::{Broken, Header, Sections};
 use column_frame::{ColumnFrame, MAX_UNPACKED_BYTES, Misframed};
 use decode_charge::DecodeCharge;
+use retraction_cut::Deltas;
 use retraction_frame::{DeltaFrame, MAX_BITMAP_BYTES, MAX_DELTAS, Misread};
 
 const DEFAULT_VALUE_COLUMN_NAME: &str = "value";
@@ -611,16 +612,16 @@ impl CutRetractionDelta {
 /// MVCC versioned retraction state for one immutable block.
 ///
 /// `base` holds retractions sealed at block creation or compacted through a history floor.
-/// `deltas` holds cut-stamped retraction bitmaps sorted strictly ascending by [`Version`].
+/// `deltas` holds cut-stamped retraction bitmaps, and [`Deltas`] keeps them ascending by [`Version`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VersionedRetractions {
     base: RoaringBitmap,
-    deltas: Vec<(Version, RoaringBitmap)>,
+    deltas: Deltas<RoaringBitmap>,
 }
 
 impl VersionedRetractions {
     pub fn new(base: RoaringBitmap) -> Self {
-        Self { base, deltas: Vec::new() }
+        Self { base, deltas: Deltas::new() }
     }
 
     pub fn empty() -> Self {
@@ -634,7 +635,7 @@ impl VersionedRetractions {
 
     #[inline]
     pub fn deltas(&self) -> &[(Version, RoaringBitmap)] {
-        &self.deltas
+        self.deltas.all()
     }
 
     #[inline]
@@ -642,19 +643,11 @@ impl VersionedRetractions {
         self.base.is_empty() && self.deltas.is_empty()
     }
 
-    /// The deltas a read at `cut` sees: the ascending prefix committed at or before it
-    /// ([`retraction_cut::seen_at`], the one rule every operation below decides by).
-    #[inline]
-    #[allow(clippy::indexing_slicing, reason = "`seen_at` counts leading deltas, and a prefix past them must not read as no retraction.")]
-    fn seen(&self, cut: Version) -> &[(Version, RoaringBitmap)] {
-        &self.deltas[..retraction_cut::seen_at(&self.deltas, cut)]
-    }
-
     /// Computes the full effective retraction mask at MVCC snapshot `cut`
     /// (`base` union all deltas with `committed_at <= cut`).
     pub fn effective_at(&self, cut: Version) -> RoaringBitmap {
         let mut out = self.base.clone();
-        for (_, bm) in self.seen(cut) {
+        for (_, bm) in self.deltas.seen(cut) {
             out |= bm;
         }
         out
@@ -663,7 +656,7 @@ impl VersionedRetractions {
     /// O(1) point check (with zero heap allocation) whether `row_idx` is retracted at `cut`.
     #[inline]
     pub fn is_retracted_at(&self, row_idx: u32, cut: Version) -> bool {
-        retraction_cut::masked_at(self.base.contains(row_idx), &self.deltas, cut, |bm| bm.contains(row_idx))
+        retraction_cut::masked_at(self.base.contains(row_idx), self.deltas.all(), cut, |bm| bm.contains(row_idx))
     }
 
     /// Returns whether any row in half-open index range `start..end` is retracted at `cut`.
@@ -674,12 +667,12 @@ impl VersionedRetractions {
         }
         let range = start as u32..end as u32;
         self.base.range_cardinality(range.clone()) > 0
-            || self.seen(cut).iter().any(|(_, bm)| bm.range_cardinality(range.clone()) > 0)
+            || self.deltas.seen(cut).iter().any(|(_, bm)| bm.range_cardinality(range.clone()) > 0)
     }
 
     /// Count of retracted rows visible at `cut`.
     pub fn retracted_count_at(&self, cut: Version) -> usize {
-        if self.seen(cut).is_empty() {
+        if self.deltas.seen(cut).is_empty() {
             return self.base.len() as usize;
         }
         self.effective_at(cut).len() as usize
@@ -695,46 +688,34 @@ impl VersionedRetractions {
         }
         // Strip rows already retracted in `base` or any delta seen at `committed_at`.
         retracted -= &self.base;
-        let slot = retraction_cut::slot_at(&self.deltas, committed_at);
-        for (_, bm) in self.deltas.iter().take(slot.seen) {
+        for (_, bm) in self.deltas.seen(committed_at) {
             retracted -= bm;
         }
         if retracted.is_empty() {
             return 0;
         }
         let added = retracted.len() as usize;
-        // A delta at `committed_at` is the last one seen; a new one goes right after the seen prefix, which keeps
-        // the deltas ascending (`retraction_cut::slot_at`).
-        if let Some(last) = slot.merge && let Some((_, recorded)) = self.deltas.get_mut(last) {
-            *recorded |= retracted;
-        } else {
-            self.deltas.insert(slot.seen, (committed_at, retracted));
-        }
+        self.deltas.record(committed_at, retracted, |held, more| held | more);
         added
     }
 
     /// Folds all deltas with `committed_at <= floor` into `base`, pruning them from `deltas`.
     pub fn compact_through(&mut self, floor: Version) {
-        let split = retraction_cut::seen_at(&self.deltas, floor);
-        if split == 0 {
-            return;
-        }
-        for (_, bm) in self.deltas.drain(..split) {
+        for (_, bm) in self.deltas.take_through(floor) {
             self.base |= bm;
         }
     }
 
     /// Returns a cloned copy retaining only deltas with `committed_at <= cut` (for fork inheritance).
     pub fn truncated_at(&self, cut: Version) -> Self {
-        Self {
-            base: self.base.clone(),
-            deltas: self.seen(cut).to_vec(),
-        }
+        let mut out = self.clone();
+        out.rewind(cut);
+        out
     }
 
     /// Rewinds in place by dropping all deltas committed strictly after `cut` (for in-place restore).
     pub fn rewind(&mut self, cut: Version) {
-        self.deltas.truncate(retraction_cut::seen_at(&self.deltas, cut));
+        self.deltas.rewind(cut);
     }
 
     /// Validates that every row index in `base` and every delta lies strictly below `row_count`.
@@ -742,7 +723,7 @@ impl VersionedRetractions {
         if self.base.max().is_some_and(|m| (m as usize) >= row_count) {
             return Err(invalid("VersionedRetractions base contains out-of-bounds row index"));
         }
-        for (_, bm) in &self.deltas {
+        for (_, bm) in self.deltas() {
             if bm.max().is_some_and(|m| (m as usize) >= row_count) {
                 return Err(invalid("VersionedRetractions delta contains out-of-bounds row index"));
             }
@@ -758,7 +739,7 @@ impl VersionedRetractions {
     }
 
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
-        if self.deltas.len() as u64 > MAX_DELTAS {
+        if self.deltas().len() as u64 > MAX_DELTAS {
             return Err(invalid("VersionedRetractions delta count exceeds limit"));
         }
         if self.base.is_empty() {
@@ -766,8 +747,8 @@ impl VersionedRetractions {
         } else {
             encode_roaring(&self.base, out)?;
         }
-        rtdb_value::varint::append(out, self.deltas.len() as u64);
-        for (ver, bm) in &self.deltas {
+        rtdb_value::varint::append(out, self.deltas().len() as u64);
+        for (ver, bm) in self.deltas() {
             encode_delta(*ver, bm, out)?;
         }
         Ok(())
@@ -776,13 +757,13 @@ impl VersionedRetractions {
     pub fn decode_exact(bytes: &[u8]) -> Result<Self> {
         let frames = retraction_frame::read_retractions(bytes).map_err(misread)?;
         let base = if frames.base.is_empty() { RoaringBitmap::new() } else { roaring(frames.base)? };
-        let mut deltas = Vec::with_capacity(frames.deltas.len());
+        let mut deltas = Deltas::new();
         for frame in &frames.deltas {
             let retracted = roaring(frame.bitmap)?;
             if retracted.is_empty() {
                 return Err(damaged("VersionedRetractions delta bitmap must not be empty"));
             }
-            deltas.push((frame.version, retracted));
+            if !deltas.push(frame.version, retracted) { return Err(misread(Misread::Order)); }
         }
         Ok(Self { base, deltas })
     }

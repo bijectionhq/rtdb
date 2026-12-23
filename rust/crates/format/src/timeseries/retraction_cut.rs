@@ -1,5 +1,5 @@
 //! Which of a time series block's cut-stamped retraction deltas a read at a cut sees: the one rule every
-//! `VersionedRetractions` operation decides by.
+//! `VersionedRetractions` operation decides by, and the type that keeps the deltas in that order.
 //!
 //! The deltas ascend strictly by version, so the deltas committed at or before `cut` are exactly a prefix, and
 //! [`seen_at`] is its length. The effective mask, the point and range checks, the retracted count, recording a delta,
@@ -21,7 +21,7 @@ use rtdb_value::{algebra::cut, coord::Version};
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// The deltas ascend strictly by version (`VersionedRetractions`' representation invariant).
+    /// The deltas ascend strictly by version (the representation invariant of [`Deltas`]).
     pub open spec fn ascending<T>(deltas: Seq<(Version, T)>) -> bool {
         forall |i: int, j: int| 0 <= i < j < deltas.len() ==> (#[trigger] deltas[i]).0.0 < (#[trigger] deltas[j]).0.0
     }
@@ -30,6 +30,9 @@ verus! {
     pub open spec fn stamps<T>(deltas: Seq<(Version, T)>) -> Seq<u64> {
         Seq::new(deltas.len(), |i: int| deltas[i].0.0)
     }
+
+    /// Which masks name the row.
+    pub type Names<T> = spec_fn(T) -> bool;
 
     /// Whether each delta names the row.
     pub open spec fn naming<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool) -> Seq<bool> {
@@ -86,7 +89,7 @@ pub fn seen_at<T>(deltas: &[(Version, T)], cut: Version) -> usize {
 /// a delta does.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<spec_fn(T) -> bool>
+    with Ghost(names): Ghost<Names<T>>
     requires
         ascending(deltas@),
         forall|mask: &T| #[trigger] call_requires(names_row, (mask,)),
@@ -127,8 +130,8 @@ pub fn masked_at<T, F: Fn(&T) -> bool>(base: bool, deltas: &[(Version, T)], cut:
     false
 }
 
-/// Where `VersionedRetractions::record_delta` puts a delta committed at a version: the seen prefix it strips
-/// against, and the delta it merges into, if one is already recorded at that version.
+/// Where [`Deltas::record`] puts a delta committed at a version, and the delta it merges into, if one is already recorded
+/// at that version.
 pub struct DeltaSlot {
     /// [`seen_at`] at the delta's version.
     pub seen: usize,
@@ -144,6 +147,27 @@ verus! {
         deltas.subrange(0, at).push(delta) + deltas.subrange(at, deltas.len() as int)
     }
 
+    proof fn inserted_at<T>(deltas: Seq<(Version, T)>, at: int, delta: (Version, T))
+        requires 0 <= at <= deltas.len(),
+        ensures
+            inserted(deltas, at, delta).len() == deltas.len() + 1,
+            forall |k: int| 0 <= k <= deltas.len() ==> #[trigger] inserted(deltas, at, delta)[k]
+                == (if k < at { deltas[k] } else if k == at { delta } else { deltas[k - 1] }),
+    {
+        let out = inserted(deltas, at, delta);
+        assert(out.len() == deltas.len() + 1);
+        assert forall |k: int| 0 <= k <= deltas.len() implies #[trigger] out[k] == (if k < at { deltas[k] }
+            else if k == at { delta } else { deltas[k - 1] }) by {
+            if k < at {
+                assert(out[k] == deltas.subrange(0, at).push(delta)[k]);
+            } else if k == at {
+                assert(out[k] == deltas.subrange(0, at).push(delta)[k]);
+            } else {
+                assert(out[k] == deltas.subrange(at, deltas.len() as int)[k - at - 1]);
+            }
+        }
+    }
+
     /// Putting a delta between an older and a newer one keeps the deltas ascending.
     pub proof fn inserted_ascends<T>(deltas: Seq<(Version, T)>, at: int, delta: (Version, T))
         requires
@@ -154,17 +178,7 @@ verus! {
         ensures ascending(inserted(deltas, at, delta)), inserted(deltas, at, delta).len() == deltas.len() + 1,
     {
         let out = inserted(deltas, at, delta);
-        assert(out.len() == deltas.len() + 1);
-        assert forall |k: int| 0 <= k < out.len() implies #[trigger] out[k] == (if k < at { deltas[k] }
-            else if k == at { delta } else { deltas[k - 1] }) by {
-            if k < at {
-                assert(out[k] == deltas.subrange(0, at).push(delta)[k]);
-            } else if k == at {
-                assert(out[k] == deltas.subrange(0, at).push(delta)[k]);
-            } else {
-                assert(out[k] == deltas.subrange(at, deltas.len() as int)[k - at - 1]);
-            }
-        }
+        inserted_at(deltas, at, delta);
         assert forall |a: int, b: int| 0 <= a < b < out.len() implies (#[trigger] out[a]).0.0 < (#[trigger] out[b]).0.0 by {
             if b < at {
                 assert(deltas[a].0.0 < deltas[b].0.0);
@@ -198,7 +212,6 @@ verus! {
             && deltas@[slot.seen - 1].0.0 == committed_at.0,
         slot.merge is None ==> forall |i: int| 0 <= i < deltas@.len() ==> (#[trigger] deltas@[i]).0.0 != committed_at.0,
         slot.merge is None ==> (slot.seen == 0 || deltas@[slot.seen - 1].0.0 < committed_at.0),
-        slot.merge is None ==> ascending(inserted(deltas@, slot.seen as int, (committed_at, arbitrary::<T>()))),
 ))]
 pub fn slot_at<T>(deltas: &[(Version, T)], committed_at: Version) -> DeltaSlot {
     let seen = seen_at(deltas, committed_at);
@@ -212,7 +225,6 @@ pub fn slot_at<T>(deltas: &[(Version, T)], committed_at: Version) -> DeltaSlot {
                 assert(deltas@[i].0.0 < deltas@[seen - 1].0.0);
             }
         }
-        inserted_ascends(deltas@, seen as int, (committed_at, arbitrary::<T>()));
     }
     DeltaSlot { seen, merge: None }
 }
@@ -238,7 +250,7 @@ verus! {
 
 /// Whether a decoded delta at `version` may follow the one decoded before it (`previous`): the deltas ascend
 /// strictly, so it must be newer. Every accepted sequence is `ascending` (`pushed_ascends`), the invariant every
-/// other rule here requires.
+/// other rule here requires. [`Deltas::push`] takes no other delta.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (previous is None || previous->Some_0.0 < version.0),
 ))]
@@ -249,9 +261,251 @@ pub fn follows(previous: Option<Version>, version: Version) -> bool {
     }
 }
 
+/// The cut-stamped deltas of one block. Each change keeps them ascending, so no caller can break the order that every read
+/// decides by.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+pub struct Deltas<T> {
+    held: Vec<(Version, T)>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl<T> Deltas<T> {
+        pub closed spec fn list(self) -> Seq<(Version, T)> { self.held@ }
+
+        pub open spec fn well(self) -> bool { ascending(self.list()) }
+    }
+
+    /// Whether a read at `cut` finds a row hidden by the deltas alone.
+    pub open spec fn hidden<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64) -> bool {
+        masked(false, stamps(deltas), naming(deltas, names), cut)
+    }
+
+    proof fn hides<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64, i: int)
+        requires 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,
+        ensures hidden(deltas, names, cut),
+    {
+        assert(naming(deltas, names)[i]);
+        assert(stamps(deltas)[i] <= cut);
+    }
+
+    proof fn hidden_by<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64) -> (i: int)
+        requires hidden(deltas, names, cut),
+        ensures 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,
+    {
+        let i = choose|i: int| 0 <= i && i < stamps(deltas).len() && naming(deltas, names)[i]
+            && (#[trigger] stamps(deltas)[i]) <= cut;
+        assert(naming(deltas, names)[i]);
+        i
+    }
+
+    proof fn an_inserted_delta_hides<T>(
+        deltas: Seq<(Version, T)>, at: int, delta: (Version, T), names: spec_fn(T) -> bool, cut: u64,
+    )
+        requires 0 <= at <= deltas.len(),
+        ensures hidden(inserted(deltas, at, delta), names, cut)
+            == (hidden(deltas, names, cut) || (names(delta.1) && delta.0.0 <= cut)),
+    {
+        let out = inserted(deltas, at, delta);
+        inserted_at(deltas, at, delta);
+        if names(delta.1) && delta.0.0 <= cut {
+            assert(out[at] == delta);
+            hides(out, names, cut, at);
+        }
+        if hidden(deltas, names, cut) {
+            let i = hidden_by(deltas, names, cut);
+            let k = if i < at { i } else { i + 1 };
+            assert(out[k] == deltas[i]);
+            hides(out, names, cut, k);
+        }
+        if hidden(out, names, cut) {
+            let k = hidden_by(out, names, cut);
+            if k < at {
+                assert(out[k] == deltas[k]);
+                hides(deltas, names, cut, k);
+            } else if k > at {
+                assert(out[k] == deltas[k - 1]);
+                hides(deltas, names, cut, k - 1);
+            } else {
+                assert(out[k] == delta);
+            }
+        }
+    }
+
+    proof fn a_merged_delta_hides<T>(
+        deltas: Seq<(Version, T)>, at: int, joined: T, delta: T, names: spec_fn(T) -> bool, cut: u64,
+    )
+        requires 0 <= at < deltas.len(), names(joined) == (names(deltas[at].1) || names(delta)),
+        ensures hidden(deltas.update(at, (deltas[at].0, joined)), names, cut)
+            == (hidden(deltas, names, cut) || (names(delta) && deltas[at].0.0 <= cut)),
+    {
+        let out = deltas.update(at, (deltas[at].0, joined));
+        assert(out[at] == (deltas[at].0, joined));
+        if names(delta) && deltas[at].0.0 <= cut { hides(out, names, cut, at); }
+        if hidden(deltas, names, cut) {
+            let i = hidden_by(deltas, names, cut);
+            if i != at { assert(out[i] == deltas[i]); }
+            hides(out, names, cut, i);
+        }
+        if hidden(out, names, cut) {
+            let k = hidden_by(out, names, cut);
+            if k != at {
+                assert(out[k] == deltas[k]);
+                hides(deltas, names, cut, k);
+            } else if names(deltas[at].1) {
+                hides(deltas, names, cut, at);
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Deltas<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.list() == Seq::<(Version, T)>::empty()))]
+    pub fn new() -> Self {
+        let out = Self { held: Vec::new() };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(out.list() =~= Seq::<(Version, T)>::empty()); }
+        out
+    }
+
+    /// Every delta, the oldest first.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.list()))]
+    pub fn all(&self) -> &[(Version, T)] { self.held.as_slice() }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.list().len() == 0)))]
+    pub fn is_empty(&self) -> bool { self.held.len() == 0 }
+
+    /// The deltas that a read at `cut` sees.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            seen_prefix(stamps(self.list()), cut.0, out@.len() as int),
+            out@ == self.list().subrange(0, out@.len() as int),
+    ))]
+    pub fn seen(&self, cut: Version) -> &[(Version, T)] {
+        let seen = seen_at(self.held.as_slice(), cut);
+        let (seen, _) = self.held.as_slice().split_at(seen);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(seen@ =~= self.list().subrange(0, seen@.len() as int)); }
+        seen
+    }
+
+    /// Adds a delta newer than every other one. False, and nothing is added, where it is not newer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).well(),
+        ensures
+            final(self).well(),
+            out == (old(self).list().len() == 0 || old(self).list().last().0.0 < committed_at.0),
+            final(self).list() == if out { old(self).list().push((committed_at, delta)) } else { old(self).list() },
+    ))]
+    pub fn push(&mut self, committed_at: Version, delta: T) -> bool {
+        let newest = if self.held.len() == 0 { None } else { Some(self.held[self.held.len() - 1].0) };
+        if !follows(newest, committed_at) { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof! { pushed_ascends(self.held@, (committed_at, delta)); }
+        self.held.push((committed_at, delta));
+        true
+    }
+
+    /// Records `delta` as committed at `committed_at`. A read from that version on finds its rows hidden too, and no earlier
+    /// read does. `join` gives the rows of two deltas of one version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        with Ghost(names): Ghost<Names<T>>
+        requires
+            old(self).well(),
+            forall|held: T, more: T| #[trigger] call_requires(join, (held, more)),
+            forall|held: T, more: T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
+                ==> names(joined) == (names(held) || names(more)),
+        ensures
+            final(self).well(),
+            forall|cut: u64| #[trigger] hidden(final(self).list(), names, cut)
+                == (hidden(old(self).list(), names, cut) || (names(delta) && committed_at.0 <= cut)),
+    ))]
+    pub fn record<F: FnOnce(T, T) -> T>(&mut self, committed_at: Version, delta: T, join: F) {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = self.held@; }
+        let slot = slot_at(self.held.as_slice(), committed_at);
+        match slot.merge {
+            Some(at) => {
+                let (version, held) = self.held.remove(at);
+                let joined = join(held, delta);
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost made = joined; }
+                self.held.insert(at, (version, joined));
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let place = at as int;
+                    assert(self.held@ =~= before.update(place, (before[place].0, made)));
+                    assert forall|i: int, j: int| 0 <= i < j < self.held@.len()
+                        implies (#[trigger] self.held@[i]).0.0 < (#[trigger] self.held@[j]).0.0 by {
+                        assert(before[i].0.0 < before[j].0.0);
+                    }
+                    assert forall|cut: u64| #[trigger] hidden(self.held@, names, cut)
+                        == (hidden(before, names, cut) || (names(delta) && committed_at.0 <= cut)) by {
+                        a_merged_delta_hides(before, place, made, delta, names, cut);
+                    }
+                }
+            }
+            None => {
+                self.held.insert(slot.seen, (committed_at, delta));
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let place = slot.seen as int;
+                    assert(self.held@ =~= inserted(before, place, (committed_at, delta)));
+                    inserted_ascends(before, place, (committed_at, delta));
+                    assert forall|cut: u64| #[trigger] hidden(self.held@, names, cut)
+                        == (hidden(before, names, cut) || (names(delta) && committed_at.0 <= cut)) by {
+                        an_inserted_delta_hides(before, place, (committed_at, delta), names, cut);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Drops every delta committed after `cut`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).well(),
+        ensures
+            final(self).well(),
+            seen_prefix(stamps(old(self).list()), cut.0, final(self).list().len() as int),
+            final(self).list() == old(self).list().subrange(0, final(self).list().len() as int),
+    ))]
+    pub fn rewind(&mut self, cut: Version) {
+        let seen = seen_at(self.held.as_slice(), cut);
+        self.held.truncate(seen);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self.list() =~= old(self).list().subrange(0, seen as int)); }
+    }
+
+    /// Takes out the deltas committed at or before `floor`. The newer ones stay.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).well(),
+        ensures
+            final(self).well(),
+            seen_prefix(stamps(old(self).list()), floor.0, out@.len() as int),
+            out@ == old(self).list().subrange(0, out@.len() as int),
+            final(self).list() == old(self).list().subrange(out@.len() as int, old(self).list().len() as int),
+    ))]
+    pub fn take_through(&mut self, floor: Version) -> Vec<(Version, T)> {
+        let seen = seen_at(self.held.as_slice(), floor);
+        let mut rest = self.held.split_off(seen);
+        core::mem::swap(&mut self.held, &mut rest);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(rest@ =~= old(self).list().subrange(0, seen as int));
+            assert(self.list() =~= old(self).list().subrange(seen as int, old(self).list().len() as int));
+        }
+        rest
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{masked_at, seen_at};
+    use super::{Deltas, masked_at, seen_at};
     use rtdb_value::coord::Version;
 
     #[test]
@@ -275,5 +529,24 @@ mod tests {
             assert!(masked_at(true, &deltas, Version(cut), |_| false));
             assert!(!masked_at(false, &deltas, Version(cut), |_| false));
         }
+    }
+
+    #[test]
+    fn a_recorded_delta_hides_its_rows_from_its_version_on() {
+        let mut deltas = Deltas::new();
+        for (at, row) in [(4, 1u8), (2, 2), (7, 4), (4, 8)] {
+            deltas.record(Version(at), row, |held, more| held | more);
+        }
+        assert_eq!(deltas.all(), [(Version(2), 2), (Version(4), 9), (Version(7), 4)]);
+        assert!(!deltas.push(Version(7), 16));
+        assert!(deltas.push(Version(8), 16));
+
+        let mut rewound = deltas.clone();
+        rewound.rewind(Version(4));
+        assert_eq!(rewound.all(), deltas.seen(Version(4)));
+
+        assert!(deltas.take_through(Version(1)).is_empty());
+        assert_eq!(deltas.take_through(Version(6)), [(Version(2), 2), (Version(4), 9)]);
+        assert_eq!(deltas.all(), [(Version(7), 4), (Version(8), 16)]);
     }
 }
