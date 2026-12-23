@@ -40,6 +40,7 @@ impl LocalDirectory {
             .ok_or_else(|| io::Error::other("A temporary directory has an unexpected name"))?;
         // Two sweeps never see it unlocked under this name. An owned directory is never empty, so none is replaced.
         let path = parent.join(format!("{PREFIX}{name}"));
+        #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "a temporary directory may be lost in a crash"))]
         fs::rename(unowned.path(), &path)?;
         let _ = unowned.keep();
         Ok(Self { path, _owner: owner })
