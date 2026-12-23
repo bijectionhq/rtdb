@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_cell_records::{
-    grant_roots::GrantRoots, name::DatabaseName, records::{Db, Pool}, standing::ReceiptKey,
+    grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
 use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use rtdb_store::register::NodeId;
@@ -94,7 +94,7 @@ impl LifecycleDesk {
                 capability.covers_database(database.0.into_bytes(), &rtdb_log::feed_key::at_birth(feed_key, database.0)),
                 Some(name),
             ),
-            PlacedOrder::Attach { child, name } => (AccessVerb::Fork, self.covers_fork_parent(&capability, child).await?, name),
+            PlacedOrder::Attach { child, name } => (AccessVerb::Fork, self.covers_fork_parent(&capability, child, key, judge.pool).await?, name),
         };
         let step = placed_step(Shown {
             actor: match member {
@@ -116,17 +116,45 @@ impl LifecycleDesk {
         Ok(capability.pool_ceiling().clone())
     }
 
-    /// Whether the grant covers the parent that the prepared `child` records.
-    async fn covers_fork_parent(&self, capability: &AdmittedCapability, child: Db) -> Result<bool> {
-        let prepared = self.records().named(self.cell(), child).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
-        let Some(source) = prepared.value.fork_source else { return Ok(false) };
+    /// Whether the grant covers the parent that the prepared `child` records. A child that `reservation` did not fork is
+    /// refused as an unknown one is, whatever the grant covers. That answer depends on the key and on `asked`, the pool
+    /// whose node brought the order, and on nothing of the child.
+    async fn covers_fork_parent(
+        &self, capability: &AdmittedCapability, child: Db, reservation: &ReceiptKey, asked: &Pool,
+    ) -> Result<bool> {
+        let prepared = self.records().named(self.cell(), child).await?.map(|record| record.value);
+        let reserved = match &prepared {
+            Some(prepared) => self.reserved_under(prepared, child, reservation).await?,
+            None => false,
+        };
+        let Some(prepared) = prepared.filter(|_| reserved) else {
+            return Err(if reservation.issued_at_millis <= self.expired_through(asked).await? {
+                rtdb_cell_records::errors::receipt_expired()
+            } else {
+                Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation forked no such child")
+            });
+        };
+        let Some(source) = prepared.fork_source else { return Ok(false) };
         let parent = source.parent.0.into_bytes();
         // Disposal deletes the birth record of a parent that ended, and its id is never used again.
         Ok(match self.records().binding(self.cell(), source.parent).await? {
             Some(binding) => capability.covers_database(parent, &binding.birth.feed_key),
             None => capability.may_cover_database(parent),
         })
+    }
+
+    /// Whether `reservation` forked the `prepared` child: its receipt planned the child, or the attach that it claimed
+    /// still names it, which outlives the receipt.
+    async fn reserved_under(&self, prepared: &NamedRecord, child: Db, reservation: &ReceiptKey) -> Result<bool> {
+        let Some(pool) = &prepared.fork_reservation_pool else { return Ok(false) };
+        let records = self.records();
+        if records.receipts().read(&records.receipt_key(pool, reservation)?).await?
+            .is_some_and(|receipt| receipt.value.planned == Some(child))
+        {
+            return Ok(true);
+        }
+        Ok(records.fork_disposition(pool, child).await?
+            .is_some_and(|state| state.value.binding().is_some_and(|binding| binding.owner == *reservation)))
     }
 }
 

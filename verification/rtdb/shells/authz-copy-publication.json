@@ -29,6 +29,14 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/placed_caller.rs"
+      ],
+      "require": {
+        "an attach of a child that the reservation did not fork is refused as one of an unknown child": "let reserved = match &prepared \\{\\s*Some\\(prepared\\) => self\\.reserved_under\\(prepared, child, reservation\\)\\.await\\?,\\s*None => false,\\s*\\};\\s*let Some\\(prepared\\) = prepared\\.filter\\(\\|_\\| reserved\\) else \\{\\s*return Err\\(if reservation\\.issued_at_millis <= self\\.expired_through\\(asked\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/copy_export.rs"
       ],
       "require": {

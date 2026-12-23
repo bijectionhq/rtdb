@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell_records::records::{Cell, ControlRecords, ForkSource, HistoryPolicy, LifecycleOutcome, NamedRecord};
+use rtdb_cell_records::records::{Cell, ControlRecords, ForkSource, HistoryPolicy, LifecycleOutcome, NamedRecord, ReceiptRecord};
 use rtdb_crypto::signed::Signed;
 use rtdb_domain::names::RootId;
 use rtdb_history::lineage::BirthStatement;
@@ -11,7 +11,7 @@ use rtdb_trust::{
     capability::{Coverage, LabelCoverage, Leaf, PoolCeiling, PoolSigner, RootRef},
     rights::{Right, RightSet},
 };
-use rtdb_value::{coord::TerminalCut, timestamp::Timestamp};
+use rtdb_value::{coord::TerminalCut, key_range::KeyRange, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::*;
@@ -146,24 +146,43 @@ async fn a_revoked_caller_orders_nothing() {
 }
 
 #[tokio::test]
-async fn a_chain_over_one_database_attaches_only_its_forks() {
+async fn a_chain_attaches_only_the_callers_own_fork_of_a_database_it_covers_and_hears_of_no_other_child() {
     let fixture = Fixture::new().await;
     let (audience, order) = (fixture.audience(), fixture.order(HOLDER));
     let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
     let birth = |fork_source| NamedRecord {
-        feed_key: vec![7], fork_source,
+        feed_key: vec![7], fork_source, fork_reservation_pool: Some(fixture.pool.clone()),
         ..NamedRecord::new(Uuid::from_u128(77).to_string(), BirthStatement::new([0x5a; 32]).unwrap())
     };
     let records = fixture.desk.records();
     let attach = PlacedOrder::Attach { child, name: None };
     let own = fixture.proof(HOLDER, over(parent, &[7]), Access::RECOVER, 60_000_000);
-    let unknown = fixture.judge(attach, &order, &audience, &own).await.unwrap_err();
-    assert_eq!(unknown.code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+    let foreign = fixture.proof(HOLDER, over(Db(Uuid::from_u128(3)), &[7]), Access::RECOVER, 60_000_000);
+    let wide = fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 60_000_000);
+    let elsewhere = fixture.proof(HOLDER, Coverage::KeyRanges {
+        ranges: vec![KeyRange::bounded(vec![1], vec![2]).unwrap()],
+    }, Access::RECOVER, 60_000_000);
+    let hears_of_no_child = async || {
+        for proof in [&own, &foreign, &wide, &elsewhere] {
+            let refused = fixture.judge(attach, &order, &audience, proof).await.unwrap_err();
+            assert_eq!(refused.code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+        }
+    };
+    hears_of_no_child().await;
     let source = ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } };
     records.create_named(fixture.desk.cell(), child, &birth(Some(source))).await.unwrap();
-    fixture.judge(attach, &order, &audience, &own).await.unwrap();
-    let foreign = fixture.proof(HOLDER, over(Db(Uuid::from_u128(3)), &[7]), Access::RECOVER, 60_000_000);
-    assert!(fixture.judge(attach, &order, &audience, &foreign).await.is_err());
+    // The child is there, and another reservation forked it.
+    hears_of_no_child().await;
+    records.begin_receipt(&fixture.pool, &order, &ReceiptRecord {
+        request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
+        brought_by: None, outcome: None, issued_at_millis: order.issued_at_millis,
+    }).await.unwrap().unwrap();
+    for proof in [&own, &wide] {
+        fixture.judge(attach, &order, &audience, proof).await.unwrap();
+    }
+    // The caller's own child, under a grant that does not cover the parent.
+    let uncovered = fixture.judge(attach, &order, &audience, &foreign).await.unwrap_err();
+    assert_eq!(uncovered.code, not_admitted().code);
 }
 
 #[tokio::test]

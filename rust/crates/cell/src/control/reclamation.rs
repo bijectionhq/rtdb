@@ -1508,6 +1508,10 @@ mod tests {
             ..NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()))
         }).await.unwrap();
         let reservation = placed_order(&harness, "fork");
+        records.begin_receipt(&a, &reservation, &ReceiptRecord {
+            request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
+            brought_by: None, outcome: None, issued_at_millis: reservation.issued_at_millis,
+        }).await.unwrap().unwrap();
         let audience = TenantSelectors::provision(holder(&harness.cell), None).unwrap();
         let attach = async |child: Db, cover: PoolCeiling, relay: &Pool| {
             let proof = proof(&harness, &signer, cover);

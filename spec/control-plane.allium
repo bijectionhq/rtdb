@@ -2267,6 +2267,8 @@ rule AttachPublishesAReservedFork {
     -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
+    -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkNeverAdmitted, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
+    -- The caller whose key forked the child hears Forbidden when its grant does not cover the parent.
     -- ForkIdSpent says that no fork exists under the child id of the reply and that none ever will. It is final: every retry, under any key that has not expired, and every replay gets it again (RTDB.Erase.ForkRefusal.a_final_refusal_lasts).
     -- A replay of a fork whose child was born and ended answers Gone with what its End says, and never that no fork was born: Dropped, Ended, or Lost with the successor (RTDB.Erase.ForkRefusal.a_child_that_was_born_is_never_told_as_never).
     -- A hosted caller is told that end only where the birth record, the signed birth, the recorded end or its own receipt ties the child to the parent it asks about. Otherwise it gets ForkIdSpent, or NoDecision for a lost child or where the signed birth could not be read, and a child of another parent is refused.

@@ -136,7 +136,7 @@ These stay outside, because they take an id and answer no caller by themselves:
 |---|---|---|---|
 | `Create` | A grant to create, in a pool that it covers | A new database has no audience yet. That an id is taken is told only to a caller who reaches it | **Marked.** `NameTaken` tells a grant for the whole cell that a name exists |
 | `Drop`, `Fork`, `DiscardFork`, `Restore`, `Suspend`, `ReadSuspension`, `Resume` | A grant with the verb | `reaches` (`rust/crates/cell/src/lifecycle/reach_step.rs`): audience and coverage, or the receipt of the caller's own order | The same `Forbidden` for a foreign, uncovered, unattached, unknown or disposed database. **Marked:** an order that also binds a name can hear `NameTaken`, as `Create` does |
-| `Attach` | A grant to fork that covers the parent | The caller's own reservation | **Marked,** for the name as above. A grant for a range of keys also hears another refusal for a child id that exists than for one that does not. The id is 128 random bits, so nobody finds one by trying |
+| `Attach` | A grant to fork that covers the parent | The caller's own reservation | **Marked,** for the name as above. A child that the caller's reservation did not fork is refused as one that does not exist, whatever the grant covers |
 | `ListForks` | A grant to fork | Reach of the parent | **Marked.** Forks that the caller does not reach are counted and not named |
 | `SealTerminal` | The configured operator. A split also proves its source | The account | Nothing |
 | `ReadLossHolds`, `DecideLossHolds` | Nobody yet | No grant has a bit for them | The same `Forbidden` always |

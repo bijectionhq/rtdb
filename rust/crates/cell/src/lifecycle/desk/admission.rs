@@ -67,7 +67,7 @@ impl LifecycleDesk {
     }
 
     /// The issue time up to which receipts of `pool` may have been deleted.
-    pub(super) async fn expired_through(&self, pool: &Pool) -> Result<i64> {
+    pub(in crate::lifecycle) async fn expired_through(&self, pool: &Pool) -> Result<i64> {
         Ok(self.records.receipt_watermarks().read(&self.records.receipt_watermark_key(pool)?).await?
             .map_or(i64::MIN, |watermark| watermark.value))
     }
