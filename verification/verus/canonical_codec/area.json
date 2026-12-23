@@ -129,6 +129,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "image_always_vec_new": {
+      "defect": "`image` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "out.into_bytes()",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "image",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

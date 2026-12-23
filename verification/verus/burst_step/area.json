@@ -243,6 +243,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "burststage_allows_intake_inverts_matches_gate_sendgate_drain": {
+      "defect": "`allows_intake` takes `!matches!(gate, SendGate::Drain)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "Self::Ready { gate, .. } | Self::Preparing { gate, .. } => !matches!(gate, SendGate::Drain),",
+          "replace": "Self::Ready { gate, .. } | Self::Preparing { gate, .. } => matches!(gate, SendGate::Drain),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "allows_intake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_is_idle_always_true": {
+      "defect": "`is_idle` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "pub(super) fn is_idle(&self) -> bool { matches!(self, Self::Idle) }",
+          "replace": "pub(super) fn is_idle(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "is_idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_is_preparing_always_true": {
+      "defect": "`is_preparing` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "pub(super) fn is_preparing(&self) -> bool { matches!(self, Self::Preparing { .. }) }",
+          "replace": "pub(super) fn is_preparing(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "is_preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_is_stopped_always_true": {
+      "defect": "`is_stopped` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "pub(super) fn is_stopped(&self) -> bool { matches!(self, Self::Stopped { .. }) }",
+          "replace": "pub(super) fn is_stopped(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "is_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burststage_start_preparing_answers_false": {
+      "defect": "`start_preparing` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "true\n            }",
+          "replace": "false\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "function": "start_preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -423,6 +423,448 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "requestedapproximation_allows_approximate_always_true": {
+      "defect": "`allows_approximate` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "matches!(self, Self::RecallBoundedAllowed)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "allows_approximate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedkind_same_as_confuses_plaindelta": {
+      "defect": "`same_as` answers `matches!(other, Self::GovernedDelta)` where it must answer `matches!(other, Self::PlainDelta)` for `Self::PlainDelta`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Self::PlainDelta => matches!(other, Self::PlainDelta),",
+          "replace": "Self::PlainDelta => matches!(other, Self::GovernedDelta),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "same_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_always_true": {
+      "defect": "`same` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_confuses_some_x": {
+      "defect": "`first` answers `b` where it must answer `match b { Some(y) => if x <= y { a } else { b }, None => a, }` for `Some(x)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "Some(x) => match b {\n            Some(y) => if x <= y { a } else { b },\n            None => a,\n        },",
+          "replace": "Some(x) => b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_last_always_true": {
+      "defect": "`is_last` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "const fn is_last(next: Continuation) -> bool { matches!(next, Continuation::None | Continuation::Forbidden) }",
+          "replace": "const fn is_last(next: Continuation) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedscopebinding_cut_pos_always_0": {
+      "defect": "`cut_pos` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.cut_pos\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "cut_pos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedscopebinding_equals_always_true": {
+      "defect": "`equals` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.cut_pos == other.cut_pos && same(&self.read_digest, &other.read_digest)\n            && same(&self.authority_epoch_digest, &other.authority_epoch_digest)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "equals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedadmissionevidence_present_micros_always_0": {
+      "defect": "`present_micros` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.present_micros\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "present_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedadmissionevidence_valid_until_micros_always_none": {
+      "defect": "`valid_until_micros` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.valid_until_micros\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "valid_until_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedadmissionevidence_execution_source_confuses_maintainedkind_plaindelta": {
+      "defect": "`execution_source` answers `ExecutionSource::MaintainedGovernedDeltaHit(self)` where it must answer `ExecutionSource::MaintainedDeltaHit(self)` for `MaintainedKind::PlainDelta`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),",
+          "replace": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "execution_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintainedadmissionevidence_satisfies_group_properties_asks_is_err_for_is_ok": {
+      "defect": "`satisfies_group_properties` calls `is_err` in place of `is_ok` in `props.can_use_maintained_answers().is_ok()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_ok(),",
+          "replace": "MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_err(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "satisfies_group_properties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "achievedmaintenance_is_direct_hit_always_true": {
+      "defect": "`is_direct_hit` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "matches!(self, Self::MaintainedDeltaHit | Self::MaintainedRankedHit)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "is_direct_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedplan_maintained_scope_always_none": {
+      "defect": "`maintained_scope` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "self.maintained_scope\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "function": "maintained_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "order_is_tie_broken_answers_false_for_leftmajorrightindex": {
+      "defect": "`is_tie_broken` answers `false` where it must answer `true` for `| Self::LeftMajorRightIndex`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "Self::ValidTime { .. } | Self::LeftMajorRightIndex => true,",
+          "replace": "Self::ValidTime { .. } | Self::LeftMajorRightIndex => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "is_tie_broken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identity_is_stable_inverts_matches_anonymous": {
+      "defect": "`is_stable` takes `!matches!(self, Self::Anonymous)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "!matches!(self, Self::Anonymous)",
+          "replace": "matches!(self, Self::Anonymous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "is_stable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_requires_clock_invalidation_always_true": {
+      "defect": "`requires_clock_invalidation` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "matches!(self, Self::MovingPresent)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "requires_clock_invalidation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "approximation_is_exact_always_true": {
+      "defect": "`is_exact` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "matches!(self, Self::Exact | Self::ExactFallback(_))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "approximation_is_recall_bounded_always_true": {
+      "defect": "`is_recall_bounded` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "matches!(self, Self::RecallBounded { .. })",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "is_recall_bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "approximation_exact_fallback_always_none": {
+      "defect": "`exact_fallback` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "match self {\n            Self::ExactFallback(reason) => Some(reason),\n            Self::Exact | Self::RecallBounded { .. } | Self::DepthTruncated => None,\n        }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "exact_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continuation_is_resumable_without_recompute_always_true": {
+      "defect": "`is_resumable_without_recompute` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "matches!(self, Self::OrderedSeek { .. } | Self::RetainedState { .. })",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "is_resumable_without_recompute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continuation_recomputes_per_page_always_true": {
+      "defect": "`recomputes_per_page` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "matches!(self, Self::RecomputesPerPage { .. })",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "recomputes_per_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "properties_can_use_existence_access_without_disclosure_clear_fields_only": {
+      "defect": "`can_use_existence_access` no longer asks for `self.disclosure.clear_fields_only`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted\n    }",
+          "replace": "!self.disclosure.per_row_admitted\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "function": "can_use_existence_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "asks_inverts_mask_1_u8_at_u8": {
+      "defect": "`asks` compares `mask & (1u8 << (at as u8)) != 0` with `==` in place of `!=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "find": "fn asks(mask: u8, at: usize) -> bool { mask & (1u8 << (at as u8)) != 0 }",
+          "replace": "fn asks(mask: u8, at: usize) -> bool { mask & (1u8 << (at as u8)) == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/checked.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_public_clear_atemporal_without_is_public_clear_props_disclosure_allow_cost_alternatives": {
+      "defect": "`is_public_clear_atemporal` no longer asks for `is_public_clear(&props.disclosure, allow_cost_alternatives)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "is_public_clear(&props.disclosure, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)",
+          "replace": "matches!(props.valid_time, ValidTime::Atemporal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_public_clear_atemporal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rejectionreason_is_data_dependent_answers_true_for_disallowedbydisclosure_requiresexactans": {
+      "defect": "`is_data_dependent` answers `true` where it must answer `false` for `Self::DisallowedByDisclosure | Self::RequiresExactAnswer | Self::ContinuationForbidsApproximate |...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "| Self::NonCommutingJoin => false,",
+          "replace": "| Self::NonCommutingJoin => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_data_dependent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "statsprovenance_is_stale_for_omits_sketches_dropped": {
+      "defect": "`is_stale_for` omits the check `self.sketches_dropped`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "find": "if self.sketches_dropped {",
+          "replace": "if false && self.sketches_dropped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/disclosed.rs",
+          "function": "is_stale_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

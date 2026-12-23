@@ -131,6 +131,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "chains_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]\n    pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { self.rows.len() }",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chains().count()))]\n    pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

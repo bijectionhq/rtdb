@@ -66,6 +66,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "less_always_true": {
+      "defect": "`less` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "find": "fn less(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "fn less(left: &[u8], right: &[u8]) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/cow_page/page_range.rs",
+          "function": "less",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

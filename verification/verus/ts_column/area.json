@@ -162,6 +162,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "flags_confuses_0": {
+      "defect": "`flags` answers `1` where it must answer `0` for `(false, false)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "find": "(false, false) => 0,",
+          "replace": "(false, false) => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/column_frame.rs",
+          "function": "flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

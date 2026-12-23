@@ -156,6 +156,108 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "words_for_always_0": {
+      "defect": "`words_for` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "words_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truthrows_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn len(&self) -> usize { self.len }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truthrows_is_definite_asks_is_some_for_is_none": {
+      "defect": "`is_definite` calls `is_some` in place of `is_none` in `self.known.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn is_definite(&self) -> bool { self.known.is_none() }",
+          "replace": "pub fn is_definite(&self) -> bool { self.known.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "is_definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truthrows_truth_always_none": {
+      "defect": "`truth` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "truth::lane_truth(self.value[row / 64], known_word(&self.known, row / 64), (row % 64) as u64)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "known_word_inverts_0_u64": {
+      "defect": "`known_word` takes `!0u64` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "Some(known) => known[word],\n        None => !0u64,",
+          "replace": "Some(known) => known[word],\n        None => 0u64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "known_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admits_admits_confuses_order_less": {
+      "defect": "`admits` answers `self.equal` where it must answer `self.less` for `Order::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn admits(self, order: Order) -> bool {\n        match order {\n            Order::Less => self.less,",
+          "replace": "pub fn admits(self, order: Order) -> bool {\n        match order {\n            Order::Less => self.equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

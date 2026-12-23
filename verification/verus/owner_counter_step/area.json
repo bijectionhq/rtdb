@@ -99,6 +99,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "closed_moves_the_bound_of_due_floor": {
+      "defect": "`closed` compares `due <= floor` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "pub(super) fn closed(due: i64, floor: i64) -> bool { due <= floor }",
+          "replace": "pub(super) fn closed(due: i64, floor: i64) -> bool { due < floor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

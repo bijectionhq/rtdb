@@ -84,6 +84,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "earlier_omits_a_b": {
+      "defect": "`earlier` never takes the branch of `a <= b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn earlier(a: i64, b: i64) -> i64 { if a <= b { a } else { b } }",
+          "replace": "fn earlier(a: i64, b: i64) -> i64 { if false && a <= b { a } else { b } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_omits_a_b": {
+      "defect": "`later` never takes the branch of `a <= b`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "find": "fn later(a: i64, b: i64) -> i64 { if a <= b { b } else { a } }",
+          "replace": "fn later(a: i64, b: i64) -> i64 { if false && a <= b { b } else { a } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/visit_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

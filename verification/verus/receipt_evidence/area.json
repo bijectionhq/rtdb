@@ -480,6 +480,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "freshend_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "pub fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "freshend_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "pub fn head(&self) -> u64 { self.head }",
+          "replace": "pub fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settledend_end_always_0": {
+      "defect": "`end` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "find": "pub fn end(&self) -> u64 { self.end }",
+          "replace": "pub fn end(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ends.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owedrows_none_above_always_true": {
+      "defect": "`none_above` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "find": "owes_none(self.stored, self.sending, self.unsettled, head)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/owed.rs",
+          "function": "none_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

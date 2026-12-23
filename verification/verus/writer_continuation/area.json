@@ -81,6 +81,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_opening_inverts_a_b": {
+      "defect": "`same_opening` compares `a == b` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "find": "(Some(a), Some(b)) => a == b,",
+          "replace": "(Some(a), Some(b)) => a != b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/continuation.rs",
+          "function": "same_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -191,6 +191,125 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "words_for_always_0": {
+      "defect": "`words_for` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "words_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn len(&self) -> usize { self.len }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_is_empty_inverts_len_0": {
+      "defect": "`is_empty` compares `self.len == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.len == 0 }",
+          "replace": "pub fn is_empty(&self) -> bool { self.len != 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_words_always_empty": {
+      "defect": "`words` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "pub fn words(&self) -> &[u64] { self.words.as_slice() }",
+          "replace": "pub fn words(&self) -> &[u64] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedbits_holds_inverts_words_at_64_at_64": {
+      "defect": "`holds` compares `(self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1",
+          "replace": "at < self.len && (self.words[at / 64] >> ((at % 64) as u64)) & 1 != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mix_always_0": {
+      "defect": "`mix` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "fn mix(value: u64) -> u64 {\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    c ^ (c >> 31u64)",
+          "replace": "fn mix(value: u64) -> u64 {\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "mix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_always_0": {
+      "defect": "`place` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "(hash % (size as u64)) as usize",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

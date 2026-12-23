@@ -182,6 +182,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "rowbatch_position_always_0": {
+      "defect": "`position` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "pub fn position(&self) -> u64 { self.position }",
+          "replace": "pub fn position(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordered_place_always_vec_new": {
+      "defect": "`ordered_place` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "find": "ordered\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "function": "ordered_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

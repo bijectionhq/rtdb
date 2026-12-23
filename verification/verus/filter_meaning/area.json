@@ -377,6 +377,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "is_null_answers_false_for_value_null": {
+      "defect": "`is_null` answers `false` where it must answer `true` for `Value::Null`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "Value::Null => true,",
+          "replace": "Value::Null => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listed_always_true": {
+      "defect": "`listed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "within(!is_null(left), leaf::contains(values, left), values, want)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "begun_without_is_null_left": {
+      "defect": "`begun` no longer asks for `!is_null(left)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "!is_null(left) && !is_null(prefix) && leaf::starts_with(left, prefix) == want",
+          "replace": "!is_null(prefix) && leaf::starts_with(left, prefix) == want"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

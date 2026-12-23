@@ -66,6 +66,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nonempty_moves_the_bound_of_lower_upper": {
+      "defect": "`nonempty` compares `lower < upper` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower < upper",
+          "replace": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower <= upper"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

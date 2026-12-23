@@ -607,6 +607,74 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "stored_expires_always_0": {
+      "defect": "`expires` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "pub fn expires(&self) -> u64 { self.claim.expires }",
+          "replace": "pub fn expires(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "covered_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaving_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "pub fn through(&self) -> u64 { self.through }",
+          "replace": "pub fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaving_timed_always_0": {
+      "defect": "`timed` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "pub fn timed(&self) -> u64 { self.timed }",
+          "replace": "pub fn timed(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "timed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

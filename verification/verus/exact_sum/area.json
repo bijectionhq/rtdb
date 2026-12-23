@@ -237,6 +237,40 @@
           "category": "requires not satisfied"
         }
       ]
+    },
+    "with_sign_always_0": {
+      "defect": "`with_sign` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "find": "pub(super) fn with_sign(negative: bool, bits: u64) -> u64 { if negative { bits + SIGN } else { bits } }",
+          "replace": "pub(super) fn with_sign(negative: bool, bits: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/answer.rs",
+          "function": "with_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "linearsum_contributors_always_0": {
+      "defect": "`contributors` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "pub fn contributors(&self) -> i128 { self.contributors }",
+          "replace": "pub fn contributors(&self) -> i128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "contributors",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -355,6 +355,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "at_or_above_moves_the_bound_of_at_mark": {
+      "defect": "`at_or_above` compares `at <= mark` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "fn at_or_above(mark: Option<u64>, at: u64) -> bool {\n    match mark { Some(mark) => at <= mark, None => false }",
+          "replace": "fn at_or_above(mark: Option<u64>, at: u64) -> bool {\n    match mark { Some(mark) => at < mark, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "at_or_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "toldthrough_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "provedmark_erase_always_none": {
+      "defect": "`erase` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn erase(self) -> Option<u64> { self.erase }",
+          "replace": "pub fn erase(self) -> Option<u64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "provedmark_owes_always_none": {
+      "defect": "`owes` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "pub fn owes(self) -> Option<u64> { self.owes }",
+          "replace": "pub fn owes(self) -> Option<u64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_at_inverts_at_through": {
+      "defect": "`is_at` compares `at == through` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at == through, None => false }",
+          "replace": "fn is_at(at: Option<u64>, through: u64) -> bool {\n    match at { Some(at) => at != through, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "is_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

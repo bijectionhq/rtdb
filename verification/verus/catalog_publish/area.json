@@ -137,6 +137,23 @@
         "function": "covers_cut",
         "category": "postcondition not satisfied"
       }]
+    },
+    "can_close_below_without_bound_floor": {
+      "defect": "`can_close_below` no longer asks for `bound <= floor`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "bound <= floor && bound <= flushed\n}",
+          "replace": "bound <= flushed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "can_close_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

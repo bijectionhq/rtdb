@@ -46,6 +46,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tag_of_confuses_timeseriesvaluetype_int64": {
+      "defect": "`tag_of` answers `1` where it must answer `0` for `TimeSeriesValueType::Int64`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "find": "TimeSeriesValueType::Int64 => 0,\n        TimeSeriesValueType::Float64 => 1,",
+          "replace": "TimeSeriesValueType::Int64 => 1,\n        TimeSeriesValueType::Float64 => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/value_tag.rs",
+          "function": "tag_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

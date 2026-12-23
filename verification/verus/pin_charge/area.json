@@ -19,6 +19,57 @@
       "defect": "A full unrelated class blocks the requested class.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if selected && charged { count + 1 }","replace":"if charged { count + 1 }"}],
       "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"count_step","category":"postcondition not satisfied"}]
+    },
+    "default_slots_omits_durable": {
+      "defect": "`default_slots` never takes the branch of `durable`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub const fn default_slots(durable: bool) -> usize {\n    if durable { 192 } else { 64 }",
+          "replace": "pub const fn default_slots(durable: bool) -> usize {\n    if false && durable { 192 } else { 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "default_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "surviving_omits_placements_releases": {
+      "defect": "`surviving` never takes the branch of `placements > releases`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if placements > releases { placements } else { releases }",
+          "replace": "pub fn surviving(placements: usize, releases: usize) -> usize {\n    if false && placements > releases { placements } else { releases }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "surviving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admits_always_true": {
+      "defect": "`admits` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "budget::count_admits_one(count, limit)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

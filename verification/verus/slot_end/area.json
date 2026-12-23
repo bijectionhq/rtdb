@@ -125,6 +125,74 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "slotend_is_at_inverts_first_0_at_0": {
+      "defect": "`is_at` compares `first.0 == at.0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "SlotEnd::At(first) => first.0 == at.0,",
+          "replace": "SlotEnd::At(first) => first.0 != at.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "is_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slotend_is_sealed_always_true": {
+      "defect": "`is_sealed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "pub fn is_sealed(self) -> bool { matches!(self, SlotEnd::Sealed) }",
+          "replace": "pub fn is_sealed(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "is_sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slotend_is_live_always_true": {
+      "defect": "`is_live` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "pub fn is_live(self) -> bool { matches!(self, SlotEnd::Live) }",
+          "replace": "pub fn is_live(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slotends_into_slots_always_vec_new": {
+      "defect": "`into_slots` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "find": "pub fn into_slots(self) -> Vec<SlotEnd> { self.ends }",
+          "replace": "pub fn into_slots(self) -> Vec<SlotEnd> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "into_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

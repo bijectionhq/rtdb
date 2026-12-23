@@ -120,6 +120,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "civildate_month_length_confuses_2": {
+      "defect": "`month_length` answers `30` where it must answer `if leap_year(year) { 29 } else { 28 }` for `2`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "2 => if leap_year(year) { 29 } else { 28 },",
+          "replace": "2 => 30,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "month_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civildate_epoch_day_always_0": {
+      "defect": "`epoch_day` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "pub fn epoch_day(self) -> i64 { self.epoch_day }",
+          "replace": "pub fn epoch_day(self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "epoch_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

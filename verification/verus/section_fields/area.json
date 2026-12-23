@@ -131,6 +131,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decidedthrough_is_known_asks_is_none_for_is_some": {
+      "defect": "`is_known` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "find": "pub(crate) fn is_known(self) -> bool { self.0.is_some() }",
+          "replace": "pub(crate) fn is_known(self) -> bool { self.0.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+          "function": "is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "indexrows_is_known_asks_is_none_for_is_some": {
+      "defect": "`is_known` calls `is_none` in place of `is_some` in `self.0.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "pub(crate) fn is_known(self) -> bool { self.0.is_some() }",
+          "replace": "pub(crate) fn is_known(self) -> bool { self.0.is_none() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "function": "is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_one_always_vec_new": {
+      "defect": "`write_one` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "proof! { assert(out@ =~= one(a)); }\n    out",
+          "replace": "proof! { assert(out@ =~= one(a)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_three_always_vec_new": {
+      "defect": "`write_three` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "proof! { assert(out@ =~= three(a, b, c)); }\n    out",
+          "replace": "proof! { assert(out@ =~= three(a, b, c)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "write_three",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historypinrequestrefused_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_one(self.request) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historywindow_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_one(self.micros) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "historyfloorraised_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_two(self.position.0, self.time) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "punctured_payload_always_vec_new": {
+      "defect": "`payload` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "pub(crate) fn payload(&self) -> Vec<u8> { write_two(self.issuer.0, self.erase.0) }",
+          "replace": "pub(crate) fn payload(&self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -92,6 +92,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "bitreader_has_spare_byte_always_true": {
+      "defect": "`has_spare_byte` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "from < self.bytes.len()",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "has_spare_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

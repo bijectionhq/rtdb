@@ -127,6 +127,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "join_always_vec_new": {
+      "defect": "`join` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "bytes\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

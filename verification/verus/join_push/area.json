@@ -193,6 +193,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "preserved_confuses_joinkind_inner": {
+      "defect": "`preserved` answers `Preserved::Left` where it must answer `Preserved::Neither` for `JoinKind::Inner`.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "pub fn preserved(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Neither,",
+          "replace": "pub fn preserved(kind: JoinKind) -> Preserved {\n    match kind {\n        JoinKind::Inner => Preserved::Left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "preserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

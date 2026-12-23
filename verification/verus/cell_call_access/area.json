@@ -208,6 +208,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "open_to_confuses_cellcall_grantroots_cellcall_rotategrantroot": {
+      "defect": "`open_to` answers `OpenTo::AnyCapability` where it must answer `OpenTo::Anybody` for `CellCall::GrantRoots | CellCall::RotateGrantRoot`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "find": "pub(super) fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,",
+          "replace": "pub(super) fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::AnyCapability,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "function": "open_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

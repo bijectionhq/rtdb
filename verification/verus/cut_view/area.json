@@ -107,6 +107,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cut_ahead_moves_the_bound_of_head_position": {
+      "defect": "`cut_ahead` compares `head < position` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head < position",
+          "replace": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head <= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "cut_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

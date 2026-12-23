@@ -82,6 +82,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "refillreason_is_refillable_always_true": {
+      "defect": "`is_refillable` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "find": "matches!(\n            self,\n            Self::LookaheadExhausted\n                | Self::ScoreDropBelowCutoff\n                | Self::CorpusStatsDrifted\n                | Self::FusedRankShift\n                | Self::PartnerKeyUncached\n        )",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "function": "is_refillable",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

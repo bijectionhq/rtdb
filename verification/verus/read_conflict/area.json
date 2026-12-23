@@ -87,6 +87,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "newest_after_moves_the_bound_of_snapshot_0": {
+      "defect": "`after` compares `snapshot < self.0` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "pub(super) fn after(self, snapshot: u64) -> bool { snapshot < self.0 }",
+          "replace": "pub(super) fn after(self, snapshot: u64) -> bool { snapshot <= self.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marks_row_after_always_true": {
+      "defect": "`row_after` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "self.whole.after(snapshot) || row.after(snapshot)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "function": "row_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

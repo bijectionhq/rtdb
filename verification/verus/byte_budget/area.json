@@ -148,6 +148,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "times_confuses_some_product": {
+      "defect": "`times` answers `Err(RefillReason::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "find": "Some(product) => Ok(product),",
+          "replace": "Some(product) => Err(RefillReason::MemoryBound),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "function": "times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "part_omits_asked_held": {
+      "defect": "`part` never takes the branch of `asked < held`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn part(asked: u64, held: u64) -> u64 { if asked < held { asked } else { held } }",
+          "replace": "pub fn part(asked: u64, held: u64) -> u64 { if false && asked < held { asked } else { held } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capped_always_0": {
+      "defect": "`capped` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "match ceiling {\n        Some(cap) => part(room, cap.saturating_sub(held)),\n        None => room,\n    }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "capped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_limit_always_0": {
+      "defect": "`limit` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn limit(&self) -> u64 { self.limit }",
+          "replace": "pub fn limit(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_held_always_0": {
+      "defect": "`held` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn held(&self) -> u64 { self.held }",
+          "replace": "pub fn held(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_peak_always_0": {
+      "defect": "`peak` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn peak(&self) -> u64 { self.peak }",
+          "replace": "pub fn peak(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "peak",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_room_always_0": {
+      "defect": "`room` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn room(&self) -> u64 { self.limit.saturating_sub(self.held) }",
+          "replace": "pub fn room(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "meter_excess_always_0": {
+      "defect": "`excess` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "pub fn excess(&self) -> u64 { self.held.saturating_sub(self.limit) }",
+          "replace": "pub fn excess(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "excess",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

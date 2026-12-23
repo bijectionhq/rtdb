@@ -2159,6 +2159,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "starts_always_true": {
+      "defect": "`starts` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "found\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_inverts_raw_root_len_b": {
+      "defect": "`reserved` compares `raw[root.len()] == b'/'` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "starts(raw, root) && (raw.len() == root.len() || raw[root.len()] == b'/')",
+          "replace": "starts(raw, root) && (raw.len() == root.len() || raw[root.len()] != b'/')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "objectkey_valid_component_always_true": {
+      "defect": "`valid_component` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "allowed(component.as_bytes(), false)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "valid_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readsince_follows_always_true": {
+      "defect": "`follows` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "pub fn follows(self, observed: Observed) -> bool { began_after(self.0, observed.0) }",
+          "replace": "pub fn follows(self, observed: Observed) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_digest_always_true": {
+      "defect": "`same_digest` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "equal\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_always_true": {
+      "defect": "`named` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_ships_to_recovery_always_true": {
+      "defect": "`ships_to_recovery` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "matches!(self, Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::RootOfPositions)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "ships_to_recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_sealed_always_true": {
+      "defect": "`sealed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "pub fn sealed(self) -> bool { matches!(self.space(), FamilySpace::Unit) }",
+          "replace": "pub fn sealed(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyfamily_space_confuses_object_catalogpage_eraseledger_eraseprogress": {
+      "defect": "`space` answers `FamilySpace::Immutable` where it must answer `FamilySpace::Unit` for `Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch |...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "find": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,",
+          "replace": "Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Immutable,\n            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name/family.rs",
+          "function": "space",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

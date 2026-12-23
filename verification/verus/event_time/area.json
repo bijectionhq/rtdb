@@ -172,6 +172,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "eventposition_coordinates_confuses_some_at": {
+      "defect": "`coordinates` answers `None` where it must answer `Some((at.transaction.0, at.ordinal))` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "find": "Some(at) => Some((at.transaction.0, at.ordinal)),\n            None => None,",
+          "replace": "Some(at) => None,\n            None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "function": "coordinates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "eventposition_transaction_of_confuses_some_at": {
+      "defect": "`transaction_of` answers `None` where it must answer `Some(at.transaction.0)` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "find": "Some(at) => Some(at.transaction.0),\n            None => None,",
+          "replace": "Some(at) => None,\n            None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_position.rs",
+          "function": "transaction_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interval_is_empty_inverts_lower_0_upper_0": {
+      "defect": "`is_empty` compares `self.lower.0 == self.upper.0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "pub fn is_empty(self) -> bool { self.lower.0 == self.upper.0 }",
+          "replace": "pub fn is_empty(self) -> bool { self.lower.0 != self.upper.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interval_is_point_inverts_lower_0_1_upper_0": {
+      "defect": "`is_point` compares `self.lower.0 + 1 == self.upper.0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "pub fn is_point(self) -> bool { self.lower.0 < i64::MAX && self.lower.0 + 1 == self.upper.0 }",
+          "replace": "pub fn is_point(self) -> bool { self.lower.0 < i64::MAX && self.lower.0 + 1 != self.upper.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "is_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interval_intersects_asks_is_none_for_is_some": {
+      "defect": "`intersects` calls `is_none` in place of `is_some` in `self.intersection(other).is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "self.intersection(other).is_some()",
+          "replace": "self.intersection(other).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/interval.rs",
+          "function": "intersects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "source_always_0": {
+      "defect": "`source` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "find": "(bytes[24] as u64) << 56 | (bytes[25] as u64) << 48 | (bytes[26] as u64) << 40 | (bytes[27] as u64) << 32\n        | (bytes[28] as u64) << 24 | (bytes[29] as u64) << 16 | (bytes[30] as u64) << 8 | bytes[31] as u64",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

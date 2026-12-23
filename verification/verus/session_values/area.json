@@ -188,6 +188,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "optionupdate_is_unchanged_always_true": {
+      "defect": "`is_unchanged` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "pub fn is_unchanged(&self) -> bool { matches!(self, Self::Unchanged) }",
+          "replace": "pub fn is_unchanged(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_is_open_inverts_matches_idle": {
+      "defect": "`is_open` takes `!matches!(self, Self::Idle)` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }",
+          "replace": "pub fn is_open(&self) -> bool { matches!(self, Self::Idle) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txnstate_is_read_write_always_true": {
+      "defect": "`is_read_write` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "find": "pub(super) fn is_read_write(&self) -> bool { matches!(self, Self::Writing(_)) }",
+          "replace": "pub(super) fn is_read_write(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/phase.rs",
+          "function": "is_read_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sessionclock_is_fixed_always_true": {
+      "defect": "`is_fixed` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "pub fn is_fixed(self) -> bool { matches!(self, Self::Fixed(_)) }",
+          "replace": "pub fn is_fixed(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "function": "is_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "txncharacteristics_is_read_only_always_true": {
+      "defect": "`is_read_only` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "pub fn is_read_only(&self) -> bool { matches!(self, Self::ReadOnly) }",
+          "replace": "pub fn is_read_only(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "is_read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

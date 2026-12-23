@@ -278,6 +278,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "in_path_always_true": {
+      "defect": "`in_path` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "matches!(compare_base4_path(id, path), std::cmp::Ordering::Equal)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "in_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "below_always_vec_new": {
+      "defect": "`below` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "out\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

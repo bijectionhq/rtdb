@@ -112,6 +112,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "is_keyed_write_answers_false_for_work_changesunderkey": {
+      "defect": "`is_keyed_write` answers `false` where it must answer `true` for `Work::ChangesUnderKey`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "Work::ChangesUnderKey => true,\n        Work::Reads | Work::Changes => false,",
+          "replace": "Work::ChangesUnderKey => false,\n        Work::Reads | Work::Changes => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "is_keyed_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bears_always_true": {
+      "defect": "`bears` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "find": "matches!(verb, Verb::Create | Verb::Attach)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
+          "function": "bears",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

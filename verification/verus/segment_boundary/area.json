@@ -2420,6 +2420,193 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "diagnostics_prior_use_unknown_always_true": {
+      "defect": "`prior_use_unknown` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.prior_use_unknown\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_without_tenure_epoch": {
+      "defect": "`holds` no longer asks for `tenure == epoch`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "tenure == epoch && fenced <= head\n}",
+          "replace": "fenced <= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_parked_always_true": {
+      "defect": "`parked` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn parked(&self) -> bool { self.parked }",
+          "replace": "pub(crate) fn parked(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "self.round.head()\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn head(&self) -> u64 { self.claim.head() }",
+          "replace": "pub(crate) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn epoch(&self) -> u64 { self.claim.round.epoch() }",
+          "replace": "pub(crate) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_segment_always_0": {
+      "defect": "`segment` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn segment(&self) -> u128 { self.claim.round.segment() }",
+          "replace": "pub(crate) fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_fenced_always_0": {
+      "defect": "`fenced` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn fenced(&self) -> u64 { self.claim.fenced }",
+          "replace": "pub(crate) fn fenced(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_acknowledged_always_0": {
+      "defect": "`acknowledged` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn acknowledged(&self) -> u64 { self.acknowledged }",
+          "replace": "pub(crate) fn acknowledged(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "serving_captures_inverts_prefix_head_claim_round_head": {
+      "defect": "`captures` compares `prefix_head == self.claim.round.head()` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head == self.claim.round.head() }",
+          "replace": "pub(crate) fn captures(&self, prefix_head: u64) -> bool { prefix_head != self.claim.round.head() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "captures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forward_moves_the_bound_of_durable_next": {
+      "defect": "`forward` compares `durable <= next` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "find": "durable <= next\n}",
+          "replace": "durable < next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "function": "forward",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

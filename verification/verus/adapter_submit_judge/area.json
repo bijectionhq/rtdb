@@ -2433,6 +2433,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "contains_moves_the_bound_of_from_at": {
+      "defect": "`contains` compares `from <= at` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "from <= at && match to {",
+          "replace": "from < at && match to {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlaps_moves_the_bound_of_since_end": {
+      "defect": "`overlaps` compares `since < end` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "Some(end) => since < end,",
+          "replace": "Some(end) => since <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moved_always_true": {
+      "defect": "`moved` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "find": "contains(from, to, present) != contains(from, to, commit)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/instants.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_stored_answers_true_for_none": {
+      "defect": "`is_stored` answers `true` where it must answer `false` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "function": "is_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judge_window_omits_assigned_not_before": {
+      "defect": "`judge_window` omits the check `assigned < not_before`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "WindowBounds::NotBefore(not_before) => {\n            if assigned < not_before {",
+          "replace": "WindowBounds::NotBefore(not_before) => {\n            if false && assigned < not_before {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "judge_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_omits_b_a": {
+      "defect": "`earlier` never takes the branch of `b < a`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "find": "fn earlier(left: Option<u64>, right: Option<u64>) -> Option<u64> {\n    match (left, right) {\n        (Some(a), Some(b)) => Some(if b < a { b } else { a }),",
+          "replace": "fn earlier(left: Option<u64>, right: Option<u64>) -> Option<u64> {\n    match (left, right) {\n        (Some(a), Some(b)) => Some(if false && b < a { b } else { a }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/unchanged.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

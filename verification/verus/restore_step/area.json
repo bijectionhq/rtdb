@@ -336,6 +336,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "admittedrestore_database_always_0": {
+      "defect": "`database` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "pub fn database(&self) -> u128 { self.database }",
+          "replace": "pub fn database(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admittedrestore_ends_suspension_always_true": {
+      "defect": "`ends_suspension` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "pub fn ends_suspension(&self) -> bool { self.ends_suspension }",
+          "replace": "pub fn ends_suspension(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "ends_suspension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_time_inverts_a_b": {
+      "defect": "`same_time` compares `a == b` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "(Some(a), Some(b)) => a == b,",
+          "replace": "(Some(a), Some(b)) => a != b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "same_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

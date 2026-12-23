@@ -210,6 +210,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "split_parts_always_0": {
+      "defect": "`parts` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn parts(self) -> usize { (1u32 << self.bits) as usize }",
+          "replace": "pub fn parts(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nesting_turns_always_0": {
+      "defect": "`turns` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn turns(self) -> usize { (1u32 << (self.probe.bits - self.build.bits)) as usize }",
+          "replace": "pub fn turns(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walk_part_always_0": {
+      "defect": "`part` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "pub fn part(self) -> usize { self.part }",
+          "replace": "pub fn part(self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

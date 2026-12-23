@@ -63,6 +63,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retained_reflected_at_always_0": {
+      "defect": "`reflected_at` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "pub(super) fn reflected_at(&self) -> u64 { self.reflected_at }",
+          "replace": "pub(super) fn reflected_at(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "reflected_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_oldest_always_none": {
+      "defect": "`oldest` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "pub(super) fn oldest(&self) -> Option<u64> { self.oldest }",
+          "replace": "pub(super) fn oldest(&self) -> Option<u64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_bound_confuses_some_at": {
+      "defect": "`bound` answers `u64::MAX` where it must answer `at` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "match self.oldest { Some(at) => at, None => u64::MAX }",
+          "replace": "match self.oldest { Some(at) => u64::MAX, None => u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_follows_always_true": {
+      "defect": "`follows` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "pub(super) fn follows(&self, at: u64) -> bool { retired_after(self.oldest, at) }",
+          "replace": "pub(super) fn follows(&self, at: u64) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -46,6 +46,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "birth_parent_confuses_some_lost": {
+      "defect": "`parent` answers `None` where it must answer `Some(lost)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Self::Successor { lost, .. } => Some(lost),",
+          "replace": "Self::Successor { lost, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_begins_confuses_begins": {
+      "defect": "`begins` answers `Begins::At(Version(0))` where it must answer `begins`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Self::Successor { begins, .. } => begins,",
+          "replace": "Self::Successor { begins, .. } => Begins::At(Version(0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "function": "begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

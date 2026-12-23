@@ -96,6 +96,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "reported_position_always_0": {
+      "defect": "`position` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "pub(super) fn position(&self) -> u64 { self.0 }",
+          "replace": "pub(super) fn position(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

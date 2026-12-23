@@ -197,6 +197,74 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "cellid_raw_always_0": {
+      "defect": "`raw` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "pub fn raw(self) -> u64 { self.0 }",
+          "replace": "pub fn raw(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "raw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cellid_lsb_always_0": {
+      "defect": "`lsb` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "pub(super) fn lsb(self) -> u64 { self.0 & !(self.0 - 1) }",
+          "replace": "pub(super) fn lsb(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "lsb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cellid_contains_without_first_other_0": {
+      "defect": "`contains` no longer asks for `first <= other.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "first <= other.0 && other.0 <= last",
+          "replace": "other.0 <= last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_always_0": {
+      "defect": "`key` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "pub(crate) fn key(class: u8, id: CellId) -> i64 { key_raw(class, id.raw()) }",
+          "replace": "pub(crate) fn key(class: u8, id: CellId) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

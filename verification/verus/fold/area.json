@@ -3508,6 +3508,227 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "following_always_none": {
+      "defect": "`following` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "head.checked_add(1)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framechain_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "find": "pub fn through(&self) -> u64 { self.through }",
+          "replace": "pub fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/chain.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charges_bytes_always_0": {
+      "defect": "`bytes` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.held\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charges_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "pub(super) fn len(&self) -> usize { self.rows.len() }",
+          "replace": "pub(super) fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shown_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "pub(super) fn head(&self) -> u64 { self.standing.visited.head() }",
+          "replace": "pub(super) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shown_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "pub(super) fn epoch(&self) -> u64 { self.standing.visited.epoch() }",
+          "replace": "pub(super) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visited_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn head(&self) -> u64 { self.head }",
+          "replace": "pub(super) fn head(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visited_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub(super) fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_start_always_0": {
+      "defect": "`start` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn start(&self) -> u64 { self.start }",
+          "replace": "pub fn start(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_image_always_0": {
+      "defect": "`image` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn image(&self) -> u64 { self.image }",
+          "replace": "pub fn image(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_head_always_0": {
+      "defect": "`head` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "self.head\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub fn epoch(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replayed_floor_always_0": {
+      "defect": "`floor` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn floor(&self) -> u64 { self.floor }",
+          "replace": "pub fn floor(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

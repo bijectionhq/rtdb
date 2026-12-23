@@ -74,6 +74,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "declaredline_replacing_always_empty": {
+      "defect": "`replacing` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "pub fn replacing(&self) -> &[(Version, (Timestamp, T))] { self.later.entries() }",
+          "replace": "pub fn replacing(&self) -> &[(Version, (Timestamp, T))] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "replacing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

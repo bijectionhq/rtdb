@@ -186,6 +186,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "attemptfailurekind_is_definite_always_true": {
+      "defect": "`is_definite` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "find": "pub(super) fn is_definite(self) -> bool { matches!(self.write_state().effect(), OutcomeEffect::NotApplied) }",
+          "replace": "pub(super) fn is_definite(self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
+          "function": "is_definite",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

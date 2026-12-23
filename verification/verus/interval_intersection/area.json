@@ -115,6 +115,23 @@
         "function": "projection_projects_to_the_link",
         "category": "assertion failed"
       }]
+    },
+    "admit_fragment_omits_clamp_valid": {
+      "defect": "`admit_fragment` never takes the branch of `clamp_valid`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/interval_step.rs",
+          "find": "Some(if clamp_valid { overlap } else { valid })\n}",
+          "replace": "Some(if false && clamp_valid { overlap } else { valid })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/interval_step.rs",
+          "function": "admit_fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

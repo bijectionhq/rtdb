@@ -73,6 +73,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "magnitude_always_0": {
+      "defect": "`magnitude` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "find": "if x < 0 { (-(x + 1)) as u128 + 1 } else { x as u128 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negated_always_0": {
+      "defect": "`negated` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "find": "if size == 170141183460469231731687303715884105728 { i128::MIN } else { -(size as i128) }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/division.rs",
+          "function": "negated",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

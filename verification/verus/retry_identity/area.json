@@ -1246,6 +1246,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "budget_backoff_always_0": {
+      "defect": "`backoff` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "pub(super) fn backoff(self) -> u64 { self.backoff_us }",
+          "replace": "pub(super) fn backoff(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "backoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partcell_encoded_len_asks_is_some_for_is_none": {
+      "defect": "`encoded_len` calls `is_some` in place of `is_none` in `self.0.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if self.0.is_none() { 1 } else { 17 }",
+          "replace": "if self.0.is_some() { 1 } else { 17 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "encoded_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partcell_encode_always_vec_new": {
+      "defect": "`encode` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "match self.0 {\n            None => vec![HOME_TAG],\n            Some((start, last)) => {\n                let mut bytes = Vec::with_capacity(self.encoded_len());\n                bytes.push(RANGE_TAG);\n                bytes.extend_from_slice(&big_endian::encode(start));\n                bytes.extend_from_slice(&big_endian::encode(last));\n                bytes\n            }\n        }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "perpetualidentity_payload_always_empty": {
+      "defect": "`payload` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "&self.bytes[1..]",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundedidentity_nonce_always_empty": {
+      "defect": "`nonce` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "&self.bytes[HORIZON_BYTES..]",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "nonce",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundedidentity_expired_always_true": {
+      "defect": "`expired` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "expired(Some(self.horizon()), witnessed)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_horizon_always_none": {
+      "defect": "`horizon` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(_) => None,\n            Self::Bounded(bounded) => Some(bounded.horizon()),\n        }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_expired_asks_is_none_for_is_some": {
+      "defect": "`expired` calls `is_none` in place of `is_some` in `self.expired_horizon(witnessed).is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "self.expired_horizon(witnessed).is_some()",
+          "replace": "self.expired_horizon(witnessed).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_as_bytes_always_empty": {
+      "defect": "`as_bytes` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.as_bytes(),\n            Self::Bounded(bounded) => bounded.as_bytes(),\n        }",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retryidentity_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.into_bytes(),\n            Self::Bounded(bounded) => bounded.into_bytes(),\n        }",
+          "replace": "Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

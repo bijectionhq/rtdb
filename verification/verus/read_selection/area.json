@@ -109,6 +109,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "source_follows_always_true": {
+      "defect": "`follows` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "pub(crate) fn follows(&self) -> bool { matches!(self, Self::Followed(_)) }",
+          "replace": "pub(crate) fn follows(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/head_source.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readselector_is_linearizable_always_true": {
+      "defect": "`is_linearizable` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "matches!(self.point, ReadPoint::Linearizable)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "is_linearizable",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -84,6 +84,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "review_at_always_0": {
+      "defect": "`review_at` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "if from > i64::MAX - REVIEW { i64::MAX } else { from + REVIEW }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "review_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

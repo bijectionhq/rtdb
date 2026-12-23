@@ -490,6 +490,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_cut_without_a_basis_is_at_b_basis": {
+      "defect": "`same_cut` no longer asks for `a.basis.is_at(b.basis.database_id(), b.basis.position())`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "a.basis.is_at(b.basis.database_id(), b.basis.position()) && a.system_time.0 == b.system_time.0",
+          "replace": "a.system_time.0 == b.system_time.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "databaseid_same_always_true": {
+      "defect": "`same` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "proof! { if same { assert(self.0 =~= other.0); } }\n        same",
+          "replace": "proof! { if same { assert(self.0 =~= other.0); } }\n        true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -204,6 +204,23 @@
         "function": "merge_overflow_rows",
         "category": "precondition not satisfied"
       }]
+    },
+    "row_index_always_0": {
+      "defect": "`row_index` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "key.1\n}",
+          "replace": "0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "row_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -899,6 +899,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pagestart_finishes_without_inside": {
+      "defect": "`finishes` no longer asks for `self.inside`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "find": "Some(cap) => self.inside && cap == self.after,",
+          "replace": "Some(cap) => cap == self.after,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_start.rs",
+          "function": "finishes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rowcommit_origin_without_discloses": {
+      "defect": "`origin` no longer asks for `self.discloses`.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "find": "if self.discloses && (masked || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }",
+          "replace": "if (masked || self.is_settled()) { PutOrigin::Written { masked } } else { PutOrigin::Unstated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/row_commit.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_omits_left_right": {
+      "defect": "`later` never takes the branch of `left < right`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "fn later(left: u64, right: u64) -> u64 { if left < right { right } else { left } }",
+          "replace": "fn later(left: u64, right: u64) -> u64 { if false && left < right { right } else { left } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "pub fn through(self) -> u64 { self.through }",
+          "replace": "pub fn through(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

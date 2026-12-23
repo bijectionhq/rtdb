@@ -170,6 +170,40 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "vacancy_hash_always_0": {
+      "defect": "`hash` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn hash(&self) -> u32 { self.hash }",
+          "replace": "pub fn hash(&self) -> u32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slottable_slots_always_0": {
+      "defect": "`slots` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "pub fn slots(&self) -> usize { self.cells.len() }",
+          "replace": "pub fn slots(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

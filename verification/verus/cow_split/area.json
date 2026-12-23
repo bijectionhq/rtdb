@@ -133,6 +133,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ceil_div_always_0": {
+      "defect": "`ceil_div` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "if count % max == 0 {\n        whole\n    } else {\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert(whole < count) by (nonlinear_arith)\n                requires max > 0, count % max != 0, whole == count / max;\n        }\n        whole + 1\n    }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "ceil_div",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

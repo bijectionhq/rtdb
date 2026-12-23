@@ -499,6 +499,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "query_clock_omits_cut_observed": {
+      "defect": "`query_clock` never takes the branch of `cut <= observed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "if cut <= observed { observed } else { cut }\n}",
+          "replace": "if false && cut <= observed { observed } else { cut }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "query_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

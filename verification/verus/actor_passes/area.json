@@ -48,6 +48,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "passes_is_ending_answers_true": {
+      "defect": "`is_ending` answers `true` where it must answer `false`.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "Self::Resting | Self::Passing { again: _ } => false,",
+          "replace": "Self::Resting | Self::Passing { again: _ } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "is_ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

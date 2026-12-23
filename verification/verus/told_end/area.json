@@ -406,6 +406,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_end_answers_false_for_endread_silent_endread_silent": {
+      "defect": "`same_end` answers `false` where it must answer `true` for `(EndRead::Silent, EndRead::Silent) | (EndRead::Dropped, EndRead::Dropped) | (EndRead::Ended, EndR...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "find": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => true,",
+          "replace": "| (EndRead::Lost, EndRead::Lost) | (EndRead::Unexplained, EndRead::Unexplained) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/told_end.rs",
+          "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

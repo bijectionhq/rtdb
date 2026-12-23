@@ -88,6 +88,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "start_of_layout_always_vec_new": {
+      "defect": "`start_of_layout` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation)); }\n    out",
+          "replace": "proof! { assert(out@ =~= head(id@, true) + big_endian::bytes(generation)); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "start_of_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_always_vec_new": {
+      "defect": "`write` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "proof! { assert(out@ =~= spelled(Parts { id: id@, lane, place: place@ })); }\n    out",
+          "replace": "proof! { assert(out@ =~= spelled(Parts { id: id@, lane, place: place@ })); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

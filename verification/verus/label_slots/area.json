@@ -123,6 +123,74 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "stems_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.held.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stems_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn len(&self) -> usize { self.held.len() }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dictionary_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn as_slice(&self) -> &[Tag] { self.stems.as_slice() }",
+          "replace": "pub fn as_slice(&self) -> &[Tag] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slots_bits_always_0": {
+      "defect": "`bits` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "pub fn bits(self) -> u128 { self.bits }",
+          "replace": "pub fn bits(self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

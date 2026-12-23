@@ -162,6 +162,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "writeradmission_is_suspended_answers_false": {
+      "defect": "`is_suspended` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "find": "Self::Suspended { .. } => true,",
+          "replace": "Self::Suspended { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "function": "is_suspended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writeradmission_retired_through_always_0": {
+      "defect": "`retired_through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "find": "match self {\n            Self::Serving { retired_through } => retired_through,\n            Self::Suspended { retired_through, .. } => retired_through,\n        }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "function": "retired_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

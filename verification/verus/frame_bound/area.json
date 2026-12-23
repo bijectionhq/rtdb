@@ -63,6 +63,23 @@
         "function": "bound",
         "category": "postcondition not satisfied"
       }]
+    },
+    "reflected_moves_the_bound_of_at_version": {
+      "defect": "`reflected` compares `at <= version` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "Some(at) => if at <= version { Some(at) } else { None },\n        None => None,",
+          "replace": "Some(at) => if at < version { Some(at) } else { None },\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "function": "reflected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

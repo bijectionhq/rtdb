@@ -200,6 +200,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "with_name_always_vec_new": {
+      "defect": "`with_name` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "named\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "with_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_through_confuses_observation_compactedthrough_end": {
+      "defect": "`through` answers `self.start` where it must answer `end` for `Observation::CompactedThrough(end)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "pub(crate) fn through(self) -> u64 {\n        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => end }",
+          "replace": "pub(crate) fn through(self) -> u64 {\n        match self.observation { Observation::Admitted(_) => self.start, Observation::CompactedThrough(end) => self.start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "openerases_entries_always_empty": {
+      "defect": "`entries` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "pub(crate) fn entries(&self) -> &[Entry] { self.entries.as_slice() }",
+          "replace": "pub(crate) fn entries(&self) -> &[Entry] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "openerases_closed_always_none": {
+      "defect": "`closed` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "pub(crate) fn closed(&self) -> Option<u64> { self.closed }",
+          "replace": "pub(crate) fn closed(&self) -> Option<u64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "openerases_newest_confuses_some_closed": {
+      "defect": "`newest` answers `0` where it must answer `closed` for `Some(closed)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "match self.closed { Some(closed) => closed, None => 0 }",
+          "replace": "match self.closed { Some(closed) => 0, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -132,6 +132,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "validselect_is_present_always_true": {
+      "defect": "`is_present` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "find": "matches!(self, Self::Present(_))",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "function": "is_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validselect_present_confuses_present_instant": {
+      "defect": "`present` answers `None` where it must answer `Some(*instant)` for `Self::Present(instant)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "find": "Self::Present(instant) => Some(*instant),",
+          "replace": "Self::Present(instant) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "function": "present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validselect_at_commit_confuses_other": {
+      "defect": "`at_commit` answers `Self::At(commit)` where it must answer `other` for `other`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "find": "other => other,\n        }",
+          "replace": "other => Self::At(commit),\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "function": "at_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validselect_before_present_moves_the_bound_of_commit_instant": {
+      "defect": "`before_present` compares `commit < *instant` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "find": "Self::Present(instant) => commit < *instant,",
+          "replace": "Self::Present(instant) => commit <= *instant,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "function": "before_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_new_moves_the_bound_of_from_to_unwrap_or_i64_max": {
+      "defect": "`new` compares `from < to.unwrap_or(i64::MAX)` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }",
+          "replace": "if from <= to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_from_always_0": {
+      "defect": "`from` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "pub fn from(&self) -> i64 { self.from }",
+          "replace": "pub fn from(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_to_always_none": {
+      "defect": "`to` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "pub fn to(&self) -> Option<i64> { self.to }",
+          "replace": "pub fn to(&self) -> Option<i64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_contains_always_true": {
+      "defect": "`contains` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }",
+          "replace": "pub fn contains(&self, instant: i64) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "validtime_overlaps_always_true": {
+      "defect": "`overlaps` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "find": "instants::overlaps(self.from, self.to, other.from, other.to)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/valid_time.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "instant_retract_interval_always_none": {
+      "defect": "`retract_interval` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/instant.rs",
+          "find": "ValidTime::new(from, to)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/instant.rs",
+          "function": "retract_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

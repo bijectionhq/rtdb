@@ -127,6 +127,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "single_always_vec_new": {
+      "defect": "`single` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "rows\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

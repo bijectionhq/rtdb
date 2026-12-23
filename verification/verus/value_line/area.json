@@ -144,6 +144,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "valueline_is_empty_always_true": {
+      "defect": "`is_empty` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.entries.is_empty() }",
+          "replace": "pub fn is_empty(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valueline_entries_always_empty": {
+      "defect": "`entries` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "pub fn entries(&self) -> &[(Version, T)] { self.entries.as_slice() }",
+          "replace": "pub fn entries(&self) -> &[(Version, T)] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valueline_last_version_always_none": {
+      "defect": "`last_version` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(self.entries[count - 1].0)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "last_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "valueline_forget_first_always_none": {
+      "defect": "`forget_first` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "last\n    }",
+          "replace": "None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "forget_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

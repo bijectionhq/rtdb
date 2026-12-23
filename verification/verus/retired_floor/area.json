@@ -102,6 +102,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "finite_without_i64_min_at": {
+      "defect": "`finite` no longer asks for `i64::MIN < at`.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "pub(super) fn finite(at: i64) -> bool { i64::MIN < at && at < i64::MAX }",
+          "replace": "pub(super) fn finite(at: i64) -> bool { at < i64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "finite",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

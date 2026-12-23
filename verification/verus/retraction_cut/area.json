@@ -176,6 +176,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "write_bitmap_answers_false": {
+      "defect": "`write_bitmap` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "true",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "write_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_delta_always_true": {
+      "defect": "`write_delta` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "stored\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "function": "write_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

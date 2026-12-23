@@ -2127,6 +2127,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "supplied_bound_omits_bound_i64_max_i128": {
+      "defect": "`supplied_bound` never takes the branch of `bound < i64::MAX as i128`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if bound < i64::MAX as i128 {",
+          "replace": "if false && bound < i64::MAX as i128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "supplied_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

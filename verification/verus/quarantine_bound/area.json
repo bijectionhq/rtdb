@@ -227,6 +227,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "same_end_without_a_last_b_last": {
+      "defect": "`same_end` no longer asks for `a.last == b.last`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "find": "a.last == b.last && same_chain(&a.chain, &b.chain)",
+          "replace": "same_chain(&a.chain, &b.chain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/dispute.rs",
+          "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

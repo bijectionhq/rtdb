@@ -191,6 +191,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "readthrough_through_always_0": {
+      "defect": "`through` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "pub(crate) fn through(&self) -> u64 { self.through }",
+          "replace": "pub(crate) fn through(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

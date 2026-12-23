@@ -72,6 +72,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fileblock_metadata_length_always_0": {
+      "defect": "`metadata_length` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn metadata_length(&self) -> u64 { self.body - self.start }",
+          "replace": "pub fn metadata_length(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "metadata_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fileblock_body_length_always_0": {
+      "defect": "`body_length` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "find": "pub fn body_length(&self) -> u64 { self.end - self.body }",
+          "replace": "pub fn body_length(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/file_block.rs",
+          "function": "body_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

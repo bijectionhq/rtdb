@@ -311,6 +311,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "standing_withheld_always_true": {
+      "defect": "`withheld` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn withheld(&self) -> bool { self.withheld }",
+          "replace": "pub(super) fn withheld(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_answer_confuses_published_continued_deltas": {
+      "defect": "`answer` answers `BatchAnswer::Held` where it must answer `BatchAnswer::Applied(deltas)` for `Published::Continued(deltas)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Applied(deltas),",
+          "replace": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batchanswer_settled_confuses_batchanswer_applied_deltas": {
+      "defect": "`settled` answers `Err(Refusal::Overflow)` where it must answer `Ok(deltas)` for `BatchAnswer::Applied(deltas)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "find": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Ok(deltas),",
+          "replace": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Err(Refusal::Overflow),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -136,6 +136,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "keyspan_is_open_always_true": {
+      "defect": "`is_open` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "self.reaches(self.lo)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

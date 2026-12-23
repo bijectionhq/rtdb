@@ -88,6 +88,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "joined_always_vec_new": {
+      "defect": "`joined` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/window.rs",
+          "find": "key\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/window.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1789,6 +1789,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "lost_step_always_none": {
+      "defect": "`lost_step` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "successor\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "lost_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_time_answers_false_for_none": {
+      "defect": "`within_time` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "None => true,\n        Some(limit) => matches!(time, Some(t) if t <= limit),",
+          "replace": "None => false,\n        Some(limit) => matches!(time, Some(t) if t <= limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "within_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

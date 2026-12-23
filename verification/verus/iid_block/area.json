@@ -232,6 +232,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "less_always_true": {
+      "defect": "`less` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "iid_native::before(left, right)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rank_omits_less_left_right": {
+      "defect": "`rank` never takes the branch of `less(left, right)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(left, right) { Ordering::Less } else if less(right, left) { Ordering::Greater } else { Ordering::Equal }",
+          "replace": "if false && less(left, right) { Ordering::Less } else if less(right, left) { Ordering::Greater } else { Ordering::Equal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contains_always_true": {
+      "defect": "`contains` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if i < at { lex::order(keys@[i]@, key@); } else { lex::leads(key@, keys@[at as int]@, keys@[i]@); }\n            }\n        }\n    }\n    found",
+          "replace": "if i < at { lex::order(keys@[i]@, key@); } else { lex::leads(key@, keys@[at as int]@, keys@[i]@); }\n            }\n        }\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

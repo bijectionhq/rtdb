@@ -119,6 +119,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "logappend_rung_confuses_rung_client": {
+      "defect": "`rung` answers `Rung::Control` where it must answer `Rung::Client`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "pub(super) fn rung(self) -> Rung {\n        match self {\n            Self::Client | Self::Erasure { .. } => Rung::Client,",
+          "replace": "pub(super) fn rung(self) -> Rung {\n        match self {\n            Self::Client | Self::Erasure { .. } => Rung::Control,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "rung",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "logappend_can_wait_answers_false_for_deferrable": {
+      "defect": "`can_wait` answers `false` where it must answer `true` for `| Self::Deferrable`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "find": "Self::Client | Self::Erasure { .. } | Self::Deferrable => true,",
+          "replace": "Self::Client | Self::Erasure { .. } | Self::Deferrable => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/log_budget.rs",
+          "function": "can_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

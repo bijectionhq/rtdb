@@ -4982,6 +4982,176 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "boundrows_as_slice_always_empty": {
+      "defect": "`as_slice` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "find": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { self.writes.as_slice() }",
+          "replace": "pub(crate) fn as_slice(&self) -> &[&'a StagedWrite] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/staged.rs",
+          "function": "as_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_offset_always_0": {
+      "defect": "`offset` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "pub(crate) fn offset(&self) -> i64 { self.offset }",
+          "replace": "pub(crate) fn offset(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_commit_always_true": {
+      "defect": "`same_commit` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "same\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "same_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rolledevidence_segment_always_0": {
+      "defect": "`segment` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "pub(crate) fn segment(&self) -> u128 { self.segment }",
+          "replace": "pub(crate) fn segment(&self) -> u128 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "function": "segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seatoccupancy_epoch_confuses_occupied_held": {
+      "defect": "`epoch` answers `None` where it must answer `Some(held.0)` for `Self::Occupied(held)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => Some(held.0),",
+          "replace": "Self::Occupied(held) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seated_epoch_always_0": {
+      "defect": "`epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "pub(crate) fn epoch(&self) -> u64 {\n        self.epoch",
+          "replace": "pub(crate) fn epoch(&self) -> u64 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "phase_opened_seat_confuses_some_opened": {
+      "defect": "`opened_seat` answers `None` where it must answer `Some(*opened)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "Phase::Vacant { opened, .. } => Some(*opened),",
+          "replace": "Phase::Vacant { opened, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "function": "opened_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "due_rolled_always_true": {
+      "defect": "`rolled` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn rolled(&self) -> bool { self.rolled }",
+          "replace": "pub(crate) fn rolled(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "due_full_always_true": {
+      "defect": "`full` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn full(&self) -> bool { self.full }",
+          "replace": "pub(crate) fn full(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "released_offset_always_0": {
+      "defect": "`offset` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "find": "pub(crate) fn offset(&self) -> i64 { self.group.offset() }",
+          "replace": "pub(crate) fn offset(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

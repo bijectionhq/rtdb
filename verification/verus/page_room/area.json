@@ -84,6 +84,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "walkcount_next_always_0": {
+      "defect": "`next` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "pub(super) fn next(&self) -> usize { self.next }",
+          "replace": "pub(super) fn next(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "walkcount_candidates_always_0": {
+      "defect": "`candidates` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "pub(super) fn candidates(&self) -> usize { self.candidates }",
+          "replace": "pub(super) fn candidates(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "candidates",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

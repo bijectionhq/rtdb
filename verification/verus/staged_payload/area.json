@@ -572,6 +572,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pages_consume_answers_false": {
+      "defect": "`consume` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "true",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

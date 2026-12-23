@@ -191,6 +191,57 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "window_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "pub(super) fn len(self) -> u64 { 64 - self.leading - self.trailing }",
+          "replace": "pub(super) fn len(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_of_omits_leading_max_leading": {
+      "defect": "`of` never takes the branch of `leading > MAX_LEADING`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "leading: if leading > MAX_LEADING { MAX_LEADING } else { leading },",
+          "replace": "leading: if false && leading > MAX_LEADING { MAX_LEADING } else { leading },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_forgets_some_xor": {
+      "defect": "`kept` answers `None` in place of `Some(xor)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "if xor == 0 { return None; }\n    #[cfg(verus_keep_ghost)]\n    proof! { bits_stay_in_their_window(window, bits); }\n    Some(xor)",
+          "replace": "if xor == 0 { return None; }\n    #[cfg(verus_keep_ghost)]\n    proof! { bits_stay_in_their_window(window, bits); }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

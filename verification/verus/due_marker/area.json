@@ -87,6 +87,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "is_hex_without_48_byte": {
+      "defect": "`is_hex` no longer asks for `48 <= byte`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "(48 <= byte && byte <= 57) || (97 <= byte && byte <= 102) || (65 <= byte && byte <= 70)\n}",
+          "replace": "(byte <= 57) || (97 <= byte && byte <= 102) || (65 <= byte && byte <= 70)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "is_hex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hex_token_always_true": {
+      "defect": "`hex_token` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "hex_from(part, 0, len)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "hex_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -65,6 +65,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pagetimes_span_confuses_some_lower_upper": {
+      "defect": "`span` answers `(i64::MIN, i64::MAX)` where it must answer `(lower.0, upper.0)` for `Some((lower, upper))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "find": "Some((lower, upper)) => (lower.0, upper.0),",
+          "replace": "Some((lower, upper)) => (i64::MIN, i64::MAX),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

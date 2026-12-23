@@ -109,6 +109,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "morselconfig_step_inverts_morsel_rows_0": {
+      "defect": "`step` compares `self.morsel_rows == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "fn step(&self) -> usize { if self.morsel_rows == 0 { 1 } else { self.morsel_rows } }",
+          "replace": "fn step(&self) -> usize { if self.morsel_rows != 0 { 1 } else { self.morsel_rows } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "morselconfig_should_parallelize_moves_the_bound_of_effective_threads_total_rows_1": {
+      "defect": "`should_parallelize` compares `self.effective_threads(total_rows) > 1` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "self.effective_threads(total_rows) > 1",
+          "replace": "self.effective_threads(total_rows) >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "function": "should_parallelize",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

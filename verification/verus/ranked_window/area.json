@@ -92,6 +92,40 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "window_is_before_cutoff_answers_false_for_none": {
+      "defect": "`is_before_cutoff` answers `false` where it must answer `true` for `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "is_before_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_retract_answers_false": {
+      "defect": "`retract` answers `false` where it must answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "}\n        true",
+          "replace": "}\n        false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "retract",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

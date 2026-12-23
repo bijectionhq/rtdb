@@ -123,6 +123,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "holds_to_horizon_without_lower_i64_min": {
+      "defect": "`holds_to_horizon` no longer asks for `lower > i64::MIN`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "lower > i64::MIN && assigned < horizon\n}",
+          "replace": "assigned < horizon\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "holds_to_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

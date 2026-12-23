@@ -143,6 +143,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "part_guards_inverts_every": {
+      "defect": "`part_guards` takes `!every` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "find": "!every || at_epoch\n}",
+          "replace": "every || at_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
+          "function": "part_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

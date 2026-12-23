@@ -518,6 +518,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "byte_bound_prefix_always_empty": {
+      "defect": "`byte_bound_prefix` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "prefix\n}",
+          "replace": "&[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bound_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copied_always_vec_new": {
+      "defect": "`copied` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "out\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "byte_bounds_contain_without_matches_lex_native_compare_prefix_bounds": {
+      "defect": "`byte_bounds_contain` no longer asks for `!matches!(lex_native::compare(prefix, bounds.0), Ordering::Less)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)",
+          "replace": "!matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "byte_bounds_contain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "precedes_always_true": {
+      "defect": "`precedes` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex_native::compare(a, b), Ordering::Less) }",
+          "replace": "fn precedes(a: &[u8], b: &[u8]) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_inverts_end_len_0": {
+      "defect": "`open` compares `end.len() == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "end.len() == 0 || precedes(start, end)",
+          "replace": "end.len() != 0 || precedes(start, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unit_entry_always_vec_new": {
+      "defect": "`unit_entry` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "entry\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "unit_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

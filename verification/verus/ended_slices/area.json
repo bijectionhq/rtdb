@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ended_whole_without_start_0": {
+      "defect": "`whole` no longer asks for `self.start == 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "self.start == 0 && self.end == slices && self.left.is_none() && self.right.is_none()",
+          "replace": "self.end == slices && self.left.is_none() && self.right.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

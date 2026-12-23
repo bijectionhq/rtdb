@@ -1021,6 +1021,125 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "more_always_0": {
+      "defect": "`more` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "fn more(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }",
+          "replace": "fn more(count: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accounted_kept_always_0": {
+      "defect": "`kept` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "pub fn kept(&self) -> u64 { self.kept }",
+          "replace": "pub fn kept(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_up_always_0": {
+      "defect": "`count_up` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "fn count_up(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }",
+          "replace": "fn count_up(count: u64) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "count_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalogfloor_at_confuses_some_at": {
+      "defect": "`at` answers `match self.recorded { Some(at) => at, None => i64::MIN }` where it must answer `at` for `Some(at)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => at,",
+          "replace": "pub(super) fn at(&self) -> i64 {\n        match self.raised {\n            Some(at) => match self.recorded { Some(at) => at, None => i64::MIN },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalogfloor_is_recorded_asks_is_some_for_is_none": {
+      "defect": "`is_recorded` calls `is_some` in place of `is_none` in `self.raised.is_none()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_none() }",
+          "replace": "pub(super) fn is_recorded(&self) -> bool { self.raised.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "is_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keptdate_bound_always_0": {
+      "defect": "`bound` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "find": "pub fn bound(&self) -> i64 { self.bound }",
+          "replace": "pub fn bound(&self) -> i64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partsseen_staying_always_0": {
+      "defect": "`staying` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "pub(crate) fn staying(self) -> u64 { self.staying }",
+          "replace": "pub(crate) fn staying(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "staying",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

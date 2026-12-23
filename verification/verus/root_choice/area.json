@@ -127,6 +127,40 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "rootsearch_best_key_confuses_some_key": {
+      "defect": "`best_key` answers `None` where it must answer `Some(key)` for `Some((key, _))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some((key, _)) => Some(key),",
+          "replace": "Some((key, _)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "best_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rootsearch_needs_empty_birth_without_birth": {
+      "defect": "`needs_empty_birth` no longer asks for `birth`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "birth && published && self.damaged.is_some()",
+          "replace": "published && self.damaged.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "needs_empty_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

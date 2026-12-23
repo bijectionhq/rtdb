@@ -227,6 +227,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "refusalclass_code_confuses_outsideearly": {
+      "defect": "`code` answers `2` where it must answer `1` for `Self::OutsideEarly`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "Self::OutsideEarly => 1,",
+          "replace": "Self::OutsideEarly => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "framing_into_bytes_always_vec_new": {
+      "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/framing.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

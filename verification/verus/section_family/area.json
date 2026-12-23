@@ -180,6 +180,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sectionfamily_keeps_metadata_answers_false_for_historyfloorraised_punctured_catalogpublish": {
+      "defect": "`keeps_metadata` answers `false` where it must answer `true` for `Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish | Self::RootPublish | Self::Roo...`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "| Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => true,",
+          "replace": "| Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "keeps_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sectionfamily_commits_beyond_erasure_answers_false_for_restored_historywindow_censusregist": {
+      "defect": "`commits_beyond_erasure` answers `false` where it must answer `true` for `Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => true,",
+          "replace": "Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "commits_beyond_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sectionfamily_qualifies_genesis_answers_false_for_schemaadmitted_censussnapshot_custodyede": {
+      "defect": "`qualifies_genesis` answers `false` where it must answer `true` for `Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => true,",
+          "replace": "Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "qualifies_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sectionfamily_stands_beside_payload_answers_false_for_eventadmission_decisionbinding_react": {
+      "defect": "`stands_beside_payload` answers `false` where it must answer `true` for `Self::EventAdmission | Self::DecisionBinding | Self::ReactionRetirements | Self::CustodyEdep`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::EventAdmission | Self::DecisionBinding | Self::ReactionRetirements | Self::CustodyEdep => true,",
+          "replace": "Self::EventAdmission | Self::DecisionBinding | Self::ReactionRetirements | Self::CustodyEdep => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "stands_beside_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

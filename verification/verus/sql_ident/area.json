@@ -204,6 +204,40 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "is_space_inverts_byte_b": {
+      "defect": "`is_space` compares `byte == b' '` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "byte == b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r' || byte == 11 || byte == 12",
+          "replace": "byte != b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r' || byte == 11 || byte == 12"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "is_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_word_byte_without_byte_b_a": {
+      "defect": "`is_word_byte` no longer asks for `byte >= b'a'`.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "(byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'",
+          "replace": "(byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "is_word_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

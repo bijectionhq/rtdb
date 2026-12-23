@@ -833,6 +833,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "precedes_always_true": {
+      "defect": "`precedes` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "matches!(primary_cmp(false, previous, prior_start, (key, Some(start))), std::cmp::Ordering::Less)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_charge_always_0": {
+      "defect": "`charge` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "self.charge\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

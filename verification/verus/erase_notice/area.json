@@ -254,6 +254,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pastrestore_cap_always_0": {
+      "defect": "`cap` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "pub fn cap(self) -> u64 { self.cap }",
+          "replace": "pub fn cap(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pastrestore_at_always_0": {
+      "defect": "`at` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "pub fn at(self) -> u64 { self.at }",
+          "replace": "pub fn at(self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

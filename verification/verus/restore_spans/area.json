@@ -2094,6 +2094,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "asked_holds_without_span_cap_version": {
+      "defect": "`holds` no longer asks for `span.cap == version`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Asked::RestoredTo(version) => span.cap == version && version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),",
+          "replace": "Asked::RestoredTo(version) => version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "starts_always_true": {
+      "defect": "`starts` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "find": "yes\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/evidence.rs",
+          "function": "starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_without_a_position_b_position": {
+      "defect": "`same` no longer asks for `a.position == b.position`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "a.position == b.position && a.at == b.at && a.cap.0 == b.cap.0",
+          "replace": "a.at == b.at && a.cap.0 == b.cap.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "room_always_true": {
+      "defect": "`room` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "find": "high != u64::MAX || low <= u64::MAX - needed",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/revision.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

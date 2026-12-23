@@ -48,6 +48,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "following_settling_omits_caught_up": {
+      "defect": "`settling` never takes the branch of `caught_up`.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "if caught_up {\n            Self { phase: Phase::Waiting, ..self }",
+          "replace": "if false && caught_up {\n            Self { phase: Phase::Waiting, ..self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

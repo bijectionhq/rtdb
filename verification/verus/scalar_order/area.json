@@ -286,6 +286,74 @@
         "function": "integral",
         "category": "postcondition not satisfied"
       }]
+    },
+    "retained_inverts_bits_sign_0": {
+      "defect": "`retained` compares `bits & SIGN == 0` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { !bits } }",
+          "replace": "pub const fn retained(bits: u64) -> u64 { if bits & SIGN != 0 { bits ^ SIGN } else { !bits } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "canonical_omits_is_nan_bits": {
+      "defect": "`canonical` never takes the branch of `is_nan(bits)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }",
+          "replace": "pub const fn canonical(bits: u64) -> u64 { if false && is_nan(bits) { QUIET_NAN } else { bits } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reversed_confuses_order_less": {
+      "defect": "`reversed` answers `Order::Equal` where it must answer `Order::Greater` for `Order::Less`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,",
+          "replace": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "reversed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sizes_moves_the_bound_of_left_right": {
+      "defect": "`sizes` compares `left < right` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {",
+          "replace": "fn sizes(left: u128, right: u128) -> Order {\n    if left <= right {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "sizes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

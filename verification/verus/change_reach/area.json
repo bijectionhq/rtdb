@@ -174,6 +174,57 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "owned_always_vec_new": {
+      "defect": "`owned` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "out\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "owned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expires_key_always_vec_new": {
+      "defect": "`expires_key` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "find": "entry\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/row_postings.rs",
+          "function": "expires_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_always_none": {
+      "defect": "`next` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "if at < i64::MAX { Some(at + 1) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

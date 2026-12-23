@@ -29,6 +29,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "same_kind_inverts_left_right": {
+      "defect": "`same_kind` compares `*left == *right` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "*left == *right\n}",
+          "replace": "*left != *right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "same_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

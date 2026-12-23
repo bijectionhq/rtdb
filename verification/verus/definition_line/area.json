@@ -180,6 +180,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "line_set_by_moves_the_bound_of_set_time": {
+      "defect": "`set_by` compares `set <= time` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "match self.set { Some(set) => set <= time, None => true }",
+          "replace": "match self.set { Some(set) => set < time, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "set_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "asked_reached_always_true": {
+      "defect": "`reached` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "match self {\n            Asked::Time(time) => line.set_by(time),\n            Asked::Position(position) => line.reached_by(position),\n        }",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

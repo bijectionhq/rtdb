@@ -139,6 +139,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "carries_on_moves_the_bound_of_held_end": {
+      "defect": "`carries_on` compares `held < end` with `<=` in place of `<`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "find": "Some(held) => held < end,",
+          "replace": "Some(held) => held <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/descent.rs",
+          "function": "carries_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

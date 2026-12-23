@@ -179,6 +179,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "below_always_true": {
+      "defect": "`below` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "fn below(left: &[u8], right: &[u8]) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copied_always_vec_new": {
+      "defect": "`copied` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "find": "copy\n}",
+          "replace": "Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

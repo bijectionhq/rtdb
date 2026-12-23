@@ -158,6 +158,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "commit_version_moves_the_bound_of_position_transaction_0_0": {
+      "defect": "`commit_version` compares `position.transaction.0 >= 0` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/hidden.rs",
+          "find": "Some(position) => if position.transaction.0 >= 0 { Some(position.transaction.0 as u64) } else { None },",
+          "replace": "Some(position) => if position.transaction.0 > 0 { Some(position.transaction.0 as u64) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/hidden.rs",
+          "function": "commit_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "caps_all_always_empty": {
+      "defect": "`all` always ends with the answer `&[]`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "self.all.as_slice()\n    }",
+          "replace": "&[]\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "caps_restore_count_always_0": {
+      "defect": "`restore_count` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "find": "pub(crate) fn restore_count(&self) -> usize { self.restores }",
+          "replace": "pub(crate) fn restore_count(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
+          "function": "restore_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placedrange_holds_without_start_cell": {
+      "defect": "`holds` no longer asks for `start <= cell`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+          "find": "(Some((start, end)), Cell::At(cell)) => start <= cell && (cell as u128) < end,",
+          "replace": "(Some((start, end)), Cell::At(cell)) => (cell as u128) < end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placeversions_is_selected_asks_is_none_for_is_some": {
+      "defect": "`is_selected` calls `is_none` in place of `is_some` in `self.named.is_some()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "pub(super) fn is_selected(&self) -> bool { self.named.is_some() || self.standing.is_some() }",
+          "replace": "pub(super) fn is_selected(&self) -> bool { self.named.is_none() || self.standing.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "is_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -175,6 +175,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_always_0": {
+      "defect": "`read` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "find": "fn read(value: &[u8; 2]) -> u16 { u16::from_le_bytes(*value) }",
+          "replace": "fn read(value: &[u8; 2]) -> u16 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/low_values.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -67,6 +67,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "undoneversions_undid_always_true": {
+      "defect": "`undid` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "find": "pub fn undid(&self, version: u64) -> bool { self.reach(version, version) }",
+          "replace": "pub fn undid(&self, version: u64) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
+          "function": "undid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -126,6 +126,23 @@
           "category": "unable to prove post-condition of closure"
         }
       ]
+    },
+    "live_width_always_0": {
+      "defect": "`live_width` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "if now < expiry && low < high { high as i128 - low as i128 } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "live_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

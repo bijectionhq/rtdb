@@ -53,6 +53,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cuts_total_always_0": {
+      "defect": "`total` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn total(&self) -> u32 { self.offsets[self.offsets.len() - 1] }",
+          "replace": "pub fn total(&self) -> u32 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedcells_len_always_0": {
+      "defect": "`len` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn len(&self) -> usize { self.offsets.len() - 1 }",
+          "replace": "pub fn len(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packedcells_is_empty_inverts_offsets_len_1": {
+      "defect": "`is_empty` compares `self.offsets.len() == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.offsets.len() == 1 }",
+          "replace": "pub fn is_empty(&self) -> bool { self.offsets.len() != 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

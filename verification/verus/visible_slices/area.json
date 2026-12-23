@@ -384,6 +384,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "newer_without_a_0_b_0": {
+      "defect": "`newer` no longer asks for `a.0 == b.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "find": "a.0 > b.0 || (a.0 == b.0 && (a.1.0 > b.1.0 || (a.1.0 == b.1.0 && a.1.1 > b.1.1)))\n}",
+          "replace": "a.0 > b.0 || ((a.1.0 > b.1.0 || (a.1.0 == b.1.0 && a.1.1 > b.1.1)))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
+          "function": "newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeline_settled_wants_both_of_erased_covers": {
+      "defect": "`settled` wants both sides of `self.erased || covers` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "self.erased || covers",
+          "replace": "self.erased && covers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "windowedge_reach_confuses_edgeside_before": {
+      "defect": "`reach` answers `if self.from < span.0 { span.0 } else { self.from }` where it must answer `if span.1 < self.to { span.1 } else { self.to }` for `EdgeSide::Before`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "EdgeSide::Before => if span.1 < self.to { span.1 } else { self.to },",
+          "replace": "EdgeSide::Before => if self.from < span.0 { span.0 } else { self.from },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "within_without_span_0_span_1": {
+      "defect": "`within` no longer asks for `span.0 < span.1`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "span.0 < span.1 && span.0 < to && from < span.1 && from < to",
+          "replace": "span.0 < to && from < span.1 && from < to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "function": "within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_before_omits_left_0_0_right_0": {
+      "defect": "`is_before` omits the check `left.0.0 != right.0.0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "if left.0.0 != right.0.0 { return left.0.0 < right.0.0; }",
+          "replace": "if false && left.0.0 != right.0.0 { return left.0.0 < right.0.0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "is_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

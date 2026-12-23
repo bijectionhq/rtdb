@@ -94,6 +94,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "holds_inverts_buckets_at_u64_1_1": {
+      "defect": "`holds` compares `(buckets >> (at as u64)) & 1 == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "pub fn holds(buckets: u64, at: u8) -> bool { (buckets >> (at as u64)) & 1 == 1 }",
+          "replace": "pub fn holds(buckets: u64, at: u8) -> bool { (buckets >> (at as u64)) & 1 != 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moves_catalog_always_true": {
+      "defect": "`moves_catalog` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "pub fn moves_catalog(entry: Entry) -> bool { matches!(entry, Entry::Defines | Entry::Places) }",
+          "replace": "pub fn moves_catalog(entry: Entry) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "moves_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_epoch_always_0": {
+      "defect": "`next_epoch` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "find": "pub fn next_epoch(epoch: u64, moved: bool) -> u64 { if moved && epoch < u64::MAX { epoch + 1 } else { epoch } }",
+          "replace": "pub fn next_epoch(epoch: u64, moved: bool) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "next_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

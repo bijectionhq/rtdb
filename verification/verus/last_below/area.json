@@ -67,6 +67,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "lastbelow_into_row_confuses_some_row": {
+      "defect": "`into_row` answers `None` where it must answer `Some(row)` for `Some((_, row))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "find": "match self.best { Some((_, row)) => Some(row), None => None }\n    }",
+          "replace": "match self.best { Some((_, row)) => None, None => None }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/last_below.rs",
+          "function": "into_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

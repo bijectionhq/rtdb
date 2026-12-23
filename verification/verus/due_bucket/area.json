@@ -92,6 +92,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "has_parent_moves_the_bound_of_depth_root_bits": {
+      "defect": "`has_parent` compares `depth > ROOT_BITS` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "depth > ROOT_BITS",
+          "replace": "depth >= ROOT_BITS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "function": "has_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_bucket_depth_without_root_bits_depth": {
+      "defect": "`is_bucket_depth` no longer asks for `ROOT_BITS <= depth`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "find": "ROOT_BITS <= depth && depth <= MAX_BUCKET_BITS",
+          "replace": "depth <= MAX_BUCKET_BITS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/bucket_bits.rs",
+          "function": "is_bucket_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
