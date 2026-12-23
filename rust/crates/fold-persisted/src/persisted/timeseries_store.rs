@@ -994,17 +994,44 @@ fn reduce_ops<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Reduction {
 
 impl PersistedTimeSeriesStore {
     /// Each live start carries the first physical mask still owed by a later edit.
-    /// The floor has already absorbed its own displacements, but its Puts still
-    /// have feed evidence and can share a block with much older starts.
     fn require_creations(
         &self, floor: Version, mut history: BTreeMap<Version, Vec<&Op>>,
         outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
     ) -> Result<()> {
+        let anchor = reduce_ops(history.remove(&floor).unwrap_or_default());
+        let settled = self.blocks.iter().take_while(|block| block.created_at <= floor).count();
+        let mut live = self.settled_ends(floor, settled, anchor, outside, undone)?;
+        let mut blocks = self.blocks.iter().skip(settled);
+        for (at, ops) in history {
+            let change = reduce_ops(ops);
+            for (lo, hi) in change.displaced() {
+                while let Some((&start, &end)) = live.range(lo..=hi).next() {
+                    if !end.is_at(at) {
+                        return Err(invalid("Transaction mask differs from its first displacing edit"));
+                    }
+                    live.remove(&start);
+                }
+            }
+            if change.append.is_empty() { continue; }
+            let block = blocks.next().ok_or_else(|| invalid("Missing transaction block"))?;
+            live.extend(block.created_ends(at, floor, change.append)?);
+        }
+        if blocks.next().is_some() || live.values().any(|end| !end.is_live()) {
+            return Err(invalid("Transaction block or mask has no retained edit"));
+        }
+        Ok(())
+    }
+
+    /// The end of each start that the first `settled` blocks, made at or below the floor, show at the floor.
+    /// The floor has already absorbed its own displacements, but its Puts still
+    /// have feed evidence and can share a block with much older starts.
+    fn settled_ends(
+        &self, floor: Version, settled: usize, mut anchor: Reduction,
+        outside: &impl Fn(Version) -> bool, undone: &UndoneVersions,
+    ) -> Result<BTreeMap<i64, SlotEnd>> {
         let mut live = BTreeMap::<i64, SlotEnd>::new();
-        let mut anchor = reduce_ops(history.remove(&floor).unwrap_or_default());
         let mut prior = 0u64;
-        let mut blocks = self.blocks.iter().enumerate().peekable();
-        while let Some((index, block)) = blocks.next_if(|(_, b)| b.created_at <= floor) {
+        for (index, block) in self.blocks.iter().enumerate().take(settled) {
             if outside(block.created_at) {
                 return Err(invalid("Settled transaction creation outside selected history"));
             }
@@ -1036,37 +1063,26 @@ impl PersistedTimeSeriesStore {
         if !anchor.append.is_empty() {
             return Err(invalid("Missing packed floor sample"));
         }
-        for (at, ops) in history {
-            let change = reduce_ops(ops);
-            for (lo, hi) in change.displaced() {
-                while let Some((&start, _)) = live.range(lo..=hi).next() {
-                    if !live.remove(&start).is_some_and(|end| end.is_at(at)) {
-                        return Err(invalid("Transaction mask differs from its first displacing edit"));
-                    }
-                }
-            }
-            if change.append.is_empty() { continue; }
-            let (_, block) = blocks.next().ok_or_else(|| invalid("Missing transaction block"))?;
-            if block.created_at != at || block.row_count != change.append.len() {
-                return Err(invalid("Transaction block differs from the creation sequence"));
-            }
-            let ends = block.inline_mask_positions(floor)?;
-            let decoded = block.sample_block(held_by_the_head)?;
-            for (slot, (start, row)) in change.append.into_iter().enumerate() {
-                if PersistedTimeSeriesBlock::sample_at(&decoded, slot)? != row {
-                    return Err(invalid("Transaction sample differs from its creating edit"));
-                }
-                live.insert(start, ends.of(slot));
-            }
-        }
-        if blocks.next().is_some() || live.values().any(|end| !end.is_live()) {
-            return Err(invalid("Transaction block or mask has no retained edit"));
-        }
-        Ok(())
+        Ok(live)
     }
 }
 
 impl PersistedTimeSeriesBlock {
+    /// The end of each start of this block, which holds exactly what the edits at `at` put.
+    fn created_ends(&self, at: Version, floor: Version, put: BTreeMap<i64, Sample>) -> Result<Vec<(i64, SlotEnd)>> {
+        if self.created_at != at || self.row_count != put.len() {
+            return Err(invalid("Transaction block differs from the creation sequence"));
+        }
+        let ends = self.inline_mask_positions(floor)?;
+        let decoded = self.sample_block(held_by_the_head)?;
+        put.into_iter().enumerate().map(|(slot, (start, row))| {
+            if Self::sample_at(&decoded, slot)? != row {
+                return Err(invalid("Transaction sample differs from its creating edit"));
+            }
+            Ok((start, ends.of(slot)))
+        }).collect()
+    }
+
     // Detached stores may receive older deltas late. Once a bit is set,
     // a later occurrence cannot change any cut, even after rewind.
     fn slot_ends(&self) -> SlotEnds {
