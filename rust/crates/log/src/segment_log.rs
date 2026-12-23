@@ -299,12 +299,17 @@ impl SeatedLog {
     /// if recovery has since installed a live capability on this seat.
     pub fn require_current(&self) -> SegmentLogResult<()> {
         let stand = self.stand();
-        if self.writer.is_withdrawn() || stand.fence_seen() || stand.segment.db() != &self.log.db {
-            Err(SegmentLogError::Fenced)
-        } else if stand.unknown_seen() || !self.writer.accepts_epoch(self.epoch.0) {
-            Err(SegmentLogError::Unavailable)
-        } else {
-            Ok(())
+        let standing = authority::Standing {
+            withdrawn: self.writer.is_withdrawn(),
+            fenced: stand.fence_seen(),
+            unknown: stand.unknown_seen(),
+            same_database: stand.segment.db() == &self.log.db,
+            accepts_epoch: self.writer.accepts_epoch(self.epoch.0),
+        };
+        match authority::seated(standing) {
+            authority::Seated::Current => Ok(()),
+            authority::Seated::Open => Err(SegmentLogError::Unavailable),
+            authority::Seated::Gone => Err(SegmentLogError::Fenced),
         }
     }
 
@@ -2014,21 +2019,18 @@ impl VerifiedGroupObservation {
         expected: Lsn,
         verified: VerifiedAppend,
     ) -> std::result::Result<Self, VerifiedAppendError> {
-        if verified.segment() != origin.sent_stand.segment.id
-            || verified.db() != &origin.log.db
-            || verified.header() != &origin.sent_stand.segment.genesis.header()
-            || verified.at() != at
-        {
-            origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
-            return Err(VerifiedAppendError::ExpectationMismatch);
-        }
-        if verified.end() != expected {
-            origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
-            return Err(VerifiedAppendError::InvalidAck(
+        let same_origin = verified.segment() == origin.sent_stand.segment.id
+            && verified.db() == &origin.log.db
+            && verified.header() == &origin.sent_stand.segment.genesis.header();
+        let refused = match authority::answered(same_origin, verified.at().0, verified.end().0, at.0, expected.0) {
+            authority::Reply::Whole => return Ok(Self { origin, verified: Some(verified) }),
+            authority::Reply::Foreign => VerifiedAppendError::ExpectationMismatch,
+            authority::Reply::OtherEnd => VerifiedAppendError::InvalidAck(
                 AppendVerificationError::EndMismatch { expected, actual: verified.end() },
-            ));
-        }
-        Ok(Self { origin, verified: Some(verified) })
+            ),
+        };
+        origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
+        Err(refused)
     }
 
     pub const fn segment(&self) -> SegmentId { self.reply().segment() }

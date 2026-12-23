@@ -34,6 +34,67 @@ pub(super) struct Sending {
     pub rolled_past: bool,
 }
 
+/// The seat as a caller finds it that is about to use it.
+#[derive(Clone, Copy)]
+pub(super) struct Standing {
+    pub withdrawn: bool,
+    pub fenced: bool,
+    pub unknown: bool,
+    pub same_database: bool,
+    pub accepts_epoch: bool,
+}
+
+pub(super) enum Seated {
+    Current,
+    /// An append of unknown outcome or a lapsed epoch. It shows no other writer.
+    Open,
+    /// The seat is gone for good.
+    Gone,
+}
+
+/// Whether the seat may be used now.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Current <==> !standing.withdrawn && !standing.fenced && standing.same_database
+            && !standing.unknown && standing.accepts_epoch,
+        out is Gone <==> standing.withdrawn || standing.fenced || !standing.same_database,
+))]
+pub(super) fn seated(standing: Standing) -> Seated {
+    if standing.withdrawn || standing.fenced || !standing.same_database {
+        Seated::Gone
+    } else if standing.unknown || !standing.accepts_epoch {
+        Seated::Open
+    } else {
+        Seated::Current
+    }
+}
+
+pub(super) enum Reply {
+    /// It answers the whole group that was sent.
+    Whole,
+    /// It answers another group.
+    Foreign,
+    /// It answers the group from its first position to another end.
+    OtherEnd,
+}
+
+/// What a verified reply over `[at, end]` answers of the group `[first, last]`. `same_origin` says that it names the segment,
+/// the database and the header that the group was sent on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Whole <==> same_origin && at == first && end == last,
+        out is Foreign <==> !same_origin || at != first,
+))]
+pub(super) fn answered(same_origin: bool, at: u64, end: u64, first: u64, last: u64) -> Reply {
+    if !same_origin || at != first {
+        Reply::Foreign
+    } else if end != last {
+        Reply::OtherEnd
+    } else {
+        Reply::Whole
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

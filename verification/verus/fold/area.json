@@ -31,6 +31,7 @@
   "required_functions": {
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::journal_checkpoint::resume_cursor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::packet::row": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
     "proof::packet::append": "rust/crates/log/src/segment_log/packet.rs",
@@ -251,6 +252,23 @@
     "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
+    "page_row_is_off_by_one": {
+      "defect": "A page of one row gives a row for the position after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "at - from >= count as u64",
+          "replace": "at - from > count as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cursor_unreserved": {
       "defect": "A durable decision beyond the head is ignored.",
       "mutate": [

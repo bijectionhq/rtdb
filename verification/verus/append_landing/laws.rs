@@ -1,5 +1,6 @@
 //! What the replies of one batch let its writer do.
 
+use crate::authority::{seated, ObservedAuthority, Seated, Sending, Standing};
 use crate::landing::*;
 use vstd::prelude::*;
 
@@ -23,6 +24,27 @@ proof fn only_a_wholly_held_batch_is_acknowledged(replies: Seq<Reply>, group: in
     ensures
         replies[group] == Reply::Held,
 {
+}
+
+/// A seat that may be used now has the authority of every group that it sent on its opening, and of every group that a
+/// recorded roll covers. A settled packet is then refused only for its own stand.
+pub fn a_current_seat_speaks_for_its_groups(standing: Standing, same_opening: bool, rolled_past: bool) -> (out: Option<ObservedAuthority>)
+    ensures
+        out matches Some(authority) ==> (authority is HistoricalOnly <==> !same_opening && !rolled_past),
+        out is None ==> standing.withdrawn || standing.fenced || standing.unknown || !standing.same_database
+            || !standing.accepts_epoch,
+{
+    match seated(standing) {
+        Seated::Current => Some(ObservedAuthority::judged(Sending {
+            withdrawn: standing.withdrawn,
+            seated: !standing.fenced && !standing.unknown,
+            sent: true,
+            same_database: standing.same_database,
+            same_opening,
+            rolled_past,
+        })),
+        Seated::Open | Seated::Gone => None,
+    }
 }
 
 /// No later reply reopens a stopped batch.

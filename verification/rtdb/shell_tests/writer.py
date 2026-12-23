@@ -562,8 +562,8 @@ class WriterShellTests(ShellCase):
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
-        for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
-                         "|| verified.header() != &origin.sent_stand.segment.genesis.header()"):
+        for original in ("verified.end().0, at.0, expected.0)", "&& verified.db() == &origin.log.db",
+                         "&& verified.header() == &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
             "append-witness", law, "PacketsHeldNow::checked(self.database_id(), self.epoch, last.end())",

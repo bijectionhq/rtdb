@@ -1,5 +1,5 @@
 {
-  "summary": "What the replies to the groups of one sent batch say of the batch. It can be claimed again only if every member refused every group, it is acknowledged only if a quorum holds every group, and any other mix stops it for the reseal to settle. A reply gives current authority only on the opening that sent it, in an unbroken tenure, and a batch has the weakest authority of its groups.",
+  "summary": "What the replies to the groups of one sent batch say of the batch. It can be claimed again only if every member refused every group, it is acknowledged only if a quorum holds every group, and any other mix stops it for the reseal to settle. A reply gives current authority only on the opening that sent it, in an unbroken tenure, and a batch has the weakest authority of its groups. A reply answers a group only from its first position to its last, on the segment, database and header it was sent on (answered). A seat is used only while it is neither withdrawn, fenced nor in doubt (seated), and then it speaks for every group of its opening (a_current_seat_speaks_for_its_groups).",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs"
   ],
@@ -12,7 +12,10 @@
     "proof::authority::ObservedAuthority::with": "rust/crates/log/src/segment_log/authority.rs",
     "proof::laws::only_a_wholly_refused_batch_is_claimed_again": "verification/verus/append_landing/laws.rs",
     "proof::laws::only_a_wholly_held_batch_is_acknowledged": "verification/verus/append_landing/laws.rs",
-    "proof::laws::a_stopped_batch_stays_stopped": "verification/verus/append_landing/laws.rs"
+    "proof::laws::a_stopped_batch_stays_stopped": "verification/verus/append_landing/laws.rs",
+    "proof::authority::seated": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::answered": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::laws::a_current_seat_speaks_for_its_groups": "verification/verus/append_landing/laws.rs"
   },
   "controls": {
     "a_held_group_behind_a_refusal_is_forgotten": {
@@ -79,6 +82,40 @@
         {
           "file": "rust/crates/log/src/segment_log/authority.rs",
           "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reply_to_another_end_answers_the_group": {
+      "defect": "A reply that ends before the last sent record acknowledges the whole group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "} else if end != last {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_in_doubt_is_current": {
+      "defect": "A seat with an append of unknown outcome is used as current.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "} else if standing.unknown || !standing.accepts_epoch {",
+          "replace": "} else if !standing.accepts_epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "seated",
           "category": "postcondition not satisfied"
         }
       ]

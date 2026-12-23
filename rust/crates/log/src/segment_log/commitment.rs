@@ -194,7 +194,7 @@ impl From<packet::Issue> for FrameBatchError {
 /// The row at `at` and the packet that admitted it, if `page` is a page of `segment` that holds it.
 pub(super) fn accepted_row<'a>(page: &'a AcceptedPage, segment: &SegmentRef, at: Lsn) -> Option<(&'a Record, &'a PlainBatch)> {
     if page.segment != segment.id { return None; }
-    let row = usize::try_from(at.0.checked_sub(page.from.0)?).ok()?;
+    let row = packet::row(page.from.0, at.0, page.records.len())?;
     Some((&page.records.get(row)?.1, page.packet(at)?))
 }
 

@@ -19,6 +19,16 @@ pub(super) enum Issue {
     Malformed,
 }
 
+/// Where a dense page of `count` rows from `from` holds the row at `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> from <= at < from + count,
+    out matches Some(index) ==> index < count && from + index == at,
+))]
+pub(super) fn row(from: u64, at: u64, count: usize) -> Option<usize> {
+    if at < from || at - from >= count as u64 { return None; }
+    Some((at - from) as usize)
+}
+
 /// A completed packet needs no successor even at the last representable position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if count == 0 || last != previous + count || opened > count {

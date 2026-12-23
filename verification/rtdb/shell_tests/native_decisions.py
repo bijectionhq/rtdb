@@ -202,7 +202,7 @@ class NativeDecisions(ShellCase):
              "fn authorized_writer(&self) -> Result<&Speculation> {\n        self.require_locally_clear()?;",
              "fn authorized_writer(&self) -> Result<&Speculation> {"),
             ("verified packet ends exactly at the expected record",
-             "if verified.end() != expected {", "if verified.end() < expected {"),
+             "verified.end().0, at.0, expected.0)", "expected.0, at.0, expected.0)"),
             ("historical packets and sibling origins have no sending authority",
              "packet.authority == ObservedAuthority::HistoricalOnly", "false"),
             ("coverage precedes current sending authority",
