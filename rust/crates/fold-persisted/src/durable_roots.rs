@@ -1427,7 +1427,14 @@ fn owned_roots(
 /// retired between the two reads no longer constrains the point (13 C05-3). The search then starts over from the later
 /// read, since the publication that retired the root can stand above every root of the earlier one.
 async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(Checkpoint, Bytes)>> {
-    let (mut newest, mut register) = newest_owned_root(store, db).await?;
+    checkpoint_since(store, db, newest_owned_root(store, db).await?).await
+}
+
+/// [`newest_owned_checkpoint`] from what `earlier` read of the records, which may have changed since.
+async fn checkpoint_since(
+    store: &UnitStore, db: Uuid, earlier: (Option<OwnedRoot>, Option<RootRegister>),
+) -> Result<Option<(Checkpoint, Bytes)>> {
+    let (mut newest, mut register) = earlier;
     while let Some(OwnedRoot { through, digest, .. }) = newest {
         let catalog = RootNamed::Catalog(digest);
         let selector = register.as_ref().and_then(|r| r.publication((through, digest))).and_then(|entry| entry.object())
@@ -1938,6 +1945,44 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
     }
 }
 
+/// A birth root that a declared loss hands on: the successor of the database that was born on it is born on it too.
+trait HandedOn: PartialEq + Sized {
+    fn witnessed(&self) -> HeadWitness;
+
+    /// This root as the birth of the successor of `lost`, with the fields that `successor` states of its own birth.
+    fn handed_on(self, lost: Uuid, successor: &Self) -> Self;
+}
+
+impl HandedOn for ForkRoot {
+    fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
+
+    fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
+        Self {
+            birth_time: successor.birth_time, custody_edep: successor.custody_edep,
+            witnessed_floor: successor.witnessed_floor, ..self.after_loss(lost)
+        }
+    }
+}
+
+impl HandedOn for ImportedRoot {
+    fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
+
+    fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
+        Self {
+            lost: Some(lost), custody_edep: successor.custody_edep, witnessed_floor: successor.witnessed_floor, ..self
+        }
+    }
+}
+
+/// Requires `successor` to be `inherited`, the birth root of `lost`, as a declared loss hands it on, with a witnessed floor
+/// that is not below the inherited one.
+fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Result<()> {
+    if successor.witnessed().covers(inherited.witnessed()) && inherited.handed_on(lost, successor) == *successor {
+        return Ok(());
+    }
+    Err(retained::unregistered())
+}
+
 /// Requires `successor` to be the birth of a successor of `lost`, an imported database that still reads the catalog its
 /// image was projected into: its own, or through its reference that of the replacement it succeeds.
 async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -> Result<()> {
@@ -1953,17 +1998,7 @@ async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -
     {
         return Err(retained::unregistered());
     }
-    if !HeadWitness(successor.witnessed_floor).covers(HeadWitness(inherited.witnessed_floor))
-        || &(ImportedRoot {
-            lost: Some(lost),
-            custody_edep: successor.custody_edep,
-            witnessed_floor: successor.witnessed_floor,
-            ..inherited
-        }) != successor
-    {
-        return Err(retained::unregistered());
-    }
-    Ok(())
+    require_handed_on(inherited, lost, successor)
 }
 
 /// Opens the selected prefix before a new edge or birth reference can keep it alive.
@@ -1997,17 +2032,7 @@ async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoo
     if basis != &birth.image().basis {
         return Err(retained::unregistered());
     }
-    let mut inherited = birth.fork().clone().after_loss(lost);
-    inherited.birth_time = fork.birth_time;
-    inherited.custody_edep = fork.custody_edep;
-    if !HeadWitness(fork.witnessed_floor).covers(HeadWitness(inherited.witnessed_floor)) {
-        return Err(retained::unregistered());
-    }
-    inherited.witnessed_floor = fork.witnessed_floor;
-    if &inherited != fork {
-        return Err(retained::unregistered());
-    }
-    Ok(())
+    require_handed_on(birth.fork().clone(), lost, fork)
 }
 
 async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version> {
@@ -3092,6 +3117,37 @@ pub(crate) mod tests {
             assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a birth refuses the pin, so the point is not it");
             assert!(pin.admit(store).await.unwrap().is_some());
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "control: the admitted pin is owned");
+        }
+
+        /// The records are read, then a publication retires the root they named and a collection deletes its object.
+        #[tokio::test]
+        async fn a_durable_point_follows_a_publication_between_its_two_reads() {
+            use crate::durable_roots::{checkpoint_since, newest_owned_root, publication};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            for root in [root_at(4, 3), root_at(7, 8)] {
+                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+            }
+            let records = CollectionRecords::new(store);
+            let install = async |at: u64, digest: [u8; 32]| {
+                records.write_root_register(db, 1, [], None).await.unwrap();
+                let checkpoint = certified(writer.as_ref(), &root_at(at, digest[0]));
+                assert_eq!(records.wake_checkpoint(db, AppendAuthority::fixture(1), (at, digest), &checkpoint).await.unwrap(), Some((at, digest)));
+            };
+            install(4, [3; 32]).await;
+            let before_publication = newest_owned_root(store, db).await.unwrap();
+            let before_release = newest_owned_root(store, db).await.unwrap();
+            for key in object_keys_at(store, db, Lsn(4)).await.unwrap() { store.delete(&key).await.unwrap(); }
+
+            install(7, [8; 32]).await;
+            let (checkpoint, _) = checkpoint_since(store, db, before_publication).await.unwrap().expect("the later root is owned");
+            assert_eq!(checkpoint.through, Lsn(7));
+
+            records.write_root_register(db, 1, [], None).await.unwrap();
+            assert!(checkpoint_since(store, db, before_release).await.unwrap().is_none(), "no root is owned any more, so the birth is the point");
         }
 
         #[tokio::test]

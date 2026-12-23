@@ -268,7 +268,7 @@ class ReclamationShellTests(ShellCase):
              "Ok(self.catalog_matches(root, true, |object| wanted.contains(object)).await?.may_hold())",
              "Ok(*self.catalog_matches(root, true, |object| wanted.contains(object)).await?.seen())"),
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
-             "birth.fork().clone().after_loss(lost);", "birth.fork().clone();"),
+             "..self.after_loss(lost)", "..self"),
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
              "ColdRoot::Fork(fork.after_loss(lost))", "ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, inherited: None }, ..fork })"),
             ("the birth root of a loss successor keeps no ciphertext under a record key of the lost database",
