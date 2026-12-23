@@ -1115,7 +1115,8 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
     })
 }
 
-fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
+/// The valid time of a row write that commits at `time`: from then on where it names none, and never empty.
+pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
     let valid = valid.map_or_else(|| Interval::new(time, Timestamp::MAX), |valid| valid.resolve(time))?;
     if valid.is_empty() {
         return Err(Anomaly::from_code(crate::errors::EMPTY_VALID_TIME, "A row write needs a nonempty valid interval"));

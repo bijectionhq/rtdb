@@ -939,24 +939,17 @@ impl RebindableAppend {
                         }
                     }
                 }
-                let resolve_valid = |requested: Option<ValidTime>| -> Option<Interval> {
-                    let resolved = match requested {
-                        None => Interval::new(cut.system_time, Timestamp::MAX),
-                        Some(valid) => valid.resolve(cut.system_time),
-                    }.ok()?;
-                    (!resolved.is_empty()).then_some(resolved)
-                };
                 let resolved_valids = match request.then.rows.as_slice() {
                     [RowEffect::Put { rows: req_rows, .. }] if req_rows.len() == rows.len() => {
                         let mut valids = Vec::with_capacity(req_rows.len());
                         for row in req_rows {
-                            let Some(valid) = resolve_valid(row.valid) else { return Ok(None) };
+                            let Ok(valid) = candidate::effective_valid(row.valid, cut.system_time) else { return Ok(None) };
                             valids.push(valid);
                         }
                         valids
                     }
                     [RowEffect::Delete { ids, valid, .. }] if ids.len() == rows.len() => {
-                        let Some(resolved) = resolve_valid(*valid) else { return Ok(None) };
+                        let Ok(resolved) = candidate::effective_valid(*valid, cut.system_time) else { return Ok(None) };
                         vec![resolved; ids.len()]
                     }
                     _ => return Ok(None),
