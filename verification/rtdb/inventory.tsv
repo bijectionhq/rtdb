@@ -3991,6 +3991,13 @@ verification/verus/civil_date/laws.rs	-	verus	keep	r-w1-core	A Gregorian date an
 verification/verus/civil_date/laws.rs	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
 verification/verus/civil_date/proof.rs	-	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
 verification/verus/civil_date/proof.rs	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
+rust/crates/format/src/run_index/one_parent.rs	one_parent	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/area.json	-	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/area.json	one_parent	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/laws.rs	-	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/laws.rs	one_parent	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/proof.rs	-	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
+verification/verus/one_parent/proof.rs	one_parent	verus	keep	r-w1-core	The nodes of a run index are one tree under the last node, by one rule for the writer and the reader	design	active
 rust/crates/fold-persisted/src/catalog/pages/kept_page.rs	kept_page	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active
 verification/verus/kept_page/area.json	-	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active
 verification/verus/kept_page/area.json	kept_page	verus	keep	r-w2-fold	RTDB.Catalog: a catalog page keeps the name that it is stored under where its content is the same	design	active

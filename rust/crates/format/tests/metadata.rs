@@ -313,6 +313,16 @@ fn prepared_membership_covers_repeated_deletes_erases_and_both_iid_extremes() {
     let prepared = PreparedLeafMetadata::new(&batch, &memory, seed).unwrap();
     let (_, _charge) = builder.write_prepared_leaf(&prepared, &memory).unwrap();
     let metadata = builder.finish(1).unwrap().0;
+    for children in [None, Some([Some(0), Some(0), None, None])] {
+        let mut builder = MetadataBuilder::new(false, false, seed);
+        builder.write_leaf(&batch).unwrap();
+        match children {
+            Some(children) => builder.write_iid_branch(children).unwrap(),
+            None => builder.write_nil().unwrap(),
+        };
+        let file = builder.finish(1).unwrap().0;
+        assert!(file.write_run_index(&directory, Vec::new()).is_err(), "no reader opens a file that is not one tree");
+    }
     let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
     let opened = MetadataFile::read_reserved(Cursor::new(index.clone()), None, &memory).unwrap();
     let point = opened.point.unwrap().directory;

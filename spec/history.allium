@@ -411,6 +411,8 @@
 -- Partition scans clip inherited assertions before resolving rows or treating an assertion as coverage that permits skipping older pages.
 -- Primary point reads and entity-history indexes apply the same clip before selecting the visible version.
 -- A published run's sealed `PageDirectory` (`RTDBDIR3`) may carry salted per-page `PageZoneMap` summaries (IFC label/place bitset, erasure-unit bloom and single-unit salted commitment, `all_erased_before_epoch`, and bitemporal valid-time min-max bounds) alongside optional salted audit commitments while remaining backward-compatible with `RTDBDIR1` and `RTDBDIR2` fixtures.
+-- The nodes of a run index are one tree: each child precedes its one parent, and only the last node has none.
+-- The writer refuses any other file by the reader's own rule, so a flush or a merge never publishes a file that no read opens.
 -- Each zone-map section includes a canonical sorted dictionary of full salted label digests and one 128-bit mask per page, or sorted full digest lists per page when the directory exceeds 128 distinct identities.
 -- For every nonempty page claiming complete label coverage, decoding rejects an empty tag set or a tag union inconsistent with the salted page Bloom summary.
 -- Compaction automatically computes salted per-page `PageZoneMap` summaries using a fresh per-run salt and emits `RTDBDIR3` page directories (indexing row `_place` with `FLAG_PLACE_LABELS` on ungoverned tables and the declared visibility column on governed tables, while widening `Erase` pages across all valid time).

@@ -12,6 +12,10 @@ use crate::{
     page_directory::PageDirectory,
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod one_parent;
+use one_parent::OneParent;
+
 const LEGACY: &[u8; 8] = b"RTDBIDX1";
 const MAGIC: &[u8; 8] = b"RTDBIDX2";
 
@@ -194,14 +198,18 @@ impl PointDirectory {
         put_u32(&mut bytes, nodes.len())?;
         put_u32(&mut bytes, pages.encoded_len()?)?;
         pages.encode_into(&mut bytes)?;
-        for node in nodes {
+        let mut parents = OneParent::of(nodes.len());
+        for (parent, node) in nodes.iter().enumerate() {
+            let mut adopt = |child: usize| {
+                if parents.adopt(child, parent) { Ok(child) } else { Err(not_one_parent()) }
+            };
             match node {
                 MetadataNode::Nil => bytes.push(0),
                 MetadataNode::IidBranch(children) => {
                     bytes.push(1);
                     for child in children {
                         match child {
-                            Some(child) => put_u32(&mut bytes, *child)?,
+                            Some(child) => put_u32(&mut bytes, adopt(*child)?)?,
                             None => bytes.extend_from_slice(&ABSENT_CHILD.to_le_bytes()),
                         }
                     }
@@ -211,7 +219,7 @@ impl PointDirectory {
                     put_u32(&mut bytes, children.len())?;
                     for (upper, child) in children {
                         bytes.extend_from_slice(&upper.0.to_le_bytes());
-                        put_u32(&mut bytes, *child)?;
+                        put_u32(&mut bytes, adopt(*child)?)?;
                     }
                 }
                 MetadataNode::Leaf { data_page_index, columns } => {
@@ -241,6 +249,7 @@ impl PointDirectory {
             }
         }
         if seen.contains(&false) { return Err(invalid("Run index omits a data page")); }
+        if !parents.is_whole() { return Err(invalid("Run index has a node that its root does not reach")); }
         bytes.resize(bytes.len().checked_next_multiple_of(ALIGNMENT).ok_or_else(|| invalid("Run prefix too large"))?, 0);
         let length = u32::try_from(bytes.len()).map_err(invalid)?;
         bytes.get_mut(8..12).ok_or_else(|| invalid("Run prefix has no header"))?.copy_from_slice(&length.to_le_bytes());
@@ -271,15 +280,11 @@ impl PointDirectory {
         let mut statistics = bytes.len() as u64;
         let mut blocks = exact.then(|| Vec::with_capacity(decoder.page_count()));
         let mut seen_pages = vec![false; decoder.page_count()];
-        let mut referenced = vec![false; node_count];
+        let mut parents = OneParent::of(node_count);
         for parent in 0..node_count {
             let mut child = |raw: u32| {
                 let child = raw as usize;
-                let Some(seen) = referenced.get_mut(child).filter(|seen| child < parent && !**seen) else {
-                    return Err(invalid("Run index child must precede its parent and have one parent"));
-                };
-                *seen = true;
-                Ok(child)
+                if parents.adopt(child, parent) { Ok(child) } else { Err(not_one_parent()) }
             };
             let [tag] = take::<1>(&mut topology)?;
             let node = match tag {
@@ -326,7 +331,7 @@ impl PointDirectory {
             nodes.push(node);
         }
         if topology.len() >= ALIGNMENT || topology.iter().any(|byte| *byte != 0) || seen_pages.contains(&false)
-            || referenced.iter().take(node_count.saturating_sub(1)).any(|seen| !*seen)
+            || !parents.is_whole()
         {
             return Err(invalid("Run index does not cover its topology and pages"));
         }
@@ -383,6 +388,8 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
 }
 
 fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }
+
+fn not_one_parent() -> Anomaly { invalid("Run index child must precede its parent and have one parent") }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::RUN_INDEX, error.to_string())
