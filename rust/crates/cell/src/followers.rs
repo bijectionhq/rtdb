@@ -178,6 +178,23 @@ impl StandingScope {
     }
 
     pub(crate) async fn checked_head(&self, writer_epoch: u64) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+        let (observed, standing) = self.live_head().await?;
+        standing.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)?;
+        Ok(observed.head)
+    }
+
+    /// The head of a database that a suspension stands over. No epoch is asked for, because the epoch of a suspended database
+    /// serves nobody.
+    pub(crate) async fn suspended_head(&self) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
+        let (observed, standing) = self.live_head().await?;
+        standing.require_unquarantined(Db(rtdb_log::log_address::database(&self.log.db)))?;
+        if !standing.is_suspended() {
+            return Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The suspension was lifted during the read"));
+        }
+        Ok(observed.head)
+    }
+
+    async fn live_head(&self) -> Result<(rtdb_log::scoped_head::HeadObservation, Standing)> {
         let observed = match self.log.observe_head().await {
             Ok(observed) => observed,
             Err(logkeeper_contract::Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
@@ -194,8 +211,8 @@ impl StandingScope {
             return Err(Anomaly::gone("The database has ended"));
         }
         // read_live checks the move fence on this exact head before decoding the annex.
-        Standing::read_live(&self.log, &observed.head).await?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)?;
-        Ok(observed.head)
+        let standing = Standing::read_live(&self.log, &observed.head).await?;
+        Ok((observed, standing))
     }
 }
 

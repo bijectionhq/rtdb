@@ -2216,6 +2216,22 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
 
+    def test_the_parked_head_answers_only_an_admitted_head_read_under_a_suspension(self):
+        for law, original, replacements in (
+            ("only a head read without a writer epoch that a suspension refused is answered from the parked head",
+             "route.seat == ReadSeat::Certified && route.writer_epoch.is_none();", ("route.seat == ReadSeat::Certified;",)),
+            ("only a head read without a writer epoch that a suspension refused is answered from the parked head",
+             "Err(refused) if parked && names_suspension(&refused) => refused,", ("Err(refused) if parked => refused,",)),
+            ("the reader of a suspended database admits its caller and reads the confirmed head",
+             "let (handle, head) = reads.suspended_read(db_id).await?;",
+             ("let (handle, head) = reads.follow(db_id).await?;",)),
+            ("a head without a serving scope is read only under a suspension",
+             "None => scope.suspended_head().await?,", ("None => scope.log.head().await?,",)),
+            ("the head of a suspended database is refused under a quarantine and once the suspension is lifted",
+             "if !standing.is_suspended() {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("certified-read-index", law, original, replacements)
+
     def test_a_pool_head_read_obtains_a_peer_certificate_and_stays_within_its_placement(self):
         for law, original, replacements in (
             ("a hosted head read certifies before using a placed follower",

@@ -211,11 +211,27 @@ impl PoolReads {
     pub async fn fresh_read(
         &self, db_id: DatabaseId, writer_epoch: u64, pool: &str,
     ) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
+        self.scope(db_id).require_pool(Some(pool))?;
+        self.fresh(db_id, Some(writer_epoch)).await
+    }
+
+    /// Captures the head of a suspended database, whose writer certifies no read. A quorum confirms it, so it holds every
+    /// commit up to the fence and each erase that was acknowledged since, also while a writer is seated to erase. It is
+    /// refused once the suspension is lifted: then the writer answers.
+    pub async fn suspended_read(&self, db_id: DatabaseId) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
+        self.fresh(db_id, None).await
+    }
+
+    fn scope(&self, db_id: DatabaseId) -> StandingScope {
+        StandingScope { pool: self.pool.clone(), log: self.log.database(db_id.uuid()) }
+    }
+
+    /// `writer_epoch` is the scope that must serve, and `None` asks for a suspension instead.
+    async fn fresh(&self, db_id: DatabaseId, writer_epoch: Option<u64>) -> Result<(Arc<DatabaseHandle>, CapturedHead)> {
         use logkeeper_contract::Head;
         use rtdb_log::FreshCut;
 
-        let scope = StandingScope { pool: self.pool.clone(), log: self.log.database(db_id.uuid()) };
-        scope.require_pool(Some(pool))?;
+        let scope = self.scope(db_id);
         let probe = self.probes.of(Db(db_id.uuid()));
         for _ in 0..2 {
             let (handle, opened) = self.follow(db_id).await?;
@@ -229,7 +245,10 @@ impl PoolReads {
                 Err(error) => return Err(error),
             };
             let fresh = probe.cut().await?;
-            let checked = scope.checked_head(writer_epoch).await?;
+            let checked = match writer_epoch {
+                Some(epoch) => scope.checked_head(epoch).await?,
+                None => scope.suspended_head().await?,
+            };
             let current = checked.version == opened && match (checked.value, fresh) {
                 (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => segment == confirmed,
                 (Head::Cold(image), FreshCut::Cold { through, .. }) => image.cut.through == through,
@@ -378,6 +397,42 @@ mod tests {
         assert!(Arc::ptr_eq(&reader, &reads.follow(db).await.unwrap().0));
         assert_eq!(reads.fresh_head(db, current + 1, pool).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
         assert_eq!(reads.fresh_head(db, current, "other").await.unwrap_err().code, rtdb_writer::errors::WORKLOAD_GRANT);
+    }
+
+    #[tokio::test]
+    async fn a_suspended_head_is_read_through_its_last_commit_and_only_while_the_suspension_stands() {
+        use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId, SuspensionParty};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
+        let id = Uuid::from_u128(34);
+        let db = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let reads = pool_reads(&cell);
+        writer.transact(put(1, "before")).await.unwrap();
+        reads.follow(db).await.unwrap();
+        let hold = writer.transact(put(2, "hold")).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+        drop(writer);
+        assert_eq!(reads.suspended_read(db).await.err().unwrap().code, rtdb_value::errors::FOLLOWER_UNAVAILABLE, "nothing is suspended");
+
+        let log = cell.logs().observer(id);
+        let observed = log.observe_head().await.unwrap();
+        let cut = SuspensionCut {
+            head_position: observed.head.value.recorded().0, head_version: observed.head.version.0, time_micros: None, frame_digest: None,
+        };
+        let suspended = Standing::default().suspend_at(SuspensionId {
+            database_id: id, writer_epoch: observed.writer_epoch.0, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner"),
+        }, cut, None).unwrap();
+        log.compare_control_annex(observed.head, suspended.encode().unwrap()).await.unwrap();
+
+        let current = epoch(&cell, id).await;
+        assert!(reads.fresh_head(db, current, reads.pool().as_str()).await.is_err(), "a scoped read stays refused");
+        let (_, head) = reads.suspended_read(db).await.unwrap();
+        assert_eq!(head.cut().basis.position(), hold.basis.position());
+        let table = TableRef::new("public", "hold");
+        assert!(head.read(head.cut(), std::slice::from_ref(&table)).await.unwrap().contains_table(&table));
     }
 
     #[tokio::test]

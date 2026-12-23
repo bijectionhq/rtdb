@@ -552,6 +552,25 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         })
     }
 
+    async fn suspended_reader(
+        &self, name: &str, principal: &rtdb_auth::Principal,
+    ) -> Result<Option<rtdb_adapter_server::data::adapter::SuspendedReader>> {
+        let agent = self.agent()?;
+        let reads = agent.residency().reads();
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let qos_lease = self.qos.admit_request(db_id)?;
+        let feed_key = reads.feed_key(db_id).await?;
+        let (handle, head) = reads.suspended_read(db_id).await?;
+        let attachment = rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory))
+            .with_attachment_access(access)
+            .with_capability_scope(self.pool.clone(), feed_key);
+        Ok(Some(rtdb_adapter_server::data::adapter::SuspendedReader {
+            attachment: Arc::new(attachment),
+            read: rtdb_database::ReplicaRead::from_read_index(head.cut().basis),
+            hold: Box::new(qos_lease),
+        }))
+    }
+
     async fn writer(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         purpose: rtdb_adapter_server::data::adapter::WriterPurpose,

@@ -107,6 +107,38 @@
       "require": {
         "a relay checks the cut of a peer's plan and pages against the read and its certificate": "async fn relay_plan_join_order\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), answer\\.cut\\.as_ref\\(\\),[\\s\\S]*?async fn relay_read\\([\\s\\S]*?check_relayed_page\\(asked, certified\\.as_ref\\(\\), page\\.cut\\.as_ref\\(\\), verbs::data::page_cut\\(page\\)\\?\\)\\?;[\\s\\S]*?yield reply;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "only a head read without a writer epoch that a suspension refused is answered from the parked head": "let parked = matches!\\(route\\.at, ReadCut::Head\\) \\&\\& route\\.seat == ReadSeat::Certified \\&\\& route\\.writer_epoch\\.is_none\\(\\);\\s*let refused = match self\\.place_serving_read\\(admitted, metadata, route\\)\\.await \\{\\s*Err\\(refused\\) if parked \\&\\& names_suspension\\(\\&refused\\) => refused,\\s*placed => return placed,\\s*\\};\\s*let Some\\(ingress\\) = self\\.ingress\\(\\) else \\{ return Err\\(refused\\) \\};\\s*self\\.admit_needs\\(admitted, name, read_needs\\(false\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the reader of a suspended database admits its caller and reads the confirmed head": "let \\(db_id, access\\) = reads\\.admit\\(name, principal\\.tenant_member\\(\\), principal\\.capability\\(\\)\\)\\.await\\?;\\s*let qos_lease = self\\.qos\\.admit_request\\(db_id\\)\\?;\\s*let feed_key = reads\\.feed_key\\(db_id\\)\\.await\\?;\\s*let \\(handle, head\\) = reads\\.suspended_read\\(db_id\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a head without a serving scope is read only under a suspension": "let fresh = probe\\.cut\\(\\)\\.await\\?;\\s*let checked = match writer_epoch \\{\\s*Some\\(epoch\\) => scope\\.checked_head\\(epoch\\)\\.await\\?,\\s*None => scope\\.suspended_head\\(\\)\\.await\\?,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/followers.rs"
+      ],
+      "require": {
+        "the head of a suspended database is refused under a quarantine and once the suspension is lifted": "let \\(observed, standing\\) = self\\.live_head\\(\\)\\.await\\?;\\s*standing\\.require_unquarantined\\(Db\\(rtdb_log::log_address::database\\(\\&self\\.log\\.db\\)\\)\\)\\?;\\s*if !standing\\.is_suspended\\(\\) \\{"
+      }
     }
   ]
 }

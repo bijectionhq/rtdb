@@ -87,7 +87,7 @@ use tonic::{
 #[cfg(test)]
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
+use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, RequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
@@ -273,6 +273,11 @@ enum Placed<C = WriteCall> {
     Here(C, Held),
     /// On the writer's node, over the peer relay.
     Peer(CellChannel),
+}
+
+/// Whether the writer, here or at a peer, refused because its database is suspended.
+fn names_suspension(status: &Status) -> bool {
+    crate::protocol::decode_status_refusal(status).is_some_and(|refusal| matches!(refusal.reason, Some(Reason::Suspended(_))))
 }
 
 fn pre(error: Anomaly) -> Status {
@@ -1012,8 +1017,26 @@ impl DataService {
         Ok((CertifiedCut { basis: cut, signed_cut: certificate.signed_cut }, FollowerFanout { width, ticket: certificate.ticket }))
     }
 
-    /// Opens a read where [`read_path`] sends it.
+    /// Opens a read where [`read_path`] sends it. The writer of a suspended database refuses to certify a head, and then a
+    /// head read that names no writer epoch is answered from the parked head.
     async fn place_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
+        let name = route.name;
+        let parked = matches!(route.at, ReadCut::Head) && route.seat == ReadSeat::Certified && route.writer_epoch.is_none();
+        let refused = match self.place_serving_read(admitted, metadata, route).await {
+            Err(refused) if parked && names_suspension(&refused) => refused,
+            placed => return placed,
+        };
+        let Some(ingress) = self.ingress() else { return Err(refused) };
+        self.admit_needs(admitted, name, read_needs(false))?;
+        let Some(SuspendedReader { attachment, read, hold }) = ingress.suspended_reader(name, admitted.principal()).await.map_err(pre)? else {
+            return Err(refused);
+        };
+        let reading = Reading::Replica { attachment, read, name: name.to_owned(), signed_cut: None };
+        let call = self.unbound(admitted, None).bind_read(reading).map_err(pre)?;
+        Ok(ReadPlaced::Here(call, Held { _ingress: Some(hold) }))
+    }
+
+    async fn place_serving_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
         let ReadRoute { name, database, writer_epoch, at, seat, want_signed_cut, index } = route;
         let placed = match read_path(seat, index, admitted.origin().relayed) {
             ReadPath::Writer => self.at_writer_for(admitted, name, writer_epoch, matches!(at, ReadCut::Speculative)).await?,

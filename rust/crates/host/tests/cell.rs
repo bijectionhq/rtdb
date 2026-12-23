@@ -3548,6 +3548,54 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     node.kill().await;
 }
 
+// A hold that is committed between two suspensions.
+// Actions and assertions:
+// 1. The database is suspended, resumed, written and suspended again.
+// 2. A drop with the first fence is refused under the first epoch and under the second. One with the second fence ends it.
+// 3. Before that, a read of the suspended head shows the later commit, also while a writer is seated to erase.
+// Must NOT happen: a drop decided over the first suspension that ends what was committed after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it() {
+    use rtdb_cell::agent::residency::WakeKind;
+    use rtdb_cell_records::{records::HoldDecision, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_value::coord::{DatabaseId, TerminalCut};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("held", &node).await.unwrap();
+    let id = DatabaseId::from(db.0);
+    node.put(db, &[(1, "before")]).await.unwrap();
+    let (first_writer, first) = freeze(&node, db, 1).await;
+    let records = node.registers().control_records();
+    let _ = records.receipt_watermarks().create(&records.receipt_watermark_key(&node.pool()).unwrap(), &1).await.unwrap();
+    let target = ResumeTarget { writer_epoch: first_writer, retry_key: vec![1; 16], by: SuspensionParty::caller("owner") };
+    let order = ResumeOrder {
+        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
+    };
+    let frozen_at = TerminalCut { position: first.head_position, time_micros: first.time_micros };
+    assert!(matches!(node.acts().resume(db, &target, frozen_at, order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    let (hold, _) = node.put_recorded(db, &[(2, "hold")]).await.unwrap();
+    let (writer, second) = freeze(&node, db, 2).await;
+
+    let reads = node.agent().residency().reads();
+    let (_, parked) = reads.suspended_read(id).await.unwrap();
+    assert!(parked.cut().basis.position() >= hold);
+    let (_, seat) = node.agent().residency().wake(id, WakeKind::Erasure).await.unwrap();
+    let (_, beside) = reads.suspended_read(id).await.unwrap();
+    assert!(beside.cut().basis.position() >= parked.cut().basis.position());
+    drop(seat);
+
+    let none_stands = |cut: rtdb_cell_records::standing::SuspensionCut| HoldDecision::NoneStands {
+        database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence: Some(cut.head_position),
+    };
+    for epoch in [first_writer, writer] {
+        let refused = drop_frozen(&node, db, "held", epoch, none_stands(first)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+    }
+    assert!(matches!(drop_frozen(&node, db, "held", writer, none_stands(second)).await.unwrap(), LifecycleOutcome::Dropped { .. }));
+    node.kill().await;
+}
+
 /// Loses what certifies the last commits of the parked `db`: its newest root object and the archive of its seals. The park retired
 /// the key of the segment, so nothing can read those commits again.
 async fn uncertify(cell: &Cell, db: Db, end: u64) {

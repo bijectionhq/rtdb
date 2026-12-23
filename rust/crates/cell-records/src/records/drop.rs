@@ -35,7 +35,8 @@ pub enum HoldDecision {
     /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
     /// its custody ledger, never the quarantined database. RTDB judges `position` only if `database` is the dropped one.
     /// `fence` is the position of the suspension that stood when the holds were read, and `None` only for a database that
-    /// nothing can suspend ([`HoldStatement::fence_told`]).
+    /// nothing can suspend ([`HoldStatement::fence_told`]). RTDB then takes on trust that the holds were read after the
+    /// quarantine: nothing in the order shows a hold that was committed between an earlier read and the quarantine.
     NoneStands {
         database: Db,
         position: u64,

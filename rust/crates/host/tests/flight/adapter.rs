@@ -1128,6 +1128,90 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     writer.stop().await;
 }
 
+/// The ingress of a pool whose one database is suspended: no writer opens, and the parked head is read from a replica.
+struct SuspendedRoute {
+    readers: Arc<crate::fixtures::hosted_cell::HostedCell>,
+    revoked: std::sync::atomic::AtomicBool,
+}
+
+impl std::fmt::Debug for SuspendedRoute {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("SuspendedRoute").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl AdapterIngress for SuspendedRoute {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, _: &str, _: &Principal, _: RequestOrigin, _: rtdb_database::ReplicaRead,
+    ) -> rtdb_value::error::Result<ReaderTarget> {
+        panic!("a head read names no cut")
+    }
+
+    async fn writer(&self, name: &str, _: &Principal, _: RequestOrigin, _: WriterPurpose) -> rtdb_value::error::Result<WriterTarget> {
+        let scope = rtdb_value::error::HeldScope {
+            database: super::support::database_id(name), writer_epoch: 1, pool: "pool".into(), cell: "cell".into(),
+        };
+        Err(rtdb_value::error::Anomaly::suspended(&scope, Some((1, None))))
+    }
+
+    async fn suspended_reader(
+        &self, name: &str, _: &Principal,
+    ) -> rtdb_value::error::Result<Option<rtdb_adapter_server::data::adapter::SuspendedReader>> {
+        if self.revoked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(rtdb_value::error::Anomaly::gone("The pool has no binding for this database"));
+        }
+        let reader = self.readers.reader(uuid::Uuid::from_bytes(super::support::database_id(name))).await;
+        let followed = rtdb_database::DatabaseHandle::follow(Arc::new(reader)).await?;
+        let read = rtdb_database::ReplicaRead::from_read_index(followed.follower_head()?.cut().basis);
+        let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory))
+            .with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
+        Ok(Some(rtdb_adapter_server::data::adapter::SuspendedReader { attachment, read, hold: Box::new(()) }))
+    }
+
+    async fn recheck_certified_read(&self, name: &str, database: DatabaseId, _: &Principal) -> rtdb_value::error::Result<()> {
+        assert_eq!(database.0, super::support::database_id(name));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspended_database() {
+    let writer = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
+    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
+    let committed = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let ingress = Arc::new(SuspendedRoute { readers: Arc::clone(&writer.cell), revoked: Default::default() });
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
+        ingress: ingress.clone(), heads: unread_heads(None), successor: None,
+    }), &[]).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
+
+    let head = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(head).await else { panic!("the parked head answers") };
+    assert_eq!(page.cut.unwrap().position, committed);
+    assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
+
+    let refused = async |client: &mut Data, request: proto::ReadRequest| match client.read(request).await {
+        Err(status) => rtdb_adapter_server::protocol::decode_status_refusal(&status).unwrap().reason.unwrap(),
+        Ok(replies) => match replies.into_iter().next().and_then(|reply| reply.outcome) {
+            Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.reason.unwrap(),
+            answer => panic!("the read is refused: {answer:?}"),
+        },
+    };
+    let scoped = proto::ReadRequest { writer_epoch: Some(1), ..tenant_read() };
+    assert!(matches!(refused(&mut client, scoped).await, proto::refusal::Reason::Suspended(_)));
+    ingress.revoked.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(matches!(refused(&mut client, tenant_read()).await, proto::refusal::Reason::Gone(_)), "the caller is admitted as for a living one");
+    drop((client, sql));
+    node.stop().await;
+    writer.stop().await;
+}
+
 impl std::fmt::Debug for CountingNode {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("CountingNode").field("writer", &self.writer.address()).finish_non_exhaustive()

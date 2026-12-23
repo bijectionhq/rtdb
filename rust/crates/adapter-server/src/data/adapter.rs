@@ -92,6 +92,12 @@ pub trait AdapterIngress: Debug + Send + Sync {
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
 
+    /// A replica here of a suspended database, and the read of its confirmed head. The caller is admitted as for
+    /// [`Self::reader`]. `None` on a process that is no pool node.
+    async fn suspended_reader(&self, _name: &str, _principal: &Principal) -> rtdb_value::error::Result<Option<SuspendedReader>> {
+        Ok(None)
+    }
+
     fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
     fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> { None }
 
@@ -170,6 +176,13 @@ pub enum ReaderTarget {
     Replica { attachment: Arc<HostedDatabase>, hold: Option<Box<dyn Send + Sync>> },
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_identity::network_caps::CellChannel),
+}
+
+/// The parked head of a suspended database, which no writer certifies.
+pub struct SuspendedReader {
+    pub attachment: Arc<HostedDatabase>,
+    pub read: ReplicaRead,
+    pub hold: Box<dyn Send + Sync>,
 }
 
 pub enum WriterTarget {

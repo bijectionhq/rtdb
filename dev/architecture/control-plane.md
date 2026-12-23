@@ -1012,6 +1012,11 @@ Suspended databases hold no idle seat; an erasure-only seat is transient, the pa
 A suspension keeps the exact seal of the batch holding its fence, taken before the head parks, and the first answer, `ReadSuspension`, a retry and `Resume` all carry that one.
 A fence above position zero without an exact seal refuses the suspension before it takes effect.
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
+A read of the head that names no writer epoch is the exception, because it commits nothing.
+Its placement asks the writer first, and on the refusal `Suspended` the node reads the parked head itself (`PoolReads::suspended_read`).
+A quorum confirms that head in a fresh round, so the answer holds every commit up to the fence and each erase acknowledged before the read.
+The caller is admitted as for a serving database, the cut of the page is a version, and a suspension that was lifted meanwhile refuses the read.
+A read that needs the writer's own view (a definition, or a series over every place) stays refused, and so does every read at a node that is no pool node.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 
@@ -1158,6 +1163,7 @@ The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its l
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
+That its holds were read after the quarantine is a premise: nothing in the order shows a hold committed between an earlier read and the quarantine.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).

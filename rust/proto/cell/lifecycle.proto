@@ -665,7 +665,10 @@ message SealTerminalReply {
 // commit from any route is refused Suspended, but an erase that names no
 // writer epoch, which is admitted, carries its own exact seal and moves the
 // head past fence_cut. Reads, changes and holds that name no writer epoch
-// are served: they commit nothing.
+// are served: they commit nothing. A Read of the head then answers from the
+// parked head, which holds every commit up to the fence. The cut of its page
+// is a version. A read that needs the writer's own view, such as one that
+// describes a table, is still refused Suspended.
 // A retry with the same scope and retry key returns the original receipt as
 // long as the key is kept, also after a resume or a drop: it says that this
 // order applied, and ReadSuspension says whether the suspension still stands.

@@ -1570,6 +1570,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
 -- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
+-- An order for a quarantined head can name the head's own epoch and no fence. That its holds were read after the quarantine is then a premise that RTDB does not check.
+-- A read of the head that names no writer epoch is served while a suspension stands, unless it needs the writer's own view. A quorum confirms the parked head, the answer holds every commit up to the fence, and its cut is a version.
+-- The caller of such a read is admitted as for a serving database, and the read is refused once the suspension is lifted.
 -- A retry may carry a later hold decision and keeps the one the first order recorded.
 -- An order that names the end of a branch must name the dropped database and the parent in its birth record. After disposal forgot that record, only the database is compared.
 -- The successor of a declared loss continues the lost branch, so its order names the successor and the parent of the first database of its line.

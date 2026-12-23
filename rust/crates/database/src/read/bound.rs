@@ -33,7 +33,8 @@ pub enum ReplicaCut {
     AtLeast(u64),
     /// Answered at exactly this retained position, once the replica has applied it.
     Exact(u64),
-    /// Answered at exactly the database and version the writer certified for this request.
+    /// Answered at exactly the database and version that were certified for this request: by the writer, or for a suspended
+    /// database, which has none, by a quorum that confirmed its head.
     Certified(Basis),
 }
 
