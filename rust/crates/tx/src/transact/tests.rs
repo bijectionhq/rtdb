@@ -2611,7 +2611,7 @@ async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> 
         Effect::Put { table, cells, .. } if *table == held => cells.get("_id").cloned(),
         _ => None,
     }).collect();
-    assert_eq!(ids, [Value::Binary(key)]);
+    assert_eq!(ids, [rtdb_value::value::Value::Binary(key)]);
     seats.adopt_and_replay_prepared(append, 2).await?;
     assert_eq!(seats.follower.head().meta.open_held_copies().map(|open| open.unit), Some(unit));
     Ok(())
