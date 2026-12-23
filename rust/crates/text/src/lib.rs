@@ -18,6 +18,16 @@ use unicode_segmentation::UnicodeSegmentation;
 /// so that search files built by an earlier analyzer are never read by a later one.
 pub const ANALYZER_VERSION: i32 = 4;
 
+/// The Unicode version of the standard library that built `ANALYZER_VERSION`.
+/// Its letters and lowercase mappings decide tokens, and the toolchain chooses them, not a pinned crate.
+const RELEASED_TABLES: (u8, u8, u8) = (17, 0, 0);
+
+/// The Unicode version of a standard library whose tables are not those that `ANALYZER_VERSION` was built with.
+/// Its tokens may differ, so an index that holds them names it.
+pub fn other_tables(standard: (u8, u8, u8)) -> Option<[u8; 3]> {
+    (standard != RELEASED_TABLES).then_some([standard.0, standard.1, standard.2])
+}
+
 /// The maximum UTF-8 byte length of one token for this analyzer version.
 pub const MAX_TOKEN_BYTES: usize = 65_530;
 
@@ -331,6 +341,14 @@ mod tests {
         assert_eq!(analyzed("french_stop", "L'homme et les maisons"), ["homm", "maison"]);
         assert_eq!(analyzed("italian", "dell'amica"), ["amic"]);
         assert_eq!(analyzed("german_stop", "Die Häuser und die Bäume"), ["haus", "baum"]);
+    }
+
+    #[test]
+    fn only_the_tables_of_the_released_version_go_unnamed() {
+        assert_eq!(other_tables((17, 0, 0)), None);
+        for tables in [(16, 0, 0), (17, 0, 1), (17, 1, 0), (18, 0, 0)] {
+            assert_eq!(other_tables(tables), Some([tables.0, tables.1, tables.2]));
+        }
     }
 
     #[test]

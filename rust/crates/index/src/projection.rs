@@ -283,7 +283,10 @@ impl Projection {
 
     /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
     /// version. A generation is named by it.
-    pub fn identity(&self) -> [u8; 32] {
+    pub fn identity(&self) -> [u8; 32] { self.identity_under(char::UNICODE_VERSION) }
+
+    /// The identity of what a binary derives whose standard library has the Unicode version `standard`.
+    fn identity_under(&self, standard: (u8, u8, u8)) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
             Kind::Ordered(ordered) => {
@@ -309,6 +312,10 @@ impl Projection {
                 hash_field(&mut digest, column);
                 hash_field(&mut digest, analyzer.name());
                 digest.update(rtdb_text::ANALYZER_VERSION.to_be_bytes());
+                if let Some(tables) = rtdb_text::other_tables(standard) {
+                    hash_field(&mut digest, "rtdb.index.v1/unicode-tables");
+                    digest.update(tables);
+                }
             }
             Kind::Spatial { column, .. } => {
                 digest.update([3]);
@@ -740,6 +747,20 @@ mod tests {
         ] {
             assert_eq!(empty.validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
         }
+    }
+
+    #[test]
+    fn a_text_identity_names_the_unicode_tables_that_split_its_words() {
+        for kind in [
+            Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Simple },
+            Kind::SqlText { column: "body".to_owned(), analyzer: Analyzer::Standard },
+        ] {
+            let text = projection(kind);
+            assert_ne!(text.identity_under((17, 0, 0)), text.identity_under((18, 0, 0)));
+            assert_eq!(text.identity(), text.identity_under(char::UNICODE_VERSION));
+        }
+        let ordered = projection(Kind::Ordered(Ordered::Rows { columns: vec!["body".to_owned()] }));
+        assert_eq!(ordered.identity_under((17, 0, 0)), ordered.identity_under((18, 0, 0)));
     }
 
     #[test]
