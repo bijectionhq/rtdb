@@ -4377,6 +4377,8 @@ mod tests {
         assert_eq!(db_log.policy_floor(), configured_3s);
         let page1 = log.page(None, Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!(page1.records.len(), 1);
+        // This log began empty, and its first record is no birth.
+        assert_eq!(db_log.birth_evidence(&first.value).await.unwrap_err().code.name, crate::errors::CUT_EVIDENCE.name);
         let unframed1 = unframe(&page1.records[0].1).unwrap();
         assert_eq!(unframed1.witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
         assert_eq!(unframed1.witnessed[0].durable_fact().widened_under(), configured_3s);

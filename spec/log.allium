@@ -509,6 +509,7 @@
 -- With a positive limit and a realizable header and index, the selected byte interval is contained in every sufficient contiguous interval.
 -- Compatibility here fixes the physical positions, packet count, birth and all sparse entries. It excludes information from reading the separately stored seals or authenticating payloads.
 -- Each compatible partition has nonempty packets bounded by Logkeeper's MAX_APPEND_RECORDS. The byte charge is the resulting packet count times BATCH_SEAL_BYTES.
+-- The first batch of a log that began empty is its birth. A read of the birth evidence refuses a first batch that does not verify as one and never reports it as absent.
 -- A birth must name this segment's database and occupy the singleton at its base. Fresh creation also requires the Empty predecessor, a nonzero database and a positive initial writer epoch.
 -- Continuing frames can occupy the base. For fixed stream coordinates a representable version selects a unique packet slot (RTDB.Log.FrameAddress.packet_version_iff, packet_slot_unique).
 -- The decoder projects those positions into byte ranges only within the encoded pack.

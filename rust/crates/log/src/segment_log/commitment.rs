@@ -211,6 +211,8 @@ impl crate::DatabaseLog {
         }
     }
 
+    /// The signed birth of this log, `None` while it is not committed or after it was released. The first batch of a log that
+    /// began empty is its birth, so one that does not verify as a birth is refused and never read as a log without one.
     pub async fn birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         use logkeeper_contract::{Predecessor, RootBasis};
         use crate::sealed_frame::SealedBirth;
@@ -226,7 +228,7 @@ impl crate::DatabaseLog {
                 }
                 Predecessor::Empty => {
                     return match self.retained_frame_batch(&current, current.genesis.base, segment_end).await? {
-                        crate::HistoryRead::Held(batch) => Ok(SealedBirth::from_batch(batch).ok()),
+                        crate::HistoryRead::Held(batch) => SealedBirth::from_batch(batch).map(Some),
                         crate::HistoryRead::Uncommitted | crate::HistoryRead::Released(_) => Ok(None),
                         crate::HistoryRead::Lost(loss) => Err(loss.into_anomaly()),
                     };
