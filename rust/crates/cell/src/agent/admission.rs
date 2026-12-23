@@ -330,7 +330,7 @@ impl Admission {
         let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
         let mut state = self.state.lock();
         let state = &mut *state;
-        // Respect a pending fair DRR wakeup grant so a timer tick on another waiter cannot steal a sibling DB's slot.
+        // Respect a pending wakeup grant of the round robin so a timer tick on another waiter cannot steal a sibling DB's slot.
         if let Some(granted_id) = state.granted_waiter {
             let is_granted = waiter.as_ref().is_some_and(|(id, _)| *id == granted_id);
             if !is_granted && state.has_waiter(granted_id) {
