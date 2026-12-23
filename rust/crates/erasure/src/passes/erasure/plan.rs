@@ -165,7 +165,7 @@ impl SourceCuts {
             Ok(path)
         };
         let paths = parents.keys().map(|&source| Ok((source, path(source)?))).collect::<Result<BTreeMap<_, _>>>()?;
-        let issuer_path = &paths[&issuer];
+        let issuer_path = path(issuer)?;
         let mut through = BTreeMap::new();
         for (&source, lines) in &paths {
             let shared = lines.iter().filter_map(|(ancestor, cut)| {

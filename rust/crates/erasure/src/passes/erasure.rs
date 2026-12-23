@@ -20,9 +20,11 @@ pub(crate) mod census_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod joins;
 pub(crate) mod patch;
 pub(crate) mod plan;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retained;
 mod swap;
 pub(in crate::passes) mod walks;
@@ -935,7 +937,8 @@ fn wake_instant(t_e: Timestamp, member: Uuid) -> Timestamp {
     let micros = |duration: std::time::Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
     let digest: [u8; 32] = Sha256::new().chain_update(b"rtdb.erase.wake-instant.v1").chain_update(member.as_bytes()).finalize().into();
     let period = micros(WAKE_PERIOD);
-    let phase = u64::from_be_bytes(*digest.first_chunk().expect("a digest is longer than eight bytes")) % period;
+    let [a, b, c, d, e, f, g, h, ..] = digest;
+    let phase = u64::from_be_bytes([a, b, c, d, e, f, g, h]) % period;
     let after = u64::try_from(t_e.0).unwrap_or(0).saturating_add(micros(REWRITE_LEAD));
     let instant = after.saturating_add(deadline::until_instant(after, phase, period));
     Timestamp(i64::try_from(instant).unwrap_or(i64::MAX))

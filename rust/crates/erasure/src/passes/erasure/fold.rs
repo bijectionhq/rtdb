@@ -12,11 +12,11 @@
 //! The first link that a fold replaces stays on the leaf under a scope that nobody follows ([`first_scope`]). Everything
 //! behind it stays reachable: collection keeps it, an audit walks it, and the erases that condemned the file stay named.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::proto::publication;
-use rtdb_keys::names::UnitSeal;
+use rtdb_keys::names::{KeyringId, UnitSeal};
 use rtdb_lineage::lineage;
 use rtdb_unit_store::{keyrings::{LeafFold, PrimaryKeyring, Successor}, page_view::PatchPage, unit_store::UnitStore};
 use rtdb_value::error::Result;
@@ -35,7 +35,9 @@ type Leaf = (ObjectKey, u32);
 /// The scope under which a leaf keeps the first link of `scope` that a fold replaced. No database has it as its id.
 fn first_scope(scope: Scope) -> Scope {
     let digest = rtdb_store::sha256(&[b"rtdb.erase.first-link.v1".as_slice(), &scope].concat());
-    std::array::from_fn(|at| digest[at])
+    let mut first = Scope::default();
+    for (to, from) in first.iter_mut().zip(digest) { *to = from; }
+    first
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,15 +146,16 @@ impl<'a> Chains<'a> {
     }
 
     async fn keyring(&mut self, object: &ObjectKey) -> Result<&PrimaryKeyring> {
-        if !self.keyrings.contains_key(object) {
-            let seal = match self.seals.get(object) {
-                Some(seal) => *seal,
-                None => self.storage.units().seal_of(object).await?,
-            };
-            let keyring = self.storage.units().keys().primary_keyring(object, seal).await?;
-            self.keyrings.insert(object.clone(), keyring);
+        match self.keyrings.entry(object.clone()) {
+            Entry::Occupied(held) => Ok(held.into_mut()),
+            Entry::Vacant(entry) => {
+                let seal = match self.seals.get(object) {
+                    Some(seal) => *seal,
+                    None => self.storage.units().seal_of(object).await?,
+                };
+                Ok(entry.insert(self.storage.units().keys().primary_keyring(object, seal).await?))
+            }
         }
-        Ok(&self.keyrings[object])
     }
 
     async fn load(&mut self, leaf: &Leaf) -> Result<()> {
@@ -284,14 +287,15 @@ pub(super) async fn fold_file(
         return Ok(());
     };
     // Data pages first: a reader takes its pages from the metadata, and no metadata is ahead of the pages it names.
-    let mut by_ring: Vec<Vec<LeafFold>> = Vec::new();
+    let mut by_ring: Vec<(KeyringId, Vec<LeafFold>)> = Vec::new();
     for fold in folds {
+        let ring = fold.seal.ring();
         match by_ring.last_mut() {
-            Some(ring) if ring[0].seal.ring() == fold.seal.ring() => ring.push(fold),
-            _ => by_ring.push(vec![fold]),
+            Some((last, folds)) if *last == ring => folds.push(fold),
+            _ => by_ring.push((ring, vec![fold])),
         }
     }
-    for folds in by_ring { storage.units().keys().fold(folds[0].seal.ring(), &folds).await?; }
+    for (ring, folds) in by_ring { storage.units().keys().fold(ring, &folds).await?; }
     Ok(())
 }
 

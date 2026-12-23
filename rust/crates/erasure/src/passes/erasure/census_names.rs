@@ -106,8 +106,9 @@ impl LiveRows<'_> {
     /// one of them. For any other row nothing tells, and the answer is no.
     fn at_place(&self, table: &TableRef, place: &[u8]) -> bool {
         let groups = self.census.aggregate().register().groups();
-        let Some(bucket) = groups.iter().position(|group| group.table == *table && group.selector.admits(place)) else { return false };
-        let Selector::Places(places) = &groups[bucket].selector else { return false };
+        let Some((bucket, group)) = groups.iter().enumerate().find(|(_, group)| group.table == *table && group.selector.admits(place))
+            else { return false };
+        let Selector::Places(places) = &group.selector else { return false };
         let prefix = |place: &[u8]| self.keys.place("", &EntityId::Binary(place.to_vec()));
         let own = prefix(place);
         let alone = places.len() == 1;

@@ -20,6 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod window;
 
 use crate::progress::{EraseEvidence, RewriteWork};
@@ -108,7 +109,7 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
         retired: *retired, claimed: claimed(database).is_some(), disposed: disposed(database).is_some(), staged: staged(database),
     }).collect();
     let ways = window::discharge(&members).map_err(|(index, debt)| {
-        let database = databases[index].0;
+        let Some(&(database, _)) = databases.get(index) else { return Owed::Unread };
         match debt {
             Debt::Disposal => Owed::Disposal { database },
             Debt::StagingHeld => Owed::StagingHeld { database },
@@ -127,11 +128,17 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
         }
         receipt.discharged.insert(*database, discharge);
     }
-    let keys: Vec<(u64, bool)> = receipt.positions.iter().map(|at| (*at, positions[at].evidence.recovery_settled())).collect();
+    let mut keys: Vec<(u64, bool)> = Vec::with_capacity(receipt.positions.len());
+    for at in &receipt.positions {
+        keys.push((*at, positions.get(at).ok_or(Owed::Unread)?.evidence.recovery_settled()));
+    }
     window::shredded(&keys).map_err(|position| Owed::Shredding { position })?;
-    receipt.work = receipt.passes.iter()
-        .filter_map(|(at, pass)| positions[at].evidence.swept_by_pass.get(pass).copied())
-        .fold(RewriteWork::default(), RewriteWork::add);
+    let mut work = RewriteWork::default();
+    for (at, pass) in &receipt.passes {
+        let evidence = positions.get(at).ok_or(Owed::Unread)?.evidence;
+        if let Some(swept) = evidence.swept_by_pass.get(pass) { work = work.add(*swept); }
+    }
+    receipt.work = work;
     Ok(receipt)
 }
 

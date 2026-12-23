@@ -497,9 +497,9 @@ fn unhex_32(text: &str, key: &ObjectKey) -> Result<[u8; 32]> {
         return Err(fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())));
     }
     let mut out = [0u8; 32];
-    for (index, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
-            .map_err(|_| fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())))?;
+    for (byte, pair) in out.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+        *byte = std::str::from_utf8(pair).ok().and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .ok_or_else(|| fault(format!("Erase-progress key {} has a non-hex value digest", key.as_str())))?;
     }
     Ok(out)
 }

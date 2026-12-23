@@ -5,7 +5,7 @@
 use rtdb_lineage::lineage_secrets::{ReplacedRegion, region_destruction, replaced_regions};
 use rtdb_typed::purge::DestroyedLostRegion;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -23,13 +23,17 @@ impl LostRegions {
         for lost in replaced_regions(store, database).await?.iter() {
             match region_destruction(store, lost).await? {
                 None => regions.outstanding.push(lost.clone()),
-                Some(recorded) => regions.destroyed.push(DestroyedLostRegion {
-                    cell: lost.cell().to_owned(),
-                    region: lost.region().to_owned(),
-                    loss: lost.loss().into_bytes(),
-                    recorded_at: recorded.recorded_at(),
-                    statement: Sha256::digest(serde_json::to_vec(recorded.statement().signed()).expect("a signed statement serializes")).into(),
-                }),
+                Some(recorded) => {
+                    let statement = serde_json::to_vec(recorded.statement().signed())
+                        .map_err(|error| Anomaly::from_code(crate::errors::ERASE_JOB, format!("A region's destruction statement has no bytes: {error}")))?;
+                    regions.destroyed.push(DestroyedLostRegion {
+                        cell: lost.cell().to_owned(),
+                        region: lost.region().to_owned(),
+                        loss: lost.loss().into_bytes(),
+                        recorded_at: recorded.recorded_at(),
+                        statement: Sha256::digest(statement).into(),
+                    });
+                }
             }
         }
         Ok(regions)

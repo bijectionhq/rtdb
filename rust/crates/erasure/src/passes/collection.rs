@@ -60,6 +60,7 @@ pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
 mod rooted;
+#[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod catalog_candidates;
 mod history_floor;
 pub use history_floor::HistoryWriter;
@@ -1202,7 +1203,8 @@ pub(super) async fn pending_roots(store: &UnitStore, member: Uuid) -> Result<BTr
 /// when two catalogs are identical.
 struct RootInventory {
     objects: Vec<(ObjectKey, durable_roots::ColdRoot)>,
-    selected: Option<usize>,
+    /// The one of `objects` that holds the target's registered image.
+    selected: Option<(ObjectKey, durable_roots::RootRef)>,
     missing: Vec<ObjectKey>,
     /// The objects that do not open, of birth roots and of roots the register still supplies. Nothing is known of what one
     /// held. Its name says which root it is, and that decides alone when it goes ([`rtdb_reclaim::superseded_damaged`]).
@@ -1211,9 +1213,7 @@ struct RootInventory {
 
 impl RootInventory {
     fn selected(&self) -> Option<(&ObjectKey, &durable_roots::RootRef)> {
-        let (key, root) = &self.objects[self.selected?];
-        let durable_roots::ColdRoot::Root(root) = root else { unreachable!("selected a publication") };
-        Some((key, root))
+        self.selected.as_ref().map(|(key, root)| (key, root))
     }
 
     /// The damaged object of `root`, where no whole copy of it was selected.
@@ -1286,7 +1286,7 @@ impl RootInventory {
                     return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                         "A covered catalog has competing recovery images"));
                 }
-                inventory.selected = Some(inventory.objects.len());
+                inventory.selected = Some((key.clone(), root.clone()));
             }
             inventory.objects.push((key, decoded));
         }
@@ -1867,7 +1867,7 @@ impl Reclamation<'_> {
         let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
             .map(|held| {
                 let key = held.object();
-                let writer: Vec<Claim> = claims[key].iter()
+                let writer: Vec<Claim> = claims.get(key).into_iter().flatten()
                     .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
                     .cloned().collect();
                 let seal = seals.get(key).copied();
@@ -2199,10 +2199,11 @@ impl Reclamation<'_> {
         for (key, seal) in deleted {
             if let Some(seal) = seal {
                 let ring = seal.ring();
-                if let std::collections::btree_map::Entry::Vacant(entry) = names.entry(ring) {
-                    entry.insert(self.storage.units().keys().named_objects(ring).await?);
-                }
-                let named = names[&ring].as_ref().and_then(|named| named.get(&u32::from(seal.object)))
+                let recorded = match names.entry(ring) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => entry.insert(self.storage.units().keys().named_objects(ring).await?),
+                };
+                let named = recorded.as_ref().and_then(|named| named.get(&u32::from(seal.object)))
                     .filter(|named| named.as_str() != key.as_str()).cloned();
                 if let Some(named) = named {
                     let named = ObjectKey::new(named)?;
@@ -2338,9 +2339,12 @@ impl Reclamation<'_> {
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
         let claims = self.project_claims(&tags, rooted_through, witnessed_lower).await?;
         let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
-        let mut ended_claims: BTreeMap<_, &[Claim]> = tags.iter()
-            .filter(|(key, _)| claims.by_object[*key].iter().all(collectable))
-            .map(|(key, claims)| (key, claims.as_slice())).collect();
+        let mut ended_claims: BTreeMap<_, &[Claim]> = BTreeMap::new();
+        for (key, listed) in tags.iter() {
+            let evidence = claims.by_object.get(key).ok_or_else(|| Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                format!("The listed claims of {key} have no evidence")))?;
+            if evidence.iter().all(collectable) { ended_claims.insert(key, listed.as_slice()); }
+        }
         for key in &expired {
             ended_claims.insert(key, tags.get(key).map_or(&[], Vec::as_slice));
         }

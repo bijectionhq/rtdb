@@ -553,8 +553,8 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            ".filter(|(key, _)| claims.by_object[*key].iter().all(collectable))",
-            (".filter(|(key, _)| claims.by_object[*key].iter().any(collectable))",),
+            "if evidence.iter().all(collectable) { ended_claims.insert(key, listed.as_slice()); }",
+            ("if evidence.iter().any(collectable) { ended_claims.insert(key, listed.as_slice()); }",),
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,
