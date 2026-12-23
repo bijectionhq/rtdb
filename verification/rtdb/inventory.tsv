@@ -3997,6 +3997,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/value/src/logical/time_unit.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/area.json	-	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/area.json	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/laws.rs	-	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/laws.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/proof.rs	-	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+verification/verus/timestamp_floor/proof.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
 rust/crates/value/src/logical/decimal_join.rs	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 verification/verus/decimal_join/area.json	-	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active
 verification/verus/decimal_join/area.json	decimal_join	verus	keep	r-w4-query	Common type of two decimals (no Lean rule): it holds the integer and fraction digits of both, or there is none (decimal_join)	design	active

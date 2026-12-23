@@ -314,19 +314,13 @@ fn put_valid_bound(field: Option<proto::Cell>, default: Timestamp, memory: &Arc<
     }
 }
 
-/// A bound is signed microseconds, or a zoned Arrow timestamp; a naive timestamp names no instant.
+/// A bound is signed microseconds, or the microsecond that holds a zoned Arrow timestamp; a naive timestamp names no
+/// instant.
 fn valid_bound(value: Value) -> Result<Timestamp, Status> {
     match value {
         Value::I64(micros) => Ok(Timestamp(micros)),
-        Value::Timestamp { value, unit, timezone: Some(_) } => {
-            let per_second = unit.units_per_second();
-            let micros = if per_second >= 1_000_000 {
-                Some(value.div_euclid(per_second / 1_000_000))
-            } else {
-                value.checked_mul(1_000_000 / per_second)
-            };
-            micros.map(Timestamp).ok_or_else(|| status::incorrect("The valid-time bound is out of range"))
-        }
+        Value::Timestamp { value, unit, timezone: Some(_) } => unit.timestamp_micros(value)
+            .map_err(|_| status::incorrect("The valid-time bound is out of range")),
         _ => Err(status::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
     }
 }
@@ -475,7 +469,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
 
 #[cfg(test)]
 mod tests {
-    use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray};
+    use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray};
     use rtdb_value::time::Interval;
 
     use super::*;
@@ -644,6 +638,21 @@ mod tests {
         assert_eq!(delete.resolve(Timestamp(20)).unwrap(), Interval::new(Timestamp(10), Timestamp(50)).unwrap());
         assert!(delete.resolve(Timestamp(i64::MIN)).is_err());
         assert!(interval(proto::Interval { from_tx_offset_micros: Some(0), from_micros: Some(50), ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn an_interval_that_holds_no_microsecond_is_empty_and_not_reversed() {
+        let nanos = |value: i64| Arc::new(TimestampNanosecondArray::from(vec![value]).with_timezone("UTC")) as ArrayRef;
+        let within = row([("_valid_from", nanos(-900)), ("_valid_to", nanos(-100))]).unwrap();
+        assert_eq!(within.valid.unwrap().resolve(Timestamp(0)).unwrap(), Interval::new(Timestamp(-1), Timestamp(-1)).unwrap());
+        let ends = interval(proto::Interval::default()).unwrap();
+        let named = interval(proto::Interval { from_micros: Some(i64::MIN), to_micros: Some(i64::MAX), ..Default::default() }).unwrap();
+        assert_eq!(ends, named);
+        assert!(interval(proto::Interval { to_tx_offset_micros: Some(i64::MAX), ..Default::default() }).unwrap().resolve(Timestamp(1)).is_err());
+        assert!(interval(proto::Interval { from_tx_offset_micros: Some(1), to_tx_offset_micros: Some(0), ..Default::default() }).unwrap()
+            .resolve(Timestamp(0)).is_err());
+        let seconds = row([("_valid_to", Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("UTC")) as ArrayRef)]);
+        assert_eq!(seconds.unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]

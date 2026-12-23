@@ -1,0 +1,72 @@
+{
+  "summary": "The microsecond that holds a tick of any unit, before the epoch too. It is the last one that is not after the tick, and it is refused only if it is out of range. Rounding keeps the order of two instants of any units, so a valid interval with ordered ends never becomes reversed, though it may become empty.",
+  "caller_sources": [
+    "rust/crates/value/src/logical/time_unit.rs",
+    "rust/crates/value/src/logical.rs",
+    "rust/crates/native-api/src/transact.rs",
+    "rust/crates/lang/src/value_ops.rs",
+    "rust/crates/xtdb-wire/src/codec.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::time_unit::per_second": "rust/crates/value/src/logical/time_unit.rs",
+    "proof::time_unit::floor_micros": "rust/crates/value/src/logical/time_unit.rs",
+    "proof::laws::rounding_keeps_order": "verification/verus/timestamp_floor/laws.rs",
+    "proof::laws::one_microsecond_holds_a_tick": "verification/verus/timestamp_floor/laws.rs"
+  },
+  "controls": {
+    "a_tick_before_the_epoch_rounds_up": {
+      "defect": "A valid time before 1970 starts a microsecond late.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "find": "ticks.checked_div_euclid(1_000)",
+          "replace": "ticks.checked_div(1_000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "function": "floor_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "milliseconds_count_as_microseconds": {
+      "defect": "A valid time in milliseconds is a thousand times too near the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "find": "ticks.checked_mul(1_000),",
+          "replace": "Some(ticks),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "function": "floor_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nanosecond_is_a_microsecond": {
+      "defect": "A nanosecond timestamp is read as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "find": "        TimeUnit::Nanosecond => 1_000_000_000,\n    }\n}\n\n/// The microsecond",
+          "replace": "        TimeUnit::Nanosecond => 1_000_000,\n    }\n}\n\n/// The microsecond"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/logical/time_unit.rs",
+          "function": "per_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::ordered::{StructFields, OrderedSet};
 
 mod decimal_join;
+mod time_unit;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum TimeUnit { Second, Millisecond, Microsecond, Nanosecond }
+pub use time_unit::TimeUnit;
 
 impl TimeUnit {
     pub fn rescale_ticks(self, value: i64, target: Self) -> Result<i64> {
@@ -15,8 +15,7 @@ impl TimeUnit {
 
     /// Rounds timestamp ticks down to the containing microsecond, including before the epoch.
     pub fn timestamp_micros(self, value: i64) -> Result<crate::timestamp::Timestamp> {
-        let micros = (i128::from(value) * 1_000_000).div_euclid(i128::from(self.units_per_second()));
-        i64::try_from(micros).map(crate::timestamp::Timestamp).map_err(|_| tick_overflow())
+        time_unit::floor_micros(self, value).map(crate::timestamp::Timestamp).ok_or_else(tick_overflow)
     }
 
     pub fn midnight_ticks(self, epoch_day: i64) -> Result<i64> {
@@ -30,9 +29,7 @@ impl TimeUnit {
         value.checked_add(offset.checked_mul(per_second).ok_or_else(tick_overflow)?).ok_or_else(tick_overflow)
     }
 
-    pub fn units_per_second(self) -> i64 {
-        match self { Self::Second => 1, Self::Millisecond => 1_000, Self::Microsecond => 1_000_000, Self::Nanosecond => 1_000_000_000 }
-    }
+    pub fn units_per_second(self) -> i64 { time_unit::per_second(self) }
 }
 
 fn tick_overflow() -> Anomaly {
