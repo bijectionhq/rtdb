@@ -553,7 +553,8 @@ impl BindingTime {
 impl BoundUnit {
     const V2: &'static [u8; 8] = b"RTDBIND2";
 
-    /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes.
+    /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes. The 80 random bits are what keeps the
+    /// name from being guessed: some records hold a plain digest of it.
     pub fn new_dated(cell: u64, mint_ms: u64, random: [u8; 10]) -> Option<Self> {
         let [0, 0, a, b, c, d, e, f] = mint_ms.to_be_bytes() else { return None };
         Some(Self { cell, mint_ms: [a, b, c, d, e, f], random10: random })

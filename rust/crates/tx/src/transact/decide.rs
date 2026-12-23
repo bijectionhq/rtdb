@@ -132,7 +132,12 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         Err(error) => return Err(error),
     };
     sql_indexes::check(view, &decided, cut.system_time)?;
-    let Decided { metadata, effects, author } = decided;
+    let Decided { metadata, mut effects, author } = decided;
+    if !validation {
+        // A model names no row that trained it, so the erase of a row takes the models of its place in the same record.
+        let rows = router::erased_row_places(view, &effects)?;
+        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_value::coord::Version(position))?);
+    }
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.

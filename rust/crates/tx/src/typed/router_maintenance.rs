@@ -6,7 +6,7 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_index::{generation::{RouterGenerationState, RouterScope}, projection::VersionId};
+use rtdb_index::{activation_step, generation::{RouterGenerationId, RouterGenerationState, RouterScope}, projection::VersionId};
 use rtdb_fold_persisted::{HeadState, index::{Repair, SectionDerivation, declarations_at, derive::version_of, repaired_sections_at, section_coverage, sql::SqlDerivation}, persisted::{ReadKey, prefetch}};
 use rtdb_catalog::Admission;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
@@ -15,13 +15,16 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::{Iid, TableRef}, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
-use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}};
+use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, decode_generation, model_id, router_generations_table, router_models_table}};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
 use {rtdb_value::unit_digest::UnitDigest, crate::record_effect::whole_table};
 
 use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
 const SAMPLE_LIMIT: usize = 4096;
+/// How long a place stays without a model after an erase took one, in microseconds. A run of erases then costs one training.
+/// Until the place is trained again its searches read the flat section, as before its first model.
+const RETRAIN_PAUSE_MICROS: u32 = 15 * 60 * 1_000_000;
 
 #[derive(Default)]
 struct Population {
@@ -190,7 +193,8 @@ pub async fn plan_router_maintenance_for(
     if cancelled() { return Ok(None); }
     let sql = sql_vectors(head)?;
     let holds_registry = snapshot.contains_table(&registry);
-    if !holds_registry && sql.is_empty() { return Ok(None); }
+    // A model outlives the index that it was trained for, and it is erased all the same.
+    if !holds_registry && sql.is_empty() && !snapshot.contains_table(&router_generations_table()) { return Ok(None); }
 
     let mut admission = Admission::read(memory)?;
     let lifecycle = router_generations_table();
@@ -201,14 +205,14 @@ pub async fn plan_router_maintenance_for(
         keys.extend([whole_table(&lifecycle), whole_table(&models)]);
     }
     let prefetched = prefetch(head, buffers, &keys, cut, &mut admission).await?;
-    let routers = if keys.contains(&whole_table(&lifecycle)) {
-        committed_routers(
-            &prefetched.catalog_rows(&lifecycle)?,
-            &prefetched.catalog_rows(&models)?,
-            snapshot,
-        )?
+    let (routers, taken) = if keys.contains(&whole_table(&lifecycle)) {
+        let (lifecycle, models) = (prefetched.catalog_rows(&lifecycle)?, prefetched.catalog_rows(&models)?);
+        if let Some(id) = overdue_model(&lifecycle, &models, head)? {
+            return Ok(Some(RouterMaintenance::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Taint { id } })));
+        }
+        (committed_routers(&lifecycle, &models, snapshot)?, last_taken(&lifecycle)?)
     } else {
-        Vec::new()
+        (Vec::new(), BTreeMap::new())
     };
     let typed = TypedDerivation {
         cut_time: cut.system_time,
@@ -320,7 +324,8 @@ pub async fn plan_router_maintenance_for(
                 table_generation: section.generation,
                 place,
             };
-            let needs_model = owns(table, &scope.place) && !maintained.contains(&scope);
+            let needs_model = owns(table, &scope.place) && !maintained.contains(&scope)
+                && activation_step::trains_again(cut.system_time.0, taken.get(&scope).copied(), RETRAIN_PAUSE_MICROS);
             let mut population = Population::default();
             let mut sample_memory = Admission::read(memory)?;
             if needs_model {
@@ -353,6 +358,64 @@ pub async fn plan_router_maintenance_for(
         }
     }
     Ok(awaiting_flush.then_some(RouterMaintenance::AwaitingFlush))
+}
+
+/// A standing model that can hold a row which is gone, so that the writer erases it by a record of its own.
+///
+/// - The history no longer keeps the state that the model was trained at, and its table was written since or is gone. The
+///   model must not outlast the bytes of a row that was deleted or expired.
+/// - Another database of the lineage erased a native row of the table. The ledger of that erase names rows and no model of
+///   this database. An erase by unit needs none: this database resolves it, and the resolution takes the models.
+///
+/// The row of a model that a mask of the lineage hides counts too, where this database wrote a later version of it.
+fn overdue_model(lifecycle: &[&[StoredEvent]], models: &[&[StoredEvent]], head: &HeadState) -> Result<Option<RouterGenerationId>> {
+    let snapshot = head.snapshot();
+    let table = router_models_table();
+    let erasures = snapshot.lineage_erasures();
+    let mut stored = BTreeSet::new();
+    for event in models.iter().copied().flatten() {
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let version = event.header().version();
+        if erasures.slot(&table, event.iid, event.system_from, version.transaction_version().0, event.header().ordinal()).is_none() {
+            stored.insert(model_id(cells)?);
+        }
+    }
+    for event in lifecycle.iter().filter_map(|history| history.first()) {
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let generation = decode_generation(cells)?;
+        let id = generation.id();
+        if matches!(generation.state(), RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. })
+            || !stored.contains(id)
+        {
+            continue;
+        }
+        let (table, staged) = (&id.scope.table, id.staged_at);
+        let stands = head.meta.table(table).is_some_and(|definition| {
+            !definition.dropped && definition.generation == id.scope.table_generation
+        });
+        let changed = !stands || head.may_have_written_since(table, staged);
+        let learned = snapshot.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
+        if activation_step::outlives_rows(staged.0, head.meta.floor_version().0, changed)
+            || (rtdb_typed::client_write::untyped_may_write(table) && activation_step::missed_erase(staged.0, learned.map(|drop| drop.at.0)))
+        {
+            return Ok(Some(id.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// When an erase last took the model of each place, as far as that model's retirement is still to come.
+fn last_taken(lifecycle: &[&[StoredEvent]]) -> Result<BTreeMap<RouterScope, i64>> {
+    let mut taken = BTreeMap::new();
+    for event in lifecycle.iter().filter_map(|history| history.first()) {
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let generation = decode_generation(cells)?;
+        if matches!(generation.state(), RouterGenerationState::Tainted { .. }) {
+            let at = taken.entry(generation.id().scope.clone()).or_insert(i64::MIN);
+            *at = (*at).max(event.system_from.0);
+        }
+    }
+    Ok(taken)
 }
 
 /// Training groups the flat numeric cohort by its signed place prefix.

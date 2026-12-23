@@ -148,7 +148,8 @@ impl Request {
             Self::Write(_) => RequestKind::Write,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) | Self::HeldCopies(_) => RequestKind::Erasure,
-            Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
+            Self::Router(router) if matches!(router.change,
+                crate::typed::routers::RouterChange::Taint { .. } | crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
         }
     }

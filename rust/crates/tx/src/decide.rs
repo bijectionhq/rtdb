@@ -267,7 +267,7 @@ pub(crate) fn dispatch<'v>(
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {
-            crate::transact::decide::router::decide_router(view, router, context.frame, context.now)
+            crate::transact::decide::router::decide_router(view, router, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
         }
         Request::RouterCalibration(router) => {

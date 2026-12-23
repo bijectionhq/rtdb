@@ -21,9 +21,11 @@ package rtdb.data.v1;
 // and, in a ranked answer, _score: Float64.
 //
 // _units names the erasure units of the row. The name of a unit must not be
-// guessable: give it at least 16 random bytes, never an e-mail address or a
-// phone number, nor a plain digest of one. RTDB stores a plain digest of the
-// name in a few records that no key protects, where a guess can be tested.
+// guessable: never an e-mail address or a phone number, nor a plain digest of
+// one. A dated unit name as BoundUnit::new_dated makes it has 10 random bytes
+// and is enough. A name of your own holds at least 10 random bytes. RTDB stores
+// a plain digest of the name in a few records that no key protects, where a
+// guess can be tested.
 
 message Empty {}
 

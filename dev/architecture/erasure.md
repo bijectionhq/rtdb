@@ -693,7 +693,11 @@ This is what an erase does with each form, and what of the row can be computed f
 - **One-bit codes of vectors.** They are the payload of index section entries. The pass writes each section again without the entries and retractions of the erased versions, and the result has the bytes of a section that never held them. Nothing stays. RTDB stores no trained codebook.
 - **The learned model of a vector router.** Each split stores `right - left` for two normalized training vectors, and the projection of one training vector as its boundary. A reader of the model who has one of the two vectors computes the other. This is the one form found here that gives a value of a row back.
   An erase by unit taints the generation and erases the model if the unit is among the units of its samples.
-  Open: an erase of a SQL row by its id closes no unit and leaves the model.
+  An erase of a row by its id takes the model of each place where the row stood, because a model does not name the rows of its samples (`decide::router::erased_row_places`).
+  A model that a fork trained before it knew of such an erase in its parent goes by a record of the fork (`router_maintenance::overdue_model`).
+  A row that is deleted or expires is not erased, and its bytes stay until the history floor passes its removal.
+  A model whose table was written since its training goes once the floor has passed that training, by the same function, so it does not outlast those bytes.
+  The place is trained again after a pause of 15 minutes (`RETRAIN_PAUSE_MICROS`).
 - **Column sketches.** A register cannot forget a value, so the erase drops all sketches of the table before the next root, and the pass punctures the sketch pages of older roots. A merge redacts the erased rows before it sketches. The row count stays and gives no value.
 - **Filters and page statistics.** The pass computes the Bloom filters and the least and greatest values of each page that it patches again from the rows that stay. It drops the salted zone maps of the file. The key filter of a page keeps the row id of the slot, as the slot does.
 - **Unit filter and unit set of a file.** The pass drops and punctures the unit set of a file that it reaches. The unit filter stays until a merge. It lies under a key and answers only a guess of the unit's name.

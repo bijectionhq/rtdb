@@ -68,7 +68,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     let Decided { mut metadata, mut effects, author } = candidate.into_decided();
     // The first record of the erase in this database took the learned models with it.
     if resolution.part == 0 {
-        effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
+        effects.extend(super::router::erase_models(view, &super::router::ErasedSamples::Units(&resolution.erase.units), Version(position))?);
     }
     // The deadline of the erase counts here too, and its first record here can have set an earlier one. A resolution that lands
     // later than that is due at once.

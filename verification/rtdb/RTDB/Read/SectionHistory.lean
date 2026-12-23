@@ -406,6 +406,41 @@ theorem the_newest_router_is_chosen (cut : Nat) : ∀ (routers : List (Option Na
           exact ⟨last, by simpa using is, Nat.le_trans kept above⟩
     · exact the_newest_router_is_chosen cut rest _ at_ later below
 
+/-! ## Which erase takes a learned model -/
+
+/-- Whether an erase takes a model. Rust `activation_step::takes_model`, by link area `section_activation`. -/
+def takesModel (byUnit lostRow sameGeneration samePlace : Bool) : Bool :=
+  byUnit || (lostRow && (!sameGeneration || samePlace))
+
+/-- Whether a model is from before the last erase elsewhere that this database knows. Rust `activation_step::missed_erase`. -/
+def missedErase (staged : Nat) : Option Nat → Bool
+  | some learned => decide (staged < learned)
+  | none => false
+
+/-- Whether a model can hold a row that the history no longer keeps. Rust `activation_step::outlives_rows`. -/
+def outlivesRows (staged floor : Nat) (changed : Bool) : Bool := changed && decide (staged < floor)
+
+/-- A model staged before the removal of a row is taken once the history floor has reached the removal. -/
+theorem no_model_outlives_a_removed_row {staged removed floor : Nat} (before : staged < removed) (passed : removed ≤ floor) :
+    outlivesRows staged floor true = true := by
+  simp [outlivesRows]
+  omega
+
+/-- Whether a place is trained again. Rust `activation_step::trains_again`. -/
+def trainsAgain (now : Int) (taken : Option Int) (pause : Nat) : Bool :=
+  match taken with
+  | some at_ => decide ((pause : Int) ≤ now ∧ at_ ≤ now - pause)
+  | none => true
+
+/-- A row that an erase takes whole and that was a sample of a model. A model of the
+standing definition took its samples at its place. For one of an earlier definition the place of the row is not known. -/
+theorem no_erased_sample_keeps_its_model {byUnit lostRow sameGeneration samePlace : Bool} (lost : lostRow = true)
+    (sampled : sameGeneration = true → samePlace = true) : takesModel byUnit lostRow sameGeneration samePlace = true := by
+  subst lost
+  cases sameGeneration
+  · simp [takesModel]
+  · simp [takesModel, sampled rfl]
+
 /-- How many runs lack the section. -/
 def lacking (generation : Nat) : List (Run Version) → Nat
   | [] => 0
@@ -462,6 +497,8 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 #print axioms an_activated_index_is_served
+#print axioms no_erased_sample_keeps_its_model
+#print axioms no_model_outlives_a_removed_row
 #print axioms the_chosen_serves
 #print axioms the_newest_router_is_chosen
 

@@ -3249,6 +3249,119 @@ fn a_fence_follows_only_the_history_that_its_writer_applied() {
     assert!(fence_follows(7, 8, false), "an append whose outcome was unknown landed");
 }
 
+/// Stages a model for the one place of `table`, trained on rows that carry no unit.
+async fn stage_model_without_units(pipeline: &crate::WriterHandle, epoch: u64, table: TableRef) {
+    use rtdb_index::generation::RouterScope;
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining};
+
+    let vectors: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+    let units = BTreeSet::new();
+    let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
+    let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
+    let head = pipeline.applied_head().await.unwrap();
+    let table_generation = head.meta.table(&table).map_or(0, |definition| definition.generation);
+    let scope = RouterScope { table, projection: [1; 32], table_generation, place: Vec::new() };
+    let stage = RouterCommit { basis: head.cut().basis, change: RouterChange::Stage { scope, training } };
+    pipeline.commit_router(epoch, rtdb_fold_core::erasure::LedgerMark::empty(), stage).await.unwrap();
+}
+
+/// The tables whose models `database` stores, and those whose generations are neither tainted nor retired.
+async fn routed_tables(database: &WriterCore) -> [BTreeSet<TableRef>; 2] {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
+    use rtdb_index::generation::RouterGenerationId;
+    use rtdb_tx::typed::routers::{router_generations_table, router_models_table};
+
+    let head = database.head();
+    let tables = [router_models_table(), router_generations_table()];
+    let keys = tables.iter().map(|table| ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }).collect();
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    tables.map(|table| reads.range(&table, &[], &[]).unwrap().iter().filter_map(|(_, versions)| {
+        let rtdb_format::event::StoredOperation::Put(cells) = &versions.first()?.operation else { return None };
+        if matches!(cells.get("phase"), Some(Value::Utf8(phase)) if phase == "tainted" || phase == "retired") { return None; }
+        let Some(Value::Utf8(id)) = cells.get("_id") else { unreachable!() };
+        Some(serde_json::from_str::<RouterGenerationId>(id).unwrap().scope.table)
+    }).collect())
+}
+
+#[tokio::test]
+async fn an_erase_of_a_row_by_its_id_takes_the_model_of_its_table_with_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let epoch = pipeline.adapter_writer().await.unwrap().epoch;
+    pipeline.transact(put(1, 1, "erased")).await.unwrap();
+    pipeline.transact(put(2, 2, "kept")).await.unwrap();
+    pipeline.flush().await.unwrap();
+    let other = TableRef::new("public", "other");
+    stage_model_without_units(&pipeline, epoch, table()).await;
+    stage_model_without_units(&pipeline, epoch, other.clone()).await;
+    let both = BTreeSet::from([table(), other.clone()]);
+    assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [both.clone(), both]);
+
+    let erased = pipeline.transact(erase(3, 1)).await.unwrap();
+    assert!(erased.erasure.is_some());
+    let kept = BTreeSet::from([other]);
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(routed_tables(&reader).await, [kept.clone(), kept.clone()], "the model is taken in the same record");
+    let entry = rtdb_erase_ledger::erase_ledger::entry(reader.store.as_ref(), &reader.options.domain, DATABASE, erased.basis.position()).await.unwrap();
+    assert!(entry.tables.iter().any(|(table, _)| *table == rtdb_tx::typed::routers::router_models_table()), "so the receipt waits for its removal");
+
+    pipeline.transact(erase(4, 2)).await.unwrap();
+    assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [kept.clone(), kept], "a second erase finds no model");
+}
+
+#[tokio::test]
+async fn a_fork_erases_a_model_that_it_trained_before_it_knew_of_an_erase_in_its_parent() {
+    use rtdb_maintenance::jobs::JobWriter as _;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = crate::WriterHandle::new(cell.writer(CHILD, 1).await);
+    let epoch = child.adapter_writer().await.unwrap().epoch;
+    stage_model_without_units(&child, epoch, table()).await;
+    let trained = BTreeSet::from([table()]);
+
+    parent.apply_transaction(&erase(3, 1)).await.unwrap();
+    child.flush().await.unwrap();
+    assert_eq!(routed_tables(&cell.reader(CHILD).await).await, [trained.clone(), trained]);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    assert!(child.maintain_routers(&cancellation).await.unwrap());
+    assert_eq!(routed_tables(&cell.reader(CHILD).await).await, [BTreeSet::new(), BTreeSet::new()]);
+    assert!(!child.maintain_routers(&cancellation).await.unwrap(), "one record is enough");
+}
+
+#[tokio::test]
+async fn a_model_goes_once_the_history_keeps_no_row_that_was_deleted_after_its_training() {
+    use rtdb_maintenance::jobs::JobWriter as _;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    writer.apply_transaction(&put(1, 1, "deleted")).await.unwrap();
+    let pipeline = crate::WriterHandle::new(writer);
+    let epoch = pipeline.adapter_writer().await.unwrap().epoch;
+    stage_model_without_units(&pipeline, epoch, table()).await;
+    cell.at(2_000_000);
+    pipeline.transact(request(2, RowEffect::Delete { table: table(), ids: vec![EntityId::Integer(1)], valid: None })).await.unwrap();
+    for key in 3..=4u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        pipeline.transact(put(key, i64::from(key), "raises the floor")).await.unwrap();
+        pipeline.flush().await.unwrap();
+    }
+
+    assert!(pipeline.maintain_routers(&tokio_util::sync::CancellationToken::new()).await.unwrap());
+    assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [BTreeSet::new(), BTreeSet::new()]);
+}
+
 #[tokio::test]
 async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     use rtdb_fold_core::erasure::LedgerMark;

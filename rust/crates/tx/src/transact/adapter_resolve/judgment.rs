@@ -290,7 +290,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
-            decided.effects.extend(super::super::decide::router::erase_models(view, &digests, Version(position))?);
+            decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
             // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
             // in the ledger's readers, and each part of the erase a few more.
             if *rows_owed != 0 { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }

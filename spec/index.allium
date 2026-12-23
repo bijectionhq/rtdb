@@ -832,7 +832,16 @@ rule DescribeStages {
 -- Training uses the place prefix of each numeric flat entry as its router scope.
 -- Calibration at the activation cut reads the same place and table incarnation named by the committed generation.
 -- The model records the erasure units of the sampled SQL versions.
--- Open: an erase of a SQL row by its id closes no unit, so it neither taints nor erases a model that the row trained. Each split of a model stores the difference of two normalized training vectors, so a reader of the model who has one of the two can compute the other. The normalized vector of the erased row can thus be computed after the erase is purged. An erase by unit of a row that carries the unit does take the model (rtdb.allium LogicalErasure).
+-- A model names no row that trained it, and each of its splits stores the difference of two normalized training vectors. A reader of the model who has one of the two can compute the other.
+-- So an erase of a row by its id takes every model of the table at the places where the row stood, in the same record: it taints the generation and erases the versions of the model, as an erase by unit does for a unit of a sample.
+-- A model of an earlier definition of the table goes whatever its place. A row with no readable version may have stood anywhere.
+-- The ledger entry of the erase names the models, so its receipt waits for their removal and for the retirement of the generations (SettleRouterPurge), and not for a new training.
+-- An erase in an ancestor names no model that a fork trained itself. The fork erases a model of a table of native rows that it staged before it recorded that it knows the erase (SketchesDropped), by a record of its own with its own deadline and receipt.
+-- Open: the receipt of the ancestor's erase does not wait for that record. It can say purged while the fork still erases its own model.
+-- A delete, an expiry and the drop of a table erase nothing. But a model does not outlast the bytes of such a row: once the history floor has passed the stage of a model whose table was written since or is gone, maintenance erases the model by the same kind of record. The model then leaves storage as an erased row does.
+-- An expired row counts from the record of its sweep, as its bytes do.
+-- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model.
+-- A stage is decided at the exact head at which its samples were read, so no erase lies between the samples and the model.
 
 -- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.
@@ -875,7 +884,7 @@ rule UnstageOmittedIndexes {
 }
 
 rule SettleRouterPurge {
-    -- I3 and I8 require a retirement from the issuing database for every model named by the unit erase.
+    -- I3 and I8 require a retirement from the issuing database for every model named by the erase.
     -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
     -- The model leaves the data pages and log under the ordinary erase audit and punctures.
     -- Every learned section of a tainted generation, including entries of surviving row versions, is removed by the page patch and masked from reads and new files.

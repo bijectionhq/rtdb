@@ -3384,12 +3384,16 @@ impl Writes<'_> {
             let model = self.database.applied_head()?.snapshot().iids(&table).of(&router_row_id(id)?);
             self.require_router_purge(*erased_at, model).await?;
         }
+        let erases = matches!(&request, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
+        // Every erase finishes the one before it, and its own entry and mark come before the answer.
+        if erases { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         let read = self.database.missed_prefix();
         let result = match Box::pin(self.apply_router_once(writer_epoch, planned, request)).await {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
         };
         if result.is_err() { Box::pin(self.recover_after_failure()).await; }
+        if erases && result.is_ok() { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         result
     }
 

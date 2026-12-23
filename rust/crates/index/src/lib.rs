@@ -12,7 +12,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-mod activation_step;
+pub mod activation_step;
 pub mod coverage;
 pub mod derive;
 pub mod encoding;
