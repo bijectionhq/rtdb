@@ -285,6 +285,34 @@ With it a user write is refused with `rtdb/region-uncovered` while the loss of t
 A native typed read keeps `-0` and `+0` as two groups and two distinct values, with `-0` first, and takes every NaN as one value above `+inf`.
 Predicates and series buckets are unchanged, and so is SQL, where both zeros are one number.
 
+=== A database that refused its own last write opens again
+
+Each holder of a log checks every record that it applies.
+In a few cases an earlier build of this release appended a record that this check then refused.
+The write was durable, but the writer gave up the database after it, and each later open stopped at the same record.
+No read or write was served from then on, and nothing in the log was lost.
+This build opens such a log and goes on after the record, if every writer of the database had build `db9b5d302f` or a later one.
+A log of an older build is refused as "Databases of an earlier build do not open" says.
+
+The record is one of these, written by a build from `db9b5d302f` up to, but without, the named commit:
+
+* `919efc1e99`: an erase by unit that also takes a learned router.
+* `d43255e886`: a page that reclaims at least one ledger row of an ended bound, which follows the drop or the end of a bounded index.
+* `d90aa39929`: a page of the expiry sweep that removes a row which a bound counts.
+* `05ed5be13e`: a batch that puts one row twice, the second time with a binding and with other units.
+
+A build before the named commit still refuses such a record, so there is no way back to it for a database that holds one.
+From `6dc7f35e43` on the writer runs the check before it appends, and a write that would close its database is refused instead.
+Builds from there up to `d90aa39929` therefore stopped the expiry sweep of a database at the first page with a row that a bound counts.
+Expired rows stayed stored and charged, though no read showed them, and the sweep of this build removes them.
+
+Builds from `afc40b760d` up to `e91eaf4b98` also refused a recorded change of a row that no operation of its batch names.
+This build replays it, and logs an error with the target `rtdb::incident` that names the database, the position, the table and the change.
+Report such a line: no known write causes it.
+
+The check before the append reads each write once more.
+What it costs has not been measured, neither in latency nor in throughput.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.
